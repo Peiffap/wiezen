@@ -466,11 +466,22 @@ with game_tab:
         record_exchange()
 
     if state.phase == "expose":
-        st.subheader("Miserie op tafel")
-        st.caption("Record all exposed hands before the opening lead.")
+        st.subheader("Miserie op tafel · Reveal hands")
+        st.write(
+            "Enter the 13 cards of each open declarer before the first lead. Everyone can see these hands throughout play."
+        )
         declarers = state.miserie_players or [state.declarer]
+        if 0 in declarers:
+            st.write(
+                "**Your exposed hand · already recorded**  "
+                + " ".join(map(card_name, state.your_hand))
+            )
         entries = {
-            seat: st.text_input(f"{pname(seat)}'s 13 exposed cards")
+            seat: st.text_input(
+                f"{pname(seat)}'s 13 exposed cards",
+                key=f"expose_{seat}",
+                placeholder="H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA",
+            )
             for seat in declarers
             if seat != 0
         }

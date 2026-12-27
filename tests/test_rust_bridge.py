@@ -48,7 +48,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 4
+        API_VERSION = 5
 
         def __init__(self):
             self.args = None
@@ -129,7 +129,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 4
+        API_VERSION = 5
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
@@ -146,7 +146,7 @@ def test_native_score_wrapper_preserves_zero_sum_contract():
 
 
 @pytest.mark.parametrize(
-    "core", [None, SimpleNamespace(API_VERSION=3), SimpleNamespace(API_VERSION=4)]
+    "core", [None, SimpleNamespace(API_VERSION=4), SimpleNamespace(API_VERSION=5)]
 )
 def test_production_simulation_requires_the_current_engine(monkeypatch, core):
     monkeypatch.setattr(strategy, "_rust_core", core)
@@ -212,7 +212,7 @@ def test_native_hindsight_batches_all_candidates_in_one_deal(monkeypatch):
         strategy,
         "_rust_core",
         SimpleNamespace(
-            API_VERSION=4,
+            API_VERSION=5,
             evaluate_candidates_fast=evaluate_candidates_fast,
             score_game_fast=score_game_fast,
         ),
@@ -227,7 +227,7 @@ def test_native_hindsight_batches_all_candidates_in_one_deal(monkeypatch):
 
 
 def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypatch):
-    monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=3))
+    monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=4))
     assert strategy.score_game("Vraag alleen", 5, [5, 3, 3, 2], 0)["score_changes"] == [
         6,
         -2,

@@ -23,7 +23,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 4
+_NATIVE_API_VERSION = 5
 try:
     from wiezen_core import _wiezen_core as _rust_core
 except ImportError as exc:
@@ -259,6 +259,59 @@ def _choose_card(
     )
 
 
+def _open_miserie_card(hand, player, trick, public, won):
+    """Tournament reference for the Rust policy, given only visible cards."""
+    legal = sorted(legal_cards(hand, trick, None), key=DECK.index)
+    if len(legal) == 1:
+        return legal[0]
+    avoiding = player in public and not won[player]
+    targets = {p for p in public if p != player and not won[p]}
+    high = -1
+    if trick:
+        lead = trick[0][1][0]
+        winner, card = max(
+            ((p, c) for p, c in trick if c[0] == lead),
+            key=lambda play: CARD_RANK[play[1]],
+        )
+        high = CARD_RANK[card]
+        ducks = [c for c in legal if c[0] != lead or CARD_RANK[c] < high]
+        if ducks and (avoiding or winner in targets or ducks[0][0] != lead):
+            return max(ducks, key=CARD_RANK.get)
+
+    # Attack a suit that forces an unplayed declarer above the current winner.
+    floors = {}
+    for p in targets - {seat for seat, _ in trick}:
+        for suit in SUITS:
+            ranks = [CARD_RANK[c] for c in public[p] if c[0] == suit]
+            if ranks:
+                floors[suit] = max(floors.get(suit, -1), min(ranks))
+    pressure = [c for c in legal if floors.get(c[0], -1) > max(high, CARD_RANK[c])]
+    if pressure:
+        return max(pressure, key=lambda c: (floors[c[0]], -CARD_RANK[c]))
+    if not avoiding and not trick:
+        legal = [c for c in legal if c[0] in floors] or legal
+    return min(legal, key=CARD_RANK.get)
+
+
+def _policy_card(
+    hands, player, trick, trump, declarer, partner, contract, context, won
+):
+    if contract == "Miserie op tafel":
+        public = {p: hands[p] for p in context[1]}
+        return _open_miserie_card(hands[player], player, trick, public, won)
+    return _choose_card(
+        hands[player],
+        trick,
+        trump,
+        player,
+        declarer,
+        partner,
+        contract,
+        context,
+        won[player],
+    )
+
+
 def rollout(
     hands,
     first_leader,
@@ -303,15 +356,16 @@ def rollout(
             list(multi) or None,
         )
         return list(result)
-    candidate = forced or _choose_card(
-        hands[first_leader],
+    candidate = forced or _policy_card(
+        hands,
+        first_leader,
         [],
         trump,
-        first_leader,
         declarer,
         partner,
         contract,
         _policy_context(declarer, partner, contract, multi),
+        [0] * 4,
     )
     return _simulate_candidate_to_end(
         hands,
@@ -373,16 +427,8 @@ def _simulate_candidate_to_end(
         p = (seat + offset) % 4
         if not sim[p]:
             raise ValueError("Incomplete hands for current trick")
-        card = _choose_card(
-            sim[p],
-            current,
-            trump,
-            p,
-            declarer,
-            partner,
-            contract,
-            policy_context,
-            won[p],
+        card = _policy_card(
+            sim, p, current, trump, declarer, partner, contract, policy_context, won
         )
         sim[p].remove(card)
         current.append((p, card))
@@ -397,16 +443,8 @@ def _simulate_candidate_to_end(
             p = (leader_now + offset) % 4
             if not sim[p]:
                 continue
-            card = _choose_card(
-                sim[p],
-                current,
-                trump,
-                p,
-                declarer,
-                partner,
-                contract,
-                policy_context,
-                won[p],
+            card = _policy_card(
+                sim, p, current, trump, declarer, partner, contract, policy_context, won
             )
             sim[p].remove(card)
             current.append((p, card))

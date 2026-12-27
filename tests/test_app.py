@@ -288,6 +288,8 @@ def test_open_miserie_replaces_closed_and_exposes_every_declarer():
     bid(app, "Pass")
     assert app.session_state["phase"] == "expose"
     assert app.session_state["miserie_players"] == [2, 3, 0]
+    assert len(app.text_input) == 2
+    assert any("already recorded" in item.value for item in app.markdown)
     diamonds = ["D" + rank for rank in rules.RANKS]
     spades = ["S" + rank for rank in rules.RANKS]
     for entry in app.text_input:
@@ -405,3 +407,36 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch):
         "auction",
         "ask_alone",
     ]
+
+
+def test_sole_open_declarer_reuses_own_hand():
+    app = ordinary_auction()
+    for action in ("Pass", "Pass", "Pass", "Miserie op tafel"):
+        bid(app, action)
+    assert app.session_state["phase"] == "play"
+    assert app.session_state["open_hands"] == {0: app.session_state["your_hand"]}
+    assert not any(b.label == "Record exposed hands" for b in app.button)
+
+
+def test_defender_enters_all_three_open_hands_before_play(monkeypatch):
+    observed = []
+
+    def observe(*args, **kwargs):
+        observed.append(kwargs["open_hands"])
+        return []
+
+    monkeypatch.setattr(strategy, "recommend", observe)
+    app = ordinary_auction()
+    for action in ("Miserie op tafel",) * 3 + ("Pass",):
+        bid(app, action)
+    assert app.session_state["phase"] == "expose"
+    assert len(app.text_input) == 3
+    assert not any(b.label == "Record card" for b in app.button)
+    exposed = {p: [s + r for r in rules.RANKS] for p, s in enumerate("CDS", 1)}
+    for p, cards in exposed.items():
+        app.text_input(key=f"expose_{p}").input(" ".join(cards))
+    click(app, "Record exposed hands")
+    assert app.session_state["phase"] == "play"
+    for card in ("C2", "D2", "S2"):
+        play(app, card)
+    assert observed == [{p: sorted(hand[1:]) for p, hand in exposed.items()}]

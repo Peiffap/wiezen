@@ -71,6 +71,27 @@ Each compatible sampled deal provides its own partner if Troel survives.
   card pruning. Bid review reconstructs the bidding hand before any swap,
   strips the future partner and takes only the bids preceding each choice.
 
+## Open Miserie information
+
+Before the first card, the app requests exactly 13 cards for each other
+open declarer. If the user is a declarer, the app automatically includes
+their entered hand. It validates the whole table before starting play.
+With only the user declaring, there is nothing more to enter.
+
+In live advice the sampler fixes every exposed hand. In an auction rollout,
+only after the simulated auction resolves to open Miserie does each sampled
+declarer's hand become visible. In both paths, the native policy in
+`rust/src/open_miserie.rs` receives its own hand, the trick, public trick
+totals and the remaining cards of all open declarers. The visibility mask
+excludes other defenders' hands. Rebuild that view after every play.
+
+The policy tries to leave an undefeated declarer winning or lead below an
+exposed minimum that forces them to follow higher. A declarer tries to shed
+high cards safely and can also target another open declarer. These are
+heuristics. The live search evaluates all initial legal actions, but the
+simulated players do not repeat that search at every future turn. Closed
+Miserie and Piccolo use no exposed-hand information.
+
 ## Hidden cards
 
 `deal_sampling.py` and `rust/src/sampling.rs` partition possible deals by
@@ -101,7 +122,7 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 4 and its entry points.
+error. `strategy.require_native()` checks API version 5 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 

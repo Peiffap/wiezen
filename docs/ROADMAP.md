@@ -43,6 +43,11 @@ and made 29 of 111 attempts. Piccolo averaged 68.3% and made 29 of 85.
 These short-budget matches share boards. Do not apply a numerical correction
 to live probabilities based on them.
 
+The open Miserie rollout now uses exposed hands at every simulated turn.
+The [replay diagnostic](EVALUATION.md#diagnosing-a-forecast-gap) records
+the original baseline. Keep comparisons of later policies on those hands
+separate from validation on held-out deals.
+
 ## Recommended next work
 
 Start by measuring where auction simulations diverge from actual defenses,

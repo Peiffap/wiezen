@@ -34,7 +34,10 @@ compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
    and **Points if played** condition on those deals. Passing can still pay
    as a defender. You can compare an unjoined Vraag with a redeal separately.
 3. **Play the hand.** Identify a surviving Troel partner, record a dealer's
-   exchange or enter exposed hands when prompted. Record one card at a time.
+   exchange or enter the hands of all other open Miserie declarers. Your
+   hand is reused if you also bid open. Everyone, including simulated
+   players, sees the exposed cards from the first lead. Closed Miserie
+   requires no hand entry for opponents. Record one card at a time.
    The assistant tracks the lead, legal plays, current trick and trick counts.
    On your turn it compares legal cards automatically, using 9 seconds by
    default (adjustable from 1 to 30). A single legal card gets a short check.

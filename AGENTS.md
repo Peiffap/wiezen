@@ -43,6 +43,9 @@ Report any push failure immediately. Respect later requests to work locally.
   compatible across the extension, dispatch, tests and consumers. Test both
   engines for repeated bidding and anonymous Troel.
   Simultaneous contracts, exchanges, refusals and hindsight must use Rust.
+  Keep open hands public from the first lead in both search and the
+  simulated play policy (`rust/src/open_miserie.rs`). Never expose them
+  during bidding or pass hidden opponents' hands to that policy.
   Use Python simulation only as a controlled test and tournament reference.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
   duplicate rotations together when comparing performance. See

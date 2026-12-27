@@ -675,3 +675,38 @@ def test_replay_progress_and_actor_point_gaps(engine, monkeypatch):
     assert first["chosen_expected_score"] == 0
     assert first["chosen_hindsight_score"] == first["best_hindsight_score"] == 75
     assert first["hindsight_gap"] == last["score_gap"] == 0
+
+
+def test_open_miserie_continuation_leaves_declarer_on_lead(engine):
+    # The last defender should let the exposed king take the trick. All
+    # players must still play out the final trick after the contract fails.
+    rows = strategy._hindsight_ranking(
+        {0: ["CK", "H2"], 1: ["C7", "H3"], 2: ["CQ", "H4"], 3: ["C4", "CA"]},
+        ["CK"],
+        [],
+        [0, 11, 0, 0],
+        0,
+        None,
+        0,
+        None,
+        "Miserie op tafel",
+        0,
+        (),
+    )
+    assert rows[0]["tricks_won"] == [1, 11, 1, 0]
+    assert rows[0]["score"] == -42
+
+
+def test_private_cards_do_not_reach_the_open_miserie_policy(monkeypatch):
+    visible = []
+
+    def inspect(hand, player, trick, public, won):
+        visible.append(public)
+        return next(iter(hand))
+
+    monkeypatch.setattr(strategy, "_open_miserie_card", inspect)
+    hands = {0: {"S3", "C6"}, 1: {"H2", "S2"}, 2: {"C9", "D6"}, 3: {"D4", "H3"}}
+    for contract in ("Piccolo", "Miserie", "Miserie op tafel"):
+        context = strategy._policy_context(1, None, contract, [1, 2])
+        strategy._policy_card(hands, 0, [], None, 1, None, contract, context, [0] * 4)
+    assert visible == [{1: hands[1], 2: hands[2]}]

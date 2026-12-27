@@ -8,6 +8,7 @@ use pyo3::prelude::*;
 type AuctionRow = (String, Option<String>, f64, f64, f64, usize);
 type CardRow = (String, f64, f64, usize, f64, f64, usize, bool);
 mod auction;
+mod open_miserie;
 use auction::{auction_outcomes_fast, auction_tree_advice_fast};
 type CardSample = (usize, f64, f64);
 use pyo3::types::PyDict;
@@ -460,6 +461,36 @@ fn legal(hand: Hand, trick: &Trick) -> Vec<Card> {
     }
     cards
 }
+/// Route a simulated turn through the information available to that player.
+fn policy_card(
+    hands: &[Hand; 4],
+    trick: &Trick,
+    trump: Option<Suit>,
+    player: PlayerId,
+    sides: &[u8; 4],
+    kind: ContractKind,
+    won: &[u8; 4],
+) -> Card {
+    let p = player.0 as usize;
+    if kind == ContractKind::MiserieOnTable {
+        return open_miserie::choose(
+            hands[p],
+            player,
+            trick,
+            open_miserie::exposed(hands, sides),
+            won,
+        );
+    }
+    choose_card(
+        hands[p],
+        trick,
+        trump,
+        player,
+        sides,
+        sides[p] != 4 && kind.avoids_tricks(won[p]),
+    )
+}
+
 fn choose_card(
     hand: Hand,
     trick: &Trick,
@@ -647,15 +678,13 @@ fn simulate_with_declarers(
             if hands[p.0 as usize].len() == 0 {
                 continue;
             }
-            let avoid = sides[p.0 as usize] != 4 && kind.avoids_tricks(won[p.0 as usize]);
+            let choose = || policy_card(&hands, &trick, trump, p, &sides, kind, &won);
             let c = if first_trick && off == 0 {
                 forced_opening
                     .map(|opening| opening.card)
-                    .unwrap_or_else(|| {
-                        choose_card(hands[p.0 as usize], &trick, trump, p, &sides, avoid)
-                    })
+                    .unwrap_or_else(choose)
             } else {
-                choose_card(hands[p.0 as usize], &trick, trump, p, &sides, avoid)
+                choose()
             };
             if !hands[p.0 as usize].remove(c) {
                 return Err("simulated player does not hold selected card".into());
@@ -1068,14 +1097,7 @@ fn candidate_to_end(
     while current.plays.len() < 4 {
         let p = PlayerId(next);
         if hands[p.0 as usize].len() > 0 {
-            let c = choose_card(
-                hands[p.0 as usize],
-                &current,
-                trump,
-                p,
-                &sides,
-                sides[p.0 as usize] != 4 && kind.avoids_tricks(won[p.0 as usize]),
-            );
+            let c = policy_card(&hands, &current, trump, p, &sides, kind, &won);
             hands[p.0 as usize].remove(c);
             current.push(PlayedCard { player: p, card: c })?;
         }
@@ -1090,14 +1112,7 @@ fn candidate_to_end(
             if hands[p.0 as usize].len() == 0 {
                 continue;
             }
-            let c = choose_card(
-                hands[p.0 as usize],
-                &trick,
-                trump,
-                p,
-                &sides,
-                sides[p.0 as usize] != 4 && kind.avoids_tricks(won[p.0 as usize]),
-            );
+            let c = policy_card(&hands, &trick, trump, p, &sides, kind, &won);
             hands[p.0 as usize].remove(c);
             trick.push(PlayedCard { player: p, card: c })?;
         }
@@ -1227,7 +1242,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 4)?;
+    m.add("API_VERSION", 5)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollout_fast, m)?)?;
@@ -1263,13 +1278,14 @@ mod monte_carlo_tests {
             let players = declarer_mask(kind, primary, Some(&[0, 2, 3])).unwrap();
             let sides = play_sides(kind, primary, None, players);
             assert_eq!(sides, [0, 4, 2, 3]);
-            let candidate = choose_card(
-                hands[2],
+            let candidate = policy_card(
+                &hands,
                 &Trick::default(),
                 None,
                 leader,
                 &sides,
-                kind.avoids_tricks(0),
+                kind,
+                &[0; 4],
             );
             let totals = candidate_to_end(
                 hands,

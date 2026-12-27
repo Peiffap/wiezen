@@ -48,6 +48,14 @@ Piccolo or Miserie. Carry an ordered list of declarers through resolution, play,
 logs and replay. Native auction, play, scoring and hindsight support the full list.
 Pass pre-exchange ownership and public refusals consistently to Rust.
 
+## Visibility in simulation
+
+A sampled deal exists to drive the simulation. Each simulated player may
+use only their own cards and information already public at their turn.
+For open Miserie this includes all declarers' remaining hands once the
+auction closes. Never feed an actual later exposure back into a bid model.
+Closed Miserie and Piccolo keep hands private.
+
 ## Monte Carlo interpretation
 
 Treat card ownership, capacities and observed voids as hard constraints.
