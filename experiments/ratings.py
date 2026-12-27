@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import itertools
 import json
 import math
 import random
@@ -259,7 +260,101 @@ def contract_forecasts(boards):
     return lines
 
 
-def report(meta, boards):
+def replay_changes(game):
+    """Replace the quick policy with one more actual card at each step.
+
+    The prefix order matters. This is a hindsight diagnostic on recorded
+    deals, never an estimator of the quality of an isolated move.
+    """
+    core = strategy.require_native()
+    name = game["contract"]
+    if name not in rules.MULTI:
+        raise ValueError("This diagnostic requires independent declarers")
+    primary = game["declarer"]
+    multi = game["miserie_players"]
+    players = multi or [primary]
+    target = game["target"]
+    # Reconstruct the playing hands after any dealer exchange.
+    hands = {seat: [] for seat in range(4)}
+    for seat, card in game["played_records"]:
+        hands[seat].append(card)
+    leader = (game["dealer"] + 1) % 4
+    first = strategy.rollout(
+        hands,
+        leader,
+        None,
+        declarer=primary,
+        contract=name,
+        target=target,
+        miserie_players=multi,
+    )
+    previous = first
+    won = [0] * 4
+    trick = []
+    changes = Counter()
+    for seat, card in game["played_records"]:
+        after = core.evaluate_candidates_fast(
+            [hands],
+            [card],
+            seat,
+            trick,
+            won,
+            leader,
+            None,
+            primary,
+            None,
+            name,
+            target,
+            multi,
+        )[0][0]
+        for player in players:
+            role = (
+                "self" if player == seat else "other" if seat in players else "defense"
+            )
+            changes[role] += (after[player] == target) - (previous[player] == target)
+        previous = after
+        trick.append((seat, card))
+        hands[seat].remove(card)
+        if len(trick) == 4:
+            leader = strategy.trick_winner(trick, None)
+            won[leader] += 1
+            trick = []
+    if previous != game["tricks"] or won != previous:
+        raise ValueError("Replay does not reach the recorded outcome")
+    start = sum(first[p] == target for p in players)
+    finish = sum(won[p] == target for p in players)
+    return len(players), start, finish, changes
+
+
+def replay_report(boards):
+    lines = [
+        "",
+        "## Replay on the actual hands",
+        "",
+        "Keep each final contract and the hands used in play. Start with the current Rust auction policy for every card. Substitute the recorded plays in order, completing the rest with the quick policy after each substitution. The last three columns count net changes in successful declarations when the indicated player acted. They sum to recorded successes minus replay successes. These changes depend on order and include interactions between moves.",
+        "",
+        "| Contract | Attempts | Quick policy | Recorded | Own plays | Other declarers | Defenders |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name in sorted(rules.MULTI):
+        count = start = finish = 0
+        totals = Counter()
+        for board in boards:
+            for game in board:
+                if game["contract"] == name:
+                    n, quick, actual, changes = replay_changes(game)
+                    count += n
+                    start += quick
+                    finish += actual
+                    totals.update(changes)
+        if count:
+            lines.append(
+                f"| {name} | {count} | {start} ({start / count:.1%}) | {finish} ({finish / count:.1%}) | {totals['self']:+} | {totals['other']:+} | {totals['defense']:+} |"
+            )
+    return lines
+
+
+def report(meta, boards, *, replay=False):
     names = [p["name"] for p in meta["players"]]
     results = [board_scores(board) for board in boards]
     points, wins = zip(*results, strict=True)
@@ -297,9 +392,9 @@ def report(meta, boards):
             "",
             "## Paired comparisons",
             "",
-            "Differences are Rust minus Python. Intervals are 95% percentile bootstrap intervals from 4,000 resamples of complete shuffles. The last column compares four-game totals by shuffle.",
+            "Differences are the first player minus the second. Intervals are 95% percentile bootstrap intervals from 4,000 resamples of complete shuffles. The last column compares four-game totals by shuffle.",
             "",
-            "| Budget | Points per deal [interval] | Positive rate difference in percentage points [interval] | Boards won / tied / lost |",
+            "| Comparison | Points per deal [interval] | Positive rate difference in percentage points [interval] | Boards won / tied / lost |",
             "|---|---:|---:|---:|",
         ]
     )
@@ -308,11 +403,13 @@ def report(meta, boards):
         avg, lo, hi = interval(values)
         return f"{avg:+.2f} [{lo:+.2f}, {hi:+.2f}]"
 
-    for i in range(2):
-        delta = [(x[i + 2] - x[i]) / 4 for x in points]
-        rate = [25 * (x[i + 2] - x[i]) for x in wins]
+    for i, j in itertools.combinations(range(4), 2):
+        if i < 2 <= j:
+            i, j = j, i
+        delta = [(x[i] - x[j]) / 4 for x in points]
+        rate = [25 * (x[i] - x[j]) for x in wins]
         rows.append(
-            f"| {meta['players'][i]['budget']:.2f} s | {estimate(delta)} | {estimate(rate)} | {sum(d > 0 for d in delta)} / {delta.count(0)} / {sum(d < 0 for d in delta)} |"
+            f"| {names[i]} vs {names[j]} | {estimate(delta)} | {estimate(rate)} | {sum(d > 0 for d in delta)} / {delta.count(0)} / {sum(d < 0 for d in delta)} |"
         )
     rows.extend(
         [
@@ -357,6 +454,8 @@ def report(meta, boards):
             )
     append_forecasts(opening)
     rows.extend(contract_forecasts(boards))
+    if replay:
+        rows.extend(replay_report(boards))
     phases = [
         "All bids",
         "First bid",
@@ -419,8 +518,13 @@ if __name__ == "__main__":
     parser.add_argument(
         "--steps", type=Path, help="Fresh CSV path for every bid and card position"
     )
+    parser.add_argument(
+        "--replay",
+        action="store_true",
+        help="Compare the current Rust rollout policy with actual play on independent contracts",
+    )
     args = parser.parse_args()
     metadata, boards = load_boards(args.results)
     if args.steps:
         export_steps(args.steps, metadata, boards)
-    print(report(metadata, boards), end="")
+    print(report(metadata, boards, replay=args.replay), end="")

@@ -133,3 +133,27 @@ def test_conditional_forecasts_use_each_declarers_own_goal():
         ratings.contract_forecasts([[game]])[-1]
         == "| Piccolo | 2 | 80.0% | 1 | 50.0% | +0.00 |"
     )
+
+
+def test_replay_tracks_each_declarer_on_recorded_hands(monkeypatch):
+    # Every seat plays one suit. Seat zero wins every trick during play.
+    records = [[p, suit + r] for r in rules.RANKS for p, suit in enumerate("HCDS")]
+    game = dict(
+        contract="Miserie",
+        declarer=0,
+        miserie_players=[0, 1],
+        target=0,
+        dealer=3,
+        tricks=[13, 0, 0, 0],
+        played_records=records,
+    )
+    if ratings.strategy._rust_core is None:
+        pytest.skip("Needs Rust for replay")
+    monkeypatch.setattr(
+        ratings.strategy,
+        "_simulate_candidate_to_end",
+        lambda *a: pytest.fail("Python simulation"),
+    )
+    count, start, finish, changes = ratings.replay_changes(game)
+    assert (count, start, finish) == (2, 1, 1)
+    assert sum(changes.values()) == finish - start

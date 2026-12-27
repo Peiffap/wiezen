@@ -78,3 +78,29 @@ the same anchor opponents when extending the rating pool. Vary only the
 bidding policy or only the card policy when attributing an improvement to
 one phase. Compare paired points alongside positive-score rate and forecast
 error. Avoid repeatedly stopping a match when an interim lead looks large.
+
+## Diagnosing a forecast gap
+
+Run `uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --replay`
+to compare each pair of players and replay the recorded independent contracts.
+Use the same native revision as the tournament to diagnose the original policy.
+A different build tests a new policy on the same recorded hands.
+
+Start with the exact cards and contract used in play. Run the quick card
+policy once. Then fix the first played card and let the policy finish the
+hand. Repeat with two recorded cards, then three, through card 52. Record
+how the number of successful declarations changes on each substitution.
+This accounts for interactions in play order. It does not isolate a causal
+effect or tell a live player which hidden cards to assume.
+
+In the 60-board benchmark with the original policy, open Miserie bids that
+stood averaged 72.2% predicted success. The quick policy on the actual hands
+made 70 of 111 declarations. The players searching again at each turn made
+29. Replacing defender plays accounted for a net reduction of 92 successes
+along the replay paths, offset by 51 from the declarers' own decisions.
+Piccolo went from 52 of 85 to 29. This points to a gap in simulated card
+play even with the deal and contract held fixed.
+
+Rust at 100 ms outscored Rust at 250 ms on 13 boards, tied on 37 and lost
+on 10. Its lead of 1.88 points per deal had a paired 95% interval from
+−0.48 to +4.50. The observed lead does not establish a stronger time budget.
