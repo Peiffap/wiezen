@@ -102,7 +102,8 @@ def test_four_player_redeal_and_simultaneous_play(monkeypatch):
     assert observed == [0, 1]
     assert result["dealer"] == 1 and result["redeals"] == 1
     assert result["miserie_players"] == [2, 0]
-    assert len(result["played_records"]) == 52
+    assert len(result["played_records"]) == 4 * sum(result["tricks"]) < 52
+    assert all(result["tricks"][p] > 0 for p in (2, 0))
     assert sum(result["score_changes"]) == 0
     assert strategy._rust_core is native
 

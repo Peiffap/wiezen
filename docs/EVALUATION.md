@@ -13,6 +13,13 @@ uv run python -m experiments.duplicate --boards 60 --workers 6 --seed 20261227 -
 uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen-steps.csv > /tmp/wiezen-match.md
 ```
 
+For an A/B run add `--baseline rust_a` to the duplicate command. Seats
+rotate through 100 and 250 ms baseline A and the same two clocks for B.
+B adds bid evidence, a finalist recheck and score-only auction continuations.
+The default `--baseline rust` retains two identical A replicas at each clock
+as a timing control. Read the `enhanced` field in the header to distinguish
+a control replica named B from the experimental bidder.
+
 The first command rebuilds the extension. The second runs actual games.
 It automatically validates the rotations and writes `wiezen-match.report.md`
 and `wiezen-match.steps.csv` beside the log. The optional third command
@@ -23,7 +30,12 @@ clocks. The report identifies retried games. Other failures leave an
 incomplete log and suppress the final report. Raw JSON lines contain a run header followed by one record
 per rotation. Open `/tmp/wiezen-match.live.html` while the second command runs. The
 report updates in completion order and uses the same player order for
-every game's scores. Version 3 logs include every bid alternative and
+every game's scores. Each player cell includes that game's bidding and
+card visits. The totals section gives averages per searched decision.
+Version 4 logs include the estimate for every searched card alternative
+and separate initial and rechecked auction values. Both versions of the
+player share the same table cutoff. The log stops at settlement and
+contains exactly four plays for each completed trick. Version 3 logs include every bid alternative and
 write completed games immediately. The ratings tool restores rotation
 order before validation. Tree visits count card positions traversed inside
 private trials, including repeats, forced moves and work in discarded

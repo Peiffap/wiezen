@@ -23,19 +23,24 @@ DEFAULT_BID_MULTIPLIER = 10.0
 
 def lineup(baseline="rust", bid_multiplier=DEFAULT_BID_MULTIPLIER):
     """Keep agent IDs and time budgets paired across both comparisons."""
-    if baseline not in ("rust", "rust_previous"):
+    if baseline not in ("rust", "rust_previous", "rust_a"):
         raise ValueError(f"Unknown tournament engine {baseline!r}")
     if not math.isfinite(bid_multiplier) or bid_multiplier <= 0:
         raise ValueError("Provide a finite, positive bid multiplier")
     return [
         dict(
-            name=f"{engine}_{ms}ms" + (f"_{replica}" if baseline == "rust" else ""),
+            name=f"{engine}_{ms}ms"
+            + (f"_{replica}" if baseline != "rust_previous" else ""),
             engine=engine,
+            enhanced=baseline == "rust_a" and replica == "B",
             budget=ms / 1000,
             # Keep tournament bids at 50 ms or more and round down to whole milliseconds.
             bid_budget=int(min(120_000, max(50, ms * bid_multiplier))) / 1000,
         )
-        for replica, engine in (("A", baseline), ("B", "rust"))
+        for replica, engine in (
+            ("A", "rust" if baseline == "rust_a" else baseline),
+            ("B", "rust"),
+        )
         for ms in (100, 250)
     ]
 
@@ -61,8 +66,11 @@ def _metrics(rows, elapsed, budget):
         tree_visits=visits() if visits and not strategy._previous_policy else None,
         seconds=elapsed,
         budget_seconds=budget,
-        draws=max(r.get("attempts", r["samples"]) for r in rows),
-        evaluations=sum(r["samples"] for r in rows),
+        draws=max(
+            r.get("attempts", r.get("evaluated_samples", r["samples"])) for r in rows
+        ),
+        evaluations=sum(r.get("evaluated_samples", r["samples"]) for r in rows),
+        effective_samples=rows[0].get("effective_samples"),
         options=len(rows),
         expected_score=rows[0].get("expected_score"),
         positive_probability=rows[0].get(
@@ -111,6 +119,7 @@ def _auction_decision(
         bid_order=rorder,
         phase=phase,
         time_budget=budget,
+        enhanced=config.get("enhanced", False),
         seed=seed,
         **kwargs,
     )
@@ -332,6 +341,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
                     seed=seed + block * 100003 + len(records),
                     bids=bids,
                     time_budget_seconds=config["budget"],
+                    enhanced=config.get("enhanced", False),
                     dealer=dealer,
                     turned_card=resolved["turned_card"],
                     declaration=resolved["declaration"],
@@ -343,7 +353,9 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 if not rows:
                     raise RuntimeError(f"No advice for seat {seat}")
                 chosen = rows[0]["card"]
-                card_searches.append(_metrics(rows, elapsed, config["budget"]))
+                search = _metrics(rows, elapsed, config["budget"])
+                search["alternatives"] = rows
+                card_searches.append(search)
                 samples = rows[0]["samples"]
             if chosen not in legal:
                 raise AssertionError(f"illegal move {chosen} by {seat}; legal={legal}")
@@ -359,6 +371,8 @@ def _play_game(game_index, seed, configs, native, single_deal):
         winner = strategy.trick_winner(trick, trump)
         tricks[winner] += 1
         leader = winner
+        if strategy.payouts_fixed(contract, target, tricks, declarer, miserie_players):
+            break
     settlement = strategy.score_game(
         contract, target, tricks, declarer, partner, miserie_players=miserie_players
     )
@@ -470,6 +484,8 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=20261227)
     ap.add_argument("--output", default="tournament_four_player_results.json")
     ap.add_argument("--progress-every", type=int, default=1)
-    ap.add_argument("--baseline", choices=("rust", "rust_previous"), default="rust")
+    ap.add_argument(
+        "--baseline", choices=("rust", "rust_previous", "rust_a"), default="rust"
+    )
     ap.add_argument("--bid-multiplier", type=float, default=DEFAULT_BID_MULTIPLIER)
     run(ap.parse_args())

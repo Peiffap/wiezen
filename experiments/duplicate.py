@@ -97,9 +97,9 @@ def run():
     )
     parser.add_argument(
         "--baseline",
-        choices=("rust_previous", "rust"),
+        choices=("rust_previous", "rust", "rust_a"),
         default="rust",
-        help="Compare a baseline with current Rust. Select rust to test only the time budgets.",
+        help="Compare a baseline with current Rust. Use rust_a for the original A versus enhanced B, or rust for equal policies.",
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -123,7 +123,7 @@ def run():
         ProcessPoolExecutor(max_workers=args.workers) as pool,
     ):
         meta = dict(
-            schema_version=3,
+            schema_version=4,
             bid_multiplier=args.bid_multiplier,
             boards=args.boards,
             seed=args.seed,
@@ -141,7 +141,7 @@ def run():
             row = live.summary(game)
             finished.append(row)
             live.publish(dashboard, meta, finished)
-            index, name, points, bids, plays = row
+            index, name, points, bids, plays, _ = row
             print(
                 f"{len(finished)}/{4 * args.boards} · game {index} · {name} · {points} · visits {bids} bid / {plays} play",
                 flush=True,

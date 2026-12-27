@@ -56,7 +56,11 @@ def validate_game(game):
         if game["played_records"] or any(game["score_changes"]):
             raise ValueError("Redeal with plays or nonzero scores")
         return
-    if len(game["played_records"]) != 52 or len(game["card_searches"]) != 52:
+    if (
+        not 0 < len(game["played_records"]) <= 52
+        or len(game["played_records"]) % 4
+        or len(game["card_searches"]) != len(game["played_records"])
+    ):
         raise ValueError("Missing card records")
     if game["exchange"]:
         turned, requested, owner = game["exchange"]
@@ -396,9 +400,14 @@ def replay_changes(game):
     players = multi or [primary]
     target = game["target"]
     # Reconstruct the playing hands after any dealer exchange.
-    hands = {seat: [] for seat in range(4)}
-    for seat, card in game["played_records"]:
-        hands[seat].append(card)
+    hands = {seat: list(cards) for seat, cards in enumerate(game["original_hands"])}
+    if game.get("exchange"):
+        turned, requested, owner = game["exchange"]
+        dealer = game["dealer"]
+        hands[dealer].remove(turned)
+        hands[owner].remove(requested)
+        hands[dealer].append(requested)
+        hands[owner].append(turned)
     leader = (game["dealer"] + 1) % 4
     first = strategy.rollout(
         hands,
@@ -440,7 +449,9 @@ def replay_changes(game):
             leader = strategy.trick_winner(trick, None)
             won[leader] += 1
             trick = []
-    if previous != game["tricks"] or won != previous:
+    if won != game["tricks"] or any(
+        (won[p] == target) != (previous[p] == target) for p in players
+    ):
         raise ValueError("Replay does not reach the recorded outcome")
     start = sum(first[p] == target for p in players)
     finish = sum(won[p] == target for p in players)
@@ -532,9 +543,9 @@ def report(meta, boards, *, replay=False):
         rows.append(
             f"| {names[i]} vs {names[j]} | {estimate(delta)} | {estimate(rate)} | {sum(d > 0 for d in delta)} / {delta.count(0)} / {sum(d < 0 for d in delta)} |"
         )
-    if all(p["engine"] == "rust" for p in meta["players"]) and [
-        p["budget"] for p in meta["players"]
-    ] == [0.1, 0.25, 0.1, 0.25]:
+    if all(
+        p["engine"] == "rust" and not p.get("enhanced") for p in meta["players"]
+    ) and [p["budget"] for p in meta["players"]] == [0.1, 0.25, 0.1, 0.25]:
         # Each pair has eight observations per shuffle. Keep all eight together.
         def difference(board):
             return board[1] + board[3] - board[0] - board[2]

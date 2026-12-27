@@ -19,6 +19,23 @@ def summary(game):
             return None
         return sum(r["tree_visits"] for r in rows)
 
+    work = [None] * 4
+    for p, agent in enumerate(seats):
+        offers = [
+            d["analysis"]
+            for b in game["bids"]
+            if b["seat"] == p
+            for d in (b, b.get("unjoined"))
+            if d
+        ]
+        cards = [
+            r
+            for (seat, _), r in zip(
+                game["played_records"], game["card_searches"], strict=True
+            )
+            if r and seat == p
+        ]
+        work[agent] = (count(offers), count(cards), len(offers), len(cards))
     name = game["contract"]
     if name != "Redeal":
         declarers = game.get("miserie_players") or [game["declarer"]]
@@ -30,7 +47,9 @@ def summary(game):
             tricks = sum(game["tricks"][i] for i in team)
             labels.append(f"{players} {tricks} trick{'s' if tricks != 1 else ''}")
         name += " · " + ", ".join(labels)
-    return game["game"], name, totals, count(bids), count(plays)
+        if (n := sum(game["tricks"])) < 13:
+            name += f" · ended T{n}"
+    return game["game"], name, totals, count(bids), count(plays), work
 
 
 def render(meta, finished):
@@ -41,18 +60,29 @@ def render(meta, finished):
     def number(n):
         return "—" if n is None else f"{n:,}"
 
-    def score(n):
-        return f'<td class="{"win" if n > 0 else "loss" if n < 0 else ""}">{n:+}</td>'
+    def score(n, counts):
+        return f'<td class="{"win" if n > 0 else "loss" if n < 0 else ""}">{n:+}<small>{number(counts[0])} / {number(counts[1])}</small></td>'
+
+    def averages(i):
+        work = [r[5][i] for r in finished]
+
+        def avg(j):
+            n = sum(w[j + 2] for w in work)
+            if not n or any(w[j] is None for w in work):
+                return "—"
+            return number(round(sum(w[j] for w in work) / n))
+
+        return f"<small>{avg(0)} visits/bid · {avg(1)} visits/card</small>"
 
     players = "".join(
         f"<article>P{i + 1} · {escape(config['name'])}<b>{totals[i]:+} pts</b>"
-        f"{config['budget'] * 1000:g} ms play · {config['bid_budget'] * 1000:g} ms bid</article>"
+        f"{config['budget'] * 1000:g} ms play · {config['bid_budget'] * 1000:g} ms bid{averages(i)}</article>"
         for i, config in enumerate(meta["players"])
     )
     games = "".join(
         f"<tr><td>{index}</td><td>{(index - 1) // 4 + 1}</td><td>{escape(name)}</td>"
-        f"{''.join(map(score, points))}<td>{number(bids)}</td><td>{number(plays)}</td></tr>"
-        for index, name, points, bids, plays in reversed(finished)
+        f"{''.join(map(score, points, work))}<td>{number(bids)}</td><td>{number(plays)}</td></tr>"
+        for index, name, points, bids, plays, work in reversed(finished)
     )
     status = "Live · refreshes every 3 seconds" if refresh else "Complete"
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">{refresh}
@@ -63,12 +93,12 @@ h1{{margin:.4em 0}}p,th{{color:#b2cdc5}}section{{display:flex;flex-wrap:wrap;gap
 article{{background:#1b3b38;flex:1;padding:16px;border-radius:10px;font-size:13px}}b{{display:block;font-size:24px;padding:8px 0}}
 progress{{width:100%;margin-bottom:20px;accent-color:#74dfab}}table{{width:100%;border-collapse:collapse;white-space:nowrap}}
 td,th{{border-bottom:1px solid #33524e;padding:10px;text-align:right}}th{{position:sticky;top:0;background:#102625}}td:nth-child(3),th:nth-child(3){{text-align:left}}
-.win{{color:#73efbe}}.loss{{color:#ffac91}}tr:first-child td{{background:#1b3b38}}
+small{{display:block;color:#b2cdc5;margin-top:5px}}.win{{color:#73efbe}}.loss{{color:#ffac91}}tr:first-child td{{background:#1b3b38}}
 </style>
 <p>WIEZEN &nbsp; / &nbsp; Seed {meta["seed"]} &nbsp; / &nbsp; {status}</p>
 <h1>{len(finished)} of {total} games</h1><progress value="{len(finished)}" max="{total}"></progress>
 <section>{players}</section>
-<p>Newest result first. Scores are in player order. Counts show inner Rust tree visits, including repeats and interrupted searches. A dash means unavailable.</p>
+<p>Newest result first. Under each score are bidding / card visits for that game. Averages exclude forced cards without search. Counts show inner Rust tree visits, including repeats and interrupted searches. A dash means unavailable.</p>
 <table><thead><tr><th>Game</th><th>Board</th><th>Contract · declarers</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Bid visits</th><th>Play visits</th></tr></thead>
 <tbody>{games}</tbody></table></html>"""
 

@@ -140,8 +140,10 @@ def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
     ratings.validate_game(game)
     steps, _ = ratings.collect([[game]])
     counts = [len(steps["All plays", p]) for p in range(4)]
-    assert counts[:2] == [13, 13]
-    assert all(0 < n < 13 for n in counts[2:])
+    completed = sum(game["tricks"])
+    assert 0 < completed < 13
+    assert counts[:2] == [completed, completed]
+    assert all(0 < n <= completed for n in counts[2:])
     assert strategy._rust_core is native and not strategy._previous_policy
     game["card_searches"][0] = None
     with pytest.raises(ValueError, match="non-forced"):
@@ -416,6 +418,7 @@ def test_replay_tracks_each_declarer_on_recorded_hands():
         dealer=3,
         tricks=[13, 0, 0, 0],
         played_records=records,
+        original_hands=[[c for s, c in records if s == p] for p in range(4)],
     )
     if ratings.strategy._rust_core is None:
         pytest.skip("Needs Rust for replay")
@@ -435,14 +438,18 @@ def test_live_results_count_private_positions_and_rotate_scores():
         score_changes=[2, -2, -2, 2],
         bids=[
             dict(
+                seat=0,
                 analysis=dict(tree_visits=30),
                 unjoined=dict(analysis=dict(tree_visits=12)),
             )
         ],
+        played_records=[(0, "D2"), (1, "D3")],
         card_searches=[None, dict(tree_visits=3456)],
     )
     row = duplicate.live.summary(game)
-    assert row == (13, "Vraag + meegaan · P3+P1 8 tricks", [2, -2, 2, -2], 42, 3456)
+    assert row[:5] == (13, "Vraag + meegaan · P3+P1 8 tricks", [2, -2, 2, -2], 42, 3456)
+    assert row[5][2] == (42, 0, 2, 0)
+    assert row[5][3] == (0, 3456, 0, 1)
     page = duplicate.live.render(
         dict(boards=6, seed=10, players=duplicate.CONFIGS), [row]
     )
