@@ -2,11 +2,14 @@
 
 import itertools
 import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 import rules
-from experiments import duplicate, ratings
+import strategy
+from experiments import duplicate, ratings, tournament_four_player
 from experiments.tournament_four_player import _metrics
 
 
@@ -38,6 +41,88 @@ def test_metrics_distinguish_deals_from_evaluations():
     )
     assert data["draws"] == 220
     assert data["evaluations"] == 340
+
+
+@pytest.mark.parametrize("baseline", ["python", "rust_previous"])
+def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, baseline):
+    output = tmp_path / "match.jsonl"
+    argv = ["duplicate", "--boards", "1", "--output", str(output)]
+    if baseline != "python":
+        argv.extend(["--baseline", baseline])
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setenv("RAYON_NUM_THREADS", "1")
+    monkeypatch.setattr(duplicate, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(strategy, "require_native", lambda: None)
+
+    def play(index, seed, configs, native, *, single_deal):
+        return dict(
+            game=index + 1,
+            shuffle_block=0,
+            agent_by_seat=list(range(4)),
+            configs=configs,
+        )
+
+    monkeypatch.setattr(duplicate, "play_game", play)
+    duplicate.run()
+    header, *games = map(json.loads, output.read_text().splitlines())
+    assert len(games) == 4
+    assert [c["engine"] for c in header["players"]] == [
+        baseline,
+        baseline,
+        "rust",
+        "rust",
+    ]
+    assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
+    assert all(g["configs"] == header["players"] for g in games)
+    assert header["skip_single_card"] == ["rust"]
+
+
+def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
+    configs = duplicate.lineup("rust_previous")
+    native = object()
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    monkeypatch.setattr(strategy, "_previous_policy", False)
+    monkeypatch.setattr(strategy, "require_native", lambda: native)
+
+    def auction(hand, *, bids, time_budget, **kwargs):
+        seat = (1 + len(bids)) % 4
+        assert strategy._rust_core is native
+        assert strategy._previous_policy == (seat < 2)
+        assert time_budget == configs[seat]["budget"]
+        return [
+            dict(
+                action="Pass" if bids else "Solo", samples=2, contract_probability=None
+            )
+        ]
+
+    def play(hand, played, records, trick, tricks, seat, *args, **kwargs):
+        assert strategy._previous_policy == (seat < 2)
+        assert kwargs["time_budget_seconds"] == configs[seat]["budget"]
+        legal = strategy.legal_cards(hand, trick, None)
+        assert seat < 2 or len(legal) > 1
+        return [dict(card=min(legal), samples=1)]
+
+    monkeypatch.setattr(strategy, "auction_tree_advice", auction)
+    monkeypatch.setattr(strategy, "recommend", play)
+    game = tournament_four_player.play_game(0, 7, configs, native, single_deal=True)
+    ratings.validate_game(game)
+    steps, _ = ratings.collect([[game]])
+    counts = [len(steps["All plays", p]) for p in range(4)]
+    assert counts[:2] == [13, 13]
+    assert all(0 < n < 13 for n in counts[2:])
+    assert strategy._rust_core is None and not strategy._previous_policy
+    game["card_searches"][0] = None
+    with pytest.raises(ValueError, match="non-forced"):
+        ratings.validate_game(game)
+
+    def fail():
+        assert strategy._previous_policy
+        raise RuntimeError("Unavailable")
+
+    monkeypatch.setattr(strategy, "require_native", fail)
+    with pytest.raises(RuntimeError, match="Unavailable"):
+        tournament_four_player.play_game(0, 7, configs, native)
+    assert strategy._rust_core is None and not strategy._previous_policy
 
 
 def test_ratings_tie_order_and_shuffle_resampling():

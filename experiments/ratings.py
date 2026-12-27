@@ -72,11 +72,16 @@ def validate_game(game):
         leader = d
     trick = []
     won = [0] * 4
-    for seat, card in game["played_records"]:
-        if seat != (leader + len(trick)) % 4 or card not in strategy.legal_cards(
-            hands[seat], trick, game["trump"]
-        ):
+    for i, (seat, card) in enumerate(game["played_records"]):
+        legal = strategy.legal_cards(hands[seat], trick, game["trump"])
+        if seat != (leader + len(trick)) % 4 or card not in legal:
             raise ValueError("Illegal recorded play")
+        if (
+            game["card_searches"][i] is None
+            and len(legal) > 1
+            and not (i == 0 and contract in ("Troel", "Troela"))
+        ):
+            raise ValueError("Missing search for a non-forced play")
         hands[seat].remove(card)
         trick.append((seat, card))
         if len(trick) == 4:
@@ -469,9 +474,17 @@ def report(meta, boards, *, replay=False):
             "",
             "## Search effort per decision",
             "",
-            "A draw is one sampled hidden deal. Evaluations count all tested actions on those draws, including continuations ending in a redeal. Early pruning reduces evaluations. A dash indicates no searches. Forced Troel openings use no search and are excluded. Single-option searches still count. Late-game draws can repeat the same remaining deal.",
+            "A draw is one sampled hidden deal. Evaluations count all tested actions on those draws, including continuations ending in a redeal. Early pruning reduces evaluations. A dash indicates no searches. Forced Troel and Troela openings use no search and are excluded. Single-option searches still count. Late-game draws can repeat the same remaining deal.",
         ]
     )
+    if meta.get("skip_single_card"):
+        skipped = ", ".join(meta["skip_single_card"])
+        rows.extend(
+            [
+                "",
+                f"The {skipped} agents skip the search when only one card is legal. Skipped plays remain in the game log and are excluded from search averages.",
+            ]
+        )
     for key, label in (
         ("draws", "Mean hidden deals sampled"),
         ("evaluations", "Mean candidate evaluations"),

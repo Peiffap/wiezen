@@ -17,12 +17,17 @@ from pathlib import Path
 import rules
 import strategy
 
-CONFIGS = [
-    {"name": "python_100ms", "engine": "python", "budget": 0.100},
-    {"name": "python_250ms", "engine": "python", "budget": 0.250},
-    {"name": "rust_100ms", "engine": "rust", "budget": 0.100},
-    {"name": "rust_250ms", "engine": "rust", "budget": 0.250},
-]
+
+def lineup(baseline="python"):
+    """Keep agent IDs and time budgets paired across both comparisons."""
+    return [
+        dict(name=f"{engine}_{ms}ms", engine=engine, budget=ms / 1000)
+        for engine in (baseline, "rust")
+        for ms in (100, 250)
+    ]
+
+
+CONFIGS = lineup()
 
 
 def rot(seat: int, origin: int) -> int:
@@ -30,11 +35,15 @@ def rot(seat: int, origin: int) -> int:
 
 
 def _engine(config, native):
-    if config["engine"] == "rust":
+    engine = config["engine"]
+    strategy._previous_policy = engine == "rust_previous"
+    if engine in ("rust", "rust_previous"):
         strategy._rust_core = native
         strategy.require_native()
-    else:
+    elif engine == "python":
         strategy._rust_core = None
+    else:
+        raise ValueError(f"Unknown tournament engine {engine!r}")
 
 
 def _metrics(rows, elapsed):
@@ -182,10 +191,12 @@ def _auction(hands, dealer, turned, configs, native, game_seed):
 
 def play_game(game_index, seed, configs, native, *, single_deal=False):
     previous = strategy._rust_core
+    previous_policy = strategy._previous_policy
     try:
         return _play_game(game_index, seed, configs, native, single_deal)
     finally:
         strategy._rust_core = previous
+        strategy._previous_policy = previous_policy
 
 
 def _play_game(game_index, seed, configs, native, single_deal):
@@ -249,7 +260,6 @@ def _play_game(game_index, seed, configs, native, single_deal):
     card_samples = [0] * 4
     card_decisions = [0] * 4
     card_searches = []
-    first_play = True
     while any(hands.values()):
         trick = []
         for off in range(4):
@@ -258,13 +268,15 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 continue
             agent = (seat - game_index) % 4
             config = configs[agent]
-            if first_play and forced is not None and seat == leader:
-                chosen = forced
+            _engine(config, native)
+            legal = strategy.legal_cards(hands[seat], trick, trump)
+            compulsory = forced if not records else None
+            if compulsory or (config["engine"] == "rust" and len(legal) == 1):
+                chosen = compulsory or legal[0]
                 elapsed = 0.0
                 samples = 0
                 card_searches.append(None)
             else:
-                _engine(config, native)
                 started = time.perf_counter()
                 rows = strategy.recommend(
                     hands[seat],
@@ -297,7 +309,6 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 chosen = rows[0]["card"]
                 card_searches.append(_metrics(rows, elapsed))
                 samples = rows[0]["samples"]
-            legal = strategy.legal_cards(hands[seat], trick, trump)
             if chosen not in legal:
                 raise AssertionError(f"illegal move {chosen} by {seat}; legal={legal}")
             if trick and chosen[0] != trick[0][1][0]:
@@ -309,7 +320,6 @@ def _play_game(game_index, seed, configs, native, single_deal):
             card_time[agent] += elapsed
             card_samples[agent] += samples
             card_decisions[agent] += 1
-            first_play = False
         winner = strategy.trick_winner(trick, trump)
         tricks[winner] += 1
         leader = winner

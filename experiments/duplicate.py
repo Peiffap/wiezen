@@ -8,19 +8,19 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import strategy
-from experiments.tournament_four_player import CONFIGS, play_game
+from experiments.tournament_four_player import CONFIGS, lineup, play_game
 
 # Rotate the three other opponents across successive blocks as well.
 ORDERS = [(0, *others) for others in itertools.permutations([1, 2, 3])]
 
 
-def rotation(job):
+def rotation(job, configs=CONFIGS):
     index, seed = job
     order = ORDERS[(index // 4) % len(ORDERS)]
     game = play_game(
         index,
         seed,
-        [CONFIGS[i] for i in order],
+        [configs[i] for i in order],
         strategy.require_native(),
         single_deal=True,
     )
@@ -43,12 +43,19 @@ def run():
     parser.add_argument("--boards", type=int, default=60)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--seed", type=int, default=20261227)
+    parser.add_argument(
+        "--baseline",
+        choices=("python", "rust_previous"),
+        default="python",
+        help="Compare this baseline against current Rust at both 100 and 250 ms.",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.boards < 1 or args.workers < 1:
         parser.error("Provide positive board and worker counts")
     os.environ["RAYON_NUM_THREADS"] = "1"
     strategy.require_native()
+    configs = lineup(args.baseline)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with (
         args.output.open("x") as stream,
@@ -58,13 +65,14 @@ def run():
             schema_version=1,
             boards=args.boards,
             seed=args.seed,
-            players=CONFIGS,
+            players=configs,
+            skip_single_card=["rust"],
             workers=args.workers,
             rayon_threads=1,
         )
         print(json.dumps(meta), file=stream, flush=True)
         jobs = [(i, args.seed) for i in range(4 * args.boards)]
-        for game in pool.map(rotation, jobs):
+        for game in pool.map(rotation, jobs, itertools.repeat(configs)):
             print(json.dumps(game), file=stream, flush=True)
             if game["game"] % 4 == 0:
                 print(
