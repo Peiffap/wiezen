@@ -14,20 +14,40 @@
   public declaration facts even after an overcall.
 - Games use [IWWA scoring plus Piccolo](RULES.md).
   Advice distinguishes the actor's value from the declarer's chance of success.
-  Review and hindsight are separate. Tournament reports carry a schema version.
+  Rust handles all live simulations and deep review. Export one game as JSON
+  or Markdown. Review and hindsight are separate. The [evaluation guide](EVALUATION.md)
+  describes duplicate tournaments and the provisional rating scale.
 
 ## What the tests establish
 
 | Area | Evidence | Limit |
 | --- | --- | --- |
 | Rules and UI | `test_rules.py` and `test_app.py` cover invalid entries, forced leads, exposure, redeals, completed hands, restart and stale writes using temporary logs. | Streamlit AppTest does not exercise browser layout or multi-process file locking. |
-| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and both engine paths. | Multi-declarer live play runs in Python. Native auction settlement has separate Rust tests. |
+| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and both engine paths. | Native auction settlement has separate Rust tests. |
 | Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Estimated future opponent actions remain heuristic. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
 | Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. The benchmark compares 256 fixed-seed Vraag partnership rollouts. | One deterministic scenario does not establish parity across all contracts or stochastic rankings. |
 | Experiments | Tournament tests check observations, schedules, legality, score conservation, redeals and audit mechanics. A four-agent smoke run exercises auction and play. | Small runs cannot rank engines. No live model service is required. |
 
+## First duplicate tournament
+
+The 60-shuffle match at 100 and 250 ms used 240 auction rotations. Rust
+sampled more hands at both budgets. It scored positively more often at
+100 ms and less often at 250 ms. Both paired 95% intervals for differences
+in positive rates include zero. Keep Python simulation for controlled
+comparisons. The live app already requires Rust for all simulations.
+
+The biggest observed problem was auction calibration. Among independent
+declarers whose bids stood, open Miserie averaged 72.2% predicted success
+and made 29 of 111 attempts. Piccolo averaged 68.3% and made 29 of 85.
+These short-budget matches share boards. Do not apply a numerical correction
+to live probabilities based on them.
+
 ## Recommended next work
+
+Start by measuring where auction simulations diverge from actual defenses,
+especially when opponents can see the declarer's hand. Keep card play fixed
+to compare bidding models. Use fresh shuffle blocks for confirmation.
 
 1. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
@@ -35,8 +55,8 @@
    current score vectors as an independent oracle.
 2. **Reduce drift.** Separate remaining auction, contract and policy code from
    PyO3 exports. Introduce validated record types at the Python boundary.
-   Decide on native multi-declarer and exchange-aware play after profiling.
-   Until then, disclose the fallback when interpreting engine timings.
+   Keep native replay parity checks for exposed hands, refusals, swaps and
+   multi-declarer contracts. Keep ratings anchored to a fixed opponent pool.
 3. **Review Piccolo's reward.** Compare opportunities, bid frequencies and
    points per deal with Abondance 9 and 10. Revisit the five-point stake
    only if sustained results suggest it rewards or penalizes Piccolo too much.

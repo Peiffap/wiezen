@@ -232,3 +232,42 @@ def test_native_play_respects_turned_card_and_forced_opening():
         5,
     )
     assert [row[0] for row in rows] == ["HA"]
+
+
+def test_bid_outcomes_distinguish_contract_success_from_passing(engine):
+    # Three passes leave the last bidder with all the trumps.
+    bids = [{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)]
+    rows = strategy.auction_tree_advice(
+        _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.05
+    )
+    top = rows[0]
+    assert top["action"] == "Solo slim"
+    assert top["contract_samples"] == top["samples"]
+    assert top["stands_probability"] == pytest.approx(1)
+    assert top["contract_probability"] == pytest.approx(1)
+    assert top["contract_expected_score"] == pytest.approx(90)
+    assert top["expected_score"] == pytest.approx(90)
+    passed = next(r for r in rows if r["action"] == "Pass")
+    assert passed["expected_score"] == 0
+    assert passed["contract_probability"] is None
+    assert passed["stands_probability"] is None
+    assert passed["contract_expected_score"] is None
+    piccolo = next(r for r in rows if r["action"] == "Piccolo")
+    assert piccolo["contract_probability"] == 0
+    assert piccolo["contract_expected_score"] == pytest.approx(-15)
+
+
+def test_unjoined_asker_can_compare_playing_to_redeal(engine):
+    bids = [{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)]
+    args = dict(dealer=0, turned_card="H2", phase="ask_alone", time_budget=0.05)
+    with pytest.raises(ValueError, match="unjoined"):
+        strategy.auction_tree_advice(_hand(), bids=bids, **args)
+    play, decline = strategy.auction_tree_advice(
+        _hand(), bids=[*bids, {"seat": 0, "action": "Vraag"}], **args
+    )
+    assert play["action"] == "Vraag alleen"
+    assert play["contract_probability"] == pytest.approx(1)
+    assert play["expected_score"] == pytest.approx(60)
+    assert decline["action"] == "Redeal"
+    assert decline["expected_score"] == 0
+    assert decline["contract_probability"] is None

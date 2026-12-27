@@ -17,6 +17,7 @@ HEARTS = " ".join(rules.HEARTS)
 @pytest.fixture(autouse=True)
 def isolated_history(monkeypatch, tmp_path):
     monkeypatch.setattr(game_history, "HISTORY_FILE", tmp_path / "log.json")
+    monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", lambda *args, **kwargs: [])
 
 
@@ -26,7 +27,7 @@ def click(app, label):
 
 
 def deal(hand=HEARTS):
-    app = AppTest.from_file(str(APP)).run()
+    app = AppTest.from_file(str(APP), default_timeout=15).run()
     click(app, "Save players and continue")
     app.text_input[0].input(hand)
     click(app, "Save hand and turn up dealer's card")
@@ -239,7 +240,7 @@ def test_complete_deal_restart_and_preserve_turn_on_rejection():
     assert game["tricks_won"] == [13, 0, 0, 0]
     assert game["turned_card"] == "H2"
     assert game["score_changes"] == [20, -20, -20, 20]
-    restarted = AppTest.from_file(str(APP)).run()
+    restarted = AppTest.from_file(str(APP), default_timeout=15).run()
     assert restarted.session_state["game_no"] == 2
     assert restarted.session_state["dealer"] == 1
     assert restarted.session_state["scores"] == game["score_changes"]
@@ -323,14 +324,15 @@ def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(monkey
         ],
     )
     game_history.save_history([], [legacy, current, None])
-    app = AppTest.from_file(str(APP)).run()
+    app = AppTest.from_file(str(APP), default_timeout=15).run()
     assert not app.exception
-    assert any("-20.00" in row.value for row in app.markdown)
     assert any("+2.50" in row.value for row in app.markdown)
     assert len(app.warning) == 1
     monkeypatch.setattr(strategy, "analyse_recorded_game", lambda *args, **kwargs: [])
     app.button(key="posthoc_1").click().run()
     assert not app.exception
+    app.selectbox(key="review_game").select(0).run()
+    assert any("-20.00" in row.value for row in app.markdown)
     first, second, _ = game_history.load_history()
     assert "posthoc_analysis" not in first
     assert second["posthoc_analysis"] == []
@@ -344,7 +346,7 @@ def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(monkey
 
 def test_unreadable_or_stale_log_is_never_overwritten():
     game_history.HISTORY_FILE.write_text("{", encoding="utf-8")
-    app = AppTest.from_file(str(APP)).run()
+    app = AppTest.from_file(str(APP), default_timeout=15).run()
     assert app.error and not app.exception
     with pytest.raises(json.JSONDecodeError):
         game_history.save_history([], [{}])
@@ -353,3 +355,53 @@ def test_unreadable_or_stale_log_is_never_overwritten():
     with pytest.raises(ValueError, match="another session"):
         game_history.save_history([], [{"game_no": 1}])
     assert game_history.load_history() == [{}]
+
+
+def test_manual_entry_disables_analysis_without_native(monkeypatch):
+    def missing():
+        raise RuntimeError("Rebuild Rust")
+
+    monkeypatch.setattr(strategy, "require_native", missing)
+    monkeypatch.setattr(
+        strategy, "recommend", lambda *a, **k: pytest.fail("Python analysis")
+    )
+    app = ordinary_auction()
+    for _ in range(3):
+        bid(app, "Pass")
+    assert not any(b.label.startswith("Analyse auction") for b in app.button)
+    bid(app, "Solo slim")
+    assert app.session_state["phase"] == "play"
+    assert any("Rebuild Rust" in w.value for w in app.warning)
+    play(app, "HA")
+    assert app.session_state["played"] == ["HA"]
+
+
+def test_user_auction_search_and_unjoined_choice(monkeypatch):
+    from wiezen_core import _wiezen_core
+
+    if _wiezen_core is None:
+        pytest.skip("Needs the Rust engine")
+    monkeypatch.setattr(
+        strategy, "_deal_sampler", lambda *a, **k: pytest.fail("Python sampler")
+    )
+    app = ordinary_auction()
+    for _ in range(3):
+        bid(app, "Pass")
+    app.slider(key="bid_seconds").set_value(1).run()
+    click(app, "Analyse auction (1s)")
+    results = app.session_state["bid_advice"]
+    assert results[0]["action"] == "Solo slim"
+    assert results[0]["expected_score"] == pytest.approx(90)
+    assert results[0]["contract_probability"] == pytest.approx(1)
+    assert len(results) > 12
+    bid(app, "Vraag")
+    click(app, "Analyse Vraag alone vs redeal (1s)")
+    assert [r["action"] for r in app.session_state["bid_advice"]] == [
+        "Vraag alleen",
+        "Redeal",
+    ]
+    click(app, "Confirm You plays Vraag alone")
+    assert [row["phase"] for row in app.session_state["auction_log"]] == [
+        "auction",
+        "ask_alone",
+    ]

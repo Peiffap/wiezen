@@ -41,8 +41,8 @@ jobs:
       - name: Clippy
         run: uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --release --all-targets -- -D warnings
       - name: Verify native import and compare full rollouts
-        run: uv run --no-sync python bench_engine.py --deals 256
+        run: uv run --no-sync python -m experiments.bench_engine --deals 256
       - name: Python tests
         run: uv run --no-sync python -m pytest -q
       - name: Four-player paired integration smoke test
-        run: uv run --no-sync python tournament_four_player.py --games 4 --output /tmp/wiezen-four-player-ci.json
+        run: uv run --no-sync python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four-player-ci.json

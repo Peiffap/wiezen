@@ -3,12 +3,14 @@ import re
 import streamlit as st
 
 import game_history
+import game_review
+import live_advice
 import rules
 import strategy
+from live_advice import SUIT_NAMES, card_name, format_bid
 
 st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide")
 state = st.session_state
-SUIT_NAMES = {"H": "Hearts", "C": "Clubs", "D": "Diamonds", "S": "Spades"}
 
 
 def parse_cards(raw):
@@ -20,11 +22,6 @@ def parse_cards(raw):
     if len(set(toks)) != len(toks):
         raise ValueError("Duplicate card in entry")
     return toks
-
-
-def card_name(card):
-    symbols = {"H": "♥", "C": "♣", "D": "♦", "S": "♠"}
-    return f"{card[1:]}{symbols[card[0]]}"
 
 
 def next_seat(seat):
@@ -86,75 +83,6 @@ def persist(updated):
         st.error(f"Could not save game history. {exc}")
         return False
     return True
-
-
-def format_bid(bid, names):
-    detail = ""
-    if "joins" in bid and bid["joins"] is not None:
-        detail = f" (with {names[bid['joins']]})"
-    elif bid.get("trump") or bid["action"] == "Solo":
-        detail = f" ({SUIT_NAMES.get(bid.get('trump'), 'No trump')})"
-    return f"{names[bid['seat']]}: {bid['action']}{detail}"
-
-
-def display_bid_advice(rows):
-    for item in rows:
-        if "action" in item:
-            suit = (
-                f" ({SUIT_NAMES.get(item.get('trump'), 'No trump')})"
-                if item.get("trump") or item["action"] == "Solo"
-                else ""
-            )
-            st.write(
-                f"**{item['action']}{suit}** — expected score for you {item['expected_score']:+.2f}, "
-                f"positive-score frequency {item['success_probability']:.0%}, "
-                f"your expected tricks {item['expected_tricks']:.1f}."
-            )
-        elif "contract" in item:
-            st.write(
-                f"**{item['contract']}** — {item['expected_value']:+.2f} expected points per opponent, "
-                f"{item['success_probability']:.0%} success, {item['expected_tricks']:.1f} expected tricks."
-            )
-
-
-def advice_units(miserie_players):
-    if miserie_players:
-        return "leaderboard points", "chance of a positive score"
-    return "contract points", "contract success probability"
-
-
-def auction_adviser():
-    with st.expander("Monte Carlo auction-tree analysis"):
-        st.caption(
-            "Compares legal decisions on shared sampled deals. Pass includes the simulated "
-            "continuation of the auction. The opponent model and trick play are heuristic."
-        )
-        if st.button("Analyse auction (up to 30s)", key=f"analyse_{len(state.bids)}"):
-            state.bid_advice = []
-            try:
-                with st.spinner(
-                    "Simulating auction continuations and resulting games…"
-                ):
-                    state.bid_advice = strategy.auction_tree_advice(
-                        state.your_hand,
-                        dealer=state.dealer,
-                        turned_card=state.turned_card,
-                        bids=state.bids,
-                        phase="auction",
-                        bid_order=state.bid_order,
-                        time_budget=30.0,
-                        troel_overcall=bool(state.base_contract),
-                        base_contract=state.base_contract,
-                        base_declarer=state.troel_leader,
-                    )
-            except Exception as exc:
-                st.error(f"Could not analyse auction. {exc}")
-        advice = state.bid_advice
-        if advice:
-            st.caption(
-                f"{advice[0]['samples']} sampled deals · {advice[0]['elapsed_seconds']:.1f}s elapsed."
-            )
-            display_bid_advice(advice[:12])
 
 
 def start_contract(result):
@@ -260,7 +188,7 @@ if "game_history" not in state:
 players = state.players
 state.scores = game_history.leaderboard(state.game_history, players)
 
-game_tab, log_tab = st.tabs(["Game", "Game log & explanations"])
+game_tab, log_tab = st.tabs(["Game", "Review & export"])
 
 with game_tab:
     st.title("🂡 Wiezen Assistant")
@@ -314,6 +242,8 @@ with game_tab:
         ):
             start_new_deal(rotate=False)
             st.rerun()
+
+        analysis_enabled = live_advice.search_controls()
 
     # Deal and own hand
     if state.phase == "hand":
@@ -462,8 +392,9 @@ with game_tab:
         options = rules.legal_actions(
             state.bids, state.turned_card, state.base_contract
         )
-        if seat == 0:
-            auction_adviser()
+        st.write("**Your hand**  " + " ".join(map(card_name, state.your_hand)))
+        if seat == 0 and analysis_enabled:
+            live_advice.auction_adviser(state)
         action = st.selectbox(
             "Action", options, key=f"bid_action_{state.game_no}_{idx}"
         )
@@ -482,10 +413,9 @@ with game_tab:
             )
             detail["trump"] = None if chosen == "No trump" else chosen
         if st.button(f"Record {pname(seat)}'s action", type="primary"):
+            if seat == 0:
+                live_advice.log_bid(state)
             state.bids.append({"seat": seat, "action": action, **detail})
-            if seat == 0 and state.bid_advice:
-                state.auction_log.append({"bid_index": idx, "advice": state.bid_advice})
-                state.bid_advice = []
             st.rerun()
         st.write("**Bidding log**")
         for b in state.bids:
@@ -495,7 +425,10 @@ with game_tab:
         asker = next(b["seat"] for b in state.bids if b["action"] == "Vraag")
         st.subheader("5. Vraag alone")
         st.info(f"Nobody joined {pname(asker)}. They can now play Vraag alone.")
+        if asker == 0 and analysis_enabled:
+            live_advice.auction_adviser(state)
         if st.button(f"Confirm {pname(asker)} plays Vraag alone", type="primary"):
+            live_advice.log_bid(state)
             state.confirmed_alone = True
             state.phase = "resolve"
             st.rerun()
@@ -614,63 +547,13 @@ with game_tab:
             st.write(
                 "**Your remaining cards:** " + " ".join(card_name(c) for c in remaining)
             )
-        if expected == 0 and remaining and not forced:
-            # Start a short analysis automatically as soon as it becomes your turn.
-            # A position fingerprint prevents Streamlit reruns from restarting it.
-            position_key = repr(
-                (
-                    tuple(sorted(remaining)),
-                    tuple(state.played_records),
-                    tuple(state.trick),
-                    tuple(state.tricks_won),
-                    tuple(
-                        (p, tuple(sorted(v))) for p, v in sorted(state.voids.items())
-                    ),
-                    state.lead,
-                    state.trump,
-                    state.contract,
-                    state.declarer,
-                    state.partner,
-                    state.miserie_players,
-                    open_hands,
-                    state.exchange,
-                    state.refused,
-                )
+        if state.trick:
+            st.write(
+                "**Current trick:** "
+                + " → ".join(f"{pname(s)}: {card_name(c)}" for s, c in state.trick)
             )
-            if state.recommendation_position_key != position_key:
-                state.recommendations = []
-                try:
-                    with st.spinner(
-                        "Analysing your legal moves against sampled deals…"
-                    ):
-                        state.recommendations = strategy.recommend(
-                            remaining,
-                            state.played,
-                            state.played_records,
-                            state.trick,
-                            state.tricks_won,
-                            0,
-                            state.lead,
-                            state.trump,
-                            state.voids,
-                            contract=contract,
-                            target=int(state.target),
-                            declarer=int(state.declarer),
-                            partner=state.partner,
-                            samples=180,
-                            bids=state.bids,
-                            time_budget_seconds=9.0,
-                            dealer=state.dealer,
-                            turned_card=state.turned_card,
-                            declaration=state.declaration,
-                            open_hands=open_hands or None,
-                            exchange=state.exchange,
-                            refused=state.refused,
-                            miserie_players=state.miserie_players,
-                        )
-                    state.recommendation_position_key = position_key
-                except Exception as exc:
-                    st.warning(f"Automatic analysis could not complete: {exc}")
+        if expected == 0 and remaining and not forced and analysis_enabled:
+            live_advice.play_adviser(state, remaining, open_hands)
         with st.form("play_card_form", clear_on_submit=True):
             raw = st.text_input(
                 f"Card played by {pname(expected)}", placeholder="H9", max_chars=3
@@ -728,11 +611,6 @@ with game_tab:
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))
-        if state.trick:
-            st.write(
-                "**Current trick:** "
-                + " → ".join(f"{pname(s)}: {card_name(c)}" for s, c in state.trick)
-            )
         if state.last_trick:
             with st.expander("Last completed trick", expanded=True):
                 st.write(
@@ -741,24 +619,6 @@ with game_tab:
                     )
                 )
                 st.write(f"Winner: **{pname(state.last_winner)}**")
-        if expected == 0 and remaining and not forced:
-            with st.expander("Live strategic recommendation", expanded=True):
-                st.caption(
-                    "Analysis starts automatically when it becomes your turn and runs for up to 9 seconds. Clearly inferior candidates may be pruned conservatively so more time is spent on competitive moves."
-                )
-                if st.button("Refresh analysis", key="refresh_live_analysis"):
-                    state.recommendation_position_key = None
-                    st.rerun()
-                units, event = advice_units(state.miserie_players)
-                for row in state.get("recommendations", []):
-                    pruned_note = (
-                        " · pruned after confidence-bound separation"
-                        if row.get("pruned_early")
-                        else ""
-                    )
-                    st.write(
-                        f"**{card_name(row['card'])}** — expected {row['expected_value']:+.2f} {units}, {event} {row['success_probability']:.0%}, {row.get('evaluated_samples', row['samples'])} deals{pruned_note}"
-                    )
 
     # Automatic scoring and next game
     if state.phase == "score":
@@ -862,155 +722,14 @@ with game_tab:
             )
         )
 
-    with st.expander("How to interpret the strategy numbers"):
+    with st.expander("How to interpret the estimates"):
         st.markdown("""
-        - **Expected utility** is the average contract value from your side's perspective. Higher is better for you, including when defending.
-        - **Simultaneous Piccolo or Miserie** shows your expected leaderboard points and the chance of gaining points.
-        - **Contract success probability** is the weighted share of sampled deals in which the declaring side fulfils the contract. Defenders aim to prevent this.
-        - **Effective samples** adjusts for unequal weights from bidding-based hand inference. It can be lower than the raw simulation count.
-        - The best card maximises expected utility, so a lower immediate trick chance can be correct if it improves the final hand result.
+        - **Your points** estimates the change to your leaderboard total at the end of the deal.
+        - **Gain points** estimates your chance of a positive settlement. A neutral result is possible.
+        - **Effective deals** accounts for unequal weights assigned to hidden hands based on previous bids.
+        - Simulations use heuristic play. The highest estimate is not a guarantee of optimal play.
         """)
 
 
-def display_decisions(decisions, miserie_players):
-    units, event = advice_units(miserie_players)
-    for decision in decisions:
-        ranked = sorted(
-            decision.get("recommendations", []),
-            key=lambda row: row["expected_value"],
-            reverse=True,
-        )
-        card = decision["chosen_card"]
-        st.markdown(
-            f"**Trick {decision['trick_number']} — you played {card_name(card)}.**"
-        )
-        chosen = next((row for row in ranked if row["card"] == card), None)
-        if not chosen:
-            st.caption("No estimate for this move.")
-            continue
-        best = ranked[0]
-        gap = best["expected_value"] - chosen["expected_value"]
-        st.write(
-            f"Top estimate {card_name(best['card'])} ({best['expected_value']:+.2f}), "
-            f"chosen card {chosen['expected_value']:+.2f}, gap {gap:.2f} {units}."
-        )
-        st.caption(
-            f"Top estimates with {event} — "
-            + ", ".join(
-                f"{card_name(row['card'])} ({row['expected_value']:+.2f}, {row['success_probability']:.0%})"
-                for row in ranked[:5]
-            )
-        )
-        hindsight = decision.get("hindsight_ranking", [])
-        played = next((row for row in hindsight if row["card"] == card), None)
-        if played:
-            top = hindsight[0]
-            st.caption(
-                f"Hindsight using the full deal — top simulated card {card_name(top['card'])} "
-                f"({top['utility']:+.0f}), your card {played['utility']:+.0f}. "
-                "This diagnostic uses cards hidden during play."
-            )
-
-
-def display_game(game, index):
-    names = game_history.player_names(game)
-    if not names:
-        raise ValueError("Missing or invalid player names.")
-    number = game.get("game_no", index + 1)
-    miserie_players = game.get("miserie_players")
-    declarers = miserie_players or [game["declarer"]]
-    title = f"Game {number} · {game['contract']} · " + ", ".join(
-        names[p] for p in declarers
-    )
-    with st.expander(title):
-        st.write(
-            f"Dealer: **{names[game['dealer']]}** · Trump: **{SUIT_NAMES.get(game.get('trump'), 'No trump')}**"
-        )
-        st.write(
-            "Bidding: " + " → ".join(format_bid(b, names) for b in game.get("bids", []))
-        )
-        for entry in game.get("auction_log", []):
-            st.write(f"**Auction estimates for bid {entry['bid_index'] + 1}**")
-            display_bid_advice(entry["advice"][:5])
-        for card, owner in game.get("refused", []):
-            st.write(f"{names[owner]} declined the exchange for {card_name(card)}.")
-        if game.get("exchange"):
-            turned, requested, owner = game["exchange"]
-            st.write(
-                f"Dealer traded {card_name(turned)} for {names[owner]}'s {card_name(requested)}."
-            )
-        if game.get("dealer_withdrew"):
-            st.write("The dealer withdrew from Miserie.")
-        for field, heading in [
-            ("bid_advice", "Auction estimates"),
-            ("join_advice", "Join estimates"),
-        ]:
-            if game.get(field):
-                st.write(f"**{heading}**")
-                display_bid_advice(game[field][:5])
-        if game.get("tricks_won"):
-            st.write(
-                "Tricks: "
-                + " · ".join(
-                    f"{names[i]}: {n}" for i, n in enumerate(game["tricks_won"])
-                )
-            )
-        changes = strategy.cumulative_scores([game])
-        st.write(
-            "**Points:** " + " · ".join(f"{names[i]} {changes[i]:+d}" for i in range(4))
-        )
-        records = game.get("played_records", [])
-        if records:
-            st.write(
-                "Played cards: "
-                + " → ".join(f"{names[s]} {card_name(c)}" for s, c in records)
-            )
-        if game.get("decision_log"):
-            st.caption(
-                "These estimates reflect the heuristic model at the time of play."
-            )
-            display_decisions(game["decision_log"], miserie_players)
-        if len(records) != 52 or len(game.get("hand", [])) != 13:
-            st.caption("This log lacks a complete hand or play record for replay.")
-            return
-        st.divider()
-        if st.button("Run post-game analysis of every move", key=f"posthoc_{index}"):
-            with st.spinner(
-                "Reconstructing your decisions and comparing legal alternatives…"
-            ):
-                try:
-                    analysis = strategy.analyse_recorded_game(
-                        game,
-                        time_budget_per_move=0.65,
-                        seed=20261226 + int(number),
-                    )
-                except Exception as exc:
-                    st.error(f"Post-game analysis failed. {exc}")
-                else:
-                    updated = list(state.game_history)
-                    updated[index] = {
-                        **game,
-                        "posthoc_analysis": analysis,
-                        "posthoc_perspective": "actor",
-                    }
-                    if persist(updated):
-                        game = updated[index]
-                        st.success(f"Saved the analysis of {len(analysis)} decisions.")
-        if game.get("posthoc_analysis"):
-            st.markdown("**Post-game move review**")
-            st.caption(
-                "Estimates use the recorded public information and your hand at each decision. Simulated play is heuristic."
-            )
-            display_decisions(game["posthoc_analysis"], miserie_players)
-
-
 with log_tab:
-    st.subheader("Game log and post-game explanations")
-    history = state.game_history
-    if not history:
-        st.info("Completed games will appear here after you apply their score.")
-    for index in reversed(range(len(history))):
-        try:
-            display_game(history[index], index)
-        except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
-            st.warning(f"Log entry {index + 1} is incomplete or invalid. {exc}")
+    game_review.render(state, persist)

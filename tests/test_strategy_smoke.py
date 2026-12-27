@@ -263,7 +263,7 @@ def test_all_tricks_in_vraag_partnership_doubles_settlement():
 
 
 def test_tournament_harness_completes_game_with_legal_agent_moves():
-    import tournament
+    from experiments import tournament
 
     clients = {}
     for seat in range(4):

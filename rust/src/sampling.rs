@@ -158,6 +158,29 @@ struct Branch {
     weight: u128,
 }
 
+/// Sampling sees the hands used during play. Auction evidence and the
+/// declaration round refer to the hands held before the exchange.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Exchange {
+    pub dealer: PlayerId,
+    pub owner: PlayerId,
+    pub turned: Card,
+    pub requested: Card,
+}
+
+impl Exchange {
+    pub(super) fn restore(self, hands: &mut [Hand; 4]) -> Result<(), String> {
+        let d = self.dealer.0 as usize;
+        let p = self.owner.0 as usize;
+        if !hands[d].remove(self.requested) || !hands[p].remove(self.turned) {
+            return Err("exchange conflicts with recorded ownership".into());
+        }
+        hands[d].insert(self.turned)?;
+        hands[p].insert(self.requested)?;
+        Ok(())
+    }
+}
+
 pub(super) struct DealSampler {
     branches: Vec<Branch>,
     voids: [u8; 4],
@@ -168,10 +191,30 @@ impl DealSampler {
     pub(super) fn new(
         known: [Hand; 4],
         records: &[(u8, Card)],
+        voids: [u8; 4],
+        declaration: Option<(&str, u8, Option<u8>)>,
+        opening: Option<Card>,
+        declarations_complete: bool,
+    ) -> Result<Self, String> {
+        Self::with_exchange(
+            known,
+            records,
+            voids,
+            declaration,
+            opening,
+            declarations_complete,
+            None,
+        )
+    }
+
+    pub(super) fn with_exchange(
+        known: [Hand; 4],
+        records: &[(u8, Card)],
         mut voids: [u8; 4],
         declaration: Option<(&str, u8, Option<u8>)>,
         opening: Option<Card>,
         declarations_complete: bool,
+        exchange: Option<Exchange>,
     ) -> Result<Self, String> {
         let mut played = [Hand::default(); 4];
         let mut inferred = [0u8; 4];
@@ -221,7 +264,19 @@ impl DealSampler {
             voids,
             total: 0,
         };
-        if let Some((kind, declarer, partner)) = declaration {
+        if let Some(swap) = exchange {
+            if declaration.is_some() {
+                return Err("Troel/Troela precludes a closed Miserie exchange".into());
+            }
+            let mut original = std::array::from_fn(|p| Hand(known[p].0 | played[p].0));
+            swap.restore(&mut original)?;
+            let mut limits = [2; 4];
+            let extra = u8::from(swap.requested.rank == Rank::Ace);
+            let given = u8::from(swap.turned.rank == Rank::Ace);
+            limits[swap.dealer.0 as usize] = 2 + extra - given;
+            limits[swap.owner.0 as usize] = 2 + given - extra;
+            sampler.assign_aces(known, played, 0, limits)?;
+        } else if let Some((kind, declarer, partner)) = declaration {
             let d = PlayerId::try_from(declarer)?.0 as usize;
             let partner = partner
                 .map(PlayerId::try_from)
@@ -277,7 +332,7 @@ impl DealSampler {
                 }
             }
         } else if declarations_complete {
-            sampler.assign_aces(known, played, 0)?;
+            sampler.assign_aces(known, played, 0, [2; 4])?;
         } else {
             sampler.add(known, played)?;
         }
@@ -288,7 +343,13 @@ impl DealSampler {
     }
 
     // A completed negative declaration round limits every original hand to two aces.
-    fn assign_aces(&mut self, fixed: [Hand; 4], played: [Hand; 4], suit: u8) -> Result<(), String> {
+    fn assign_aces(
+        &mut self,
+        fixed: [Hand; 4],
+        played: [Hand; 4],
+        suit: u8,
+        limits: [u8; 4],
+    ) -> Result<(), String> {
         let aces = |p: usize| {
             fixed[p]
                 .cards()
@@ -296,7 +357,7 @@ impl DealSampler {
                 .filter(|c| c.rank == Rank::Ace)
                 .count()
         };
-        if (0..4).any(|p| aces(p) > 2) {
+        if (0..4).any(|p| aces(p) > limits[p] as usize) {
             return Ok(());
         }
         if suit == 4 {
@@ -304,16 +365,16 @@ impl DealSampler {
         }
         let ace = Card::new(Suit::from_index(suit), Rank::Ace);
         if (0..4).any(|p| fixed[p].contains(ace) || played[p].contains(ace)) {
-            return self.assign_aces(fixed, played, suit + 1);
+            return self.assign_aces(fixed, played, suit + 1, limits);
         }
         for p in 0..4 {
             if fixed[p].len() + played[p].len() < 13
                 && self.voids[p] & (1 << suit) == 0
-                && aces(p) < 2
+                && aces(p) < limits[p] as usize
             {
                 let mut next = fixed;
                 next[p].insert(ace)?;
-                self.assign_aces(next, played, suit + 1)?;
+                self.assign_aces(next, played, suit + 1, limits)?;
             }
         }
         Ok(())
@@ -397,6 +458,43 @@ impl DealSampler {
 mod tests {
     use super::*;
     use rand::SeedableRng;
+
+    #[test]
+    fn a_swap_can_create_but_cannot_conceal_a_three_ace_hand() {
+        let swap = Exchange {
+            dealer: PlayerId(0),
+            owner: PlayerId(1),
+            turned: Card::parse("HA").unwrap(),
+            requested: Card::parse("H2").unwrap(),
+        };
+        let mut fixed = [Hand::default(); 4];
+        fixed[0].insert(swap.requested).unwrap();
+        fixed[1].insert(swap.turned).unwrap();
+        let extra = [Card::parse("CA").unwrap(), Card::parse("DA").unwrap()];
+        let mut concealed = fixed;
+        for ace in extra {
+            fixed[1].insert(ace).unwrap();
+            concealed[0].insert(ace).unwrap();
+        }
+        let sampler =
+            DealSampler::with_exchange(fixed, &[], [0; 4], None, None, true, Some(swap)).unwrap();
+        let mut rng = StdRng::seed_from_u64(17);
+        for _ in 0..10 {
+            let mut original = sampler.draw(&mut rng).unwrap();
+            assert_eq!(
+                original[1].cards().filter(|c| c.rank == Rank::Ace).count(),
+                3
+            );
+            swap.restore(&mut original).unwrap();
+            assert!(original
+                .iter()
+                .all(|h| h.cards().filter(|c| c.rank == Rank::Ace).count() <= 2));
+        }
+        assert!(
+            DealSampler::with_exchange(concealed, &[], [0; 4], None, None, true, Some(swap))
+                .is_err()
+        );
+    }
 
     #[test]
     fn no_declaration_limits_aces_in_original_hands() {
@@ -569,7 +667,8 @@ mod tests {
             Some(Suit::Clubs),
             PlayerId(0),
             Some(PlayerId(1)),
-            "Troel",
+            super::super::ContractKind::Troel,
+            [false; 4],
         );
         assert!(wrong.is_err());
     }

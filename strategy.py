@@ -17,7 +17,17 @@ from deal_sampling import deal_sampler as _deal_sampler
 from deal_sampling import observed_voids as _observed_voids
 from deal_sampling import sample_deal as sample_deal
 from deal_sampling import seat_id as _seat
-from wiezen_core import _wiezen_core as _rust_core
+
+_BUILD_INSTRUCTIONS = (
+    "Wiezen requires the current Rust engine for simulations. "
+    "Run `uv sync --locked --reinstall-package wiezen-assistant` "
+    "in the project root and restart the app."
+)
+_NATIVE_API_VERSION = 4
+try:
+    from wiezen_core import _wiezen_core as _rust_core
+except ImportError as exc:
+    raise RuntimeError(_BUILD_INSTRUCTIONS) from exc
 
 SUITS = rules.SUITS
 RANKS = list(rules.RANKS)
@@ -26,6 +36,22 @@ DECK = [s + r for s in SUITS for r in RANKS]
 # Precomputed lookup tables keep the hot card-comparison path allocation-free.
 CARD_RANK = {card: RV[card[1:]] for card in DECK}
 CARD_SUIT = {card: card[0] for card in DECK}
+
+
+def require_native():
+    """Require the production engine before launching an interactive simulation."""
+    required = (
+        "auction_outcomes_fast",
+        "recommend_fast",
+        "evaluate_candidates_fast",
+        "rollout_fast",
+        "score_game_fast",
+    )
+    if getattr(_rust_core, "API_VERSION", None) != _NATIVE_API_VERSION or any(
+        not callable(getattr(_rust_core, name, None)) for name in required
+    ):
+        raise RuntimeError(_BUILD_INSTRUCTIONS)
+    return _rust_core
 
 
 def legal_cards(hand, trick, trump):
@@ -265,10 +291,16 @@ def rollout(
         forced = rules.forced_card(hands, contract, declarer, partner)
         if first_leader != partner or forced[0] != trump:
             raise ValueError("Forced opening requires the partner and matching trump")
-    if _rust_core is not None and not multi:
+    if _rust_core is not None:
         rust_hands = {int(p): sorted(cs) for p, cs in hands.items()}
         result = _rust_core.rollout_fast(
-            rust_hands, int(first_leader), trump, int(declarer), partner, contract
+            rust_hands,
+            first_leader,
+            trump,
+            declarer,
+            partner,
+            contract,
+            list(multi) or None,
         )
         return list(result)
     candidate = forced or _choose_card(
@@ -474,7 +506,7 @@ def contract_utility(contract, target, side_tricks, declarer_tricks):
         or (contract not in _PARTNERSHIPS and side_tricks != declarer_tricks)
     ):
         raise ValueError("Invalid side and declarer trick totals")
-    if _rust_core is not None:
+    if getattr(_rust_core, "API_VERSION", None) == _NATIVE_API_VERSION:
         return int(
             _rust_core.contract_utility_fast(
                 contract, int(target), int(side_tricks), int(declarer_tricks)
@@ -549,13 +581,19 @@ def score_game(
     declarer_tricks = tricks_won[declarer]
     side_tricks = declarer_tricks + (tricks_won[partner] if partner is not None else 0)
     multi = _multi_declarers(normalized, declarer, miserie_players)
-    if multi:
+    # Manual scoring stays available without a compatible simulation engine.
+    if getattr(_rust_core, "API_VERSION", None) == _NATIVE_API_VERSION:
+        utility, changes = _rust_core.score_game_fast(
+            normalized,
+            resolved_target,
+            list(tricks_won),
+            declarer,
+            partner,
+            list(multi) or None,
+        )
+    elif multi:
         utility = None
         changes = _individual_changes(normalized, tricks_won, multi)
-    elif _rust_core is not None:
-        utility, changes = _rust_core.score_game_fast(
-            normalized, resolved_target, list(tricks_won), declarer, partner
-        )
     else:
         utility = contract_utility(
             normalized, resolved_target, side_tricks, declarer_tricks
@@ -764,6 +802,34 @@ def simulate_exchange(hands, dealer, turned_card, spec):
     return hands, None
 
 
+def _actor_multiplier(seat, declarer, partner, multi):
+    # A sole declarer collects the unit once from each of three opponents.
+    return 3 if not multi and partner is None and seat == declarer else 1
+
+
+def _card_rows(estimates, seat, declarer, partner, multi):
+    """Expose the actor's settlement alongside signed contract-unit estimates."""
+    multiplier = _actor_multiplier(seat, declarer, partner, multi)
+    defending = not multi and seat not in (declarer, partner)
+    rows = [
+        {
+            "card": card,
+            "expected_value": expected,
+            "success_probability": success,
+            "expected_score": multiplier * expected,
+            "positive_probability": 1.0 - success if defending else success,
+            "samples": n,
+            "effective_samples": round(effective, 1),
+            "elapsed_seconds": round(elapsed, 4),
+            "attempts": attempts,
+            "pruned_early": pruned,
+            "evaluated_samples": n,
+        }
+        for card, expected, success, n, effective, elapsed, attempts, pruned in estimates
+    ]
+    return sorted(rows, key=lambda row: row["expected_score"], reverse=True)
+
+
 def recommend(
     hand,
     played,
@@ -789,6 +855,7 @@ def recommend(
     miserie_players=None,
     exchange=None,
     refused=None,
+    exhaust_candidates=False,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -797,7 +864,9 @@ def recommend(
     variance in comparisons. Every simulated seat uses the same tactical policy.
     Expected value is signed for the acting side. Success probability measures
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
-    personal score and chance of a positive settlement.
+    personal score and chance of a positive settlement. The expected_score and
+    positive_probability fields always describe the actor's personal settlement.
+    Set exhaust_candidates to evaluate every legal card on every sampled deal.
     """
     if contract is None:
         contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
@@ -882,12 +951,12 @@ def recommend(
             known.setdefault(owner, set()).add(card)
     if not hand:
         return []
-    if _rust_core is not None and not multi and not exchange and not refused:
+    if _rust_core is not None:
         native = _rust_core.recommend_fast(
-            sorted(set(hand)),
-            sorted(set(played)),
-            list(played_records),
-            list(trick),
+            sorted(hand),
+            sorted(played),
+            played_records,
+            trick,
             list(tricks_won),
             int(seat),
             dealer,
@@ -907,22 +976,14 @@ def recommend(
             int(seed or 0),
             max(1, int(float(time_budget_seconds) * 1000)),
             declaration,
-            sorted(visible[declarer]) if visible else None,
+            None,  # The native single-hand slot is superseded by open_hands.
+            list(multi) or None,
+            {p: sorted(cards) for p, cards in visible.items()} or None,
+            tuple(exchange) if exchange else None,
+            [tuple(pair) for pair in refused] if refused else None,
+            exhaust_candidates,
         )
-        return [
-            {
-                "card": card,
-                "expected_value": expected,
-                "success_probability": success,
-                "samples": n,
-                "effective_samples": round(effective, 1),
-                "elapsed_seconds": round(elapsed, 4),
-                "attempts": attempts,
-                "pruned_early": pruned,
-                "evaluated_samples": n,
-            }
-            for card, expected, success, n, effective, elapsed, attempts, pruned in native
-        ]
+        return _card_rows(native, seat, declarer, partner, multi)
     rng = random.Random(seed)
     started = time.perf_counter()
     deadline = started + max(0.001, min(30.0, float(time_budget_seconds)))
@@ -994,36 +1055,126 @@ def recommend(
                 value = contract_utility(contract, target, side_tricks, won[declarer])
                 stats[candidate].add(value, weight, orientation)
 
-        if attempts >= 120 and len(active) > 1:
+        if not exhaust_candidates and attempts >= 120 and len(active) > 1:
             bounds = {c: stats[c].bounds() for c in active}
             best_lower = max(low for low, _ in bounds.values())
             active = [c for c in active if bounds[c][1] >= best_lower]
 
     elapsed = time.perf_counter() - started
-    ranked = [
-        dict(
-            card=card,
-            expected_value=s.mean,
-            success_probability=s.wins / s.weight,
-            samples=s.count,
-            effective_samples=round(s.effective_samples, 1),
-            elapsed_seconds=round(elapsed, 4),
-            attempts=attempts,
-            pruned_early=card not in active,
-            evaluated_samples=s.count,
+    estimates = (
+        (
+            card,
+            s.mean,
+            s.wins / s.weight,
+            s.count,
+            s.effective_samples,
+            elapsed,
+            attempts,
+            card not in active,
         )
         for card, s in stats.items()
-    ]
-    return sorted(ranked, key=lambda x: x["expected_value"], reverse=True)
+    )
+    return _card_rows(estimates, seat, declarer, partner, multi)
 
 
-def analyse_recorded_game(game, time_budget_per_move=0.65, seed=20261226):
+def _hindsight_ranking(
+    hands,
+    legal,
+    trick,
+    tricks_won,
+    leader,
+    trump,
+    declarer,
+    partner,
+    contract,
+    target,
+    multi,
+):
+    """Compare every legal card on the actual remaining deal. Only used after play."""
+    candidates = sorted(legal, key=DECK.index)
+    if _rust_core is not None:
+        outcomes = _rust_core.evaluate_candidates_fast(
+            [{p: sorted(cards) for p, cards in hands.items()}],
+            candidates,
+            0,
+            trick,
+            tricks_won,
+            leader,
+            trump,
+            declarer,
+            partner,
+            contract,
+            target,
+            list(multi) or None,
+        )[0]
+    else:
+        outcomes = [
+            _simulate_candidate_to_end(
+                hands,
+                alternative,
+                0,
+                trick,
+                tricks_won,
+                leader,
+                trump,
+                declarer,
+                partner,
+                contract,
+                multi,
+            )
+            for alternative in candidates
+        ]
+    rows = []
+    multiplier = _actor_multiplier(0, declarer, partner, multi)
+    for card, won in zip(candidates, outcomes, strict=True):
+        settlement = score_game(contract, target, won, declarer, partner, multi)
+        score = settlement["score_changes"][0]
+        utility = score // multiplier
+        rows.append(dict(card=card, utility=utility, score=score, tricks_won=won))
+    return sorted(rows, key=lambda row: row["score"], reverse=True)
+
+
+def _review_decision(index, card, ranked, hindsight):
+    """Keep simulated public estimates separate from revealed-deal comparisons."""
+    best = ranked[0] if ranked else {}
+    chosen = next((row for row in ranked if row["card"] == card), {})
+    played_score = next(row["score"] for row in hindsight if row["card"] == card)
+    best_score = hindsight[0]["score"]
+    return {
+        "record_index": index,
+        "trick_number": index // 4 + 1,
+        "chosen_card": card,
+        "recommendations": ranked,
+        "best_card": best.get("card"),
+        "chosen_expected_value": chosen.get("expected_value"),
+        "best_expected_value": best.get("expected_value"),
+        "regret_estimate": best["expected_value"] - chosen["expected_value"]
+        if chosen
+        else None,
+        "chosen_expected_score": chosen.get("expected_score"),
+        "best_expected_score": best.get("expected_score"),
+        "chosen_positive_probability": chosen.get("positive_probability"),
+        "best_positive_probability": best.get("positive_probability"),
+        "score_gap": best["expected_score"] - chosen["expected_score"]
+        if chosen
+        else None,
+        "hindsight_ranking": hindsight,
+        "chosen_hindsight_score": played_score,
+        "best_hindsight_score": best_score,
+        "hindsight_gap": best_score - played_score,
+    }
+
+
+def analyse_recorded_game(
+    game, time_budget_per_move=0.65, seed=20261226, progress=None
+):
     """Reanalyse every decision by seat 0 from the recorded public history.
 
     Reconstructs the acting player's remaining hand, current trick, completed
     tricks and void information at each historical decision. Hidden hands are
     sampled from what was knowable at that moment; the final revealed deal is
     used only to validate/replay the hand, not leaked into the recommendation.
+    An optional progress(done, total) callback runs after each analyzed move.
     """
     records = [(int(seat), card) for seat, card in game.get("played_records", [])]
     hand = _cards(game.get("hand", []))
@@ -1131,63 +1282,24 @@ def analyse_recorded_game(game, time_budget_per_move=0.65, seed=20261226):
                 open_hands={p: cards - played for p, cards in revealed.items()},
                 exchange=exchange,
                 refused=refused,
+                exhaust_candidates=True,
             )
-            chosen = next((r for r in ranked if r["card"] == card), None)
-            best = ranked[0] if ranked else None
-            # Hindsight diagnostic: now that the game is over, the complete deal
-            # is known. Evaluate each legal card against the actual remaining
-            # hands, but keep each simulated player limited to their own cards.
-            hindsight = []
-            for alternative in legal:
-                outcome = _simulate_candidate_to_end(
-                    actual_hands,
-                    alternative,
-                    0,
-                    trick,
-                    tricks_won,
-                    leader,
-                    trump,
-                    declarer,
-                    partner,
-                    contract,
-                    multi,
-                )
-                side_tricks = outcome[declarer] + (
-                    outcome[partner] if partner is not None else 0
-                )
-                orientation = 1 if 0 in (declarer, partner) else -1
-                hindsight.append(
-                    {
-                        "card": alternative,
-                        "utility": _individual_changes(contract, outcome, multi)[0]
-                        if multi
-                        else orientation
-                        * contract_utility(
-                            contract, target, side_tricks, outcome[declarer]
-                        ),
-                        "tricks_won": outcome,
-                    }
-                )
-            hindsight.sort(key=lambda x: x["utility"], reverse=True)
-            results.append(
-                {
-                    "record_index": index,
-                    "trick_number": sum(tricks_won) + 1,
-                    "chosen_card": card,
-                    "recommendations": ranked,
-                    "best_card": best["card"] if best else None,
-                    "chosen_expected_value": chosen["expected_value"]
-                    if chosen
-                    else None,
-                    "best_expected_value": best["expected_value"] if best else None,
-                    "regret_estimate": (
-                        best["expected_value"] - chosen["expected_value"]
-                    )
-                    if best and chosen
-                    else None,
-                    "hindsight_ranking": hindsight,
-                }
+            hindsight = _hindsight_ranking(
+                actual_hands,
+                legal,
+                trick,
+                tricks_won,
+                leader,
+                trump,
+                declarer,
+                partner,
+                contract,
+                target,
+                multi,
             )
+            results.append(_review_decision(index, card, ranked, hindsight))
+            if progress is not None:
+                progress(len(results), len(hand))
         if trick and card[0] != trick[0][1][0]:
             voids[seat].add(trick[0][1][0])
         if seat == 0:
@@ -1257,6 +1369,8 @@ def auction_tree_advice(
     the shared trick simulator and scored with the shared settlement engine.
     It deliberately favours throughput over a large explicit game tree.
     """
+    if not math.isfinite(time_budget) or time_budget <= 0:
+        raise ValueError("Provide a positive auction search budget")
     hand = _cards(hand)
     if len(hand) != 13:
         raise ValueError("Auction analysis requires the original 13-card hand")
@@ -1278,7 +1392,7 @@ def auction_tree_advice(
     rules.validate_auction(dealer, turned_card, bids, phase, order, *base)
     started = time.perf_counter()
     if _rust_core is not None:
-        native = _rust_core.auction_tree_advice_fast(
+        native = _rust_core.auction_outcomes_fast(
             sorted(hand),
             dealer,
             turned_card,
@@ -1291,7 +1405,7 @@ def auction_tree_advice(
             *base,
         )
         elapsed = time.perf_counter() - started
-        return [
+        results = [
             dict(
                 action=a,
                 trump=t,
@@ -1299,31 +1413,69 @@ def auction_tree_advice(
                 success_probability=success,
                 expected_tricks=tricks,
                 samples=n,
+                stands_probability=stands,
+                contract_probability=won,
+                contract_expected_score=points,
+                contract_samples=played,
                 elapsed_seconds=elapsed,
             )
-            for a, t, score, success, tricks, n in native
+            for (a, t, score, success, tricks, n), stands, won, points, played in native
         ]
 
+    else:
+        results = _reference_auction(
+            hand, dealer, turned_card, bids, base, phase, time_budget, seed
+        )
+    if phase == "ask_alone":
+        # Declining is always worth zero for this deal, without simulation.
+        results.append(
+            dict(
+                action="Redeal",
+                trump=None,
+                expected_score=0,
+                success_probability=0,
+                expected_tricks=0,
+                samples=0,
+                elapsed_seconds=0,
+                stands_probability=None,
+                contract_probability=None,
+                contract_expected_score=None,
+                contract_samples=0,
+            )
+        )
+    return sorted(results, key=lambda x: x["expected_score"], reverse=True)
+
+
+def _reference_auction(hand, dealer, turned_card, bids, base, phase, time_budget, seed):
+    """Python baseline for tournament and conformance runs."""
+    started = time.perf_counter()
+    base_contract, base_declarer, _ = base
+    turned = turned_card[0]
+    alone = phase == "ask_alone"
     known = {0: hand}
     if turned_card and dealer != 0:
         known[dealer] = {turned_card}
     sample = _deal_sampler(known, [], [], {}, *base, declarations_complete=True)
     rng = random.Random(seed)
-    roots = [
-        _bid(0, action, suit, bids)
-        for action in rules.legal_actions(bids, turned_card, base_contract)
-        for suit in rules.bid_suits(action, bids, turned_card)
-    ]
+    roots = (
+        [dict(action="Vraag alleen", trump=turned)]
+        if alone
+        else [
+            _bid(0, action, suit, bids)
+            for action in rules.legal_actions(bids, turned_card, base_contract)
+            for suit in rules.bid_suits(action, bids, turned_card)
+        ]
+    )
 
     def evaluate(root, deal):
-        auction = [*bids, root]
+        auction = list(bids) if alone else [*bids, root]
         while (seat := rules.next_bidder(dealer, auction)) is not None:
             auction.append(
                 simulate_bid(seat, deal[seat], auction, turned_card, base_contract, rng)
             )
         spec = rules.resolve(auction, dealer, turned_card, *base)
         if spec is None:
-            return 0, 0
+            return 0, 0, False
         if spec["contract"] in ("Troel", "Troela"):
             partner = rules.forced_partner(deal, base_contract, base_declarer)
             spec["partner"] = spec["leader"] = partner
@@ -1335,11 +1487,16 @@ def auction_tree_advice(
         trump = spec.pop("trump")
         won = rollout(deal, leader, trump, **spec)
         settlement = score_game(tricks_won=won, **spec)
-        return settlement["score_changes"][0], won[0]
+        stands = alone or any(b is root for b in rules._standing(auction))
+        return settlement["score_changes"][0], won[0], stands
 
     totals = [0.0] * len(roots)
     wins = [0.0] * len(roots)
     tricks = [0.0] * len(roots)
+    played = [0] * len(roots)
+    standing_weights = [0.0] * len(roots)
+    standing_totals = [0.0] * len(roots)
+    standing_wins = [0.0] * len(roots)
     count = 0
     sum_weight = 0.0
     deadline = started + min(30.0, max(0.05, float(time_budget)))
@@ -1349,7 +1506,12 @@ def auction_tree_advice(
             raise ValueError("No compatible hidden deals for auction")
         weight = bidding_likelihood(deal, [], bids, turned, base_contract=base_contract)
         for i, root in enumerate(roots):
-            value, n = evaluate(root, deal)
+            value, n, stands = evaluate(root, deal)
+            if stands:
+                played[i] += 1
+                standing_weights[i] += weight
+                standing_totals[i] += weight * value
+                standing_wins[i] += weight * (value > 0)
             totals[i] += weight * value
             wins[i] += weight * (value > 0)
             tricks[i] += weight * n
@@ -1363,9 +1525,19 @@ def auction_tree_advice(
             expected_score=totals[i] / sum_weight,
             success_probability=wins[i] / sum_weight,
             expected_tricks=tricks[i] / sum_weight,
+            stands_probability=standing_weights[i] / sum_weight
+            if root["action"] != "Pass"
+            else None,
+            contract_probability=standing_wins[i] / standing_weights[i]
+            if played[i]
+            else None,
+            contract_expected_score=standing_totals[i] / standing_weights[i]
+            if played[i]
+            else None,
+            contract_samples=played[i],
             samples=count,
             elapsed_seconds=elapsed,
         )
         for i, root in enumerate(roots)
     ]
-    return sorted(results, key=lambda x: x["expected_score"], reverse=True)
+    return results

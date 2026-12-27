@@ -1,4 +1,7 @@
 import random
+from types import SimpleNamespace
+
+import pytest
 
 import strategy
 
@@ -40,11 +43,13 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
     assert result == [4, 3, 3, 3]
     assert fake.args is not None
     assert fake.args[0].keys() == {0, 1, 2, 3}
-    assert fake.args[1:] == (1, "S", 0, 2, "Vraag + meegaan")
+    assert fake.args[1:] == (1, "S", 0, 2, "Vraag + meegaan", None)
 
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
+        API_VERSION = 4
+
         def __init__(self):
             self.args = None
 
@@ -90,6 +95,8 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
     )
     assert rows[0]["card"] == "HA"
     assert rows[0]["expected_value"] == 1.25
+    assert rows[0]["expected_score"] == 3.75
+    assert rows[0]["positive_probability"] == 0.75
     assert fake.args is not None
     assert fake.args[15] == [(0, "Abondance 9", "H")]
     assert fake.args[18] == 100
@@ -100,9 +107,9 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
         def __init__(self):
             self.args = None
 
-        def auction_tree_advice_fast(self, *args):
+        def auction_outcomes_fast(self, *args):
             self.args = args
-            return [("Vraag", "H", 1.5, 0.7, 5.2, 20)]
+            return [(("Vraag", "H", 1.5, 0.7, 5.2, 20), 0.8, 0.75, 2.0, 16)]
 
     fake = FakeRust()
     monkeypatch.setattr(strategy, "_rust_core", fake)
@@ -112,14 +119,20 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     )
     assert rows[0]["action"] == "Vraag"
     assert rows[0]["expected_score"] == 1.5
+    assert rows[0]["stands_probability"] == 0.8
+    assert rows[0]["contract_probability"] == 0.75
+    assert rows[0]["contract_expected_score"] == 2.0
+    assert rows[0]["contract_samples"] == 16
     assert fake.args is not None
     assert fake.args[6] == 100
 
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
+        API_VERSION = 4
+
         def score_game_fast(self, *args):
-            assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None)
+            assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
             return 2, [6, -2, -2, -2]
 
     old = strategy._rust_core
@@ -130,3 +143,99 @@ def test_native_score_wrapper_preserves_zero_sum_contract():
         assert sum(result["score_changes"]) == 0
     finally:
         strategy._rust_core = old
+
+
+@pytest.mark.parametrize(
+    "core", [None, SimpleNamespace(API_VERSION=3), SimpleNamespace(API_VERSION=4)]
+)
+def test_production_simulation_requires_the_current_engine(monkeypatch, core):
+    monkeypatch.setattr(strategy, "_rust_core", core)
+    with pytest.raises(
+        RuntimeError, match="uv sync --locked --reinstall-package wiezen-assistant"
+    ):
+        strategy.require_native()
+
+
+def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
+    calls = []
+
+    def recommend_fast(*args):
+        calls.append(args)
+        return [("HA", 14.0, 0.75, 12, 10.5, 0.1, 14, False)]
+
+    monkeypatch.setattr(
+        strategy, "_rust_core", SimpleNamespace(recommend_fast=recommend_fast)
+    )
+    rows = strategy.recommend(
+        strategy.DECK[:13],
+        [],
+        [],
+        [],
+        [0] * 4,
+        0,
+        0,
+        None,
+        {},
+        contract="Miserie",
+        declarer=3,
+        miserie_players=[3, 1],
+        dealer=3,
+        turned_card="D2",
+        exchange=["D2", "S2", 2],
+        refused=[["C2", 1]],
+    )
+    assert len(calls) == 1
+    assert calls[0][19:] == (
+        None,
+        None,
+        [3, 1],
+        None,
+        ("D2", "S2", 2),
+        [("C2", 1)],
+        False,
+    )
+    assert rows[0]["expected_score"] == 14
+    assert rows[0]["positive_probability"] == 0.75
+
+
+def test_native_hindsight_batches_all_candidates_in_one_deal(monkeypatch):
+    calls = []
+
+    def evaluate_candidates_fast(*args):
+        calls.append(args)
+        return [[[5, 2, 4, 2], [4, 3, 4, 2]]]
+
+    def score_game_fast(name, target, won, *args):
+        return (2, [6, -2, -2, -2]) if won[0] == 5 else (-4, [-12, 4, 4, 4])
+
+    monkeypatch.setattr(
+        strategy,
+        "_rust_core",
+        SimpleNamespace(
+            API_VERSION=4,
+            evaluate_candidates_fast=evaluate_candidates_fast,
+            score_game_fast=score_game_fast,
+        ),
+    )
+    hands = {p: strategy.DECK[p * 13 : p * 13 + 2] for p in range(4)}
+    rows = strategy._hindsight_ranking(
+        hands, ["H2", "H3"], [], [4, 2, 3, 2], 0, "D", 0, None, "Vraag alleen", 5, ()
+    )
+    assert len(calls) == 1
+    assert calls[0][:3] == ([hands], ["H2", "H3"], 0)
+    assert [(r["utility"], r["score"]) for r in rows] == [(2, 6), (-4, -12)]
+
+
+def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypatch):
+    monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=3))
+    assert strategy.score_game("Vraag alleen", 5, [5, 3, 3, 2], 0)["score_changes"] == [
+        6,
+        -2,
+        -2,
+        -2,
+    ]
+    assert strategy.score_game("Piccolo", 1, [1, 0, 6, 6], 0, miserie_players=[0, 1])[
+        "score_changes"
+    ] == [20, -20, 0, 0]
+    with pytest.raises(RuntimeError):
+        strategy.require_native()

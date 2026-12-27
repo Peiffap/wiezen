@@ -36,17 +36,17 @@ experiment output outside source control.
 
 ## Python and native execution
 
-Maintain Python as a runnable reference and fallback. Use compiled PyO3/Rayon
-operations for bulk work. Missing extensions allow fallback. Surface broken
+Require Rust for simulation in the app. Use Python for manual input, display,
+storage, exports and scorekeeping without an extension. Reserve the reference
+simulator for tests and experiments. Surface broken
 installed extensions so an import failure cannot silently skew benchmarks.
 Keep extension linking enabled in maturin and ordinary interpreter linking
 for Cargo tests. Use Python 3.10–3.13 with the pinned PyO3 release.
 
 A single declarer and optional partner cannot represent simultaneous
 Piccolo or Miserie. Carry an ordered list of declarers through resolution, play, scoring,
-logs and replay. Native auction simulations settle these contracts directly.
-Use the Python path for multi-declarer live evaluation until a native interface
-can represent the full list and has equivalent tests.
+logs and replay. Native auction, play, scoring and hindsight support the full list.
+Pass pre-exchange ownership and public refusals consistently to Rust.
 
 ## Monte Carlo interpretation
 
@@ -65,7 +65,8 @@ show that the policy is optimal or that a reported probability is calibrated.
 ## Experiments
 
 Keep diagnostic scripts independent of Streamlit. Rotate roles as well as
-hands and budgets. The paired schedule uses 24 permutations per shuffled
-partition. Treat a shuffle as the independent unit for future strength
+hands and budgets. The four-player duplicate schedule gives each agent all four
+hands once per shuffle. Across six shuffles all 24 seat assignments appear.
+The standalone Vraag experiment uses 24 permutations per partition. Treat a shuffle as the independent unit for future strength
 comparisons. Record the tournament schema separately from the scoring
 version. Prefer fresh output paths to keep earlier measurements reproducible.

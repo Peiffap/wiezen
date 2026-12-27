@@ -14,29 +14,44 @@ uv sync --locked
 uv run streamlit run app.py
 ```
 
-For Python-only play in a fresh checkout without a compiled extension, use
-
-```sh
-uv sync --locked --no-install-project
-uv run --no-sync streamlit run app.py
-```
-
-After editing Rust, rebuild with
-`uv sync --locked --reinstall-package wiezen-assistant`. A stale local binary
-can otherwise survive an ordinary sync. See the [build and test guide](docs/ARCHITECTURE.md).
+After editing Rust or pulling a change to the native interface, rebuild with
+`uv sync --locked --reinstall-package wiezen-assistant` and restart Streamlit.
+The sidebar confirms Rust is ready. Without the extension you can record
+and score games and export saved games. The app disables analysis until a
+compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
 
 ## At the table
 
-1. Enter four distinct names clockwise, starting with yourself. Select the dealer
-   and enter your 13 cards, for example `HA C10 SQ` for three of them.
-2. Reveal the dealer's last card, then record the compulsory declaration round.
-   Record bids clockwise. Pass is final. Displaced bidders can respond again.
-   Identify the Troel partner only if the declaration survives bidding.
-3. Before the opening lead, record any closed Miserie exchange or expose all
-   open Miserie hands. Enter every play. Follow suit when possible. Advice
-   estimates how the deal might finish under heuristic play. It can be wrong.
-4. Review the four changes and apply the score. The next dealer sits to the
-   left. All-pass and declined Vraag redeals also rotate without scoring.
+1. **Enter the deal.** Enter four distinct names clockwise, starting with you.
+   Choose the dealer. Enter all 13 cards, for example
+   `H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA`. Record the turned card and
+   the four Troel declarations in order.
+2. **Compare bids.** Record each player's actual bid. On your turn click
+   **Analyse auction**, or turn on automatic analysis in the sidebar. Set
+   1–120 seconds per decision, initially 30. The top bid has the highest
+   average change to your score over simulated auction continuations.
+   **Bid stands** counts how often you get to play that bid. **Make if played**
+   and **Points if played** condition on those deals. Passing can still pay
+   as a defender. You can compare an unjoined Vraag with a redeal separately.
+3. **Play the hand.** Identify a surviving Troel partner, record a dealer's
+   exchange or enter exposed hands when prompted. Record one card at a time.
+   The assistant tracks the lead, legal plays, current trick and trick counts.
+   On your turn it compares legal cards automatically, using 9 seconds by
+   default (adjustable from 1 to 30). A single legal card gets a short check.
+   Choose your own card and record it. Estimates depend on heuristic play.
+4. **Save the result.** After 13 tricks, verify the four changes and apply
+   the score. The sidebar tracks cumulative points. The dealer rotates left
+   after scoring, an all-pass auction or a declined Vraag.
+5. **Review and export.** Open **Review & export** and select a saved deal.
+   **Run deep review** replays your bids and 13 plays using only the facts
+   available then. The default is 45 seconds per bid and 15 per play. One
+   bid and 13 plays take about four minutes. Every legal alternative stays
+   in the comparison. A separate hindsight section uses the complete deal.
+   Successful reviews replace earlier deep estimates while preserving the
+   original live advice. Download the Markdown report for a discussion or
+   JSON for programmatic analysis. Both include the rules, payouts, choices,
+   estimates, card history and a prompt for another session. Player names
+   are included. Nothing is sent to another session automatically.
 
 [Table rules](docs/RULES.md) includes an auction diagram, IWWA scoring and
 the local Piccolo extension. Completed games are stored locally in
@@ -46,15 +61,28 @@ spelling can create a separate identity.
 
 ## Experiments
 
-Use fresh output paths. The following commands run locally.
+The offline tools live in `experiments/`. Run them as modules from the project
+root. Use fresh output paths. For a balanced comparison of Python and Rust
+at 100 and 250 ms, use a multiple of six shuffles and run
 
 ```sh
-uv run python bench_engine.py --deals 256
-uv run python tournament_four_player.py --games 4 --output /tmp/wiezen-four.json
-uv run python tournament.py --demo --games 2 --output /tmp/wiezen-demo/results.json
-uv run python tournament_mc.py --games 4 --horizons 0.001 0.002 0.004 0.008 --output /tmp/wiezen-mc.json
-uv run python tournament_mc_paired.py --decks 1 --horizons 0.001 0.002 0.004 0.008 --output /tmp/wiezen-paired.json
-uv run python hindsight_audit.py /tmp/wiezen-paired.json
+uv run python -m experiments.duplicate --boards 60 --workers 4 --output /tmp/wiezen-match.jsonl
+uv run python -m experiments.ratings /tmp/wiezen-match.jsonl > /tmp/wiezen-match.md
+```
+
+Each shuffle is replayed four times. Every player gets every hand once.
+The report checks legality, shows per-trick search counts and estimates
+ratings from the paired results. See [evaluation](docs/EVALUATION.md).
+
+Other local checks include
+
+```sh
+uv run python -m experiments.bench_engine --deals 256
+uv run python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four.json
+uv run python -m experiments.tournament --demo --games 2 --output /tmp/wiezen-demo/results.json
+uv run python -m experiments.tournament_mc --games 4 --horizons 0.001 0.002 0.004 0.008 --output /tmp/wiezen-mc.json
+uv run python -m experiments.tournament_mc_paired --decks 1 --horizons 0.001 0.002 0.004 0.008 --output /tmp/wiezen-paired.json
+uv run python -m experiments.hindsight_audit /tmp/wiezen-paired.json
 ```
 
 - The benchmark compares deterministic trick totals for one fixed contract.
@@ -63,9 +91,9 @@ uv run python hindsight_audit.py /tmp/wiezen-paired.json
 - The other tournaments isolate Vraag alleen play. The paired experiment
   runs 24 hand permutations per shuffle. Those games share cards and
   should be analyzed as a group.
-- Outside `--demo`, `tournament.py` sends observations to a model endpoint
+- Outside `--demo`, `experiments.tournament` sends observations to a model endpoint
   and may incur costs. Check the endpoint, model and credentials first.
-- `tournament_mc.py --audit-existing` updates the file passed to `--output`
+- `experiments.tournament_mc --audit-existing` updates the file passed to `--output`
   in place. The hindsight script writes a sibling file and uses all hidden
   cards, which were unavailable to players during the game.
 

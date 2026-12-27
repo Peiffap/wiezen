@@ -1,0 +1,237 @@
+"""Use in-memory game records only, without reading the personal history."""
+
+import json
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import game_review
+import rules
+import strategy
+
+
+def game():
+    return {
+        "players": ["You", "A | B", "Left", "Dealer"],
+        "game_no": 8,
+        "dealer": 3,
+        "turned_card": "S2",
+        "hand": list(rules.HEARTS),
+        "bids": [
+            {"seat": 0, "action": "Vraag"},
+            {"seat": 1, "action": "Piccolo"},
+            {"seat": 2, "action": "Pass"},
+            {"seat": 3, "action": "Pass"},
+            {"seat": 0, "action": "Solo", "trump": None},
+            {"seat": 1, "action": "Pass"},
+        ],
+        "contract": "Solo",
+        "trump": None,
+        "declarer": 0,
+        "opening_leader": 0,
+        "played_records": [
+            [p, suit + rank] for rank in rules.RANKS for p, suit in enumerate("HCDS")
+        ],
+        "tricks_won": [13, 0, 0, 0],
+        "score_changes": [75, -25, -25, -25],
+    }
+
+
+@pytest.fixture
+def simulations(monkeypatch):
+    seen = []
+
+    def auction(hand, **kwargs):
+        seen.append((hand, kwargs))
+        return [
+            dict(
+                action="Solo",
+                trump=None,
+                expected_score=10,
+                success_probability=0.55,
+                stands_probability=0.8,
+                contract_probability=0.7,
+                contract_expected_score=25,
+            ),
+            dict(action="Solo", trump="D", expected_score=8),
+            dict(action="Vraag", expected_score=3),
+        ]
+
+    def play(record, time_budget_per_move, seed, progress):
+        seen.append((record["hand"], time_budget_per_move))
+        progress(13, 13)
+        return [
+            dict(
+                trick_number=1,
+                chosen_card="H2",
+                recommendations=[
+                    dict(
+                        card="H2",
+                        expected_score=3,
+                        expected_value=1,
+                        positive_probability=0.52,
+                    ),
+                    dict(
+                        card="H3",
+                        expected_score=9,
+                        expected_value=3,
+                        positive_probability=0.56,
+                    ),
+                ],
+                hindsight_ranking=[
+                    dict(card="H2", score=75, utility=25, tricks_won=[13, 0, 0, 0])
+                ],
+            )
+        ]
+
+    monkeypatch.setattr(strategy, "require_native", lambda: None)
+    monkeypatch.setattr(strategy, "auction_tree_advice", auction)
+    monkeypatch.setattr(strategy, "analyse_recorded_game", play)
+    return seen
+
+
+def test_review_each_bid_without_future_information(simulations):
+    original = game()
+    progress = []
+    new = game_review.deep_review(
+        original, 120, 30, lambda *args: progress.append(args)
+    )
+    assert "posthoc_analysis" not in original
+    assert [entry["bid_index"] for entry in new["posthoc_auction"]] == [0, 4]
+    assert [kw["bids"] for _, kw in simulations[:-1]] == [[], original["bids"][:4]]
+    assert all(kw["time_budget"] == 120 for _, kw in simulations[:-1])
+    assert simulations[-1] == (original["hand"], 30)
+    assert [p[:2] for p in progress] == [(0, 15), (1, 15), (2, 15), (15, 15)]
+
+
+def test_troel_partner_stays_anonymous(simulations):
+    record = dict(
+        game(),
+        declaration=["Troel", 2, 0],
+        contract="Troel",
+        partner=0,
+        declarer=2,
+        bids=[dict(seat=0, action="Pass")],
+    )
+    game_review.deep_review(record, 1, 1, lambda *_: None)
+    _, kwargs = simulations[0]
+    assert kwargs["troel_overcall"]
+    assert kwargs["base_contract"] == "Troel"
+    assert kwargs["base_declarer"] == 2
+    assert kwargs["base_partner"] is None
+
+
+def test_pre_exchange_hand_and_vraag_decision(simulations):
+    record = game()
+    record.update(
+        contract="Miserie",
+        exchange=["S2", "H2", 0],
+        pre_exchange_hand=record["hand"],
+        hand=["S2" if c == "H2" else c for c in record["hand"]],
+    )
+    game_review.deep_review(record, 1, 1, lambda *_: None)
+    assert simulations[0][0] == record["pre_exchange_hand"]
+    assert simulations[-1][0] == record["hand"]
+    assert "exchange" not in simulations[0][1]
+    record = game()
+    record["contract"] = "Vraag alleen"
+    record["bids"] = [dict(seat=i, action="Pass" if i else "Vraag") for i in range(4)]
+    new = game_review.deep_review(record, 1, 1, lambda *_: None)
+    assert simulations[-2][1]["phase"] == "ask_alone"
+    assert simulations[-2][1]["bids"] == record["bids"]
+    assert new["posthoc_auction"][-1]["bid_index"] == 4
+
+
+def test_exports_include_context_personal_points_and_separate_hindsight(simulations):
+    reviewed = game_review.deep_review(game(), 1, 1, lambda *_: None)
+    portable = json.loads(game_review.export_json(reviewed))
+    assert portable.pop("review_guide") == game_review.GUIDE
+    assert portable.pop("follow_up_prompt") == game_review.PROMPT
+    assert portable.pop("table_rules") == game_review.TABLE_RULES
+    assert "Success scores +75 and failure scores -75" in portable.pop(
+        "contract_scoring"
+    )
+    assert portable == reviewed
+    report = game_review.export_markdown(reviewed)
+    assert "A \\| B" in report
+    assert "Turned card S2" in report
+    assert "Solo (no trump)" in report
+    assert all(card in report for card in rules.DECK)
+    assert "Trick 1 | H2 | H3 | 6.00 | points" in report
+    assert "55.0% | 80.0% | 70.0% | +25.00" in report
+    assert report.index("Deep review") < report.index("Full-deal hindsight")
+    assert "H2 | +75.00" in report.split("Full-deal hindsight")[1]
+    assert game_review.PROMPT in report
+
+
+@pytest.mark.parametrize(
+    "contract,partner,expected",
+    [
+        ("Vraag + meegaan", 1, "| -20 | -18 |"),
+        ("Vraag alleen", None, "| +27 | +60 |"),
+        ("Troela", 2, "| +10 | +24 |"),
+        ("Piccolo", None, "exactly 1 trick. Success earns 5 points"),
+        ("Miserie op tafel", None, "exactly 0 tricks. Success earns 14 points"),
+    ],
+)
+def test_scoring_explanation(contract, partner, expected):
+    assert expected in game_review.scoring_guide(
+        dict(contract=contract, partner=partner)
+    )
+
+
+@pytest.mark.skipif(
+    strategy._rust_core is None, reason="Native extension not installed"
+)
+def test_native_review_full_deal():
+    record = game_review.deep_review(game(), 0.05, 0.05, lambda *_: None)
+    assert len(record["posthoc_auction"]) == 2
+    assert len(record["posthoc_analysis"]) == 13
+    assert "Full-deal hindsight" in game_review.export_markdown(record)
+    assert len(json.loads(game_review.export_json(record))["played_records"]) == 52
+
+
+def _app():
+    script = """
+import streamlit as st
+import game_review
+state = st.session_state
+state.setdefault("game_history", GAMES)
+def persist(records):
+    state.game_history = records
+    return True
+game_review.render(state, persist)
+"""
+    return AppTest.from_string(script.replace("GAMES", repr([game(), game()]))).run()
+
+
+def test_selected_game_only_saved_after_explicit_run(simulations):
+    app = _app()
+    assert not app.exception and not simulations
+    assert len(app.get("download_button")) == 2
+    assert app.selectbox[0].value == 1
+    app.selectbox[0].select(0).run()
+    app.slider[0].set_value(118)
+    app.slider[1].set_value(27)
+    app.button(key="posthoc_0").click().run()
+    assert app.success and not app.exception
+    first, second = app.session_state["game_history"]
+    assert first["review_settings"]["bid_seconds"] == 118
+    assert first["review_settings"]["move_seconds"] == 27
+    assert second == game()
+
+
+def test_native_guard_and_failed_review_never_save(monkeypatch, simulations):
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("Engine unavailable")
+
+    monkeypatch.setattr(strategy, "analyse_recorded_game", unavailable)
+    app = _app()
+    app.button(key="posthoc_1").click().run()
+    assert app.error and not app.exception
+    assert app.session_state["game_history"] == [game(), game()]
+    monkeypatch.setattr(strategy, "require_native", unavailable)
+    app.run()
+    assert not app.button and len(app.get("download_button")) == 2
+    with pytest.raises(RuntimeError, match="Engine unavailable"):
+        game_review.deep_review(game(), 1, 1, lambda *_: None)

@@ -1,7 +1,5 @@
 import strategy
-import tournament
-import tournament_four_player
-import tournament_mc
+from experiments import tournament, tournament_four_player, tournament_mc
 
 
 class FirstLegalClient:

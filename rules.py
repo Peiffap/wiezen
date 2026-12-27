@@ -204,7 +204,9 @@ def validate_auction(
 ):
     """Validate an advice prefix from the perspective of the next bidder, seat 0."""
     _seats(dealer)
-    if phase != "auction" or list(bid_order) != [(dealer + i) % 4 for i in range(1, 5)]:
+    if phase not in ("auction", "ask_alone") or list(bid_order) != [
+        (dealer + i) % 4 for i in range(1, 5)
+    ]:
         raise ValueError(
             "Auction order must start left of the dealer and proceed clockwise"
         )
@@ -234,7 +236,16 @@ def validate_auction(
             continue
         if suit not in bid_suits(a, prefix, turned_card):
             raise ValueError("Invalid trump for bid")
-    if next_bidder(dealer, bids) != 0:
+    if phase == "ask_alone":
+        final = resolve(bids, dealer, turned_card)
+        if (
+            next_bidder(dealer, bids) is not None
+            or not final
+            or final["contract"] != "Vraag alleen"
+            or final["declarer"] != 0
+        ):
+            raise ValueError("Expected a completed, unjoined Vraag by seat zero")
+    elif next_bidder(dealer, bids) != 0:
         raise ValueError("Seat zero is not the next bidder")
 
 

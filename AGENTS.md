@@ -6,6 +6,13 @@ the repository root. Read [architecture](docs/ARCHITECTURE.md),
 game logic. The agreed table rules take precedence over other variants.
 Record product decisions in [decisions](docs/DECISIONS.md).
 
+## Git checkpoints
+
+Commit and push each semantically meaningful checkpoint to the current
+branch on origin after relevant checks. Verify the remote commit ID. Stage
+only intended changes and keep personal data and generated logs out of Git.
+Report any push failure immediately. Respect later requests to work locally.
+
 ## Protect the table
 
 - Check `git status --short` before and after work. Preserve unrelated edits.
@@ -18,21 +25,28 @@ Record product decisions in [decisions](docs/DECISIONS.md).
   `docs/RULES.md`. Persist explicit seat changes. A scoring change needs a
   rules update and independent expected results for every boundary.
 - Run the external agent tournament only with explicit authorization for
-  network calls and costs. `tournament.py --demo` is local.
+  network calls and costs. `python -m experiments.tournament --demo` is local.
 
 ## Implementation
 
 - `app.py` drives manual entry. Check legality before mutating session state.
+  `live_advice.py` renders live decisions. `game_review.py` replays completed
+  deals and exports a single game. Guard every interactive simulation with
+  `strategy.require_native()`. Keep manual entry and scoring usable without Rust.
   `rules.py` owns auction and public card constraints. `game_history.py`
   owns JSON storage and name-based standings.
 - `strategy.py` is the Python entry point for scoring, simulation, advice
   and replay. `deal_sampling.py` handles hidden hands. Keep declarations,
   forced leads, observed voids and the timing of open hands consistent.
 - `rust/src/lib.rs` and `rust/src/sampling.rs` implement the PyO3/Rayon
-  engine. Keep argument order, optional fields, results and exceptions
+  engine with `rust/src/auction.rs`. Keep argument order, optional fields, results and exceptions
   compatible across the extension, dispatch, tests and consumers. Test both
-  engines for repeated bidding and anonymous Troel. Multi-declarer play
-  and card exchange positions use the Python recommendation path.
+  engines for repeated bidding and anonymous Troel.
+  Simultaneous contracts, exchanges, refusals and hindsight must use Rust.
+  Use Python simulation only as a controlled test and tournament reference.
+- Run offline tools as `python -m experiments.<module>` from the root. Keep
+  duplicate rotations together when comparing performance. See
+  [evaluation](docs/EVALUATION.md).
 - Distinguish actor value, contract success and actual seat settlement.
   Monte Carlo estimates depend on heuristic policies. Keep revealed-deal
   hindsight separate from advice based on information available at the time.

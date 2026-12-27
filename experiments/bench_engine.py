@@ -1,7 +1,7 @@
 """Compare Python reference and native Rust simulation throughput.
 
 Run after `uv sync` has built `wiezen_core._wiezen_core`:
-    uv run python bench_engine.py --deals 256
+    uv run python -m experiments.bench_engine --deals 256
 The script checks exact trick-total parity before reporting speedup.
 """
 

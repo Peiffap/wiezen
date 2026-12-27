@@ -1,0 +1,604 @@
+"""On-demand review and portable exports of a single completed deal."""
+
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import streamlit as st
+
+import game_history
+import rules
+import strategy
+
+GUIDE = """Seat 0 is you. Seats increase clockwise. H, C, D and S mean hearts,
+clubs, diamonds and spades. Each trick lists plays in order.
+
+The estimates come from heuristic Monte Carlo play. Points are your expected
+change on the leaderboard. Positive is the chance you gain points. The gap
+is the estimated difference between the top option and your choice. Small
+differences can be sampling noise. Gaps across decisions cannot be added
+to predict a different final score.
+
+For bids, stands measures how often your bid survives the auction. Success
+and points if standing are conditional on that outcome. For card play,
+contract success refers to the declaring side. Effective samples account for
+unequal weights. A pruned option received fewer trials in live analysis.
+Deep review compares every legal card on the same simulated deals.
+Earlier logs can show contract units instead of seat points.
+A dash means the estimate was unavailable or inapplicable."""
+
+TABLE_RULES = """Deal 13 cards each, aces high. Follow suit if possible. Otherwise
+any card is legal. The highest trump wins, or the highest card of the led
+suit if no trump was played. The winner leads next.
+
+The dealer's last card is public before declarations. Three aces force Troel,
+four Troela. Only if the contract stands does the partner reveal themselves.
+They must lead the fourth ace for Troel or the highest heart outside the
+caller's hand for Troela. That lead establishes trump.
+
+Bids start left of the dealer. Pass is final. Skip standing bidders until
+overcalled. One player may join Vraag. Without a partner, the asker can
+accept Vraag alone or redeal. A passed-out deal scores zero. Abondance can
+match the current level only by switching to the turned suit. Up to three
+players may share Piccolo, closed Miserie or open Miserie of the same kind.
+Open Miserie supersedes closed bids and exposes hands before play. Only
+a dealer playing closed Miserie may exchange the turned card. A co-declarer
+may refuse, revealing ownership. The dealer may ask again, keep or withdraw.
+
+Low to high — Vraag / Meegaan, Abondance 9, Piccolo, Abondance 10, Miserie,
+Abondance 11, Abondance 12, Troel / Troela, Miserie op tafel, Solo, Solo slim."""
+
+PROMPT = """Review this Wiezen deal from seat 0. Start with the bids and plays
+where a different choice looks most valuable. Reconstruct what was public
+at each turn, keeping any Troel partner anonymous during bidding. Explain
+which cards, voids, contract risks and scoring incentives matter. Discuss
+uncertainty and suggest a practical rule of thumb for each close decision.
+Use the full deal only in a separate hindsight section."""
+
+
+def _bid_turns(game):
+    bids = game.get("bids") or []
+    for i, bid in enumerate(bids):
+        if bid["seat"] == 0:
+            yield i, "auction"
+    if bids and game.get("contract") == "Vraag alleen" and game.get("declarer") == 0:
+        yield len(bids), "ask_alone"
+
+
+def _declaration(game):
+    if game.get("declaration"):
+        return game["declaration"][:2]
+    for seat, name in (game.get("declarations") or {}).items():
+        if name.startswith("Troel"):
+            return name.split()[0], int(seat)
+    if game.get("contract") in ("Troel", "Troela"):
+        return game["contract"], game["declarer"]
+    return None, None
+
+
+def deep_review(game, bid_seconds, move_seconds, progress):
+    """Return a replacement record only after every requested simulation succeeds."""
+    strategy.require_native()
+    turns = list(_bid_turns(game))
+    seed = 20261226
+    auction = []
+    if turns:
+        dealer = game["dealer"]
+        hand = game.get("pre_exchange_hand")
+        if game.get("exchange") and not hand:
+            raise ValueError("The original bidding hand is missing from this exchange.")
+        if not game.get("turned_card"):
+            raise ValueError("Auction review requires the dealer's turned card.")
+        contract, caller = _declaration(game)
+        for done, (i, phase) in enumerate(turns):
+            progress(done, len(turns) + 13, f"Reviewing bid {done + 1} of {len(turns)}")
+            advice = strategy.auction_tree_advice(
+                hand or game["hand"],
+                dealer=dealer,
+                turned_card=game["turned_card"],
+                bids=game["bids"][:i],
+                phase=phase,
+                bid_order=[(dealer + n) % 4 for n in range(1, 5)],
+                time_budget=bid_seconds,
+                seed=seed + i,
+                troel_overcall=bool(contract),
+                base_contract=contract,
+                base_declarer=caller,
+                base_partner=None,
+            )
+            auction.append(dict(bid_index=i, phase=phase, advice=advice))
+
+    def play_progress(done, total):
+        progress(
+            len(turns) + done, len(turns) + total, f"Reviewed {done} of {total} plays"
+        )
+
+    play_progress(0, 13)
+    plays = strategy.analyse_recorded_game(
+        game, time_budget_per_move=move_seconds, seed=seed, progress=play_progress
+    )
+    return {
+        **game,
+        "posthoc_analysis": plays,
+        "posthoc_perspective": "actor",
+        "posthoc_auction": auction,
+        "review_settings": dict(
+            bid_seconds=bid_seconds,
+            move_seconds=move_seconds,
+            seed=seed,
+            completed_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        ),
+    }
+
+
+def _text(value):
+    if value is None:
+        return "—"
+    return re.sub(r"([\\|`*_<>\[\]])", r"\\\1", " ".join(str(value).split()))
+
+
+def _table(headers, rows):
+    def line(values):
+        return "| " + " | ".join(map(_text, values)) + " |"
+
+    return "\n".join([line(headers), line(["---"] * len(headers)), *map(line, rows)])
+
+
+def _bid(item):
+    action = item.get("action") or item.get("contract", "—")
+    if action.startswith("Abondance") or action == "Solo":
+        return f"{action} ({item.get('trump') or 'no trump'})"
+    return action
+
+
+def scoring_guide(game):
+    """Derive payouts from the same table as the engine, including zero and sweeps."""
+    contract = game["contract"]
+    target = rules.TARGETS.get(contract)
+    if target is None:
+        return "No scoring guide is available for this recorded contract."
+    if contract in rules.MULTI:
+        stake = strategy.contract_utility(contract, target, target, target)
+        return (
+            f"Each {contract} declarer must take exactly {target} trick{'s' if target != 1 else ''}. "
+            f"Success earns {stake} points from each other seat. Failure pays {stake} to each. "
+            "Add all declarers' settlements, including transfers between declarers."
+        )
+    partnership = game.get("partner") is not None
+    subject = "The partners together" if partnership else "The declarer"
+    goal = f"{subject} must take at least {target} tricks."
+    if partnership:
+        scale = (
+            "Each partner scores the amount shown. Each defender scores the opposite."
+        )
+    else:
+        scale = "The amounts are the declarer's total. Each defender scores the opposite divided by three."
+    payouts = [
+        _points(
+            strategy.contract_utility(contract, target, t, t)
+            * (1 if partnership else 3),
+            0,
+        )
+        for t in range(14)
+    ]
+    if len(set(payouts)) == 2:
+        return f"{goal} Success scores {payouts[-1]} and failure scores {payouts[0]}. {scale}"
+    return f"{goal} {scale}\n\n" + _table(
+        ["Tricks", *range(14)], [["Points", *payouts]]
+    )
+
+
+def _summary(game):
+    names = game_history.player_names(game)
+    declarers = game.get("miserie_players") or [game["declarer"]]
+    side = ", ".join(_text(names[p]) for p in declarers)
+    if game.get("partner") is not None:
+        side += " + " + _text(names[game["partner"]])
+    target = game.get("target", rules.TARGETS.get(game["contract"]))
+    tricks = game.get("tricks_won") or [None] * 4
+    changes = (
+        strategy.cumulative_scores([game])
+        if game.get("score_changes") or game.get("tricks_won")
+        else [None] * 4
+    )
+    return (
+        f"**{_text(game['contract'])}** · {side} · Target {_text(target)} · "
+        f"Trump {_text(game.get('trump') or 'none')}\n\n"
+        + _table(
+            ["Seat", "Player", "Tricks", "Points"],
+            [[p, names[p], tricks[p], _points(changes[p], 0)] for p in range(4)],
+        )
+    )
+
+
+def _deal(game):
+    lines = [
+        f"Dealer seat {_text(game.get('dealer'))} · Turned card {_text(game.get('turned_card'))} · Opening seat {_text(game.get('opening_leader'))}",
+        "**Your bidding hand**  "
+        + " ".join(game.get("pre_exchange_hand") or game.get("hand") or []),
+    ]
+    declaration, caller = _declaration(game)
+    if declaration:
+        lines.append(
+            f"{declaration} announced by seat {caller}. The partner was anonymous during bidding."
+        )
+    elif game.get("declarations"):
+        lines.append("All four players denied Troel.")
+    bids = game.get("bids") or []
+    if bids:
+        lines.append(
+            _table(
+                ["Bid", "Seat", "Action"],
+                [[i, bid["seat"], _bid(bid)] for i, bid in enumerate(bids, 1)],
+            )
+        )
+    if game.get("contract") == "Vraag alleen":
+        lines.append(f"Seat {game['declarer']} accepted the unjoined Vraag.")
+    for seat, hand in (game.get("open_hands") or {}).items():
+        lines.append(f"Exposed before play by seat {seat} · " + " ".join(hand))
+    for card, seat in game.get("refused") or []:
+        lines.append(f"Seat {seat} refused the request for {card}.")
+    if game.get("dealer_withdrew"):
+        lines.append("The dealer withdrew from closed Miserie.")
+    if game.get("exchange"):
+        turned, card, seat = game["exchange"]
+        lines.append(f"The dealer gave {turned} to seat {seat} for {card}.")
+        lines.append("**Your playing hand**  " + " ".join(game["hand"]))
+    records = game.get("played_records") or []
+    if records:
+        rows = []
+        for i in range(0, len(records), 4):
+            trick = records[i : i + 4]
+            winner = (
+                strategy.trick_winner(trick, game.get("trump"))
+                if len(trick) == 4
+                else None
+            )
+            rows.append(
+                [i // 4 + 1, " → ".join(f"{p} {card}" for p, card in trick), winner]
+            )
+        lines.append(_table(["Trick", "Plays by seat", "Winner"], rows))
+    return "\n\n".join(lines)
+
+
+def _points(value, digits=2):
+    return f"{value:+.{digits}f}" if value is not None else None
+
+
+def _pct(value):
+    return f"{value:.1%}" if value is not None else None
+
+
+@dataclass
+class Comparison:
+    title: str
+    chosen: str | None
+    top: str
+    gap: float | None
+    points: bool
+    table: str
+    explanation: str
+
+    def summary(self):
+        gap = f"{self.gap:.2f}" if self.gap is not None else None
+        return [
+            self.title,
+            self.chosen,
+            self.top,
+            gap,
+            "points" if self.points else "units",
+        ]
+
+
+def _compare(title, chosen, rows, kind, multi=False):
+    bid = kind == "bid"
+    hindsight = kind == "hindsight"
+    score = "score" if hindsight else "expected_score"
+    personal = all(row.get(score) is not None for row in rows)
+    if not personal:
+        score = "utility" if hindsight else "expected_value"
+    options = sorted(rows, key=lambda row: row.get(score) or 0, reverse=True)
+    values = {(_bid(r) if bid else r["card"]): r.get(score) for r in options}
+    top = next(iter(values))
+    gap = None
+    explanation = "The record lacks an estimate for your choice."
+    if values.get(chosen) is not None and values[top] is not None:
+        gap = values[top] - values[chosen]
+        if len(values) == 1:
+            explanation = "Only one option was evaluated."
+        elif gap < 0.005:
+            explanation = "Your choice matched the top estimate to within 0.005."
+        else:
+            explanation = (
+                f"The model favoured {_text(top)} over {_text(chosen)} by "
+                f"{gap:.2f} {'points' if personal else 'units'}."
+            )
+            if not hindsight and personal:
+                field = "success_probability" if bid else "positive_probability"
+                chosen_row = next(
+                    r for r in options if (_bid(r) if bid else r["card"]) == chosen
+                )
+                if (
+                    options[0].get(field) is not None
+                    and chosen_row.get(field) is not None
+                ):
+                    explanation += (
+                        f" The estimated chance of gaining points was {_pct(options[0][field])} "
+                        f"versus {_pct(chosen_row[field])} for your choice."
+                    )
+                    if options[0][field] < chosen_row[field]:
+                        explanation += " The higher average reflects the size of the wins or losses."
+    headers = ["Bid" if bid else "Card", "Points" if personal else "Units"]
+    if bid:
+        headers.extend(
+            [
+                "Positive",
+                "Stands",
+                "Success if standing",
+                "Points if standing",
+                "Your tricks",
+                "Deals",
+                "Deals standing",
+            ]
+        )
+    elif hindsight:
+        headers.append("Tricks by seat")
+    else:
+        headers.extend(["Positive", "Contract success", "Deals", "Effective", "Pruned"])
+    data = []
+    for r in options:
+        option = _bid(r) if bid else r["card"]
+        row = [option, _points(r.get(score))]
+        success = _pct(r.get("success_probability"))
+        if bid:
+            row.extend(
+                [
+                    success if personal else None,
+                    _pct(r.get("stands_probability")),
+                    _pct(r.get("contract_probability")),
+                    _points(r.get("contract_expected_score")),
+                    round(r["expected_tricks"], 2)
+                    if r.get("expected_tricks") is not None
+                    else None,
+                    r.get("samples"),
+                    r.get("contract_samples"),
+                ]
+            )
+        elif hindsight:
+            row.append(" / ".join(map(str, r.get("tricks_won") or [])))
+        else:
+            row.extend(
+                [
+                    _pct(r.get("positive_probability")) or (success if multi else None),
+                    None if multi else success,
+                    r.get("samples"),
+                    r.get("effective_samples"),
+                    r.get("pruned_early"),
+                ]
+            )
+        data.append(row)
+    return Comparison(
+        title, chosen, top, gap, personal, _table(headers, data), explanation
+    )
+
+
+def _reviews(game):
+    bids = game.get("bids") or []
+    groups = {"Deep review": [], "Live estimates": [], "Full-deal hindsight": []}
+    for heading, auction_key, plays_key in (
+        ("Deep review", "posthoc_auction", "posthoc_analysis"),
+        ("Live estimates", "auction_log", "decision_log"),
+    ):
+        group = groups[heading]
+        for item in game.get(auction_key) or []:
+            if not item.get("advice"):
+                continue
+            i = item["bid_index"]
+            if item.get("phase") == "ask_alone":
+                title, chosen = "Unjoined Vraag", "Vraag alleen"
+            else:
+                title = f"Bid {i + 1}"
+                chosen = _bid(bids[i]) if i < len(bids) else None
+            group.append(_compare(title, chosen, item["advice"], "bid"))
+        if heading == "Live estimates":
+            for key, title in (("bid_advice", "Bid"), ("join_advice", "Join")):
+                if game.get(key):
+                    group.append(_compare(title, None, game[key], "bid"))
+        for play in game.get(plays_key) or []:
+            title = f"Trick {play['trick_number']}"
+            chosen = play["chosen_card"]
+            if play.get("recommendations"):
+                group.append(
+                    _compare(
+                        title,
+                        chosen,
+                        play["recommendations"],
+                        "play",
+                        bool(game.get("miserie_players")),
+                    )
+                )
+            if play.get("hindsight_ranking"):
+                groups["Full-deal hindsight"].append(
+                    _compare(title, chosen, play["hindsight_ranking"], "hindsight")
+                )
+    return {heading: rows for heading, rows in groups.items() if rows}
+
+
+def _overview(group):
+    overview = _table(
+        ["Decision", "Your choice", "Top estimate", "Gap", "Scale"],
+        [d.summary() for d in group],
+    )
+    largest = max(
+        (d for d in group if d.points and d.gap is not None and d.gap >= 0.005),
+        key=lambda d: d.gap,
+        default=None,
+    )
+    if largest:
+        return f"**Largest estimated gap · {largest.title}**  \n{largest.explanation}\n\n{overview}"
+    return overview
+
+
+def _note(heading, game):
+    if heading == "Full-deal hindsight":
+        return "These simulated alternatives use everyone's actual remaining cards, including cards hidden at the time. The resulting points depend on the play policy."
+    settings = game.get("review_settings")
+    if heading == "Deep review" and settings:
+        return (
+            f"Reviewed {settings['completed_utc']} with {settings['bid_seconds']} seconds per bid "
+            f"and {settings['move_seconds']} seconds per play. Each estimate uses your hand and public information available at that turn."
+        )
+    return "Recorded estimates from the model available at the time."
+
+
+def export_markdown(game):
+    sections = [
+        f"# Wiezen · Game {_text(game.get('game_no'))}",
+        _summary(game),
+        scoring_guide(game),
+        "## Table rules",
+        TABLE_RULES,
+        "## Deal, auction and play",
+        _deal(game),
+        "## Reading the estimates",
+        GUIDE,
+    ]
+    for heading, group in _reviews(game).items():
+        sections.extend([f"## {heading}", _note(heading, game), _overview(group)])
+        for d in group:
+            sections.extend(
+                [f"### {d.title} · You chose {_text(d.chosen)}", d.explanation, d.table]
+            )
+    sections.extend(["## Suggested follow-up prompt", PROMPT])
+    return "\n\n".join(sections) + "\n"
+
+
+def export_json(game):
+    return json.dumps(
+        {
+            **game,
+            "review_guide": GUIDE,
+            "follow_up_prompt": PROMPT,
+            "table_rules": TABLE_RULES,
+            "contract_scoring": scoring_guide(game),
+        },
+        ensure_ascii=False,
+        indent=2,
+        allow_nan=False,
+    )
+
+
+def _run_control(game, index, state, persist):
+    st.subheader("Review settings")
+    if len(game.get("hand") or []) != 13 or len(game.get("played_records") or []) != 52:
+        st.caption("Review requires your 13 cards and all 52 recorded plays.")
+        return game
+    try:
+        strategy.require_native()
+    except RuntimeError as exc:
+        st.caption(f"Simulation unavailable. {exc}")
+        return game
+    turns = len(list(_bid_turns(game)))
+    left, right = st.columns(2)
+    bid_seconds = left.slider(
+        "Seconds per bid", 1, 120, 45, disabled=not turns, key="review_bid_seconds"
+    )
+    move_seconds = right.slider(
+        "Seconds per play", 1, 30, 15, key="review_play_seconds"
+    )
+    minutes, seconds = divmod(turns * bid_seconds + 13 * move_seconds, 60)
+    st.caption(
+        f"{turns} bidding decisions and 13 plays · About {minutes} min {seconds} s plus overhead. "
+        "A completed review replaces any earlier deep estimates for this game. Live estimates stay intact."
+    )
+    if not st.button("Run deep review", type="primary", key=f"posthoc_{index}"):
+        return game
+    bar = st.progress(0)
+
+    def progress(done, total, message):
+        bar.progress(done / total, text=message)
+
+    try:
+        reviewed = deep_review(game, bid_seconds, move_seconds, progress)
+    except Exception as exc:
+        st.error(f"Review failed. No changes were saved. {exc}")
+        return game
+    finally:
+        bar.empty()
+    updated = list(state.game_history)
+    updated[index] = reviewed
+    if persist(updated):
+        st.success(
+            f"Saved the review of {turns} bidding decisions and {len(reviewed['posthoc_analysis'])} plays."
+        )
+        return reviewed
+    return game
+
+
+def _display(game, index, state, persist):
+    st.markdown(_summary(game))
+    with st.expander("Deal, auction and play"):
+        st.markdown(scoring_guide(game))
+        st.markdown(_deal(game))
+    game = _run_control(game, index, state, persist)
+    st.subheader("Export this game")
+    st.caption(
+        "Both files include player names, cards, saved estimates and a prompt for a follow-up session. Review before sharing."
+    )
+    stem = f"wiezen-game-{index + 1}"
+    left, right = st.columns(2)
+    right.download_button(
+        "Download game JSON",
+        export_json(game),
+        file_name=stem + ".json",
+        mime="application/json",
+    )
+    left.download_button(
+        "Download Markdown report",
+        export_markdown(game),
+        file_name=stem + ".md",
+        mime="text/markdown",
+    )
+    with st.expander("How to read the estimates"):
+        st.markdown(GUIDE)
+    for heading, group in _reviews(game).items():
+        st.subheader(heading)
+        st.caption(_note(heading, game))
+        st.markdown(_overview(group))
+        for d in group:
+            with st.expander(
+                f"{d.title} · You chose {_text(d.chosen)} · Top estimate {_text(d.top)}"
+            ):
+                st.markdown(d.explanation)
+                st.markdown(d.table)
+
+
+def render(state, persist):
+    history = state.game_history
+    if not history:
+        st.info("Completed games will appear here after you apply their score.")
+        return
+    labels = {}
+    for i in reversed(range(len(history))):
+        game = history[i]
+        names = game_history.player_names(game)
+        if (
+            not names
+            or not game.get("contract")
+            or game.get("declarer") not in range(4)
+        ):
+            st.warning(f"Log entry {i + 1} is incomplete or invalid.")
+            continue
+        labels[i] = (
+            f"Game {game.get('game_no', i + 1)} · {game['contract']} · {names[game['declarer']]} · Entry {i + 1}"
+        )
+    if not labels:
+        return
+    index = st.selectbox(
+        "Completed game", list(labels), format_func=labels.get, key="review_game"
+    )
+    try:
+        _display(history[index], index, state, persist)
+    except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
+        st.warning(f"Log entry {index + 1} is incomplete or invalid. {exc}")

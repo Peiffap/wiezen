@@ -18,7 +18,7 @@ def test_all_24_hand_permutations_are_unique_and_balanced():
 
 
 def test_agents_are_balanced_across_seats_and_original_hand_partitions():
-    from tournament_mc_paired import balanced_agent_mapping
+    from experiments.tournament_mc_paired import balanced_agent_mapping
 
     permutations = list(itertools.permutations(range(4)))
     seat_counts = Counter()
@@ -34,7 +34,7 @@ def test_agents_are_balanced_across_seats_and_original_hand_partitions():
 
 
 def test_declarer_roles_are_balanced():
-    from tournament_mc_paired import DECLARER_SEATS, balanced_agent_mapping
+    from experiments.tournament_mc_paired import DECLARER_SEATS, balanced_agent_mapping
 
     roles = [Counter() for _ in range(4)]
     for i, perm in enumerate(itertools.permutations(range(4))):

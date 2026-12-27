@@ -67,7 +67,7 @@ def test_all_score_boundaries_and_seat_changes(engine, name):
         ("Piccolo", [0, 1, 2], [1, 1, 2, 9], [15, 15, -25, -5]),
     ],
 )
-def test_simultaneous_settlement(contract, players, won, expected):
+def test_simultaneous_settlement(engine, contract, players, won, expected):
     result = strategy.score_game(
         contract, rules.TARGETS[contract], won, players[0], miserie_players=players
     )
@@ -82,7 +82,7 @@ def test_miserie_requires_distinct_and_complete_declarers(players):
         strategy.score_game("Miserie", 0, [0, 0, 0, 13], 0, miserie_players=players)
 
 
-def test_multiple_miserie_values_are_personal():
+def test_multiple_miserie_values_are_personal(engine):
     # Seat zero holds all hearts and leads each of the 13 tricks, so it
     # loses against all three other declarers, regardless of the hidden deal.
     rows = strategy.recommend(
@@ -112,6 +112,7 @@ def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch):
     seen = []
 
     def observe(*args, **kwargs):
+        assert kwargs["exhaust_candidates"] is True
         seen.append(kwargs["miserie_players"])
         return []
 
@@ -295,8 +296,15 @@ def test_defender_prefers_to_beat_the_declarer_after_showing_void(engine):
         contract="Vraag alleen",
         target=5,
         declarer=0,
-        samples=2,
+        samples=400,
         time_budget_seconds=0.001,
+        exhaust_candidates=True,
+    )
+    assert len({r["samples"] for r in rows}) == 1
+    assert all(r["samples"] >= 400 and not r["pruned_early"] for r in rows)
+    assert all(
+        r["positive_probability"] == 1 and r["expected_score"] == r["expected_value"]
+        for r in rows
     )
     assert [
         (r["card"], r["expected_value"], r["success_probability"]) for r in rows
@@ -408,6 +416,7 @@ def test_simulated_exchange_keeps_original_deal_and_allows_refusal():
 
 
 def test_public_exchange_and_refusal_condition_recommendations(monkeypatch):
+    monkeypatch.setattr(strategy, "_rust_core", None)
     # The dealer traded HQ for C2. Seat 2 refused a previous request for D2.
     args = dict(
         hand=set(strategy.DECK[:13]) - {"HQ"} | {"C2"},
@@ -517,3 +526,152 @@ def test_likelihood_uses_only_pre_exchange_hand():
     assert expected == strategy.bidding_likelihood(
         after, [(1, "HA")], bids, "H", dealer=0, exchange=("HA", "C2", 1)
     )
+
+
+@pytest.mark.parametrize(
+    "contract, players, points",
+    [
+        ("Miserie", [1, 2], 0),
+        ("Piccolo", [1, 2, 3], 15),
+    ],
+)
+def test_bystander_probability_requires_strictly_positive_settlement(
+    engine, contract, players, points
+):
+    # Seat one wins all thirteen tricks, leaving seat zero one forced discard.
+    records = [(p, rules.SUITS[p] + r) for r in rules.RANKS for p in (1, 2, 3, 0)][:-1]
+    (row,) = strategy.recommend(
+        ["HA"],
+        [c for _, c in records],
+        records,
+        records[-3:],
+        [0, 12, 0, 0],
+        0,
+        1,
+        None,
+        {},
+        contract=contract,
+        declarer=1,
+        miserie_players=players,
+        dealer=0,
+        turned_card="HA",
+        samples=1,
+        time_budget_seconds=0.001,
+    )
+    assert row["expected_score"] == points
+    assert row["positive_probability"] == int(points > 0)
+
+
+@pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
+def test_native_replay_including_exchange_has_no_python_simulation(monkeypatch):
+    assert strategy.require_native() is _wiezen_core
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected Python simulation")
+
+    for name in ("_simulate_candidate_to_end", "_deal_sampler", "_individual_changes"):
+        monkeypatch.setattr(strategy, name, forbidden)
+    records = [(p, s + r) for r in rules.RANKS for p, s in enumerate(rules.SUITS)]
+    game = dict(
+        hand=strategy.DECK[:13],
+        played_records=records,
+        contract="Miserie",
+        declarer=3,
+        miserie_players=[3, 1],
+        dealer=3,
+        turned_card="D2",
+        exchange=["D2", "S2", 2],
+        refused=[["C2", 1]],
+        bids=[dict(seat=1, action="Miserie"), dict(seat=3, action="Miserie")],
+    )
+    updates = []
+    rows = strategy.analyse_recorded_game(
+        game,
+        time_budget_per_move=0.001,
+        progress=lambda done, total: updates.append((done, total)),
+    )
+    assert updates == [(n, 13) for n in range(1, 14)]
+    for row in rows:
+        assert row["chosen_expected_score"] == pytest.approx(-14)
+        assert row["best_expected_score"] == pytest.approx(-14)
+        assert (
+            row["chosen_positive_probability"] == row["best_positive_probability"] == 0
+        )
+        assert row["score_gap"] == pytest.approx(0)
+        assert row["hindsight_gap"] == 0
+        assert row["chosen_hindsight_score"] == row["best_hindsight_score"] == -14
+        assert all(r["score"] == -14 for r in row["hindsight_ranking"])
+
+
+@pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
+@pytest.mark.parametrize("name", sorted(rules.MULTI))
+def test_native_multiplayer_rollout_and_candidate_parity(monkeypatch, name):
+    rng = random.Random(26)
+    deck = sorted(rules.DECK)
+    for players in ([2, 0], [3, 0, 1]):
+        rng.shuffle(deck)
+        hands = {p: deck[13 * p : 13 * (p + 1)] for p in range(4)}
+        play = dict(
+            first_leader=0,
+            trump=None,
+            declarer=players[0],
+            contract=name,
+            miserie_players=players,
+        )
+        compare = dict(
+            hands=hands,
+            legal=hands[0],
+            trick=[],
+            tricks_won=[0] * 4,
+            leader=0,
+            trump=None,
+            declarer=players[0],
+            partner=None,
+            contract=name,
+            target=rules.TARGETS[name],
+            multi=players,
+        )
+        monkeypatch.setattr(strategy, "_rust_core", None)
+        expected = strategy.rollout(hands, **play)
+        ranked = strategy._hindsight_ranking(**compare)
+        monkeypatch.setattr(strategy, "_rust_core", _wiezen_core)
+        assert strategy.rollout(hands, **play) == expected
+        assert strategy._hindsight_ranking(**compare) == ranked
+
+
+def test_replay_progress_and_actor_point_gaps(engine, monkeypatch):
+    records = [(p, s + r) for r in rules.RANKS for p, s in enumerate(rules.SUITS)]
+    game = dict(
+        hand=strategy.DECK[:13],
+        played_records=records,
+        contract="Solo",
+        declarer=0,
+        dealer=3,
+        turned_card="S2",
+        trump="H",
+    )
+
+    def rank(remaining, *args, **kwargs):
+        return [
+            dict(
+                card=card,
+                expected_value=i,
+                expected_score=3 * i,
+                positive_probability=1.0,
+            )
+            for i, card in reversed(
+                list(enumerate(sorted(remaining, key=strategy.DECK.index)))
+            )
+        ]
+
+    monkeypatch.setattr(strategy, "recommend", rank)
+    updates = []
+    first, *_, last = strategy.analyse_recorded_game(
+        game, progress=lambda done, total: updates.append((done, total))
+    )
+    assert updates == [(n, 13) for n in range(1, 14)]
+    assert first["regret_estimate"] == 12
+    assert first["score_gap"] == first["best_expected_score"] == 36
+    assert first["chosen_expected_score"] == 0
+    assert first["chosen_hindsight_score"] == first["best_hindsight_score"] == 75
+    assert first["hindsight_gap"] == last["score_gap"] == 0

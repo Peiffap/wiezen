@@ -1,8 +1,8 @@
 """Paired four-agent Wiezen tournament: Python/Rust x 100/250 ms.
 
-Each game seats one agent of each configuration. Seat/dealer assignments rotate,
-all configurations see the same deal, and both auction decisions and card-play
-moves are timed. Rust configurations require the compiled PyO3 extension.
+Every block of four games uses the same shuffled cards and dealer with
+rotating agents. Redeals can diverge if the auctions differ. Both auction
+decisions and card-play moves are timed. Rust configurations require the compiled PyO3 extension.
 """
 
 from __future__ import annotations
@@ -31,17 +31,24 @@ def rot(seat: int, origin: int) -> int:
 
 def _engine(config, native):
     if config["engine"] == "rust":
-        if (
-            native is None
-            or not hasattr(native, "recommend_fast")
-            or not hasattr(native, "auction_tree_advice_fast")
-        ):
-            raise RuntimeError(
-                "Rust tournament requested, but the complete native engine is not built. Run `uv sync` first."
-            )
         strategy._rust_core = native
+        strategy.require_native()
     else:
         strategy._rust_core = None
+
+
+def _metrics(rows, elapsed):
+    """One draw can be reused for several different action continuations."""
+    return dict(
+        seconds=elapsed,
+        draws=max(r.get("attempts", r["samples"]) for r in rows),
+        evaluations=sum(r["samples"] for r in rows),
+        options=len(rows),
+        expected_score=rows[0].get("expected_score"),
+        positive_probability=rows[0].get(
+            "positive_probability", rows[0].get("success_probability")
+        ),
+    )
 
 
 def _auction_decision(
@@ -55,6 +62,7 @@ def _auction_decision(
     seat,
     seed,
     troel=None,
+    phase="auction",
 ):
     _engine(config, native)
     rbids = []
@@ -81,20 +89,26 @@ def _auction_decision(
         turned_card=turned,
         bids=rbids,
         bid_order=rorder,
+        phase=phase,
         time_budget=config["budget"],
         seed=seed,
         **kwargs,
     )
     elapsed = time.perf_counter() - started
-    chosen = rows[0] if rows else {"action": "Pass", "trump": None}
-    result = {"seat": seat, "action": chosen["action"]}
+    chosen = rows[0]
+    result = {
+        "seat": seat,
+        "action": chosen["action"],
+        "analysis": _metrics(rows, elapsed),
+    }
+    result["analysis"]["contract_probability"] = chosen["contract_probability"]
     if chosen.get("trump"):
         result["trump"] = chosen["trump"]
     if result["action"] == "Meegaan":
         asker = next((b["seat"] for b in bids if b["action"] == "Vraag"), None)
         if asker is not None:
             result["joins"] = asker
-    return result, elapsed, rows[0].get("samples", 0) if rows else 0
+    return result, elapsed, result["analysis"]["draws"]
 
 
 def _troel_declaration(hands, dealer):
@@ -123,7 +137,7 @@ def _auction(hands, dealer, turned, configs, native, game_seed):
             bids,
             order,
             seat,
-            game_seed * 10007 + len(bids),
+            (game_seed // 4) * 10007 + len(bids),
             troel=troel,
         )
         bids.append(action)
@@ -132,6 +146,26 @@ def _auction(hands, dealer, turned, configs, native, game_seed):
 
     declaration = (troel["contract"], troel["declarer"], None) if troel else None
     spec = rules.resolve(bids, dealer, turned, *(declaration or ()))
+    if spec and spec["contract"] == "Vraag alleen":
+        seat = spec["declarer"]
+        agent = (seat - game_seed) % 4
+        decision, elapsed, n = _auction_decision(
+            configs[agent],
+            native,
+            hands[seat],
+            dealer,
+            turned,
+            bids,
+            order,
+            seat,
+            (game_seed // 4) * 10007 + len(bids),
+            phase="ask_alone",
+        )
+        times[agent] += elapsed
+        samples[agent] += n
+        next(b for b in bids if b["action"] == "Vraag")["unjoined"] = decision
+        if decision["action"] == "Redeal":
+            return None, bids, times, samples
     if spec:
         spec["turned_card"] = turned
         spec["forced_card"] = None
@@ -146,18 +180,18 @@ def _auction(hands, dealer, turned, configs, native, game_seed):
     return spec, bids, times, samples
 
 
-def play_game(game_index, seed, configs, native):
+def play_game(game_index, seed, configs, native, *, single_deal=False):
     previous = strategy._rust_core
     try:
-        return _play_game(game_index, seed, configs, native)
+        return _play_game(game_index, seed, configs, native, single_deal)
     finally:
         strategy._rust_core = previous
 
 
-def _play_game(game_index, seed, configs, native):
-    rng = random.Random(seed + game_index)
-    # Rotate independently of the agents so all four get a turn dealing.
-    dealer = (game_index // 4) % 4
+def _play_game(game_index, seed, configs, native, single_deal):
+    block = game_index // 4
+    rng = random.Random(seed + block)
+    dealer = block % 4
     redeals = 0
     auction_time = [0.0] * 4
     auction_samples = [0] * 4
@@ -174,6 +208,21 @@ def _play_game(game_index, seed, configs, native):
             auction_samples[i] += samples[i]
         if resolved is not None:
             break
+        if single_deal:
+            return dict(
+                game=game_index + 1,
+                shuffle_block=block,
+                dealer=dealer,
+                turned_card=turned,
+                original_hands=[sorted(hands[i]) for i in range(4)],
+                bids=bids,
+                contract="Redeal",
+                score_changes=[0] * 4,
+                tricks=[0] * 4,
+                played_records=[],
+                card_searches=[],
+                agent_by_seat=[(seat - game_index) % 4 for seat in range(4)],
+            )
         redeals += 1
         dealer = (dealer + 1) % 4
         if redeals >= 50:
@@ -186,6 +235,7 @@ def _play_game(game_index, seed, configs, native):
     declarer = resolved["declarer"]
     partner = resolved["partner"]
     miserie_players = resolved.get("miserie_players")
+    original_hands = [sorted(hands[i]) for i in range(4)]
     hands, exchange = strategy.simulate_exchange(hands, dealer, turned, resolved)
     exposed = (miserie_players or [declarer]) if contract == "Miserie op tafel" else []
     trump = resolved["trump"]
@@ -198,6 +248,7 @@ def _play_game(game_index, seed, configs, native):
     card_time = [0.0] * 4
     card_samples = [0] * 4
     card_decisions = [0] * 4
+    card_searches = []
     first_play = True
     while any(hands.values()):
         trick = []
@@ -211,6 +262,7 @@ def _play_game(game_index, seed, configs, native):
                 chosen = forced
                 elapsed = 0.0
                 samples = 0
+                card_searches.append(None)
             else:
                 _engine(config, native)
                 started = time.perf_counter()
@@ -230,7 +282,7 @@ def _play_game(game_index, seed, configs, native):
                     partner=partner,
                     miserie_players=miserie_players,
                     samples=1,
-                    seed=seed + game_index * 100003 + len(records),
+                    seed=seed + block * 100003 + len(records),
                     bids=bids,
                     time_budget_seconds=config["budget"],
                     dealer=dealer,
@@ -243,6 +295,7 @@ def _play_game(game_index, seed, configs, native):
                 if not rows:
                     raise RuntimeError(f"No advice for seat {seat}")
                 chosen = rows[0]["card"]
+                card_searches.append(_metrics(rows, elapsed))
                 samples = rows[0]["samples"]
             legal = strategy.legal_cards(hands[seat], trick, trump)
             if chosen not in legal:
@@ -265,7 +318,10 @@ def _play_game(game_index, seed, configs, native):
     )
     return {
         "game": game_index + 1,
+        "shuffle_block": block,
         "dealer": dealer,
+        "original_hands": original_hands,
+        "card_searches": card_searches,
         "turned_card": resolved["turned_card"],
         "declaration": resolved["declaration"],
         "miserie_players": miserie_players,
@@ -301,16 +357,23 @@ def run(args):
         raise SystemExit(
             "Native Rust extension is unavailable. Build it with `uv sync` before running this tournament."
         )
+    if args.games < 1:
+        raise ValueError("Provide at least one game")
     totals = defaultdict(int)
+    wins = defaultdict(int)
+    draws = defaultdict(int)
     games = []
     times = defaultdict(lambda: [0.0, 0.0, 0, 0])
     for i in range(args.games):
         result = play_game(i, args.seed, configs, native)
         games.append(result)
         for seat in range(4):
-            agent = (seat - i) % 4
+            agent = result["agent_by_seat"][seat]
             name = configs[agent]["name"]
-            totals[name] += result["score_changes"][seat]
+            change = result["score_changes"][seat]
+            totals[name] += change
+            wins[name] += int(change > 0)
+            draws[name] += int(change == 0)
             times[name][0] += result["auction_time"][agent]
             times[name][1] += result["card_time"][agent]
             times[name][2] += result["auction_samples"][agent]
@@ -327,7 +390,14 @@ def run(args):
         summary.append(
             {
                 "agent": name,
+                "engine": c["engine"],
+                "budget_seconds": c["budget"],
                 "total_points": totals[name],
+                "positive_games": wins[name],
+                "neutral_games": draws[name],
+                "positive_rate": wins[name] / args.games,
+                "bid_draws_per_second": round(a[2] / a[0], 1) if a[0] else None,
+                "top_card_samples_per_second": round(a[3] / a[1], 1) if a[1] else None,
                 "points_per_game": totals[name] / args.games,
                 "auction_seconds": round(a[0], 3),
                 "card_seconds": round(a[1], 3),
@@ -340,7 +410,7 @@ def run(args):
     out.write_text(
         json.dumps(
             {
-                "schema_version": 2,
+                "schema_version": 3,
                 "seed": args.seed,
                 "games": games,
                 "summary": summary,
@@ -349,6 +419,8 @@ def run(args):
         ),
         encoding="utf-8",
     )
+    if args.games % 4:
+        print("Incomplete block. Use a multiple of four games for balanced seats.")
     print(json.dumps(summary, indent=2))
     print(f"saved {out}")
 

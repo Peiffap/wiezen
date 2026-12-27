@@ -7,7 +7,8 @@ use pyo3::prelude::*;
 
 type AuctionRow = (String, Option<String>, f64, f64, f64, usize);
 type CardRow = (String, f64, f64, usize, f64, f64, usize, bool);
-type AuctionSample = (usize, f64, bool, u8, f64);
+mod auction;
+use auction::{auction_outcomes_fast, auction_tree_advice_fast};
 type CardSample = (usize, f64, f64);
 use pyo3::types::PyDict;
 use std::convert::TryFrom;
@@ -532,6 +533,51 @@ fn parse_trump(s: Option<&str>) -> Result<Option<Suit>, String> {
     }
 }
 
+/// Identify all independent declarers, including the primary bidder.
+fn declarer_mask(
+    kind: ContractKind,
+    primary: PlayerId,
+    players: Option<&[u8]>,
+) -> Result<[bool; 4], String> {
+    let mut mask = [false; 4];
+    let players = players.unwrap_or_default();
+    if players.is_empty() {
+        mask[primary.0 as usize] = kind.independent();
+        return Ok(mask);
+    }
+    if !kind.independent() || players.len() > 3 || players[0] != primary.0 {
+        return Err("Piccolo and Miserie allow up to three declarers, primary first".into());
+    }
+    for &p in players {
+        let i = PlayerId::try_from(p)?.0 as usize;
+        if mask[i] {
+            return Err("duplicate independent declarer".into());
+        }
+        mask[i] = true;
+    }
+    Ok(mask)
+}
+
+/// Independent declarers have distinct goals. Only the bystanders share a side.
+fn play_sides(
+    kind: ContractKind,
+    declarer: PlayerId,
+    partner: Option<PlayerId>,
+    independent: [bool; 4],
+) -> [u8; 4] {
+    std::array::from_fn(|i| {
+        if kind.independent() {
+            if independent[i] || i == declarer.0 as usize {
+                i as u8
+            } else {
+                4
+            }
+        } else {
+            u8::from(i != declarer.0 as usize && Some(PlayerId(i as u8)) != partner)
+        }
+    })
+}
+
 /// Full rollout over the supplied remaining hands. Inputs are validated before simulation.
 fn simulate(
     deal: Deal,
@@ -570,17 +616,7 @@ fn simulate_with_declarers(
     let kind = ContractKind::parse(contract)?;
     kind.validate_partner(declarer, partner)?;
     kind.validate_trump(trump)?;
-    let sides = std::array::from_fn(|i| {
-        if kind.independent() {
-            if independent[i] || i == declarer.0 as usize {
-                i as u8
-            } else {
-                4
-            }
-        } else {
-            u8::from(i != declarer.0 as usize && Some(PlayerId(i as u8)) != partner)
-        }
-    });
+    let sides = play_sides(kind, declarer, partner, independent);
     let forced_opening = if let Some(label) = kind.declaration() {
         if Some(first) != partner {
             return Err("Troel/Troela must be opened by the partner".into());
@@ -674,7 +710,7 @@ fn trick_winner_fast(trick: Vec<(u8, String)>, trump: Option<&str>) -> PyResult<
         .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("empty trick"))
 }
 #[pyfunction]
-#[pyo3(signature = (hands, first_leader, trump, declarer, partner, contract))]
+#[pyo3(signature = (hands, first_leader, trump, declarer, partner, contract, miserie_players=None))]
 fn rollout_fast(
     hands: &Bound<'_, PyDict>,
     first_leader: u8,
@@ -682,6 +718,7 @@ fn rollout_fast(
     declarer: u8,
     partner: Option<u8>,
     contract: &str,
+    miserie_players: Option<Vec<u8>>,
 ) -> PyResult<Vec<u16>> {
     let mut hs = [Hand::default(); 4];
     for (k, v) in hands.iter() {
@@ -695,17 +732,22 @@ fn rollout_fast(
         }
     }
     let deal = Deal::new(hs).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let result = simulate(
+    let kind = ContractKind::parse(contract).map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let declarer = PlayerId::try_from(declarer).map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let players = declarer_mask(kind, declarer, miserie_players.as_deref())
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let result = simulate_with_declarers(
         deal,
         PlayerId::try_from(first_leader).map_err(pyo3::exceptions::PyValueError::new_err)?,
         parse_trump(trump).map_err(pyo3::exceptions::PyValueError::new_err)?,
-        PlayerId::try_from(declarer).map_err(pyo3::exceptions::PyValueError::new_err)?,
+        declarer,
         partner
             .map(PlayerId::try_from)
             .transpose()
             .map_err(pyo3::exceptions::PyValueError::new_err)?,
         contract,
         None,
+        players,
     )
     .map_err(pyo3::exceptions::PyValueError::new_err)?;
     // PyO3 maps Vec<u8> to bytes. Expose a list of trick counts instead.
@@ -954,7 +996,8 @@ fn candidate_to_end(
     trump: Option<Suit>,
     declarer: PlayerId,
     partner: Option<PlayerId>,
-    contract: &str,
+    kind: ContractKind,
+    independent: [bool; 4],
 ) -> Result<[u8; 4], String> {
     if !hands[seat.0 as usize].contains(candidate) {
         return Err("candidate card is not in acting player's hand".into());
@@ -976,6 +1019,14 @@ fn candidate_to_end(
         if hands.iter().any(|h| h.contains(play.card)) {
             return Err("a current-trick card is still present in a hand".into());
         }
+        let lead = current.plays[0].card.suit;
+        if play.card.suit != lead
+            && hands[play.player.0 as usize]
+                .cards()
+                .any(|c| c.suit == lead)
+        {
+            return Err("current trick contains a revoke".into());
+        }
     }
     for (p, hand) in hands.iter().enumerate() {
         let already_played = current.plays.iter().any(|play| play.player.0 as usize == p) as usize;
@@ -989,7 +1040,6 @@ fn candidate_to_end(
             ));
         }
     }
-    let kind = ContractKind::parse(contract)?;
     kind.validate_partner(declarer, partner)?;
     kind.validate_trump(trump)?;
     if let Some(label) = kind.declaration().filter(|_| completed == 0) {
@@ -1013,9 +1063,7 @@ fn candidate_to_end(
         player: seat,
         card: candidate,
     })?;
-    let sides = std::array::from_fn(|i| {
-        u8::from(i != declarer.0 as usize && Some(PlayerId(i as u8)) != partner)
-    });
+    let sides = play_sides(kind, declarer, partner, independent);
     let mut next = (seat.0 + 1) % 4;
     while current.plays.len() < 4 {
         let p = PlayerId(next);
@@ -1026,7 +1074,7 @@ fn candidate_to_end(
                 trump,
                 p,
                 &sides,
-                p == declarer && kind.avoids_tricks(won[p.0 as usize]),
+                sides[p.0 as usize] != 4 && kind.avoids_tricks(won[p.0 as usize]),
             );
             hands[p.0 as usize].remove(c);
             current.push(PlayedCard { player: p, card: c })?;
@@ -1048,7 +1096,7 @@ fn candidate_to_end(
                 trump,
                 p,
                 &sides,
-                p == declarer && kind.avoids_tricks(won[p.0 as usize]),
+                sides[p.0 as usize] != 4 && kind.avoids_tricks(won[p.0 as usize]),
             );
             hands[p.0 as usize].remove(c);
             trick.push(PlayedCard { player: p, card: c })?;
@@ -1063,7 +1111,7 @@ fn candidate_to_end(
 }
 
 #[pyfunction]
-#[pyo3(signature = (deals, candidates, seat, trick, tricks_won, leader, trump, declarer, partner, contract, _target))]
+#[pyo3(signature = (deals, candidates, seat, trick, tricks_won, leader, trump, declarer, partner, contract, _target, miserie_players=None))]
 #[allow(clippy::too_many_arguments)]
 fn evaluate_candidates_fast(
     py: Python<'_>,
@@ -1078,9 +1126,10 @@ fn evaluate_candidates_fast(
     partner: Option<u8>,
     contract: &str,
     _target: u8,
+    miserie_players: Option<Vec<u8>>,
 ) -> PyResult<Vec<Vec<Vec<u16>>>> {
-    ContractKind::parse(contract)
-        .and_then(|kind| kind.validate_target(contract, _target))
+    let kind = ContractKind::parse(contract).map_err(pyo3::exceptions::PyValueError::new_err)?;
+    kind.validate_target(contract, _target)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let leader = PlayerId::try_from(leader).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -1090,6 +1139,8 @@ fn evaluate_candidates_fast(
         .transpose()
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     let trump = parse_trump(trump).map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let independent = declarer_mask(kind, declarer, miserie_players.as_deref())
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
     if tricks_won.len() != 4 {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "tricks_won must contain four totals",
@@ -1135,7 +1186,8 @@ fn evaluate_candidates_fast(
                             trump,
                             declarer,
                             partner,
-                            contract,
+                            kind,
+                            independent,
                         )?
                         .map(u16::from)
                         .to_vec(),
@@ -1175,6 +1227,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("API_VERSION", 4)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollout_fast, m)?)?;
@@ -1182,6 +1235,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(evaluate_candidates_fast, m)?)?;
     m.add_function(wrap_pyfunction!(contract_utility_fast, m)?)?;
     m.add_function(wrap_pyfunction!(auction_tree_advice_fast, m)?)?;
+    m.add_function(wrap_pyfunction!(auction_outcomes_fast, m)?)?;
     m.add_function(wrap_pyfunction!(recommend_fast, m)?)?;
     m.add_function(wrap_pyfunction!(score_game_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollouts_for_deal_fast, m)?)?;
@@ -1192,6 +1246,150 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod monte_carlo_tests {
     use super::*;
+
+    #[test]
+    fn hindsight_and_full_rollouts_use_the_same_independent_policy() {
+        let hands = DealSampler::new([Hand::default(); 4], &[], [0; 4], None, None, true)
+            .unwrap()
+            .draw(&mut StdRng::seed_from_u64(92))
+            .unwrap();
+        let leader = PlayerId(2);
+        let primary = PlayerId(0);
+        for kind in [
+            ContractKind::Piccolo,
+            ContractKind::Miserie,
+            ContractKind::MiserieOnTable,
+        ] {
+            let players = declarer_mask(kind, primary, Some(&[0, 2, 3])).unwrap();
+            let sides = play_sides(kind, primary, None, players);
+            assert_eq!(sides, [0, 4, 2, 3]);
+            let candidate = choose_card(
+                hands[2],
+                &Trick::default(),
+                None,
+                leader,
+                &sides,
+                kind.avoids_tricks(0),
+            );
+            let totals = candidate_to_end(
+                hands,
+                candidate,
+                leader,
+                Trick::default(),
+                [0; 4],
+                None,
+                primary,
+                None,
+                kind,
+                players,
+            )
+            .unwrap();
+            let full = simulate_with_declarers(
+                Deal::new(hands).unwrap(),
+                leader,
+                None,
+                primary,
+                None,
+                kind.label(),
+                None,
+                players,
+            )
+            .unwrap();
+            assert_eq!(totals, full);
+            assert_eq!(totals.iter().sum::<u8>(), 13);
+        }
+    }
+
+    #[test]
+    fn declarer_lists_reject_wrong_primary_duplicate_or_fourth_player() {
+        for players in [&[1, 0][..], &[0, 0], &[0, 1, 2, 3], &[0, 4]] {
+            assert!(declarer_mask(ContractKind::Miserie, PlayerId(0), Some(players)).is_err());
+        }
+        assert!(declarer_mask(ContractKind::Solo, PlayerId(0), Some(&[0, 2])).is_err());
+    }
+
+    #[test]
+    fn all_open_declarers_are_required_before_play() {
+        let mut known = [Hand::default(); 4];
+        let mut visible = HashMap::from([(
+            1,
+            (13..26)
+                .map(|i| Card::from_index(i).text())
+                .collect::<Vec<_>>(),
+        )]);
+        let validate = |hands: &mut [Hand; 4], shown| {
+            play_evidence(
+                hands,
+                &[],
+                PlayerId(0),
+                ContractKind::MiserieOnTable,
+                [false, true, true, false],
+                None,
+                None,
+                shown,
+                None,
+                vec![],
+            )
+        };
+        assert!(validate(&mut known, visible.clone()).is_err());
+        visible.insert(2, (26..39).map(|i| Card::from_index(i).text()).collect());
+        assert!(validate(&mut known, visible).is_ok());
+        assert!(known[1].contains(Card::parse("CA").unwrap()));
+        assert!(known[2].contains(Card::parse("DA").unwrap()));
+    }
+
+    #[test]
+    fn played_exchange_and_refusal_constrain_sampling_and_bidding() {
+        let mut known = [Hand::default(); 4];
+        let turned = Card::parse("HA").unwrap();
+        let requested = Card::parse("H2").unwrap();
+        let refused = Card::parse("H3").unwrap();
+        let records = [(0, requested), (1, turned), (2, refused)];
+        let evidence = |hands: &mut [Hand; 4], owner| {
+            play_evidence(
+                hands,
+                &records,
+                PlayerId(3),
+                ContractKind::Miserie,
+                [true, false, true, false],
+                Some(PlayerId(0)),
+                Some(turned),
+                HashMap::new(),
+                Some((turned.text(), requested.text(), 1)),
+                vec![(refused.text(), owner)],
+            )
+        };
+        assert!(evidence(&mut known, 1).is_err());
+        let swap = evidence(&mut known, 2).unwrap();
+        let sampler =
+            DealSampler::with_exchange(known, &records, [0; 4], None, None, true, swap).unwrap();
+        let deal = sampler.draw(&mut StdRng::seed_from_u64(1)).unwrap();
+        let original = original_hands(&deal, &records, swap).unwrap();
+        assert!(original[0].contains(turned) && original[1].contains(requested));
+        assert!(original[2].contains(refused));
+        assert!(original.iter().all(|h| h.len() == 13));
+    }
+
+    #[test]
+    fn unplayed_refusal_is_known_even_if_the_dealer_withdrew() {
+        let mut known = [Hand::default(); 4];
+        let turned = Card::parse("HA").unwrap();
+        let refused = Card::parse("S2").unwrap();
+        play_evidence(
+            &mut known,
+            &[],
+            PlayerId(0),
+            ContractKind::Miserie,
+            [false, true, false, false],
+            Some(PlayerId(0)),
+            Some(turned),
+            HashMap::new(),
+            None,
+            vec![(refused.text(), 1)],
+        )
+        .unwrap();
+        assert!(known[0].contains(turned) && known[1].contains(refused));
+    }
 
     #[test]
     fn candidate_rollout_conserves_all_tricks() {
@@ -1209,7 +1407,8 @@ mod monte_carlo_tests {
             Some(Suit::Hearts),
             PlayerId(0),
             Some(PlayerId(2)),
-            "Vraag + meegaan",
+            ContractKind::VraagWithPartner,
+            [false; 4],
         )
         .unwrap();
         assert_eq!(result.iter().map(|v| *v as u16).sum::<u16>(), 13);
@@ -1602,29 +1801,31 @@ struct OnlineStats {
     n: u64,
     sum_w: f64,
     sum_w2: f64,
-    sum_wv: f64,
-    sum_wv2: f64,
+    mean_value: f64,
+    m2: f64,
     wins_w: f64,
     tricks_w: f64,
 }
 impl OnlineStats {
     fn add(&mut self, value: f64, positive: bool, tricks: u8, weight: f64) {
+        if weight <= 0.0 {
+            return;
+        }
         self.n += 1;
         self.sum_w += weight;
         self.sum_w2 += weight * weight;
-        self.sum_wv += weight * value;
-        self.sum_wv2 += weight * value * value;
+        // Weighted Welford updates preserve zero variance for constant
+        // samples without subtracting nearly equal second moments.
+        let delta = value - self.mean_value;
+        self.mean_value += (weight / self.sum_w) * delta;
+        self.m2 += weight * delta * (value - self.mean_value);
         if positive {
             self.wins_w += weight;
         }
         self.tricks_w += weight * tricks as f64;
     }
     fn mean(self) -> f64 {
-        if self.sum_w > 0.0 {
-            self.sum_wv / self.sum_w
-        } else {
-            0.0
-        }
+        self.mean_value
     }
     fn effective_n(self) -> f64 {
         if self.sum_w2 > 0.0 {
@@ -1633,13 +1834,18 @@ impl OnlineStats {
             0.0
         }
     }
-    fn radius(self) -> f64 {
+    fn standard_error(self) -> f64 {
         if self.n < 2 || self.sum_w <= 0.0 {
             return f64::INFINITY;
         }
-        let mean = self.mean();
-        let variance = (self.sum_wv2 / self.sum_w - mean * mean).max(0.0);
-        1.96 * (variance / self.effective_n().max(1.0)).sqrt()
+        ((self.m2 / self.sum_w).max(0.0) / self.effective_n().max(1.0)).sqrt()
+    }
+    fn radius(self) -> f64 {
+        1.96 * self.standard_error()
+    }
+    fn card_bounds(self) -> (f64, f64) {
+        let radius = 3.25 * self.standard_error();
+        (self.mean() - radius, self.mean() + radius)
     }
 }
 
@@ -1686,10 +1892,19 @@ fn hand_strength(hand: Hand, trump: Option<Suit>) -> f64 {
 /// Each independent contract settles against all three other seats, including
 /// the other declarers. Contributions from the separate contracts add up.
 fn independent_changes(won: [u8; 4], spec: ContractSpec) -> Result<[i32; 4], String> {
+    independent_settlement(won, spec.kind, spec.target, spec.independent)
+}
+
+fn independent_settlement(
+    won: [u8; 4],
+    kind: ContractKind,
+    target: u8,
+    independent: [bool; 4],
+) -> Result<[i32; 4], String> {
     let mut changes = [0; 4];
     for (p, tricks) in won.into_iter().enumerate() {
-        if spec.independent[p] {
-            let unit = contract_utility_value(spec.kind, spec.target, tricks, tricks)?;
+        if independent[p] {
+            let unit = contract_utility_value(kind, target, tricks, tricks)?;
             for score in &mut changes {
                 *score -= unit;
             }
@@ -1730,75 +1945,6 @@ fn negative_bid_probability(action: BidAction, hand: Hand) -> Option<f64> {
     Some(sigmoid_fast((target - hand_strength(hand, None)) / 0.65))
 }
 
-/// Attempt contracts in descending order, using only the bidder's own cards.
-/// For each bid compare the available strains once, including no-trump Solo.
-fn response(state: &AuctionState, hand: Hand, rng: &mut StdRng) -> Bid {
-    use BidAction::*;
-    let choices = state.legal_bids();
-    let mut remaining = choices.as_slice();
-    while let Some(first) = remaining.first() {
-        let n = remaining
-            .iter()
-            .take_while(|b| b.action == first.action)
-            .count();
-        let (group, rest) = remaining.split_at(n);
-        remaining = rest;
-        let mut best = group[0];
-        let target = match best.action {
-            Pass => return best,
-            Troel | Troela => unreachable!("declarations are not auction bids"),
-            Piccolo | Miserie | MiserieOpTafel => {
-                if rng.gen_bool(negative_bid_probability(best.action, hand).unwrap()) {
-                    return best;
-                }
-                continue;
-            }
-            Solo | SoloSlim => 13,
-            Abondance(n) => n,
-            Vraag => 5,
-            Meegaan => 3,
-        };
-        let strength = |b: Bid| {
-            hand_strength(
-                hand,
-                if b.action == Meegaan {
-                    Some(state.turned.suit)
-                } else {
-                    b.trump
-                },
-            )
-        };
-        let mut score = strength(best);
-        for &bid in &group[1..] {
-            let alternative = strength(bid);
-            if alternative > score {
-                best = bid;
-                score = alternative;
-            }
-        }
-        if rng.gen_bool(sigmoid_fast((score - f64::from(target)) / 0.8)) {
-            return best;
-        }
-    }
-    unreachable!("pass is always available")
-}
-
-fn auction_terminal(
-    deal: &[Hand; 4],
-    mut state: AuctionState,
-    root: Bid,
-    rng: &mut StdRng,
-) -> Result<Option<ContractSpec>, String> {
-    state.advance(0, root);
-    // Each non-pass raises the bid, improves an Abondance to the turned
-    // suit or adds one declarer. Passes are permanent, so this terminates.
-    while let Some(p) = state.next_bidder() {
-        let bid = response(&state, deal[p as usize], rng);
-        state.advance(p, bid);
-    }
-    state.resolve(deal)
-}
-
 /// In a closed Miserie the dealer may ask for a lower card. Choose a request
 /// from the dealer's hand alone. A co-declarer refuses the exchange in this
 /// policy, in which case the dealer keeps the original card.
@@ -1832,256 +1978,6 @@ fn simulate_exchange(
     }
     Ok(())
 }
-/// Full Rust auction Monte Carlo. The same exact-uniform hidden deals are used
-/// for every root action (common random numbers); independent opponent-policy
-/// streams are derived from (seed, sample, action). Successive elimination is
-/// best-arm identification, not alpha-beta: confidence bounds only discard an
-/// action when its optimistic estimate is below another action's pessimistic one.
-#[pyfunction]
-#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None))]
-#[allow(clippy::too_many_arguments)]
-fn auction_tree_advice_fast(
-    py: Python<'_>,
-    hand: Vec<String>,
-    dealer: u8,
-    turned_card: Option<&str>,
-    bids: Vec<(u8, String, Option<u8>, Option<String>)>,
-    phase: &str,
-    bid_order: Vec<u8>,
-    time_budget_ms: u64,
-    seed: u64,
-    troel_overcall: bool,
-    base_contract: Option<&str>,
-    base_declarer: Option<u8>,
-    base_partner: Option<u8>,
-) -> PyResult<Vec<AuctionRow>> {
-    let dealer = PlayerId::try_from(dealer).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let mut known = [Hand::default(); 4];
-    for text in hand {
-        known[0]
-            .insert(Card::parse(&text).map_err(pyo3::exceptions::PyValueError::new_err)?)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    }
-    if known[0].len() != 13 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "auction analysis requires exactly 13 cards",
-        ));
-    }
-    let turned_card = turned_card
-        .map(Card::parse)
-        .transpose()
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let turned = turned_card.map(|c| c.suit);
-    if let Some(card) = turned_card {
-        if dealer.0 == 0 {
-            if !known[0].contains(card) {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "turned-up card must be in the dealer's known hand",
-                ));
-            }
-        } else {
-            known[dealer.0 as usize]
-                .insert(card)
-                .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        }
-    }
-    use pyo3::exceptions::PyValueError;
-    if phase != "auction" {
-        return Err(PyValueError::new_err("unsupported auction phase"));
-    }
-    let card =
-        turned_card.ok_or_else(|| PyValueError::new_err("auction requires a turned card"))?;
-    let declaration = match (troel_overcall, base_contract, base_declarer, base_partner) {
-        (true, Some(c), Some(d), None) => Some((c, d, None)),
-        (false, None, None, None) => None,
-        _ => {
-            return Err(PyValueError::new_err(
-                "incomplete or unexpected Troel/Troela declaration",
-            ))
-        }
-    };
-    let mut state =
-        AuctionState::new(dealer, card, &bid_order, declaration).map_err(PyValueError::new_err)?;
-    let mut likelihood_bids = Vec::new();
-    for (seat, action, joins, trump) in bids {
-        let bid = state
-            .replay(seat, &action, joins, trump.as_deref())
-            .map_err(PyValueError::new_err)?;
-        likelihood_bids.push((seat, bid));
-    }
-    if state.next_bidder() != Some(0) {
-        return Err(PyValueError::new_err("seat zero is not the next bidder"));
-    }
-    let roots = state.legal_bids();
-    let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let budget = std::time::Duration::from_millis(time_budget_ms.clamp(50, 30_000));
-    let started = std::time::Instant::now();
-    let mut stats = vec![OnlineStats::default(); roots.len()];
-    let mut active: Vec<usize> = (0..roots.len()).collect();
-    let mut sample_index = 0u64;
-    let min_samples = if time_budget_ms <= 125 {
-        2u64
-    } else if time_budget_ms <= 300 {
-        4u64
-    } else {
-        8u64
-    };
-    let batch_size = if time_budget_ms <= 125 {
-        2usize
-    } else if time_budget_ms <= 300 {
-        4usize
-    } else {
-        8usize
-    };
-    while started.elapsed() < budget || sample_index < min_samples {
-        let batch = batch_size;
-        let deals = py
-            .allow_threads(|| {
-                (0..batch)
-                    .into_par_iter()
-                    .map(|j| {
-                        let mut rng = StdRng::seed_from_u64(seed.wrapping_add(
-                            (sample_index + j as u64).wrapping_mul(0x9E3779B97F4A7C15),
-                        ));
-                        sampler.draw(&mut rng)
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        let batch_results: Vec<Result<Vec<AuctionSample>, String>> = py.allow_threads(|| {
-            deals
-                .par_iter()
-                .enumerate()
-                .map(|(j, deal)| {
-                    let mut rows = Vec::new();
-                    let weight = bidding_likelihood_rust(
-                        deal,
-                        &[],
-                        &likelihood_bids,
-                        turned,
-                        troel_overcall,
-                    );
-
-                    for &i in &active {
-                        let mut rng = StdRng::seed_from_u64(
-                            seed ^ ((sample_index + j as u64 + 1).wrapping_mul(0xD6E8FEB86659FD93))
-                                ^ ((i as u64 + 7).wrapping_mul(0xA0761D6478BD642F)),
-                        );
-                        if let Some(spec) = auction_terminal(deal, state, roots[i], &mut rng)? {
-                            let mut hands = *deal;
-                            simulate_exchange(&mut hands, state.dealer, state.turned, spec)?;
-                            let label = spec.kind.label();
-                            let won = simulate_with_declarers(
-                                Deal::new(hands)?,
-                                spec.opening_leader,
-                                spec.trump,
-                                spec.declarer,
-                                spec.partner,
-                                label,
-                                spec.forced_opening,
-                                spec.independent,
-                            )?;
-                            let value = score_for_seat_zero(won, spec)?;
-                            rows.push((i, value, value > 0.0, won[0], weight));
-                        } else {
-                            rows.push((i, 0.0, false, 0, weight));
-                        }
-                    }
-                    Ok(rows)
-                })
-                .collect()
-        });
-        for result in batch_results {
-            for (i, value, positive, tricks, weight) in
-                result.map_err(pyo3::exceptions::PyValueError::new_err)?
-            {
-                stats[i].add(value, positive, tricks, weight);
-            }
-        }
-        sample_index += deals.len() as u64;
-        if sample_index >= 120 && active.len() > 1 {
-            let best_lcb = stats
-                .iter()
-                .enumerate()
-                .filter(|(i, s)| s.n > 0 && active.contains(i))
-                .map(|(_, s)| s.mean() - s.radius())
-                .fold(f64::NEG_INFINITY, f64::max);
-            active.retain(|i| stats[*i].mean() + stats[*i].radius() >= best_lcb);
-        }
-        if started.elapsed() >= budget && sample_index >= min_samples {
-            break;
-        }
-    }
-    let mut output = Vec::new();
-    for (i, root) in roots.iter().enumerate() {
-        let st = stats[i];
-        if st.n == 0 {
-            continue;
-        }
-        output.push((
-            root.action.label().to_owned(),
-            root.trump.map(|s| s.symbol().to_string()),
-            st.mean(),
-            if st.sum_w > 0.0 {
-                st.wins_w / st.sum_w
-            } else {
-                0.0
-            },
-            if st.sum_w > 0.0 {
-                st.tricks_w / st.sum_w
-            } else {
-                0.0
-            },
-            st.n as usize,
-        ));
-    }
-    output.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
-    Ok(output)
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct WeightedCardStats {
-    n: u64,
-    sum_w: f64,
-    sum_w2: f64,
-    sum_wv: f64,
-    sum_wv2: f64,
-    wins_w: f64,
-}
-impl WeightedCardStats {
-    fn add(&mut self, value: f64, weight: f64, declaring: bool) {
-        self.n += 1;
-        self.sum_w += weight;
-        self.sum_w2 += weight * weight;
-        self.sum_wv += weight * value;
-        self.sum_wv2 += weight * value * value;
-        if (value > 0.0) == declaring {
-            self.wins_w += weight;
-        }
-    }
-    fn mean(self) -> f64 {
-        if self.sum_w > 0.0 {
-            self.sum_wv / self.sum_w
-        } else {
-            0.0
-        }
-    }
-    fn effective_n(self) -> f64 {
-        if self.sum_w2 > 0.0 {
-            self.sum_w * self.sum_w / self.sum_w2
-        } else {
-            0.0
-        }
-    }
-    fn bounds(self) -> (f64, f64) {
-        let mean = self.mean();
-        let variance = (self.sum_wv2 / self.sum_w - mean * mean).max(0.0);
-        let radius = 3.25 * (variance / self.effective_n().max(1.0)).sqrt();
-        (mean - radius, mean + radius)
-    }
-}
-
 /// Accept the earlier two-field Python input as well as suit-aware bids.
 #[derive(FromPyObject)]
 enum ObservedBid {
@@ -2141,11 +2037,128 @@ fn bidding_likelihood_rust(
     logp.exp()
 }
 
+/// Public cards constrain the deal used for play, even when already played.
+/// The exchange is reversed only for auction evidence and ace-count checks.
+fn record_owner(
+    known: &mut [Hand; 4],
+    records: &[(u8, Card)],
+    owner: PlayerId,
+    card: Card,
+) -> Result<(), String> {
+    if let Some((seat, _)) = records.iter().find(|(_, played)| *played == card) {
+        if *seat != owner.0 {
+            return Err("wrong player of a public card".into());
+        }
+    } else {
+        let hand = &mut known[owner.0 as usize];
+        if !hand.contains(card) {
+            hand.insert(card)?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play_evidence(
+    known: &mut [Hand; 4],
+    records: &[(u8, Card)],
+    seat: PlayerId,
+    kind: ContractKind,
+    players: [bool; 4],
+    dealer: Option<PlayerId>,
+    turned: Option<Card>,
+    visible: HashMap<u8, Vec<String>>,
+    exchange: Option<(String, String, u8)>,
+    refused: Vec<(String, u8)>,
+) -> Result<Option<sampling::Exchange>, String> {
+    let shown: [bool; 4] = std::array::from_fn(|i| visible.contains_key(&(i as u8)));
+    let mut exposed = parse_seat_map(visible)?;
+    for (p, hand) in exposed.iter_mut().enumerate() {
+        let shown = shown[p];
+        if kind == ContractKind::MiserieOnTable && players[p] {
+            if !shown && p == seat.0 as usize {
+                *hand = known[p];
+            }
+            if (!shown && p != seat.0 as usize)
+                || (p == seat.0 as usize && *hand != known[p])
+                || hand.len() as usize + records.iter().filter(|(s, _)| *s as usize == p).count()
+                    != 13
+            {
+                return Err("every open declarer must expose their complete remaining hand".into());
+            }
+            known[p] = *hand;
+        } else if shown {
+            return Err("only open Miserie declarers expose their hands".into());
+        }
+    }
+
+    let Some(turned) = turned else {
+        if exchange.is_some() || !refused.is_empty() {
+            return Err("exchange evidence requires a turned card".into());
+        }
+        return Ok(None);
+    };
+    let dealer = dealer.ok_or("turned card requires dealer")?;
+    let mut public = HashSet::from([turned]);
+    let swap = if let Some((given, wanted, holder)) = exchange {
+        let owner = PlayerId::try_from(holder)?;
+        let requested = Card::parse(&wanted)?;
+        if kind != ContractKind::Miserie
+            || !players[dealer.0 as usize]
+            || owner == dealer
+            || Card::parse(&given)? != turned
+            || !public.insert(requested)
+        {
+            return Err("invalid closed Miserie dealer exchange".into());
+        }
+        record_owner(known, records, owner, turned)?;
+        record_owner(known, records, dealer, requested)?;
+        Some(sampling::Exchange {
+            dealer,
+            owner,
+            turned,
+            requested,
+        })
+    } else {
+        record_owner(known, records, dealer, turned)?;
+        None
+    };
+    // A dealer who withdrew after a refusal need not be a declarer anymore.
+    for (text, holder) in refused {
+        let owner = PlayerId::try_from(holder)?;
+        let card = Card::parse(&text)?;
+        if kind != ContractKind::Miserie
+            || !players[owner.0 as usize]
+            || owner == dealer
+            || !public.insert(card)
+        {
+            return Err("invalid refused exchange request".into());
+        }
+        record_owner(known, records, owner, card)?;
+    }
+    Ok(swap)
+}
+
+fn original_hands(
+    deal: &[Hand; 4],
+    records: &[(u8, Card)],
+    swap: Option<sampling::Exchange>,
+) -> Result<[Hand; 4], String> {
+    let mut original = *deal;
+    for &(seat, card) in records {
+        original[seat as usize].insert(card)?;
+    }
+    if let Some(swap) = swap {
+        swap.restore(&mut original)?;
+    }
+    Ok(original)
+}
+
 /// Complete native card recommendation pipeline: exact constrained deals,
 /// auction-conditioned importance weights, candidate rollouts, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None))]
+#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false))]
 #[allow(clippy::too_many_arguments)]
 fn recommend_fast(
     py: Python<'_>,
@@ -2170,6 +2183,11 @@ fn recommend_fast(
     time_budget_ms: u64,
     declaration: Option<(String, u8, Option<u8>)>,
     open_hand: Option<Vec<String>>,
+    miserie_players: Option<Vec<u8>>,
+    open_hands: Option<HashMap<u8, Vec<String>>>,
+    exchange: Option<(String, String, u8)>,
+    refused: Option<Vec<(String, u8)>>,
+    exhaust_candidates: bool,
 ) -> PyResult<Vec<CardRow>> {
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let leader = PlayerId::try_from(leader).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2197,26 +2215,6 @@ fn recommend_fast(
         .iter()
         .map(|s| Card::parse(s).map_err(pyo3::exceptions::PyValueError::new_err))
         .collect::<PyResult<_>>()?;
-    if let (Some(d), Some(card)) = (dealer, turned_card) {
-        if !played_cards.contains(&card) {
-            if d == seat {
-                if !known[seat.0 as usize].contains(card) {
-                    return Err(pyo3::exceptions::PyValueError::new_err(
-                        "unplayed turned-up card is missing from dealer's hand",
-                    ));
-                }
-            } else {
-                if known[seat.0 as usize].contains(card) {
-                    return Err(pyo3::exceptions::PyValueError::new_err(
-                        "turned-up card cannot be in a non-dealer's hand",
-                    ));
-                }
-                known[d.0 as usize]
-                    .insert(card)
-                    .map_err(pyo3::exceptions::PyValueError::new_err)?;
-            }
-        }
-    }
     let records: Vec<(u8, Card)> = played_records
         .into_iter()
         .map(|(p, s)| {
@@ -2347,34 +2345,28 @@ fn recommend_fast(
     {
         return Err(PyValueError::new_err("incomplete acting hand"));
     }
-    if let Some(card) = turned_card {
-        let d = dealer.ok_or_else(|| PyValueError::new_err("turned-up card requires dealer"))?;
-        if records.iter().any(|&(p, c)| c == card && p != d.0) {
-            return Err(PyValueError::new_err("turned-up card played by non-dealer"));
-        }
-    }
-    if kind == ContractKind::MiserieOnTable && seat != declarer && open_hand.is_none() {
-        return Err(PyValueError::new_err(
-            "declarer's hand must be visible before play",
-        ));
-    }
+    let independent =
+        declarer_mask(kind, declarer, miserie_players.as_deref()).map_err(PyValueError::new_err)?;
+    let multi = independent.iter().filter(|v| **v).count() > 1;
+    let mut visible = open_hands.unwrap_or_default();
     if let Some(cards) = open_hand {
-        if kind != ContractKind::MiserieOnTable {
-            return Err(PyValueError::new_err("declarer's hand is not visible"));
+        if visible.insert(declarer.0, cards).is_some() {
+            return Err(PyValueError::new_err("duplicate exposed hand"));
         }
-        let mut shown = Hand::default();
-        for c in cards {
-            shown
-                .insert(Card::parse(&c).map_err(PyValueError::new_err)?)
-                .map_err(PyValueError::new_err)?;
-        }
-        if shown.len() as usize + records.iter().filter(|(p, _)| *p == declarer.0).count() != 13
-            || known[declarer.0 as usize].0 & !shown.0 != 0
-        {
-            return Err(PyValueError::new_err("inconsistent open hand"));
-        }
-        known[declarer.0 as usize] = shown;
     }
+    let swap = play_evidence(
+        &mut known,
+        &records,
+        seat,
+        kind,
+        independent,
+        dealer,
+        turned_card,
+        visible,
+        exchange,
+        refused.unwrap_or_default(),
+    )
+    .map_err(PyValueError::new_err)?;
     let mut declared = declaration.as_ref().map(|(c, d, p)| (c.as_str(), *d, *p));
     let mut candidates = legal(known[seat.0 as usize], &current);
     let mut opening = None;
@@ -2415,13 +2407,14 @@ fn recommend_fast(
         ));
     }
     kind.validate_trump(trump).map_err(PyValueError::new_err)?;
-    let sampler = DealSampler::new(
+    let sampler = DealSampler::with_exchange(
         known,
         &records,
         void_mask,
         declared,
         opening,
         turned_card.is_some(),
+        swap,
     )
     .map_err(PyValueError::new_err)?;
     if candidates.is_empty() {
@@ -2449,7 +2442,7 @@ fn recommend_fast(
     } else {
         16usize
     };
-    let mut stats = vec![WeightedCardStats::default(); candidates.len()];
+    let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
     let mut attempts = 0usize;
     let mut accepted = 0u64;
@@ -2471,9 +2464,10 @@ fn recommend_fast(
             let evaluated: Vec<Result<Vec<CardSample>, String>> = deals
                 .par_iter()
                 .map(|deal| {
+                    let original = original_hands(deal, &records, swap)?;
                     let weight = bidding_likelihood_rust(
-                        deal,
-                        &records,
+                        &original,
+                        &[],
                         &bids_owned,
                         turned_card.map(|c| c.suit).or(trump),
                         declared.is_some(),
@@ -2492,8 +2486,15 @@ fn recommend_fast(
                             trump,
                             declarer,
                             partner,
-                            contract,
+                            kind,
+                            independent,
                         )?;
+                        if multi {
+                            let changes =
+                                independent_settlement(totals, kind, target, independent)?;
+                            rows.push((i, changes[seat.0 as usize] as f64, weight));
+                            continue;
+                        }
                         let side = totals[declarer.0 as usize]
                             + partner.map_or(0, |p| totals[p.0 as usize]);
                         let utility = contract_utility_value(
@@ -2510,20 +2511,23 @@ fn recommend_fast(
                 .collect();
             for row in evaluated {
                 for (i, value, weight) in row? {
-                    stats[i].add(value, weight, declaring);
+                    // Independent contracts report personal profit probability.
+                    // Ordinary contracts report the declarer's chance of success.
+                    let success = (value > 0.0) == (multi || declaring);
+                    stats[i].add(value, success, 0, weight);
                 }
             }
             sample_index += deals.len() as u64;
             accepted = sample_index;
-            if accepted >= 120 && stats.len() > 1 {
+            if !exhaust_candidates && accepted >= 120 && stats.len() > 1 {
                 let best_lower = stats
                     .iter()
                     .enumerate()
                     .filter(|(i, s)| !pruned[*i] && s.n > 0)
-                    .map(|(_, s)| s.bounds().0)
+                    .map(|(_, s)| s.card_bounds().0)
                     .fold(f64::NEG_INFINITY, f64::max);
                 for i in 0..stats.len() {
-                    if !pruned[i] && stats[i].n > 0 && stats[i].bounds().1 < best_lower {
+                    if !pruned[i] && stats[i].n > 0 && stats[i].card_bounds().1 < best_lower {
                         pruned[i] = true;
                     }
                 }
@@ -2575,14 +2579,15 @@ fn recommend_fast(
 }
 
 #[pyfunction]
-#[pyo3(signature = (contract, target, tricks_won, declarer, partner=None))]
+#[pyo3(signature = (contract, target, tricks_won, declarer, partner=None, miserie_players=None))]
 fn score_game_fast(
     contract: &str,
     target: u8,
     tricks_won: Vec<u8>,
     declarer: u8,
     partner: Option<u8>,
-) -> PyResult<(i32, Vec<i32>)> {
+    miserie_players: Option<Vec<u8>>,
+) -> PyResult<(Option<i32>, Vec<i32>)> {
     let declarer = PlayerId::try_from(declarer).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let partner = partner
         .map(PlayerId::try_from)
@@ -2611,6 +2616,13 @@ fn score_game_fast(
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     kind.validate_target(contract, target)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let mask = declarer_mask(kind, declarer, miserie_players.as_deref())
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    if mask.iter().filter(|v| **v).count() > 1 {
+        let changes = independent_settlement(won, kind, target, mask)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        return Ok((None, changes.to_vec()));
+    }
     let side = won[declarer.0 as usize] + partner.map(|p| won[p.0 as usize]).unwrap_or(0);
     let utility = contract_utility_value(kind, target, side, won[declarer.0 as usize])
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2629,7 +2641,7 @@ fn score_game_fast(
             "score settlement is not zero-sum",
         ));
     }
-    Ok((utility, changes))
+    Ok((Some(utility), changes))
 }
 
 #[pyfunction]
@@ -3106,6 +3118,17 @@ mod auction_engine_tests {
             Some(Card::parse("HK").unwrap())
         );
         assert!(troel_forced_card(&hands, "Troela", 0, 2).is_none());
+    }
+
+    #[test]
+    fn constant_weighted_outcomes_keep_exact_ties() {
+        let mut stats = OnlineStats::default();
+        for i in 1..=128 {
+            stats.add(-14.0, false, 0, 0.07 / f64::from(i));
+        }
+        assert_eq!(stats.mean(), -14.0);
+        assert_eq!(stats.radius(), 0.0);
+        assert_eq!(stats.card_bounds(), (-14.0, -14.0));
     }
 
     #[test]

@@ -1,0 +1,80 @@
+# Comparing Wiezen players
+
+## Reproduce a duplicate match
+
+From the repository root, use a current native extension and fresh output paths.
+
+```sh
+uv sync --locked --reinstall-package wiezen-assistant
+uv run python -m experiments.duplicate --boards 60 --workers 6 --seed 20261227 --output /tmp/wiezen-match.jsonl
+uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen-steps.csv > /tmp/wiezen-match.md
+```
+
+The first command rebuilds the extension. The second runs actual games.
+The third checks the recorded games and builds the report without rerunning
+any simulations. Raw JSON lines contain a run header followed by one record
+per rotation. The CSV separates every auction turn, unjoined Vraag and all
+52 play positions. Output paths for raw data and CSV must be unused.
+
+## Schedule and fairness
+
+- A board is one shuffle with a fixed dealer and turned card. Seat 0 through
+  seat 3 always start with the same four hands across its four games. Rotate
+  the agents so that every player receives every starting hand once. Change
+  opponent order between boards. Six boards cover all 24 assignments. Use
+  multiples of six for a balanced comparison.
+- A redeal gives everyone zero for this board. Keep it in the denominator
+  to avoid selecting a different set of cards per agent. A swap or different
+  auction is allowed to change what happens after the initial deal.
+- Compare Python and Rust at 100 and 250 ms per decision. Each game runs
+  sequentially in one process with one Rayon worker. Use fewer concurrent
+  games than physical cores. The app normally allows Rayon to use more cores.
+  The deal seed and nominal budget are fixed. Actual search counts depend on
+  timing, contention and the last batch. Repeating a run can change decisions.
+- The same shuffle seeds each rotation. Both engines finish simulated deals
+  through trick 13 with heuristic play. Search breadth varies. One draw can
+  support many action evaluations, and late in play draws can repeat the
+  same cards. A forced Troel lead is recorded without a search.
+- The report verifies all starting hands, seats, card ownership, turn order,
+  follow suit, forced openings, trick winners and final scores. A missing
+  rotation makes the report fail.
+
+## Score and rating
+
+For each player track average personal points per deal and the fraction of
+deals with positive settlement. The two can disagree because a costly missed
+contract can outweigh several small wins. A neutral seat gets zero. Measure
+forecast quality by comparing the player's first auction decision to their
+eventual points and whether they gained points. The Brier score averages
+squared probability errors for the latter event. Lower is better. The
+opponent model and subsequent decisions affect these diagnostics.
+
+For ratings, first total each player's points over the four games of the
+board. Compare all six pairs on those totals. Award one for a win, half for
+a tie and zero for a loss. Fit the Bradley–Terry probabilities
+
+```text
+P(i beats j) = 1 / (1 + 10 ^ ((rating_j - rating_i) / 400))
+```
+
+Each pair gets one additional draw for stability. The field average is
+1500. Fit all results together to avoid dependence on game order. The
+scale is relative to this field. A 100-point lead predicts about 64% of
+the paired comparison points under this model. It says nothing directly
+about the chance of making a particular contract.
+
+For uncertainty, resample entire shuffles with replacement 4,000 times and
+report the 2.5th and 97.5th percentiles of the paired differences. Games
+sharing cards and the six comparisons from a board are dependent. Treat
+close Elo rankings as provisional. A speed advantage alone is insufficient
+evidence of a stronger policy.
+
+## Future Rust comparisons
+
+Keep a named baseline build and stable opponent configurations. Compare
+variants at equal budgets and record the engine revision, configuration,
+machine and seeds. Use fresh boards for confirmation after tuning. Keep
+the same anchor opponents when extending the rating pool. Vary only the
+bidding policy or only the card policy when attributing an improvement to
+one phase. Compare paired points alongside positive-score rate and forecast
+error. Avoid repeatedly stopping a match when an interim lead looks large.

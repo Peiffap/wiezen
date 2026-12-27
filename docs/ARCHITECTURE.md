@@ -6,7 +6,11 @@ The Streamlit entry point is `app.py`. Session state holds the active deal.
 The [auction diagram](RULES.md#auction-state-diagram) follows the live
 phases. Reveal the dealer's last card before declarations. Before play,
 resolve the surviving contract's partner, exchange or exposed hands.
-After trick 13 the user reviews and applies the settlement.
+After trick 13 the user reviews and applies the settlement. `live_advice.py`
+renders the ranked bids and legal plays. `game_review.py` selects a completed
+record, replays decisions and exports Markdown and JSON locally. A completed
+deep run stores `posthoc_auction`, `posthoc_analysis` and `review_settings`.
+The original `auction_log` and `decision_log` remain available.
 
 `rules.py` supplies priorities, targets, legal actions, speaker order, contract
 resolution and validation against public information. Before recording a
@@ -41,14 +45,21 @@ Each compatible sampled deal provides its own partner if Troel survives.
   different actor. It validates a legal bid prefix, samples hidden deals and
   compares legal root actions through heuristic responses and complete play.
   `expected_score` estimates actual seat points. Positive settlement counts
-  as success. All-pass has value zero. Simulations play unjoined Vraag alone.
+  as success. All-pass has value zero. The initial estimate assumes an unjoined
+  Vraag will be played. A final `ask_alone` query compares acceptance with
+  a zero-point redeal after all other seats have passed. `stands_probability`
+  tracks survival of the original bid through the auction. The conditional
+  `contract_probability` and `contract_expected_score` use only those draws.
+  A later bid by a displaced player cannot count as survival.
 - `strategy.recommend` accepts the acting seat, complete remaining hand, all
   public plays, current trick, trick counts, voids, contract and public facts.
   All active candidates share each sampled deal. The policy finishes the
   current trick and plays out the hand. Advice reports actor-signed contract
   units and declaring-side success probability. Simultaneous contracts use
   personal points and probability of positive settlement. Candidates removed
-  early retain their measured statistics. Wall-clock budgets and minimum
+  early retain their measured statistics. The display uses `expected_score`
+  and `positive_probability` for the actor, including the threefold multiplier
+  for a sole declarer. Wall-clock budgets and minimum
   sample counts mean timing and results can vary.
 - `strategy.score_game` returns four seat deltas. For simultaneous Piccolo
   or either Miserie, `miserie_players` contains the two or three declarers,
@@ -56,7 +67,9 @@ Each compatible sampled deal provides its own partner if Troel survives.
 - `strategy.analyse_recorded_game` verifies a complete record and rebuilds
   the public position at each user decision. Open hands are public from the
   opening lead. The separately labelled hindsight ranking uses actual
-  remaining hands.
+  remaining hands. Deep review uses `exhaust_candidates=True` to disable
+  card pruning. Bid review reconstructs the bidding hand before any swap,
+  strips the future partner and takes only the bids preceding each choice.
 
 ## Hidden cards
 
@@ -88,7 +101,9 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.py` dispatches supported operations to Rust when available.
+error. `strategy.require_native()` checks API version 4 and its entry points.
+The Streamlit app requires this check before all simulation work. A missing
+or stale engine leaves manual entry, scoring and exports available.
 
 The interface uses zero-based seats, cards such as `H10`, optional suit
 letters, ordered `(seat, card)` plays, seat-keyed hands and voids, and four
@@ -104,15 +119,15 @@ and use Rayon. Python maps result tuples back to display dictionaries.
 | `legal_cards_fast`, `trick_winner_fast` | Trick primitives |
 | `sample_deals_fast`, `evaluate_candidates_fast` | Standalone constrained draws and continuation batches |
 | `rollout_fast`, `rollouts_for_deal_fast`, `rollouts_batch_fast` | Complete deals and benchmark batches |
-| `contract_utility_fast`, `score_game_fast` | Contract units and seat changes for one declaring side |
-| `auction_tree_advice_fast` | Root actions and estimated outcomes, including simultaneous contracts and dealer swaps |
-| `recommend_fast` | Card rankings, optional declaration and exposed hand |
+| `contract_utility_fast`, `score_game_fast` | Contract units and individual seat settlements |
+| `auction_outcomes_fast`, `auction_tree_advice_fast` | Conditional and overall bid results from `auction.rs`, with a six-field compatibility wrapper |
+| `recommend_fast` | Card rankings including independent declarers, exposed hands, swaps and refusals |
 
-Multi-declarer live play, scoring and review use Python. Positions with
-exchange or refusal evidence also use Python card advice. The native auction
-evaluates its own simultaneous settlements internally. The four-player runner
-switches the module's engine pointer for each agent and restores it on exit.
-Run that experiment in a separate process.
+The Rust engine handles all interactive simulation, including simultaneous
+declarers and hindsight. Scoring uses `score_game_fast` when compatible.
+Offline Python simulation supports regression tests and the comparison
+player. The runner temporarily switches the engine pointer and restores it
+on exit. Run experiments in their own processes. See [evaluation](EVALUATION.md).
 
 ## Build and verification
 
@@ -127,9 +142,9 @@ cargo fmt --manifest-path rust/Cargo.toml -- --check
 uv run --no-sync cargo check --locked --manifest-path rust/Cargo.toml --release --all-targets
 uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml --release
 uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --release --all-targets -- -D warnings
-uv run --no-sync python bench_engine.py --deals 256
+uv run --no-sync python -m experiments.bench_engine --deals 256
 uv run pytest -q
-uv run --no-sync python tournament_four_player.py --games 4 --output /tmp/wiezen-four-smoke.json
+uv run --no-sync python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four-smoke.json
 ```
 
 The [CI workflow](../.github/workflows/native-engine.yml) also runs a fresh

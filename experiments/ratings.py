@@ -1,0 +1,426 @@
+"""Audit duplicate deals, summarize search effort and fit relative Elo ratings."""
+
+import argparse
+import csv
+import json
+import math
+import random
+from collections import Counter, defaultdict
+from pathlib import Path
+from statistics import fmean
+
+import rules
+import strategy
+
+
+def load_boards(path):
+    with path.open() as stream:
+        meta = json.loads(next(stream))
+        games = [json.loads(line) for line in stream]
+    if len(games) != 4 * meta["boards"] or not games:
+        raise ValueError("Incomplete tournament")
+    boards = []
+    for i in range(meta["boards"]):
+        games4 = games[4 * i : 4 * i + 4]
+        for seat in range(4):
+            if sorted(g["agent_by_seat"][seat] for g in games4) != list(range(4)):
+                raise ValueError("A player missed a hand")
+        for game in games4:
+            if game["shuffle_block"] != i or any(
+                game[k] != games4[0][k]
+                for k in ("dealer", "turned_card", "original_hands")
+            ):
+                raise ValueError("The deal changed across rotations")
+            validate_game(game)
+        boards.append(games4)
+    return meta, boards
+
+
+def validate_game(game):
+    """Check all four hands, exchanges, turns, legal moves and actual scores."""
+    hands = [set(h) for h in game["original_hands"]]
+    if (
+        any(len(h) != 13 for h in hands)
+        or set.union(*hands) != rules.DECK
+        or game["turned_card"] not in hands[game["dealer"]]
+        or sorted(game["agent_by_seat"]) != list(range(4))
+    ):
+        raise ValueError("Invalid deal or agent seating")
+    if game["contract"] == "Redeal":
+        if game["played_records"] or any(game["score_changes"]):
+            raise ValueError("Redeal with plays or nonzero scores")
+        return
+    if len(game["played_records"]) != 52 or len(game["card_searches"]) != 52:
+        raise ValueError("Missing card records")
+    if game["exchange"]:
+        turned, requested, owner = game["exchange"]
+        dealer = game["dealer"]
+        hands[dealer].remove(turned)
+        hands[owner].remove(requested)
+        hands[dealer].add(requested)
+        hands[owner].add(turned)
+    contract = game["contract"]
+    d, p = game["declarer"], game["partner"]
+    leader = (game["dealer"] + 1) % 4
+    if contract in ("Troel", "Troela"):
+        leader = p
+        forced = rules.forced_card(dict(enumerate(hands)), contract, d, p)
+        if game["played_records"][0][1] != forced:
+            raise ValueError("Invalid forced opening")
+    elif contract.startswith(("Solo", "Abondance")):
+        leader = d
+    trick = []
+    won = [0] * 4
+    for seat, card in game["played_records"]:
+        if seat != (leader + len(trick)) % 4 or card not in strategy.legal_cards(
+            hands[seat], trick, game["trump"]
+        ):
+            raise ValueError("Illegal recorded play")
+        hands[seat].remove(card)
+        trick.append((seat, card))
+        if len(trick) == 4:
+            leader = strategy.trick_winner(trick, game["trump"])
+            won[leader] += 1
+            trick = []
+    scores = strategy.score_game(
+        contract, game["target"], won, d, p, game["miserie_players"]
+    )
+    if won != game["tricks"] or scores["score_changes"] != game["score_changes"]:
+        raise ValueError("Incorrect result")
+
+
+def board_scores(board):
+    points = [0] * 4
+    wins = [0] * 4
+    for game in board:
+        for i, score in zip(game["agent_by_seat"], game["score_changes"], strict=True):
+            points[i] += score
+            wins[i] += int(score > 0)
+    return points, wins
+
+
+def elo(totals):
+    """Bradley–Terry fit to all six pairwise comparisons per independent board.
+
+    Each pair has one extra draw for finite estimates even in a sweep.
+    The mean rating is fixed to 1500. Batch fitting avoids ordering effects.
+    """
+    games = len(totals) + 1
+    observed = [
+        1.5
+        + sum(
+            (x[i] > x[j]) + 0.5 * (x[i] == x[j])
+            for x in totals
+            for j in range(4)
+            if j != i
+        )
+        for i in range(4)
+    ]
+    rating = [0.0] * 4
+    for _ in range(500):
+        predicted = [
+            sum(1 / (1 + math.exp(rating[j] - rating[i])) for j in range(4) if j != i)
+            for i in range(4)
+        ]
+        residual = [observed[i] / games - predicted[i] for i in range(4)]
+        if max(map(abs, residual)) < 1e-9:
+            break
+        rating = [a + b for a, b in zip(rating, residual, strict=True)]
+    return [1500 + r * 400 / math.log(10) for r in rating]
+
+
+def interval(values, samples=4000):
+    """Percentile interval resampling whole paired boards, never single tricks."""
+    rng = random.Random(20261227)
+    means = sorted(fmean(rng.choices(values, k=len(values))) for _ in range(samples))
+    return fmean(values), means[int(samples * 0.025)], means[int(samples * 0.975)]
+
+
+def collect(boards):
+    steps = defaultdict(list)
+    forecasts = defaultdict(list)
+    for board in boards:
+        for game in board:
+            agents = game["agent_by_seat"]
+            seen = set()
+            for n, bid in enumerate(game["bids"], 1):
+                seat = bid["seat"]
+                player = agents[seat]
+                row = bid["analysis"]
+                steps["All bids", player].append(row)
+                steps[f"Auction turn {n}", player].append(row)
+                if seat not in seen:
+                    steps["First bid", player].append(row)
+                    forecasts[player].append((row, game["score_changes"][seat]))
+                    seen.add(seat)
+                else:
+                    steps["Rebid", player].append(row)
+                if "unjoined" in bid:
+                    steps["Unjoined Vraag", player].append(bid["unjoined"]["analysis"])
+            for index, ((seat, _), row) in enumerate(
+                zip(game["played_records"], game["card_searches"], strict=True)
+            ):
+                if row is not None:
+                    player = agents[seat]
+                    steps["All plays", player].append(row)
+                    steps[f"Card {index + 1}", player].append(row)
+                    steps[f"Trick {index // 4 + 1}", player].append(row)
+    return steps, forecasts
+
+
+def export_steps(path, meta, boards):
+    """Provide one row per player per auction turn or play position."""
+    steps, _ = collect(boards)
+    with path.open("x", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            [
+                "stage",
+                "index",
+                "trick",
+                "position",
+                "player",
+                "decisions",
+                "mean_ms",
+                "mean_draws",
+                "mean_evaluations",
+                "mean_options",
+            ]
+        )
+        last_bid = max(len(g["bids"]) for b in boards for g in b)
+        stages = [("Auction turn", last_bid), ("Unjoined Vraag", 1), ("Card", 52)]
+        for stage, n in stages:
+            for index in range(1, n + 1):
+                key = stage if stage == "Unjoined Vraag" else f"{stage} {index}"
+                for player, config in enumerate(meta["players"]):
+                    data = steps[key, player]
+                    trick, pos = divmod(index - 1, 4)
+                    summary = [
+                        round(fmean(row[field] for row in data) * scale, 3)
+                        if data
+                        else None
+                        for field, scale in [
+                            ("seconds", 1000),
+                            ("draws", 1),
+                            ("evaluations", 1),
+                            ("options", 1),
+                        ]
+                    ]
+                    writer.writerow(
+                        [
+                            stage,
+                            index,
+                            trick + 1 if stage == "Card" else None,
+                            pos + 1 if stage == "Card" else None,
+                            config["name"],
+                            len(data),
+                            *summary,
+                        ]
+                    )
+
+
+def contract_forecasts(boards):
+    """Match surviving independent bids with each declarer's own trick target."""
+    outcomes = defaultdict(list)
+    for board in boards:
+        for game in board:
+            name = game["contract"]
+            if name not in rules.MULTI:
+                continue
+            for seat in game["miserie_players"] or [game["declarer"]]:
+                bid = next(
+                    b for b in game["bids"] if b["seat"] == seat and b["action"] == name
+                )
+                prediction = bid["analysis"].get("contract_probability")
+                if prediction is not None:
+                    outcomes[name].append(
+                        (
+                            prediction,
+                            game["tricks"][seat] == game["target"],
+                            game["score_changes"][seat],
+                        )
+                    )
+    if not outcomes:
+        return []
+    lines = [
+        "",
+        "### Independent contracts that stood",
+        "",
+        "Each declarer counts separately. The prediction is the conditional probability recorded at the bid. Actual success uses that declarer's personal trick target. Repeated hands share cards. These observations describe this field and its time limits.",
+        "",
+        "| Contract | Declarers | Predicted | Made | Actual | Mean points |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for name, records in sorted(outcomes.items()):
+        predictions, successes, points = zip(*records, strict=True)
+        lines.append(
+            f"| {name} | {len(records)} | {fmean(predictions):.1%} | {sum(successes)} | {fmean(successes):.1%} | {fmean(points):+.2f} |"
+        )
+    return lines
+
+
+def report(meta, boards):
+    names = [p["name"] for p in meta["players"]]
+    results = [board_scores(board) for board in boards]
+    points, wins = zip(*results, strict=True)
+    ratings = elo(points)
+    steps, forecasts = collect(boards)
+    games = 4 * len(boards)
+    contracts = Counter(g["contract"] for b in boards for g in b)
+    rows = [
+        "# Duplicate Wiezen tournament",
+        "",
+        f"{len(boards)} shuffles × four rotations = {games} auctions. Each player held each hand once per shuffle, with the same dealer and turned card. Opponent order cycles across six blocks. All 24 seat assignments occur once per six shuffles. Unplayed deals score zero.",
+        "",
+        f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. The decision budget applies independently to each bid and card. Both engines simulate through trick 13. Times can exceed the nominal budget to finish a batch.",
+        "",
+        "## Results",
+        "",
+        "| Player | Points | Points per deal | Positive | Neutral | Negative | Positive rate | Relative Elo |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for i, name in enumerate(names):
+        score = sum(x[i] for x in points)
+        positive = sum(x[i] for x in wins)
+        zero = sum(
+            g["score_changes"][g["agent_by_seat"].index(i)] == 0
+            for b in boards
+            for g in b
+        )
+        rows.append(
+            f"| {name} | {score:+} | {score / games:+.2f} | {positive} | {zero} | {games - positive - zero} | {positive / games:.1%} | {ratings[i]:.1f} |"
+        )
+    rows.extend(
+        [
+            "",
+            "The win rate counts positive personal settlements. A player can gain points while defending. Relative Elo uses each player's summed points over the four rotations of a shuffle. Compare all six pairs on that sum, awarding half for ties. Fit a Bradley–Terry model with one extra draw per pair, centered on 1500. These are provisional ratings within this field. Do not compare separate pools without shared opponents.",
+            "",
+            "## Paired comparisons",
+            "",
+            "Differences are Rust minus Python. Intervals are 95% percentile bootstrap intervals from 4,000 resamples of complete shuffles. The last column compares four-game totals by shuffle.",
+            "",
+            "| Budget | Points per deal [interval] | Positive rate difference in percentage points [interval] | Boards won / tied / lost |",
+            "|---|---:|---:|---:|",
+        ]
+    )
+
+    def estimate(values):
+        avg, lo, hi = interval(values)
+        return f"{avg:+.2f} [{lo:+.2f}, {hi:+.2f}]"
+
+    for i in range(2):
+        delta = [(x[i + 2] - x[i]) / 4 for x in points]
+        rate = [25 * (x[i + 2] - x[i]) for x in wins]
+        rows.append(
+            f"| {meta['players'][i]['budget']:.2f} s | {estimate(delta)} | {estimate(rate)} | {sum(d > 0 for d in delta)} / {delta.count(0)} / {sum(d < 0 for d in delta)} |"
+        )
+    rows.extend(
+        [
+            "",
+            "## Auction forecasts",
+            "",
+            "Each player's first bid is compared with their eventual score. Lower mean absolute point error and lower Brier score for a positive result are better. These measure forecasting against actual play, which also depends on opponents and later decisions. They cannot isolate bidding strength.",
+            "",
+            "| Player | Forecasts | Mean absolute point error | Brier score |",
+            "|---|---:|---:|---:|",
+        ]
+    )
+
+    def append_forecasts(group):
+        for i, name in enumerate(names):
+            pairs = group[i]
+            mae = fmean(abs(row["expected_score"] - v) for row, v in pairs)
+            brier = fmean(
+                (row["positive_probability"] - (v > 0)) ** 2 for row, v in pairs
+            )
+            rows.append(f"| {name} | {len(pairs)} | {mae:.2f} | {brier:.4f} |")
+
+    append_forecasts(forecasts)
+    rows.extend(
+        [
+            "",
+            "### Opening bidder only",
+            "",
+            "These decisions start from identical bidding information for all four agents on each shuffle. No ordinary bid has yet been made. The selected actions and the actual continuation can still differ.",
+            "",
+            "| Player | Forecasts | Mean absolute point error | Brier score |",
+            "|---|---:|---:|---:|",
+        ]
+    )
+    opening = defaultdict(list)
+    for board in boards:
+        for game in board:
+            first = game["bids"][0]
+            seat = first["seat"]
+            opening[game["agent_by_seat"][seat]].append(
+                (first["analysis"], game["score_changes"][seat])
+            )
+    append_forecasts(opening)
+    rows.extend(contract_forecasts(boards))
+    phases = [
+        "All bids",
+        "First bid",
+        "Rebid",
+        "Unjoined Vraag",
+        "All plays",
+        *(f"Trick {n}" for n in range(1, 14)),
+    ]
+    rows.extend(
+        [
+            "",
+            "## Search effort per decision",
+            "",
+            "A draw is one sampled hidden deal. Evaluations count all tested actions on those draws, including continuations ending in a redeal. Early pruning reduces evaluations. A dash indicates no searches. Forced Troel openings use no search and are excluded. Single-option searches still count. Late-game draws can repeat the same remaining deal.",
+        ]
+    )
+    for key, label in (
+        ("draws", "Mean hidden deals sampled"),
+        ("evaluations", "Mean candidate evaluations"),
+        ("seconds", "Mean milliseconds"),
+        (None, "Decisions counted"),
+    ):
+        rows.extend(
+            [
+                "",
+                f"### {label}",
+                "",
+                "| Phase | " + " | ".join(names) + " |",
+                "|---|---:|---:|---:|---:|",
+            ]
+        )
+        for phase in phases:
+            cells = []
+            for i in range(4):
+                data = steps[phase, i]
+                if key is None:
+                    cells.append(str(len(data)))
+                elif data:
+                    value = fmean(r[key] for r in data) * (
+                        1000 if key == "seconds" else 1
+                    )
+                    cells.append(f"{value:,.1f}")
+                else:
+                    cells.append("—")
+            rows.append("| " + phase + " | " + " | ".join(cells) + " |")
+    rows.extend(
+        [
+            "",
+            "## Final contracts",
+            "",
+            *(f"- {k} · {v}" for k, v in contracts.most_common()),
+        ]
+    )
+    return "\n".join(rows) + "\n"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results", type=Path)
+    parser.add_argument(
+        "--steps", type=Path, help="Fresh CSV path for every bid and card position"
+    )
+    args = parser.parse_args()
+    metadata, boards = load_boards(args.results)
+    if args.steps:
+        export_steps(args.steps, metadata, boards)
+    print(report(metadata, boards), end="")
