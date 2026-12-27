@@ -669,3 +669,51 @@ These are selected, correlated decisions on previously declined deals.
 They show little direct change to those redeals. A fresh tournament can
 also change earlier decisions because every simulated Vraag now invites
 opening passers.
+
+## Pending responses at every auction level
+
+Commit `902d091` also gives earlier passers one match-only turn at a new
+Piccolo, Miserie or open Miserie while space remains. An unbeatable Solo
+slim closes immediately. See the [terminal conditions](../docs/RULES.md#bidding).
+The earlier section isolates the first Vraag change. For the complete
+state machine, repeat its 4,096-deal test with the same 1,261,568-deal
+weights and settings.
+
+| Outcome | Original rules | Vraag change only | Complete state machine |
+| --- | ---: | ---: | ---: |
+| Vraag announced | 1,071 | 793 | 789 |
+| Played together | 118 | 779 | 781 |
+| Played alone | 908 | 0 | 0 |
+| Redealt | 2,168 | 2,416 | 2,420 |
+| Joined win rate | 81.4% | 69.7% | 70.0% |
+| Mean points per partner | +1.46 | +0.05 | +0.10 |
+
+Relative to the original rules, joined contracts rose by 16.19 percentage
+points (paired 95% interval +14.98 to +17.39) and redeals by 6.15 points
+(+5.20 to +7.11). All 2,420 redeals followed four passes. Of the original
+908 solo Vraag games, 620 became partnerships and 262 became redeals.
+Returning players joined 669 times in 681 opportunities, averaging −0.15
+points each. Changes to other contract levels moved the aggregate totals
+very little, although 363 final outcomes by contract name differed from
+the Vraag-only run.
+
+### Training after the rule change
+
+The continuous trainer switched engines at the 1,314,816-deal boundary.
+Compare its initial and 8,192-deal weights on the same 2,048 separate
+deals (seeds 19,020,500 through 19,022,547). Both use the complete state
+machine and the same self-play exploration as above.
+
+| Metric | Initial | After 8,192 |
+| --- | ---: | ---: |
+| Asked | 376 | 136 |
+| Played together | 374 | 134 |
+| Played alone | 0 | 0 |
+| Returning players who joined / chances | 328 / 328 | 103 / 106 |
+| Mean points per returning partner | −0.18 | +1.16 |
+| All-pass redeals | 1,217 | 1,467 |
+
+The frequency of asking fell sharply while returning players still joined
+nearly every time. Check both choices on identical hands, including hands
+where the network prefers Pass. Better payouts on selected contracts alone
+cannot tell us whether the network is missing profitable requests.
