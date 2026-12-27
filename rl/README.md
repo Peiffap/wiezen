@@ -25,6 +25,8 @@ Use `rl/.venv/bin/python rl/train.py` from the root as shown. Running
 Python interactively from the root can import the app's extension instead.
 Rebuild and reinstall the wheel after native changes.
 
+See [the neural search pilot and follow-up training](RESULTS.md) for measured results.
+
 ## Train and evaluate
 
 ### Train from the latest weights
@@ -202,9 +204,8 @@ With `--reference live`, only Rust A uses its clock. JSONL records both modes
 and zero visits for direct decisions.
 
 ```sh
-M=tournament_results/rl-example/0016384.safetensors
+M="$D"
 rl/.venv/bin/python rl/evaluate.py --policy-only --reference "$M" --simulations 48 --boards 120 --workers 4 --seed 907611 --output /tmp/wiezen-direct.jsonl "$M"
 ```
 
-This example uses the larger pilot's 16,384-deal checkpoint. For the short
-run above, substitute `0002048.safetensors`.
+Run the example on a completed training directory so the weights stay fixed.

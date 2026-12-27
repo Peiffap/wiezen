@@ -1,0 +1,124 @@
+# Neural search pilot
+
+Revision `1b486d8` introduced `observer_puct_v1`. The app's Rust A did
+not train or change. See [training and evaluation](README.md) for search
+details and [the historical pilot](PILOT.md) for the earlier algorithm.
+The matches below cover the initial CPU run, seed 314159. The continuation
+at the end used self-play only.
+
+The first run produced 239,868 examples in 96 seconds on an Intel Mac with
+five Rust workers and PyTorch 2.2.2. The network has 71,060 parameters.
+Training used 24 trials per card decision and 96 per bid. Network matches
+used 48 and 192 respectively. The 120 boards start at seed 928139 and
+the extra 480 start at 928259. Each has four seat rotations. Points gaps
+are candidate minus reference per seat per game. Elo is relative to each
+opponent, with half credit for draws and one smoothing draw. The intervals
+use 2,000 bootstrap samples of complete boards.
+
+## What changed with training?
+
+The initial network was too weak to track progress after 2,048 deals.
+Against it, all four trained checkpoints earned 5,900 points from 118
+Solo games and 2,970 from 165 Abondance 12 games, per checkpoint.
+At 16,384 deals these two contracts accounted for 83% of the net gain.
+Avoiding expensive mistakes already beat this opponent by a wide margin.
+
+| Training deals | Against initial network, W / D / L | Points gap | Relative Elo [95% interval] |
+|---:|---:|---:|---:|
+| 2,048 | 109 / 10 / 1 | +21.77 | +498 [409, 610] |
+| 4,096 | 108 / 7 / 5 | +21.52 | +438 [346, 565] |
+| 8,192 | 109 / 9 / 2 | +21.97 | +485 [400, 610] |
+| 16,384 | 109 / 9 / 2 | +22.27 | +485 [391, 610] |
+
+The next opponent was the same search with frozen 2,048-deal weights.
+It played the same 120 boards plus 480 more. The later checkpoints had a
+small advantage. Their intervals overlap and the ordering is uncertain.
+
+| Training deals | Against 2,048 deals, W / D / L | Points gap [95% interval] | Relative Elo [95% interval] |
+|---:|---:|---:|---:|
+| 4,096 | 32 / 550 / 18 | +0.09 [0.01, 0.18] | +8 [0, 16] |
+| 8,192 | 36 / 546 / 18 | +0.08 [−0.01, 0.17] | +10 [2, 18] |
+| 16,384 | 35 / 547 / 18 | +0.16 [0.04, 0.29] | +10 [2, 18] |
+
+The 16,384-deal checkpoint won 35 of 53 decisive boards (66%).
+The reference has a serious limitation as a measure of bidding strength. In 499 of 600 boards all four rotations were redeals.
+Of the 2,400 games, 2,002 were redeals, 388 were Troel or Troela and
+only 10 reached voluntary contracts. Troel contributed 348 of the
+candidate pair's 392 net points. A better Troel player can gain Elo here
+while making little progress in the auction.
+
+## Why so many redeals?
+
+On the 502 boards without a compulsory declaration, all four trained
+networks ranked Pass first for the opening seat before search. These are
+the initial probabilities used to guide search over legal bids.
+
+| Training deals | Mean prior for Pass | Mean prior for Vraag |
+|---:|---:|---:|
+| 0 | 4.0% | 3.5% |
+| 2,048 | 67.6% | 4.8% |
+| 4,096 | 79.6% | 5.0% |
+| 8,192 | 82.2% | 4.5% |
+| 16,384 | 87.1% | 2.3% |
+
+Training samples visits with root noise. The match player takes the most
+visited action without adding noise. In all 16,384 training episodes,
+8,164 were redeals and only 18 ended in joined Vraag. Meegaan was legal
+at 2,359 training decisions and received a visit in 1,160 of them.
+Visiting a bid does not ensure it is chosen or survives a raise.
+
+On those same 502 opening hands, the 16,384-deal model chose Pass every
+time at 192 trials. It visited an average of only 4.3 of 27 legal actions
+and spent 96.8% of its visits on Pass. These numbers come from replaying
+the first decision with the match seed and exploration noise disabled.
+They tell us little about a long timed search.
+
+## Initial run against Rust A
+
+Both players had 100 ms per card and 2.5 seconds per bid. Evaluation stopped
+early to prioritize training. The 47 completed boards starting at seed
+902900 gave 7 wins, 23 ties and 17 losses, a −1.33 point gap. The seat
+cycle is incomplete. Treat this as a diagnostic only. Of 188 games,
+113 were redeals. The two neural seats together lost 126 points in the
+two forms of Miserie, 92 in the two forms of Vraag and 32 in Troel.
+Piccolo was even.
+
+One deal (902907) cost 84 points. Seat 2 held H2 H3 H10 C6 C7 D4 D5 D9
+S3 S5 S7 S8 SK. Seat 0 dealt and showed SA. Seat 2 got +21 in closed
+Miserie twice for Rust A and −42 in open Miserie twice for the network.
+Without that board the gap would still have been −0.90. The logs do not
+preserve the bid order. In a separate diagnostic, after a hypothetical
+opening Vraag, seat 2 preferred Pass at 192 trials and open Miserie at
+19,200 trials. Closed Miserie got only one visit at the higher budget.
+After an opening Pass, open Miserie led at both budgets. Visit share
+measures search allocation. It cannot tell us the chance of winning.
+
+Preserve these comparisons for context. Repeated matches against the
+initial or 2,048-deal weights have little value. For a future challenge
+use a recent trained predecessor or the live Rust A player. Check search
+coverage and the diversity of the auction before interpreting Elo.
+
+## Self-play continuation through 49,152 deals
+
+The [latest-weight trainer](README.md#train-from-the-latest-weights) started
+from the 16,384-deal network. The original weights were identical to the
+continuation's starting weights. AdamW and replay started fresh. Six CPU
+workers generated 32,768 additional deals starting at seed 330543 with
+48 trials per play and 192 per bid. The learning rate was 0.001. After
+each batch of 64 games the trainer made 16 updates and sent the latest
+weights to all four seats. It encoded 457,010 examples in 161.8 seconds
+including self-play and 8,192 optimizer steps. All eight new snapshots
+loaded successfully and passed a Rust inference check.
+
+| Training slice | Redeals | Piccolo | Joined Vraag | Meegaan received visits when legal |
+|---|---:|---:|---:|---:|
+| First 4,096 new deals | 2,410 (58.8%) | 35 | 3 | 278 / 384 |
+| Last 4,096 new deals | 2,271 (55.4%) | 107 | 10 | 370 / 434 |
+| All 32,768 new deals | 18,790 (57.3%) | 492 | 30 | 2,854 / 3,736 |
+
+These are exploratory training games with different hands and changing
+weights. They leave the quality of bidding and the effect on playing strength
+unresolved. No evaluation games were run for the continuation. Keep the
+49,152-deal weights as the starting point for the next training run.
+The local checkpoint is `tournament_results/az-next-330543/0032768.safetensors`.
+The filename counts the deals added in this run.
