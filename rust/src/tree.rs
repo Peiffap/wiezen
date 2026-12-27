@@ -4,16 +4,21 @@
 use super::search::{check_time, Position};
 use super::*;
 
+// A private tree has at most 13 forced alternatives per draw, each with
+// at most 52 edges. A particular branch can occur only once per draw.
+// Auction trees evaluate a single contract once per draw.
+const _: () = assert!(13 * budget::MAX_EFFORT * 52 <= u16::MAX as usize);
+const _: () = assert!(budget::MAX_EFFORT <= u8::MAX as usize);
+
 #[derive(Default, Clone, Copy)]
 struct Edge {
-    // At most 13 root cards × 32 private draws per decision.
-    // The index zero is the tree root and the empty link.
+    // Index zero is the tree root and the empty link.
     card: u8,
-    child: u32,
-    sibling: u32,
+    child: u16,
+    sibling: u16,
     visits: u16,
     total: f64,
-    available: u16,
+    available: u8,
 }
 
 #[derive(Default, Clone)]
@@ -112,7 +117,7 @@ impl Tree {
             if legal.0 & bit != 0 {
                 explored += 1;
                 unseen &= !bit;
-                edge.available += 1;
+                edge.available = edge.available.checked_add(1).expect("private draw bound");
                 // The path still needs its visit and score on backup.
                 if legal.0 == bit {
                     return i;
@@ -147,7 +152,7 @@ impl Tree {
             available: 1,
             ..Edge::default()
         });
-        self.edges[parent].child = index as u32;
+        self.edges[parent].child = u16::try_from(index).expect("private tree bound");
         index
     }
 
@@ -267,7 +272,7 @@ mod tests {
                 assert_eq!(exploration(a, n), (2.0 * (a as f64).ln() / n as f64).sqrt());
             }
         }
-        assert!(std::mem::size_of::<Edge>() <= 24);
+        assert!(std::mem::size_of::<Edge>() <= 16);
     }
 
     #[test]
