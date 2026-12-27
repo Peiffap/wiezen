@@ -192,7 +192,7 @@ Distinct positions and private trial counts were not instrumented.
 ### Isolating time
 
 With `--baseline rust --boards 60 --seed 221178 --workers 6`, two copies
-of the current player at each budget played 240 more rotations. The search
+of the earlier private player at each budget played 240 more rotations. The search
 was revision `2bc5df6`. The same-engine lineup and pooled analysis are
 available from `fef4a23`. Each budget gets eight observations per shuffle.
 Combine the copies before resampling the 60 shuffles.
@@ -283,3 +283,101 @@ auction let that asker decline, so the simulated gain could never occur.
 The correction must value the option to redeal from the asker's own
 information and preserve the chance that a strong asker accepts. Giving
 Pass a constant zero would miss strong hands.
+
+## Full-depth private tree results
+
+The same 60 shuffles (seed 221178, six processes, one Rayon thread each)
+produced 240 auctions. All original hands, dealers and turned cards matched
+the [earlier audit](#forecast-audit-before-replacing-the-random-leaves).
+The run used the tree and timing parameters of `ff4604b` at both clocks.
+A short-budget branch in the test build was never used in this match and
+was removed before commit. The bid budget was tripled, and both auction
+replies and card search changed. This measures the combined system.
+Use fresh boards to verify any improvement.
+
+### Conditional results
+
+Count individual declarations in simultaneous contracts and one result
+per partnership. Use the same deciding seats as in the earlier audit.
+All attempts have both forecasts. Points are personal, per declaring seat.
+For simultaneous contracts an individual's points also depend on the
+other declarers. Repeated rotations and co-declarers are correlated.
+
+| Contract | Attempts | Shuffles | Predicted made | Made | Predicted points | Actual points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vraag alone | 5 | 3 | 94.0% | 4/5 (80.0%) | +11.27 | +10.20 |
+| Vraag + meegaan | 18 | 8 | 86.2% | 15/18 (83.3%) | +1.87 | +1.44 |
+| Abondance 9 | 10 | 4 | 71.9% | 2/10 (20.0%) | +6.58 | −9.00 |
+| Piccolo | 49 | 17 | 61.0% | 15/49 (30.6%) | +3.53 | −5.82 |
+| Abondance 10 | 2 | 1 | 64.9% | 0/2 | +5.36 | −18.00 |
+| Miserie | 38 | 13 | 63.7% | 9/38 (23.7%) | +6.32 | −9.58 |
+| Abondance 11 | 4 | 2 | 72.2% | 0/4 | +10.67 | −24.00 |
+| Open Miserie | 14 | 7 | 63.1% | 2/14 (14.3%) | +11.03 | −30.00 |
+| Troel | 27 | 7 | 72.3% | 22/27 (81.5%) | +3.28 | +7.78 |
+| Solo | 2 | 1 | 65.4% | 0/2 | +23.08 | −75.00 |
+
+No Abondance 12, Troela or Solo slim was played. Several rows represent
+only one or two distinct shuffles. These data do not establish population
+rates. The large errors extend beyond Piccolo.
+
+### What changed for Piccolo and Vraag
+
+- Of 34 Piccolo misses, 33 took at least two tricks and one took zero.
+  The selected bids averaged 32.7 standing samples. For each of the 49
+  declarations, reconstruct the public prefix, rotate to the bidder's seat,
+  retain that bid's clock and add 87514049 times 1, 2 and 3 to its original
+  seed. Record the Piccolo row regardless of what ranks first. All 147
+  repeats returned a forecast. The means fell to **48.9% and −0.20**.
+  Only 60 of 147 repeats still ranked Piccolo first. Noisy selection is a
+  material source of optimism. The remaining gap to play may include
+  shallow simulated defense, different bidding behavior, repeated hands
+  and ordinary sampling error. The repeat cannot isolate these effects.
+- The shorter-clock declarers made 4/26 Piccolos against 63.9% predicted.
+  The longer-clock declarers made 11/23 against 57.8%. They chose
+  different bids on different hands. For the 11 combinations of shuffle,
+  declarer and co-declarer group represented at both clocks, average the
+  repetitions within each combination first. The corresponding success
+  rates were 9.1% and 40.9%. Opponent assignments vary. Both splits are
+  descriptive and the sample is small.
+- Of 147 asks, 53 were overcalled before a join, 18 were joined and 76
+  reached a solo decision. Five accepted and 71 declined. Six other deals
+  passed out. Declined solo alternatives averaged 4.1% predicted success
+  and −20.72 points. Accepting more weak solos would be expensive under
+  that model. Their actual outcomes are unknown.
+- Every ask now had at least one simulated standing result, up from
+  33/207. The average predicted standing rate was 24.5%, compared with
+  23/147 (15.6%) in play. Redeals fell from 129 to 77, but actual joins
+  also fell from 39 to 18. More overcalls and fewer asks both contributed.
+  The lower redeal count alone cannot validate the reply model.
+
+### Time and strength
+
+| Card / bid clock | Points over 480 seats | Positive | Mean draws per bid | Median draws on trick one | Mean draws per searched play |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 / 300 ms | −406 | 173 (36.0%) | 26.2 | 18 | 283.1 |
+| 250 / 750 ms | +406 | 203 (42.3%) | 55.6 | 33 | 584.7 |
+
+Pooling the two replicas per budget and resampling whole shuffles, the
+longer clocks gained **1.69 points per seat per deal** (95% interval +0.25
+to +3.32) and 6.25 percentage points in positive scores (+1.46 to +11.25).
+Both clocks changed together. A factorial comparison would be needed to
+isolate the extra bidding time. Cheap settled outcomes inflate mean counts.
+Median draws over all searched card decisions were 21 and 35.
+
+The measured call exceeded its budget for 7/1,096 bids and 36/6,711 plays.
+The largest excesses were 49.01 and 59.02 ms respectively. This local run
+overlapped builds and tests. The controller discards incomplete comparisons
+but cannot force the operating system to schedule the worker on time.
+
+### Deadline follow-up
+
+With one worker and two boards (seed 371227), five of 79 measured
+decisions exceeded the original budget. The revised clock deducts Python
+validation time before dispatch and reserves 10% of the remaining budget,
+up to 15 ms, inside Rust. The same seed then produced 40 bids and no
+played games. To exercise card decisions as well, use two additional
+shuffles with compulsory declarations (seed 221225). Those produced 32
+bids and 318 searched plays. **All 390 calls** across both follow-up runs
+finished within budget. The card means were 88.9 and 233.6 ms. These are
+timing checks with one worker. The entire six-worker match has not been
+repeated with the revised margin, and elapsed-time limits remain best effort.

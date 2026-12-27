@@ -36,7 +36,8 @@ pub(super) struct Budget {
 impl Budget {
     pub(super) fn new(start: Instant, millis: u64) -> Self {
         let span = Duration::from_millis(millis);
-        let reserve = (span / 25).min(Duration::from_millis(6));
+        // Include scheduling jitter and the return to Python in the margin.
+        let reserve = (span / 10).min(Duration::from_millis(15));
         let active = span - reserve;
         // Longer decisions grow both the number of hidden deals and the work
         // per simulated actor. Measure the actual cost on this position.

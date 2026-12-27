@@ -108,9 +108,10 @@ public information are the only effects on the outer game.
   (initially four draws per actor) and updates it using measured cost.
   Effort ranges from four to 32. The extra Vraag layer uses the rounded-up
   square root of that count. At expiry discard unfinished comparisons.
-  If none finish, return an explicit error. A small reserve covers result
-  handling, though scheduling and language boundary costs can still cause
-  overruns. No separate policy is used on short clocks.
+  If none finish, return an explicit error. Python deducts validation time
+  before dispatch. Rust reserves 10% of the remaining budget, capped at
+  15 ms, for scheduling and return overhead. Overruns are still possible.
+  All clocks use the same search.
 - **Settlement.** Stop score searches when all payouts are invariant, including
   failed Solo, decided Abondance, or all independent declarers exceeding their
   targets. Reaching a partnership target still leaves overtricks. Complete

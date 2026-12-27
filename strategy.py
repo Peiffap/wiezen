@@ -507,6 +507,11 @@ def _card_rows(estimates, seat, declarer, partner, multi):
     return sorted(rows, key=lambda row: row["expected_score"], reverse=True)
 
 
+def _remaining_ms(started, seconds):
+    """Charge validation and argument preparation to the same decision clock."""
+    return max(1, int((seconds - (time.perf_counter() - started)) * 1000))
+
+
 def recommend(
     hand,
     played,
@@ -545,6 +550,7 @@ def recommend(
     positive_probability fields always describe the actor's personal settlement.
     Set exhaust_candidates to evaluate every legal card on every sampled deal.
     """
+    started = time.perf_counter()
     if contract is None:
         contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
     if target is None:
@@ -647,7 +653,7 @@ def recommend(
         ],
         int(samples),
         int(seed or 0),
-        max(1, int(float(time_budget_seconds) * 1000)),
+        _remaining_ms(started, time_budget_seconds),
         declaration,
         None,  # The native single-hand slot is superseded by open_hands.
         list(multi) or None,
@@ -908,6 +914,7 @@ def auction_tree_advice(
     base_partner=None,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine."""
+    started = time.perf_counter()
     if not math.isfinite(time_budget) or time_budget <= 0:
         raise ValueError("Provide a positive auction search budget")
     hand = _cards(hand)
@@ -929,7 +936,6 @@ def auction_tree_advice(
             b["trump"] = turned
     base = base_contract, base_declarer, base_partner
     rules.validate_auction(dealer, turned_card, bids, phase, order, *base)
-    started = time.perf_counter()
     native = require_native().auction_outcomes_fast(
         sorted(hand),
         dealer,
@@ -937,7 +943,7 @@ def auction_tree_advice(
         [(b["seat"], b["action"], b.get("joins"), b.get("trump")) for b in bids],
         phase,
         order,
-        max(1, int(float(time_budget) * 1000)),
+        _remaining_ms(started, time_budget),
         int(seed),
         troel_overcall,
         *base,

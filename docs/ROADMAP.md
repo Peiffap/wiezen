@@ -50,9 +50,11 @@ separate from validation on held-out deals.
 ## Recommended next work
 
 The current Rust engine searches private continuations for all seats. See
-[the comparison results](EVALUATION.md#bounded-private-search-results).
-Keep previous Rust as a controlled opponent. Evaluate extra
-time and optimizations separately using [the backlog](EXPERIMENTS.md).
+[the latest comparison](EVALUATION.md#full-depth-private-tree-results).
+Longer clocks helped on the repeated boards, yet the selected Piccolo,
+Miserie and Abondance bids substantially overpredicted success. Keep
+previous Rust as a controlled opponent. Evaluate extra time and optimizations
+separately using [the backlog](EXPERIMENTS.md).
 
 1. **Validate the revised search.** The reply model now considers subsequent
    invitations and the unjoined asker's choice to decline. Verify join,

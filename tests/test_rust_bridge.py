@@ -100,7 +100,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
     assert rows[0]["positive_probability"] == 0.75
     assert fake.args is not None
     assert fake.args[15] == [(0, "Abondance 9", "H")]
-    assert fake.args[18] == 100
+    assert 0 < fake.args[18] <= 100
 
 
 def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
@@ -125,7 +125,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     assert rows[0]["contract_expected_score"] == 2.0
     assert rows[0]["contract_samples"] == 16
     assert fake.args is not None
-    assert fake.args[6] == 100
+    assert 0 < fake.args[6] <= 100
 
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
@@ -297,3 +297,8 @@ def test_private_dealer_exchange_uses_only_dealer_hand():
         core.exchange_request_fast(hand, 0, "HQ", [1], 1)
     with pytest.raises(ValueError):
         core.exchange_request_fast(hand, 0, "S2", [0], 1)
+
+
+def test_validation_consumes_decision_time(monkeypatch):
+    monkeypatch.setattr(strategy.time, "perf_counter", lambda: 10.125)
+    assert strategy._remaining_ms(10, 0.25) == 125
