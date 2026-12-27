@@ -181,7 +181,7 @@ def request_rates(training):
     return "".join(section)
 
 
-def auction_report(training, trials, verified=None):
+def auction_report(training, trials, verified=None, bid_temperature=1.0):
     counts, games = Counter(), Counter()
     for row in training:
         counts.update(row["auction"])
@@ -230,9 +230,13 @@ def auction_report(training, trials, verified=None):
             if visits[name]
         ]
         parts.append(f"<p>Mean visits when legal · {' · '.join(means)}</p>")
+    sampling = (
+        "Bids are sampled in proportion to squared visits. A bid with ten visits is 100 times as likely to be picked as one with a single visit."
+        if bid_temperature == 0.5
+        else f"Bids are sampled in proportion to visits. A bid with one visit still has a {1 / trials:.2%} chance of being picked."
+    )
     parts.append(f"""<h2>Which bids did search favor?</h2>
-    <p>Self-play samples a bid in proportion to its {trials} search visits.
-    A bid with one visit still has a {1 / trials:.2%} chance of being picked.
+    <p><b>Bid temperature {bid_temperature:g} · Card temperature 1</b> · {sampling}
     The percentages below describe bids actually picked, including bids later overtaken.
     Training adds exploration noise. These rankings can differ from live recommendations.</p>
     <div class="scroll"><table><tr><th>Action</th><th>Picked</th>
@@ -344,7 +348,11 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
             parts.append(redeal_trend(training))
             source = directory / "verified-outcomes.json"
             verified = json.loads(source.read_text()) if source.exists() else None
-            parts.append(auction_report(training, 4 * n, verified))
+            parts.append(
+                auction_report(
+                    training, 4 * n, verified, settings.get("bid_temperature", 1.0)
+                )
+            )
         parts.append(chart(training))
     results = list(matches(directory))
     if results:

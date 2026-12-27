@@ -166,6 +166,7 @@ def train(args):
                 args.games,
                 args.simulations,
                 active_bids=args.active_bids,
+                bid_temperature=args.bid_temperature,
             )
             generated = time.monotonic()
             games = [game for game, _, _ in episodes]
@@ -226,6 +227,13 @@ def main():
         "--active-bids",
         action="store_true",
         help="Experiment with splitting auction exploration between noise and learned legal bids besides Pass",
+    )
+    parser.add_argument(
+        "--bid-temperature",
+        type=float,
+        choices=(0.5, 1.0),
+        default=0.5,
+        help="Sample auction choices by squared visits (0.5) or raw visits (1).",
     )
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda", "mps"))
     parser.add_argument("--lr", type=float, default=0.003)

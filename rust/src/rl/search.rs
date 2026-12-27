@@ -79,6 +79,19 @@ pub(super) fn draw(policy: &[f32], rng: &mut StdRng) -> usize {
     policy.len() - 1
 }
 
+/// Temperature 0.5 gives each action weight proportional to visits².
+pub(super) fn draw_squared(policy: &[f32], rng: &mut StdRng) -> usize {
+    let weights = || policy.iter().map(|&p| f64::from(p).powi(2));
+    let mut remaining = f64::from(rng.gen::<f32>()) * weights().sum::<f64>();
+    for (i, weight) in weights().enumerate() {
+        remaining -= weight;
+        if remaining < 0. {
+            return i;
+        }
+    }
+    unreachable!("search policies have positive mass")
+}
+
 pub(super) struct Decision {
     pub policy: Vec<f32>,
     pub best: usize,
@@ -192,6 +205,18 @@ mod tests {
     use super::super::network::ACTIONS;
     use super::*;
     use rand::SeedableRng;
+
+    #[test]
+    fn half_temperature_preserves_zero_visits_and_squares_odds() {
+        let mut rng = StdRng::seed_from_u64(42);
+        let mut counts = [0; 4];
+        for _ in 0..10_000 {
+            counts[draw_squared(&[0., 0.25, 0.75, 0.], &mut rng)] += 1;
+        }
+        assert_eq!(counts[0] + counts[3], 0);
+        assert!((900..1100).contains(&counts[1]));
+        assert!((8900..9100).contains(&counts[2]));
+    }
 
     fn model(value: f32) -> Net {
         let mut bias = vec![0.; ACTIONS + 1];

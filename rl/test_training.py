@@ -109,7 +109,8 @@ def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monke
     (original / "0000009.tmp").touch()
     batches = []
 
-    def self_play(weights, seed, games, simulations, *, active_bids):
+    def self_play(weights, seed, games, simulations, *, active_bids, bid_temperature):
+        assert bid_temperature == 0.5
         assert not active_bids
         batches.append((seed, weights))
         return [(("Redeal", [([0], [52, 53], [1.0, 0.0], 0.0)]), [], [])] * games
@@ -138,6 +139,7 @@ def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monke
         ],
     )
     train.main()
+    assert json.loads((output / "settings.json").read_text())["bid_temperature"] == 0.5
     assert [s for s, _ in batches] == [1007, 1009, 1011]
     assert initial.export() == batches[0][1]
     assert batches[0][1] != batches[1][1] != batches[2][1]
@@ -253,3 +255,19 @@ def test_native_outcomes_keep_both_existing_interfaces():
             assert 1 <= len(points) <= 3
         else:
             assert len(points) == 1
+
+
+def test_bid_temperature_changes_sampling_only_after_search():
+    torch.manual_seed(13)
+    args = (Net(12).export(), 678, 32, 24)
+    cold = native.rl_training_outcomes(*args)
+    assert cold == native.rl_training_outcomes(*args, bid_temperature=0.5)
+    warm = native.rl_training_outcomes(*args, bid_temperature=1)
+    assert cold != warm
+    for ((_, left), a, _), ((_, right), b, _) in zip(cold, warm, strict=True):
+        # The opening policy and favorite precede the first sample. The
+        # settlement and later observations can differ after the auction.
+        assert left[0][:3] == right[0][:3]
+        assert a[0][1] == b[0][1]
+    with pytest.raises(ValueError, match="bid_temperature"):
+        native.rl_training_outcomes(*args, bid_temperature=0)

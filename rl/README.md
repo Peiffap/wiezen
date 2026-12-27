@@ -55,6 +55,26 @@ run starts at the next deal seed. Use a fresh seed for an independent branch.
 SafeTensors stores weights only. AdamW and replay start fresh on each new run.
 The in-memory replay buffer stores each encoded example once.
 
+### Choosing bids in self-play
+
+By default the trainer uses `--bid-temperature 0.5`. After each auction
+search, sample the bid with probability proportional to its squared visit
+count. This includes accepting or declining an unjoined Vraag. A bid
+visited once has one hundredth the weight of a bid visited ten times.
+Search still explores the full legal set and the policy learns from the
+original visit proportions. Cards and exchanges keep temperature 1.
+Search and the value target use the acting seat's points. The tournament
+player still picks the most visited action without adding root noise.
+
+[MuZero Appendix D, equation 6](https://arxiv.org/pdf/1911.08265#page=13)
+gives the visit weight as N^(1/T) for Atari self-play. Wiezen uses a
+phase-specific temperature in place of that training schedule.
+
+Use `--bid-temperature 1` for raw-visit sampling. When replaying historical
+runs that lack this setting, pass `bid_temperature=1` to the Rust function.
+All four Abondance levels have their own policy outputs for each trump suit
+(ids 56–71), plus separate targets and settlements. Frequencies are learned.
+
 ### Optional bid exploration
 
 `--active-bids` changes the training search only at the root of an auction
@@ -135,8 +155,7 @@ Rebuild the isolated wheel before training.
 - Each Vraag is either joined, outbid, declined or accepted alone. A higher
   bid can still replace a joined Vraag. Several players can consider Meegaan.
 - The favorite column asks how often a **sampled** action was also the one
-  search preferred. It does not estimate a win rate. Training samples the
-  full visit distribution, so a very poor action can still be played.
+  search preferred. It does not estimate a win rate. Lower-ranked actions can still be sampled.
 - Contract counts include games reaching settlement. Success and points
   use individual declarers of the final contract. A partnership counts
   once and shows points per partner. The recent share uses 64 batches.
@@ -195,7 +214,7 @@ It has no equilibrium or optimality guarantee.
   evaluating a leaf. Using the same observer avoids treating an opponent's
   gains as the negative of the observer's gains in a four-player auction.
 - During training, mix the root prior with 25% Dirichlet noise (parameter
-  one per legal action), then sample from the full visit distribution.
+  one per legal action), then sample using the temperature for that phase.
   Matches use the original prior and take the most visited action, breaking
   ties on return. Opponent policy draws and hidden deals remain stochastic.
   Replay trains masked cross-entropy against the normalized visits and

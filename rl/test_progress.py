@@ -88,6 +88,25 @@ def test_new_dashboard_shows_ask_outcomes_and_actual_declarer_settlement():
     assert "0 / 1" in section and "-75.0" in section
 
 
+def test_dashboard_reads_bid_temperature_from_settings(tmp_path):
+    settings = dict(
+        search="observer_puct_v1", parameters=71060, simulations=48, bid_temperature=0.5
+    )
+    (tmp_path / "settings.json").write_text(json.dumps(settings))
+    row = dict(
+        games=1,
+        decisions=4,
+        seconds=0.5,
+        contracts={"Redeal": 1},
+        auction={},
+        join_available=0,
+    )
+    (tmp_path / "training.jsonl").write_text(json.dumps(row) + "\n")
+    page = progress.render(tmp_path)
+    assert "Bid temperature 0.5" in page and "squared visits" in page
+    assert "0.52%" not in page
+
+
 def test_training_watcher_stops_refreshing_after_last_batch(tmp_path, monkeypatch):
     import sys
 

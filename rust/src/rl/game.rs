@@ -423,6 +423,24 @@ mod tests {
     }
 
     #[test]
+    fn every_abondance_level_and_trump_has_its_own_action_and_observation() {
+        let mut observations = HashSet::new();
+        for action in 56..72 {
+            let mut game = table();
+            assert!(game.legal().contains(&action));
+            actions(&mut game, &[action, 52, 52, 52]);
+            let level = 9 + (action - 56) / 4;
+            let spec = game.spec.unwrap();
+            assert_eq!(game.contract(), format!("Abondance {level}"));
+            assert_eq!(spec.target as usize, level);
+            assert_eq!(spec.trump.unwrap() as usize, (action - 56) % 4);
+            let features = game.features();
+            assert!(features.contains(&(943 + level)));
+            assert!(observations.insert(features));
+        }
+    }
+
+    #[test]
     fn private_observation_survives_redrawing_opponents() {
         let mut rng = StdRng::seed_from_u64(31);
         for seed in 0..12 {

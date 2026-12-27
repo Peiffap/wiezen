@@ -26,6 +26,7 @@ fn episode(
     seed: u64,
     trials: u32,
     exploration: Exploration,
+    bid_temperature: f32,
 ) -> Result<TrainingOutcome, String> {
     let mut game = Game::deal(seed);
     let mut rng = StdRng::seed_from_u64(seed ^ 0xa5adbd25f93);
@@ -38,7 +39,13 @@ fn episode(
         } else {
             let n = if game.bidding() { trials * 4 } else { trials };
             let decision = search::search(&game, &legal, net, &mut rng, n, None, exploration)?;
-            let choice = search::draw(&decision.policy, &mut rng);
+            // Temperature affects the action only. Keep the full search
+            // distribution as the policy target, including rare probes.
+            let choice = if game.bidding() && bid_temperature == 0.5 {
+                search::draw_squared(&decision.policy, &mut rng)
+            } else {
+                search::draw(&decision.policy, &mut rng)
+            };
             let picked = legal[choice];
             if game.bidding() {
                 let visits = (decision.policy[choice] * n as f32).round() as u32;
@@ -75,23 +82,31 @@ fn episode(
 }
 
 #[pyfunction]
+#[pyo3(signature=(weights,seed,games,simulations,bid_temperature=0.5))]
 fn rl_self_play(
     py: Python<'_>,
     weights: Weights,
     seed: u64,
     games: usize,
     simulations: u32,
+    bid_temperature: f32,
 ) -> PyResult<Vec<Episode>> {
-    Ok(
-        rl_training_batch(py, weights, seed, games, simulations, false)?
-            .into_iter()
-            .map(|(episode, _)| episode)
-            .collect(),
-    )
+    Ok(rl_training_batch(
+        py,
+        weights,
+        seed,
+        games,
+        simulations,
+        false,
+        bid_temperature,
+    )?
+    .into_iter()
+    .map(|(episode, _)| episode)
+    .collect())
 }
 
 #[pyfunction]
-#[pyo3(signature=(weights,seed,games,simulations,active_bids=false))]
+#[pyo3(signature=(weights,seed,games,simulations,active_bids=false,bid_temperature=0.5))]
 fn rl_training_batch(
     py: Python<'_>,
     weights: Weights,
@@ -99,17 +114,24 @@ fn rl_training_batch(
     games: usize,
     simulations: u32,
     active_bids: bool,
+    bid_temperature: f32,
 ) -> PyResult<Vec<TrainingGame>> {
-    Ok(
-        rl_training_outcomes(py, weights, seed, games, simulations, active_bids)?
-            .into_iter()
-            .map(|(game, bids, _)| (game, bids))
-            .collect(),
-    )
+    Ok(rl_training_outcomes(
+        py,
+        weights,
+        seed,
+        games,
+        simulations,
+        active_bids,
+        bid_temperature,
+    )?
+    .into_iter()
+    .map(|(game, bids, _)| (game, bids))
+    .collect())
 }
 
 #[pyfunction]
-#[pyo3(signature=(weights,seed,games,simulations,active_bids=false))]
+#[pyo3(signature=(weights,seed,games,simulations,active_bids=false,bid_temperature=0.5))]
 fn rl_training_outcomes(
     py: Python<'_>,
     weights: Weights,
@@ -117,7 +139,11 @@ fn rl_training_outcomes(
     games: usize,
     simulations: u32,
     active_bids: bool,
+    bid_temperature: f32,
 ) -> PyResult<Vec<TrainingOutcome>> {
+    if !matches!(bid_temperature, 0.5 | 1.0) {
+        return Err(PyValueError::new_err("bid_temperature must be 0.5 or 1"));
+    }
     let exploration = if active_bids {
         Exploration::ActiveBids
     } else {
@@ -132,7 +158,15 @@ fn rl_training_outcomes(
     py.allow_threads(|| {
         (0..games)
             .into_par_iter()
-            .map(|i| episode(&net, seed.wrapping_add(i as u64), simulations, exploration))
+            .map(|i| {
+                episode(
+                    &net,
+                    seed.wrapping_add(i as u64),
+                    simulations,
+                    exploration,
+                    bid_temperature,
+                )
+            })
             .collect::<Result<_, String>>()
     })
     .map_err(PyValueError::new_err)
