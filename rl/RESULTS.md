@@ -355,3 +355,20 @@ deals missed one of nine original Solo wins and gave positive values
 to eight out of 30 alternate Solo losses. The mean estimates were −9.65
 and −23.99 points against realized means of −30 and −75 respectively.
 Re-run the same check following the first paired block.
+
+### Adaptive v2 pilot
+
+Version `2e26616` replayed the same six seeds and weights against Rust A
+as the paired pilot. It won one board, tied three and lost two. It earned
+−26 points over 24 games (+4 on Vraag alone, −30 on Piccolo, zero
+elsewhere). The gap was −1.08 points per seat [−2.92, +0.33]. It made
+15,792 full evaluations on 158 screened decisions with 6,955 intermediate
+readings. It capped 209 continuations and skipped 72. There were 19 full
+rechecks and 15 restorations across full and short probes.
+
+The observed work saved was small. The adaptive match had nine Piccolo
+games versus eight for v1. The auctions use the same Rust A algorithm
+but timed searches vary between runs. This precludes attributing the
+score difference to the caps alone. Neither version has earned promotion.
+Use fixed positions for the next search study before allocating a larger
+match. Keep the 100 ms anchor unchanged.

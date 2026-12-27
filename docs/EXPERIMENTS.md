@@ -143,3 +143,29 @@ shortlist. Keep a small share of subsequent draws for rechecking
 discarded cards, and rank finalists by full settlements. Measure any
 feature construction, inference and rescheduling cost in a timed
 duplicate match on fresh boards. The baseline and app remain unchanged.
+
+### What the short estimate predicts
+
+The [two pilots](../rl/RESULTS.md#paired-search-pilot-100--2500-ms)
+use a frozen early practice model. We also checked how much a short
+estimate tracks the eventual difference in points for the *same pair*
+of moves when hidden cards vary. On the first 16 common draws of the
+96-position study, subtract one card's result from the other's for each
+unordered pair. Center each vector of 16 differences on its own mean.
+Pool all centered pairs at a given trick and compute Pearson correlation
+between the short and full differences.
+
+| Lead on trick | One-trick reading | Two-trick reading |
+|---|---:|---:|
+| 1 | 0.038 | 0.078 |
+| 4 | 0.045 | 0.067 |
+| 7 | 0.092 | 0.153 |
+
+This tests whether the particular hidden draw that favors one move in
+short search also favors it at settlement. Centering removes any stable
+ranking across draws. A network might still rank average moves well.
+The weak correlation argues for caution when using an individual short
+reading to stop a continuation. A next test should compare a current
+value model and full paired scores alone under identical work, using
+unseen deals and including Piccolo. Separate decision quality from
+wall-clock timing and track the cost of mistakes that change the payout.
