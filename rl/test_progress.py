@@ -198,6 +198,10 @@ def test_request_denominators_and_partial_coverage():
     rows[0]["auction"].update(Troel_played=10, Troel_won=4, Troel_points=14)
     page = progress.auction_report(rows, 192, sample)
     assert "4 / 10" in page and "1 / 2 (sample)" not in page
+    rows[0]["auction"].update(return_offers=6, return_joined=2, return_points=-5)
+    page = progress.auction_report(rows, 192, sample)
+    assert "2 / 6 (33.3%)" in page and "-2.50" in page
+    assert "earlier passers" in page
 
 
 def test_abondance_levels_and_preference_tables_include_unpicked_bids():

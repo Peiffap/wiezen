@@ -27,7 +27,7 @@ def follow(run, dashboard, child=None):
             tmp = dashboard.with_suffix(".tmp")
             tmp.write_text(page)
             tmp.replace(dashboard)
-            if child:
+            if child or run.parent == dashboard.parent:
                 tmp = run / "progress.tmp"
                 tmp.write_text(render(run) if done else page)
                 tmp.replace(run / "progress.html")
@@ -48,8 +48,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reattach the dashboard to an existing training block after an upgrade",
+    )
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=False)
+    if args.resume:
+        if args.run.parent != args.output or not (args.run / "settings.json").is_file():
+            parser.error(
+                "--resume requires a training block inside the output directory"
+            )
+    else:
+        args.output.mkdir(parents=True, exist_ok=False)
     dashboard = args.output / "index.html"
     weights, total = follow(args.run, dashboard)
     while True:

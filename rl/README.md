@@ -235,6 +235,9 @@ Rebuild the isolated wheel before training.
   a reduction in redeals on different deals as proof of better bidding.
 - Each Vraag is either joined, outbid, declined or accepted alone. A higher
   bid can still replace a joined Vraag. Several players can consider Meegaan.
+  Earlier passers get a join-only invitation after fresh bidders. The dashboard
+  counts those turns separately and reports the mean settlement per returning
+  partner. A successful return closes the auction immediately.
 - The favorite column asks how often a **sampled** action was also the one
   search preferred. It does not estimate a win rate. Lower-ranked actions
   can still be sampled.
@@ -386,6 +389,11 @@ carry over. The optimizer, replay and start archive restart between blocks.
 New deal seeds start at 2⁴⁰ plus the cumulative ordinary deal count. The
 runner stops on a failed child or below 5 GiB free before a new block.
 Schedule frozen evaluations separately so training never waits for a match.
+
+To reload dashboard code between rule versions, use `--resume` with the
+current block as the first argument and its parent as the second. Run one
+supervisor per output directory. The active trainer finishes with the rules
+it loaded. The following block loads the newly installed wheel.
 
 ### Rust paired v1
 

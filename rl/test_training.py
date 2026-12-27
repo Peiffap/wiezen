@@ -205,6 +205,29 @@ def test_opening_join_and_final_contract_are_distinct():
     assert counts["Solo_played"] == 1 and counts["Solo_points"] == -75
 
 
+def test_return_offers_count_each_choice_but_only_pay_a_joiner():
+    from train import auction_counts
+
+    def hand(contract, actions, points):
+        records = [([], legal, [], 0) for _, legal in actions]
+        return (contract, records), [(a, a, 1, 0) for a, _ in actions], points
+
+    opening = [(52, [52, 53])] * 2 + [(53, [52, 53])]
+    first = (52, [52, 54, 55])
+    decline = (52, [52, 54])
+    join = (54, [52, 54])
+    counts = auction_counts(
+        [
+            hand("Vraag + meegaan", opening + [first, decline, join], [-6]),
+            hand("Vraag + meegaan", opening + [(54, [52, 54, 55])], [2]),
+            hand("Redeal", opening + [first, decline, decline, (81, [80, 81])], []),
+        ]
+    )
+    assert counts["return_offers"] == 4
+    assert counts["joined"] == 2 and counts["return_joined"] == 1
+    assert counts["return_points"] == -6
+
+
 def test_bid_visits_include_unpicked_options_and_ignore_cards():
     from train import bid_visits
 
@@ -468,6 +491,7 @@ def test_continuation_needs_both_completed_log_and_final_weights(tmp_path, monke
     final.touch()
     assert continuous.follow(run, dashboard) == (final, 256)
     assert dashboard.read_text() == "live"
+    assert (run / "progress.html").read_text() == "live"
 
 
 def test_paired_trumps_reuse_the_deal_without_changing_normal_training():

@@ -162,6 +162,7 @@ def request_rates(training):
     Decline rate only counts hands where the original asker actually got
     the play-alone or pass choice. All four players passing is separate.</p>
     <div class="scroll"><table><tr><th>Window</th><th>Joined / asked</th>
+    <th>Joined / return turns</th><th>Points per returning partner</th>
     <th>Declined / unjoined choices</th><th>Played together</th><th>Troel</th>
     <th>Played alone</th></tr>"""
     ]
@@ -174,7 +175,10 @@ def request_rates(training):
         def fraction(number, total):
             return f"{number:,} / {total:,} ({number / total:.1%})" if total else "—"
 
+        joined = a["return_joined"]
+        points = f"{a['return_points'] / joined:+.2f}" if joined else "—"
         section.append(f"""<tr><td>{label} {c.total():,}</td><td>{fraction(a["joined"], a["asked"])}</td>
+        <td>{fraction(joined, a["return_offers"])}</td><td>{points}</td>
         <td>{fraction(a["declined"], a["declined"] + c["Vraag alleen"])}</td>
         <td>{c["Vraag + meegaan"]:,}</td><td>{c["Troel"]:,}</td><td>{c["Vraag alleen"]:,}</td></tr>""")
     section.append("</table></div>")
@@ -312,7 +316,11 @@ def auction_report(training, trials, verified=None, bid_temperature=1.0):
         rate = f"{n / asked:.1%}" if asked else "—"
         parts.append(f"<div>{title}<strong>{n:,}</strong>{rate}</div>")
     parts.append("</section>")
-    if "join_possible" in counts or verified:
+    if "return_offers" in counts:
+        parts.append("""<p>After an opening pass, a player may still join an open Vraag.
+        Return turns count each such decision. A single request can give up to
+        three earlier passers a choice. Points cover those who joined.</p>""")
+    elif "join_possible" in counts or verified:
         if "join_possible" in counts:
             label = "This run"
             possible = counts["join_possible"]
@@ -325,7 +333,7 @@ def auction_report(training, trials, verified=None, bid_temperature=1.0):
             matches = sum(r.get("joined", 0) for r in verified.values())
         if possible:
             parts.append(f"""<p>{label} · {opportunities - possible:,} of {opportunities:,} requests
-            came after the other three players had passed. When at least one player could respond,
+            had no opportunity for a partner to respond. When at least one player could respond,
             {matches:,} of {possible:,} requests ({matches / possible:.1%}) got a partner.</p>""")
     visits = Counter()
     for row in training:
