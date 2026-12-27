@@ -511,3 +511,77 @@ declarations, unjoined decisions and missing pairs are excluded here.
 The separate contract table includes all played contracts. Matched
 forecasts are selected by actual play and by overlapping prefixes, so
 these comparisons remain descriptive.
+
+## Four-clock Rust A comparison, seed 150427
+
+At `6ca0038` the same Rust A policy played 48 boards with four rotations
+and 15× bidding time. Every player held every hand once per board and
+each of the 24 seat assignments occurred eight times. The final audit
+checked all 192 games, including legal play, cards, settlement and the
+original deal for each rotation.
+
+| Card / bid ms | Points | Relative Elo | Points declaring / defending | Mean bid visits | Mean card visits | Median full draws with ≥7 moves |
+|---|---:|---:|---:|---:|---:|---:|
+| 50 / 750 | −127 | 1453 | −99 / −28 | 3.85M | 0.22M | 4 |
+| 200 / 3000 | −63 | 1502 | −59 / −4 | 15.58M | 0.93M | 15 |
+| 500 / 7500 | +23 | 1507 | −9 / +32 | 39.03M | 2.46M | 37 |
+| 1500 / 22500 | +167 | 1538 | +99 / +68 | 117.17M | 7.52M | 77 |
+
+Visits count repeated positions in private search. The means cover
+searched decisions, including the unjoined Vraag decision for bids.
+Six of the 980 card decisions with seven or more moves reached 120
+effective samples for the winning card. None eliminated a candidate.
+See the [short lookahead study](EXPERIMENTS.md#short-lookahead-and-paired-pruning-pilot).
+
+The 1,500 ms player outscored the 50 ms player by 1.53 points per game
+(95% paired board bootstrap interval +0.01 to +3.07), the 200 ms player
+by 1.20 (+0.06 to +2.42), and the 500 ms player by 0.75 (−0.48 to
++2.03). These are exploratory pairwise intervals. Elo compares board
+totals inside this field. Longer clocks improved the observed ordering
+but adjacent clocks are hard to distinguish.
+
+Eight games ran concurrently with two training runs and other local
+work. The retained games include five individual search retries. Eleven
+other games exhausted both attempts at a card decision. We replayed
+only these rotations, four at a time, retaining the original clocks, seeds
+and seat assignments. The log marks games 28, 34, 41, 50, 98, 116, 125,
+145, 149, 167 and 190. Removing their entire boards leaves 37 boards
+with totals −91, −11, +3 and +99 in ascending clock order. The longest
+versus shortest interval widens to −0.31 to +2.97. Concurrent scheduling
+affects available work, especially at short clocks.
+
+### Where the points came from
+
+- The longest clock earned +75 in Piccolo and +63 in closed Miserie,
+  including defense. It declared Piccolo six times and succeeded four
+  times. The other clocks made 7/18, 5/13 and 4/10 respectively. The
+  500 ms player earned +56 in Troel but lost 33 elsewhere.
+- On board 15, after the same first Vraag, the same hand became Piccolo
+  twice and Miserie twice. The 1,500 ms and 500 ms players chose Miserie
+  and earned +21 and −21 respectively. Removing this board alone reduces
+  the longest versus shortest margin to 1.20 [−0.19, +2.61].
+- On board 28 each player declared Piccolo with the same hand. Only
+  the longest clock won. It took the first trick with the ace of hearts
+  and shed the king of diamonds under the ace on trick five. The other
+  three took a second trick. The defenders also changed their cards.
+- Pooling clocks, Piccolo forecast 57.6% success and +2.51 points against
+  42.6% and −1.81 realized. Closed Miserie forecast 61.8% and +5.00
+  against 45.5% and −1.91. Joined Vraag was much closer at 83.2% and
+  +1.78 against 85.7% and +1.86. Repeated hands limit the sample.
+
+### Vraag and Pass
+
+Of 151 asks, 21 found partners and 42 were overcalled before a join.
+The remaining 88 askers played alone twice. All 86 redeals came from
+declining to play alone. The 86 initial asks averaged +0.37 against
+−0.36 for Pass, with Pass below zero 68 times. Once unjoined, playing
+alone averaged a predicted 8.1% success and −19.26 points against zero
+for a redeal. Declined outcomes are unobserved.
+
+In game 34 the asker held five clubs including the king and both red
+aces with clubs turned. Asking was estimated at +2.34 against −0.17
+for Pass. After both remaining seats declined to join, playing alone
+was estimated at −0.34. The initial comparison allows a partner or
+redeal, while the final choice only allows solo play or zero. Audit the
+predicted response to Vraag and the conditional strength of hands after
+passes before changing any bidding thresholds.
