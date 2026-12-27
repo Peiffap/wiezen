@@ -159,8 +159,22 @@ def policy(player):
     return player.get("enhanced", False), player.get("settlement_tiebreak", False)
 
 
+def _played_as(game, seat, bid):
+    """Match the actual declaring seat and strain. Shared individual bids
+    have separate payoffs and are excluded from this single-bidder check."""
+    contract = game["contract"]
+    if contract == "Vraag + meegaan":
+        return bid.get("action") == "Meegaan" and game["partner"] == seat
+    return (
+        bid.get("action") == contract
+        and game.get("declarer") == seat
+        and len(game.get("miserie_players") or ()) < 2
+        and bid.get("trump") == game.get("trump")
+    )
+
+
 def comparisons(boards, players):
-    """One row per shared option, including bids B dropped after screening."""
+    """One row per shared option, including bids either player dropped after screening."""
     for key, (i, x, left, g), (j, y, right, h) in matched(boards):
         if players[i]["budget"] != players[j]["budget"] or policy(players[i]) == policy(
             players[j]
@@ -185,12 +199,22 @@ def comparisons(boards, players):
                 option=name,
                 ev_a=row["expected_score"],
                 ev_b=r["expected_score"],
+                initial_a=row.get("initial_score"),
+                confirmed_a=row.get("confirmed"),
                 initial_b=r.get("initial_score"),
                 confirmed_b=r.get("confirmed"),
                 made_a=row.get("contract_probability"),
                 made_b=r.get("contract_probability"),
+                points_if_played_a=row.get("contract_expected_score"),
+                points_if_played_b=r.get("contract_expected_score"),
+                played_a=row is a[0] and _played_as(g, key[1], row),
+                played_b=r is b[0] and _played_as(h, key[1], r),
+                standing_samples_a=row.get("contract_samples"),
+                standing_samples_b=r.get("contract_samples"),
+                action=row.get("action"),
                 samples_a=row["samples"],
                 samples_b=r["samples"],
+                effective_a=row.get("effective_samples"),
                 effective_b=r["effective_samples"],
                 result_a=g["score_changes"][key[1]],
                 result_b=h["score_changes"][key[1]],
@@ -199,7 +223,11 @@ def comparisons(boards, players):
 
 def comparison_report(boards, players):
     by_clock = defaultdict(list)
+    played = defaultdict(list)
     for r in comparisons(boards, players):
+        for side in ("a", "b"):
+            if r[f"played_{side}"]:
+                played[side.upper(), r["action"]].append(r)
         if (
             r["phase"] == "Bid"
             and r["changed"]
@@ -210,7 +238,7 @@ def comparison_report(boards, players):
         "",
         "### Same hand and clock, different bids",
         "",
-        "Averages below cover only disagreements. Both evaluate Pass on the same seat and public prefix. B's estimate for A's bid may be from its initial screen. Actual scores include all subsequent differences in play.",
+        "Averages below cover only disagreements. Both evaluate Pass on the same seat and public prefix. An alternative may have only an initial estimate. Actual scores include all subsequent differences in play.",
         "",
         "| Clock | Disagreements | Pass EV A | Pass EV B | A pick EV A | A pick EV B | B pick EV A | B pick EV B | Actual A | Actual B |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -230,6 +258,33 @@ def comparison_report(boards, players):
             + " | ".join(f"{n:+.2f}" for n in cells)
             + " |"
         )
+    if played:
+        rows.extend(
+            [
+                "",
+                "### Both forecasts for the same played bid",
+                "",
+                "Compare conditional estimates on identical hands, clocks and auction prefixes. Score against the named version's actual continuation, including when its counterpart passed. Include joined Vraag via the joiner. Exclude multi-declarer games, unjoined decisions and cases without both estimates. Each rotation can supply one result. Screening and rechecking use different sample sizes.",
+                "",
+                "| Played by | Bid | Paired / eligible | A forecast | B forecast | Made | A points | B points | Actual |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for (side, bid), group in sorted(played.items()):
+            fields = (
+                "made_a",
+                "made_b",
+                "points_if_played_a",
+                "points_if_played_b",
+                f"result_{side.lower()}",
+            )
+            pairs = [r for r in group if all(r[k] is not None for k in fields)]
+            if pairs:
+                a, b, x, y, z = (fmean(r[k] for r in pairs) for k in fields)
+                made = fmean(r[fields[-1]] > 0 for r in pairs)
+                rows.append(
+                    f"| {side} | {bid} | {len(pairs)}/{len(group)} | {a:.1%} | {b:.1%} | {made:.1%} | {x:+.2f} | {y:+.2f} | {z:+.2f} |"
+                )
     rows.extend(
         [
             "",

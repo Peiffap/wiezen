@@ -597,3 +597,63 @@ def test_matched_estimates_keep_screened_options_and_separate_search_clocks():
     )
     b["agent_by_seat"] = [3, 2, 0, 1]
     assert not list(ratings.behavior.comparisons([[a, b]], players))
+
+
+def test_matched_bid_calibration_uses_the_played_side_and_same_strain():
+    def game(number, order, action, score):
+        alternatives = [
+            dict(
+                action="Pass",
+                expected_score=0,
+                samples=10,
+                effective_samples=10,
+                initial_score=0,
+                confirmed=True,
+            ),
+            dict(
+                action="Abondance 9",
+                trump="S",
+                expected_score=score,
+                contract_probability=(score + 15) / 30,
+                contract_expected_score=score,
+                contract_samples=10,
+                samples=10,
+                effective_samples=10,
+                confirmed=score > 0,
+                initial_score=score,
+            ),
+        ]
+        if action != "Pass":
+            alternatives.reverse()
+        return dict(
+            game=number,
+            shuffle_block=0,
+            agent_by_seat=order,
+            contract=action if action != "Pass" else "Redeal",
+            score_changes=[-15, 5, 5, 5] if action != "Pass" else [0] * 4,
+            trump="S",
+            declarer=0,
+            exchange=None,
+            played_records=[],
+            card_searches=[],
+            bids=[
+                dict(
+                    seat=0,
+                    action=action,
+                    trump=alternatives[0].get("trump"),
+                    analysis=dict(options=2),
+                    alternatives=alternatives,
+                )
+            ],
+        )
+
+    a = game(1, [0, 1, 2, 3], "Abondance 9", 3)
+    b = game(3, [2, 3, 0, 1], "Pass", -9)
+    players = duplicate.lineup()
+    text = "| A | Abondance 9 | 1/1 | 60.0% | 20.0% | 0.0% | +3.00 | -9.00 | -15.00 |"
+    assert text in ratings.behavior.comparison_report([[a, b]], players)
+    a["trump"] = "D"
+    assert text not in ratings.behavior.comparison_report([[a, b]], players)
+    a["trump"] = "S"
+    b["bids"][0]["alternatives"][1]["contract_probability"] = None
+    assert text not in ratings.behavior.comparison_report([[a, b]], players)

@@ -441,8 +441,19 @@ refusals and previous plays. A pair stops matching once its histories diverge.
 The wider the disagreement in the auction, the fewer comparable card turns.
 
 The `ev_a` and `ev_b` columns are personal points for the named option.
-`made_a` and `made_b` are conditional contract probabilities. `initial_b`
-is the initial estimate before the independent recheck. With `confirmed_b`
-false, B evaluated that option only in the initial round. The two score
-columns always describe the actual choices in the named games. They give
-no direct observation of what a different choice would have earned.
+`made_a` and `made_b` are conditional contract probabilities. Both
+versions expose their initial values, recheck status, standing sample
+counts, effective deals and conditional points. When `confirmed_a` or
+`confirmed_b` is false the corresponding option received only an initial
+estimate. The two result columns always describe the actual choices in
+the named games. They give no direct observation of a hypothetical play.
+
+The matched forecast table uses `played_a` and `played_b`. Each identifies
+a chosen bid that stood for that seat with that exact trump, or a join
+that stood. Compare both estimates against the actual result for the
+indicated version, including when its counterpart passed. Two identical
+choices can give two rows with different outcomes. Shared individual
+declarations, unjoined decisions and missing pairs are excluded here.
+The separate contract table includes all played contracts. Matched
+forecasts are selected by actual play and by overlapping prefixes, so
+these comparisons remain descriptive.
