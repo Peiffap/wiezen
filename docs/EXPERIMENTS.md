@@ -20,14 +20,27 @@ matches. Keep raw deals in ignored tournament output and commit summary results.
 4. Use Rust players for all simulations. Check conditional win and point
    forecasts, redeals and measured time against the configured clocks.
 
-## Current hypothesis
+## Rust MCTS status
 
-Grouping consecutive private ranks in B should reduce the number of
-branches per decision and allow more complete deals in the same time.
-Measure this separately from visits, which can fall when work is skipped.
-Check equal-clock points against A. Playing the lowest rank can still
-signal information or change later search, even if the two cards beat
-identical opposing cards. See [measurements](SEARCH_PERFORMANCE.md).
+Rust A remains the table player. The letter B has denoted different
+experiments over time. Compare versions by revision and method.
+
+| Method | Status | What the evidence supports |
+|---|---|---|
+| [Compact trees, allocation reuse, cheaper scoring and selection](SEARCH_PERFORMANCE.md) | Live | Identical outcomes and visit counts, 18.5% and 22.0% higher median throughput at 8 and 32 private draws. |
+| [Forced moves and early settlement](SETTLEMENT_AUDIT.md) | Live | Stopping when every payout is fixed saved 357 of 1,885 tricks in one match. This counts omitted tricks, including forced plays. |
+| [Bid evidence and fresh rechecks including Pass](SETTLEMENT_AUDIT.md) | Live | First-bid point errors fell at both clocks. Probability errors got worse. The combined experiment gained 0.54 points per seat per game [−0.47, +1.57]. |
+| [Settlement timing as a tie-break](RARE_CONTRACTS.md) | Retired | No clear points advantage on 60 boards. Live and simulated seats now rank by the same seat points. |
+| [Consecutive private ranks](SEARCH_PERFORMANCE.md#consecutive-ranks-at-equal-clocks) | Experimental B | B sampled 8.6% more deals per matched bid and 17.7% more per matched play, with only 13 matched card choices. No clear strength gain on 12 boards. |
+| [Late card elimination](ARCHITECTURE.md#where-a-card-decision-spends-its-time) | Live outside deep review | At least 120 common deals are required. No eliminations in 980 decisions with seven or more legal moves in the four-clock study. |
+| [Paired v1 and adaptive v2](../rl/RESULTS.md#paired-search-pilot-100--2500-ms) | Experimental | Both use frozen neural estimates to schedule work and full scores to choose. The six-board pilots against A were inconclusive. |
+| Full-settlement shortlist | Fixed-work study | Compare a common initial sample followed by more draws for the top half. Verify on fresh deals before spending a tournament budget. |
+
+The [four-clock study](EVALUATION.md#four-clock-rust-a-comparison-seed-150427)
+found the highest total score at the longest clock on its sample.
+The [forecast audit](FORECAST_AUDIT.md) shows that the same action's
+estimated success probability becomes more repeatable with extra time.
+Systematic forecast gaps on rare bids remain a separate problem.
 
 ## Controlled comparison for each change
 
@@ -213,3 +226,40 @@ full-settlement shortlist with occasional recovery on fresh positions.
 Avoid promoting a short-value filter for Piccolo. The
 [network audit](../rl/RESULTS.md#piccolo-defense-and-network-width)
 found a frequent constant value in defensive play.
+
+### Testing a second chance for discarded cards
+
+At `6e299ae` the local study in `tournament_results/replay-1011712`
+replayed the first Vraag game per shuffle in private-v1-budgets-221178.
+These 17 boards (11 joined, six alone) have no shared deals with the two
+earlier shortlist sets. Take the lead and first following choice with at
+least four cards on tricks 1, 4 and 7. That gives 51 leads and 39 replies.
+Use Rust private search with eight inner draws and 128 full settlements
+per card. Reserve 64 for assessment. As above, average 256 permutations
+within each position before bootstrapping by board.
+
+Compare three allocations with equal nominal cost per card evaluation.
+
+- After eight common draws, keep the better half rounded up. Spend the
+  remaining budget on that shortlist.
+- After eight common draws and half the available shortlist work, compare
+  all cards again on four fresh deals. Rerank using the 12 common draws.
+  If the shortlist changes, rank the new set using only shared scores,
+  including all subsequent draws. This discards the first round of
+  shortlist-only results when a new card enters.
+- Wait for twelve common draws before keeping the better half once.
+
+Unused fractions of a sweep count against the budget. A negative change
+in loss means the selected card scored better on held-out draws. These
+are simulations of work allocation on actual Rust payouts. They omit
+wall-clock overhead and uncertainty about the players' continuation policy.
+
+| Nominal full sweeps | Uniform mean loss | Halve at eight, change | Recheck, change | Halve at twelve, change |
+|---|---:|---:|---:|---:|
+| 16 | 0.476 | −0.017 [−0.029, −0.007] | −0.007 [−0.012, −0.002] | −0.012 [−0.018, −0.006] |
+| 32 | 0.444 | −0.008 [−0.016, +0.0001] | −0.001 [−0.009, +0.008] | −0.010 [−0.017, −0.003] |
+
+The second look changed the shortlist in about 61% of comparisons.
+The mean gain was small and recovery often threw away work. A forced
+50% cut also treats a near tie like a decisive lead. Test a direct
+comparison of the current leader and each remaining challenger instead.

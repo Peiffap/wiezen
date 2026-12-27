@@ -511,3 +511,90 @@ samples. Training outcomes reflect different selected hands and evolving
 opponents. Keep the 64-unit line running. Test how much point information
 is available across plausible hidden deals for the same observation,
 then compare with network estimates and account for inference cost.
+
+### Self-play after one million ordinary deals
+
+The first 90,112 ordinary deals of each block give equal windows ending
+at the same number of optimizer updates since a restart. They use different
+hands and evolving models. Joinable means at least one opponent still
+had the option to say Meegaan. Played counts exclude successful overcalls.
+
+| Block starts at | Redealt | Asks | Joinable | Joined when possible | Played together | Played alone |
+|---|---:|---:|---:|---:|---:|---:|
+| 397,312 | 49.6% | 28,184 | 8,798 | 84.8% | 7,389 | 18,974 |
+| 528,384 | 44.9% | 32,269 | 12,418 | 83.5% | 10,200 | 19,854 |
+| 659,456 | 50.9% | 26,178 | 6,297 | 96.8% | 5,959 | 18,409 |
+| 790,528 | 53.6% | 23,045 | 3,218 | 98.9% | 3,138 | 18,677 |
+| 921,600 | 53.9% | 22,441 | 2,980 | 96.6% | 2,810 | 18,334 |
+
+Most of the decrease in partnership play came from fewer early requests.
+In the last window 19,461 requests followed three passes. Mean visits
+per eligible Vraag fell from 23.53 in the second window to 15.60 in the
+last. Visits to Meegaan rose from 107.49 to 158.95 when it was available.
+
+At 1,011,712 the fixed paired trump probe missed 6/59 original wins and
+valued 15/89 original losses above zero. No alternate hand won and all
+148 received nonpositive values. The respective MAEs were 13.92 and 5.28.
+On 1,024 fresh ordinary deals from seed 730030000, using the 397,312
+player as the observation source, the model at 528,384 was inactive
+on 542/1,232 Piccolo defense decisions. At 1,011,712 this fell to
+245/1,232, yet defensive MAE barely changed (4.90 to 4.88). Declaring
+MAE rose from 16.02 to 16.70. Greater activity still gives little
+evidence of better Piccolo predictions.
+
+### One-million checkpoint against Rust A
+
+At `6e299ae` the 1,011,712 model (SHA-256 prefix `01b7b17e`) faced
+Rust A at 100 ms per play and 2,500 ms per bid for both players.
+Seeds 18000301–18000312 gave 12 boards with four rotations each in
+`league/neural-1011712-rust100`. The two-worker match overlapped with
+training and diagnostics. All 48 rotations passed the layout, weight
+identity and settlement sum checks.
+
+The neural pair won two boards, drew six and lost four for −32 points.
+The gap per seat was −0.67 [−2.62, +1.00]. Its provisional league
+rating was 1,446 with an approximate margin of 191 against 1,500 for
+Rust A. The previous 397,312 comparison at this clock gave −0.92 on
+different boards. The evidence cannot yet resolve a trend.
+
+| Contract | Games | Neural pair points |
+|---|---:|---:|
+| Vraag + meegaan | 21 | 0 |
+| Troel | 12 | −24 |
+| Piccolo | 5 | −20 |
+| Redeal | 4 | 0 |
+| Miserie | 4 | +28 |
+| Abondance 9 | 1 | −10 |
+| Vraag alone | 1 | −6 |
+
+Troel board 9 accounts for the entire margin. The neural pair lost 16
+points in each of two rotations where its players held the same side. On board 11 the same seat
+failed Piccolo in both rotations where the neural network held it.
+Rust also failed both single-declarer Piccolos it played. All joined
+Vraag games gave the neural pair zero net points. A partnership split
+between models yields no comparative information in that rotation.
+The logs lack the full actions needed to attribute card mistakes.
+The network completed 44,330 trials/s and Rust A counted 12.51 million
+private tree visits/s. Those quantities describe different units of work.
+
+On 512 fresh noncompulsory openings from seed 740010000, the 1,011,712
+network preferred Pass 495 times and Vraag four times with 192 noiseless
+bid trials. Force each opening action on the same initial deal and let
+all seats play out the auction and cards using 192/48 noiseless search.
+On the 495 passes, asking averaged −6.22 against −0.60 for passing.
+The next player joined 483 of those requests. There were 112 higher
+scores after asking, 25 ties and 358 lower scores. One trajectory per
+action cannot label an individual opening as a mistake. Forced requests
+violate what the partner learned to infer from a rare early request.
+Check partner selectivity before forcing more asks into self-play.
+The disposable Rust harness and raw results are in
+`tournament_results/replay-1011712`. This is a fixed-work diagnostic.
+
+Before the longer evaluation policy, a separate 4,096-deal training
+branch from 921,600 enabled the existing active-bid exploration option.
+The control used the same parent, seeds, curriculum and step count.
+Joined games increased from 119 to 142, but points per joiner fell
+from +1.16 to +0.30. Redeals fell from 2,301 to 2,024 while closed
+Miserie grew from 41 to 199. The paired-trump probe missed 6/61 original
+wins versus 8/58, both with zero positive estimates on alternate losses.
+Keep this option experimental.
