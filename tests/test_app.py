@@ -453,3 +453,21 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert game["ended_early"] and len(game["played_records"]) == 4
     assert game["score_changes"] == [7, -21, 7, 7]
     assert app.session_state["scores"] == game["score_changes"]
+
+
+def test_last_eligible_seat_can_join_before_asker_gets_any_alone_choice():
+    app = ordinary_auction()
+    bid(app, "Pass")
+    bid(app, "Vraag")
+    for action in ("Pass", "Meegaan"):
+        assert app.session_state["phase"] == "auction"
+        assert "Meegaan" in app.selectbox[0].options
+        assert "Vraag alleen" not in app.selectbox[0].options
+        assert not any("plays Vraag alone" in b.label for b in app.button)
+        bid(app, action)
+    assert app.session_state["phase"] == "play"
+    assert app.session_state["contract"] == "Vraag + meegaan"
+    assert app.session_state["target"] == 8
+    assert app.session_state["declarer"] == 2
+    assert app.session_state["partner"] == 0
+    assert app.session_state["lead"] == 1

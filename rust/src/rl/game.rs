@@ -473,6 +473,72 @@ mod tests {
     }
 
     #[test]
+    fn only_a_still_unjoined_asker_gets_the_final_choice() {
+        for dealer in 0..4u8 {
+            let left = (dealer + 1) % 4;
+            for earlier_passes in 0..4 {
+                let mut g = Game::start(suits(), dealer, Card::from_index(13 * dealer));
+                for _ in 0..earlier_passes {
+                    g.step(52).unwrap();
+                }
+                let asker = (left + earlier_passes) % 4;
+                assert_eq!(g.actor(), Some(asker));
+                assert!(!g.legal().contains(&54));
+                g.step(53).unwrap();
+                for offset in 1..(4 - earlier_passes) {
+                    let partner = (asker + offset) % 4;
+                    assert_eq!(g.actor(), Some(partner));
+                    assert_eq!(g.phase, Phase::Auction);
+                    assert!(g.legal().contains(&54));
+                    assert!(g.step(ACCEPT).is_err());
+                    assert!(g.step(DECLINE).is_err());
+
+                    // Try joining at every eligible seat, including the last.
+                    let mut joined = g.clone();
+                    joined.step(54).unwrap();
+                    for _ in (offset + 1)..(4 - earlier_passes) {
+                        assert_eq!(joined.phase, Phase::Auction);
+                        assert!(!joined.legal().contains(&54));
+                        joined.step(52).unwrap();
+                    }
+                    assert_eq!(joined.phase, Phase::Play);
+                    let spec = joined.spec.unwrap();
+                    assert_eq!(spec.declarer, PlayerId(asker));
+                    assert_eq!(spec.partner, Some(PlayerId(partner)));
+                    assert_eq!(spec.target, 8);
+                    assert_eq!(joined.actor(), Some(left));
+                    g.step(52).unwrap();
+                }
+                assert_eq!(g.actor(), Some(asker));
+                assert_eq!(g.legal(), [ACCEPT, DECLINE]);
+                let mut declined = g.clone();
+                declined.step(DECLINE).unwrap();
+                assert_eq!(declined.scores().unwrap(), [0.; 4]);
+                g.step(ACCEPT).unwrap();
+                assert_eq!(g.phase, Phase::Play);
+                assert_eq!(g.actor(), Some(left));
+                assert_eq!(g.spec.unwrap().declarer, PlayerId(asker));
+                assert_eq!(g.spec.unwrap().target, 5);
+            }
+        }
+    }
+
+    #[test]
+    fn an_overcall_reopens_bidding_without_offering_vraag_alone() {
+        let mut g = table();
+        actions(&mut g, &[53, 54, 55, 52]);
+        for seat in [0, 1] {
+            assert_eq!(g.actor(), Some(seat));
+            assert_eq!(g.phase, Phase::Auction);
+            assert!(!g.legal().contains(&54));
+            assert!(g.step(ACCEPT).is_err());
+            g.step(52).unwrap();
+        }
+        assert_eq!(g.phase, Phase::Play);
+        assert_eq!(g.contract(), "Piccolo");
+    }
+
+    #[test]
     fn join_stays_legal_and_both_partners_receive_the_payout() {
         let mut g = table();
         g.step(53).unwrap();

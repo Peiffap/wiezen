@@ -81,8 +81,12 @@ Solo slim.**
 - Piccolo, closed Miserie and open Miserie each allow **one to three**
   independent declarers of the same kind. The fourth seat may pass or raise.
   Open Miserie supersedes all closed bids. It can itself be matched or raised.
-- An unjoined asker can accept Vraag alleen or decline. Four passes without
-  a declaration or a declined Vraag trigger an unscored redeal. Rotate the
+- Vraag is a request. Each remaining eligible bidder gets a turn to join,
+  pass or raise while the request is open. Only after all three other seats
+  have passed does the original asker choose to play alone or pass. Earlier
+  passes count. A joined Vraag skips this decision. A raise cancels it.
+  Four passes without a declaration or a declined Vraag trigger an
+  unscored redeal. Rotate the
   dealer one seat left after scoring or redealing. Manually abandoning entry
   retains the dealer.
 

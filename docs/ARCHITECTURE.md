@@ -86,7 +86,12 @@ public information are the only effects on the outer game.
   overcalls and re-entry until the auction closes. Within a reply, ordinary
   contracts are valued as standing. For an open Vraag, also simulate
   subsequent invitations to join and the asker's decision to accept or
-  redeal. This extra layer permits only joining and passing. An asker makes
+  redeal. This extra layer permits only joining and passing. To bound
+  recursion, the innermost potential partner compares joining with the
+  asker's play-or-decline choice assuming no later partner. If that seat
+  passes, the enclosing invitation loop still checks the next eligible
+  seat. Neural self-play uses the full auction state machine and samples
+  opponent responses from the network instead. An asker makes
   one decision on private estimates across possible deals. Giving the asker
   the best decision on each actual deal would leak hidden information.
   Equivalent resolved contracts share one result within an outer deal.

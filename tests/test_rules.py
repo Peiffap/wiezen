@@ -215,3 +215,21 @@ def test_turned_card_and_anonymous_troel():
         "Solo",
         "Solo slim",
     }
+
+
+def test_ask_alone_advice_requires_every_other_seat_to_have_passed():
+    order = [3, 0, 1, 2]
+    prefix = [
+        dict(seat=3, action="Pass"),
+        dict(seat=0, action="Vraag"),
+        dict(seat=1, action="Pass"),
+    ]
+    assert rules.next_bidder(2, prefix) == 2
+    assert "Meegaan" in rules.legal_actions(prefix, "H9")
+    with pytest.raises(ValueError, match="unjoined"):
+        rules.validate_auction(2, "H9", prefix, "ask_alone", order)
+    joined = [*prefix, dict(seat=2, action="Meegaan", joins=0)]
+    with pytest.raises(ValueError, match="unjoined"):
+        rules.validate_auction(2, "H9", joined, "ask_alone", order)
+    passed = [*prefix, dict(seat=2, action="Pass")]
+    rules.validate_auction(2, "H9", passed, "ask_alone", order)
