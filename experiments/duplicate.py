@@ -8,7 +8,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import strategy
-from experiments import live, ratings
+from experiments import behavior, live, ratings
 from experiments.tournament_four_player import (
     BASELINES,
     CONFIGS,
@@ -113,11 +113,14 @@ def run():
             boards=args.boards,
             seed=args.seed,
             players=configs,
+            comparison=behavior.comparison_notes(configs),
             skip_single_card=["rust"],
             workers=args.workers,
             rayon_threads=1,
         )
         print(json.dumps(meta), file=stream, flush=True)
+        for label, note in meta["comparison"].items():
+            print(f"{label} · {note}", flush=True)
         finished = []
         live.publish(dashboard, meta, finished)
         print(f"Live results · {dashboard.resolve()}", flush=True)

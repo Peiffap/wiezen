@@ -17,6 +17,7 @@ from pathlib import Path
 
 import rules
 import strategy
+from experiments import behavior
 
 DEFAULT_BID_MULTIPLIER = 25.0
 BASELINES = ("current", "rust", "rust_a", "rust_previous")
@@ -434,6 +435,9 @@ def _play_game(game_index, seed, configs, native, single_deal):
 
 def run(args):
     configs = lineup(args.baseline, args.bid_multiplier)
+    notes = behavior.comparison_notes(configs)
+    for label, note in notes.items():
+        print(f"{label} · {note}", flush=True)
     if args.games < 1:
         raise ValueError("Provide at least one game")
     totals = defaultdict(int)
@@ -490,6 +494,7 @@ def run(args):
             {
                 "schema_version": 4,
                 "players": configs,
+                "comparison": notes,
                 "bid_multiplier": args.bid_multiplier,
                 "seed": args.seed,
                 "games": games,

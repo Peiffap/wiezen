@@ -44,7 +44,9 @@ def test_metrics_distinguish_deals_from_evaluations():
 
 
 @pytest.mark.parametrize("baseline", ["rust_previous", "rust"])
-def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, baseline):
+def test_duplicate_cli_dispatches_the_recorded_lineup(
+    tmp_path, monkeypatch, baseline, capsys
+):
     output = tmp_path / "match.jsonl"
     argv = ["duplicate", "--boards", "1", "--output", str(output)]
     if baseline != "rust":
@@ -100,6 +102,11 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
     assert "Passing and alternatives" in output.with_suffix(".report.md").read_text()
     assert "mean_tree_visits" in output.with_suffix(".steps.csv").read_text()
     final = output.with_suffix(".live.html").read_text()
+    console = capsys.readouterr().out
+    report = output.with_suffix(".report.md").read_text()
+    assert header["comparison"]
+    for note in header["comparison"].values():
+        assert note in final and note in console and note in report
     assert "4 of 4 games" in final and 'http-equiv="refresh"' not in final
     assert [c["engine"] for c in header["players"]] == [
         baseline,
@@ -467,6 +474,18 @@ def test_live_results_count_private_positions_and_rotate_scores():
         dict(boards=6, seed=10, players=duplicate.CONFIGS), [row]
     )
     assert 'http-equiv="refresh"' in page and "3,456" in page
+    assert "earlier wins and later losses" in page
+    assert "last card in engine order" in page
+
+
+def test_match_notes_distinguish_older_comparisons_and_preserve_recorded_text():
+    notes = ratings.behavior.match_notes
+    meta = dict(players=duplicate.lineup("rust_a"))
+    assert "Adds opponent bid evidence" in notes(meta)["B · P3 and P4"]
+    assert "A/A control" in notes(dict(players=duplicate.lineup("rust")))
+    assert notes(dict(players=[dict(engine="python")] * 4)) == {}
+    meta["comparison"] = {"A": "Description saved when the tournament ran."}
+    assert notes(meta) == meta["comparison"]
 
 
 def test_out_of_order_completion_keeps_duplicate_groups(tmp_path, monkeypatch):

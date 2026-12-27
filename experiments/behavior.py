@@ -159,6 +159,43 @@ def policy(player):
     return player.get("enhanced", False), player.get("settlement_tiebreak", False)
 
 
+def comparison_notes(players):
+    """Describe the recorded lineup, including logs from before the A/B switch."""
+    engines = [p.get("engine") for p in players]
+    if engines == ["rust_previous"] * 2 + ["rust"] * 2:
+        return {
+            "P1 and P2": "Previous Rust search with a fixed play policy.",
+            "P3 and P4": "Rust search with private simulations for each seat.",
+        }
+    if engines != ["rust"] * 4:
+        return {}
+    a, second, b, fourth = map(policy, players)
+    if a != second or b != fourth:
+        return {}
+    if a == (True, False) and b == (True, True):
+        return {
+            "A · P1 and P2": "Previous B. Simulated players compare expected points first, then prefer a card that immediately fixes the payout. Remaining ties go to the last card in engine order.",
+            "B · P3 and P4": "Same as A, with one extra tie-break during bidding and play simulations. Prefer earlier wins and later losses across trials, then fall back to card order.",
+            "Both": "Use earlier bids as evidence, recheck leading bids against Pass and stop at fixed payouts. Clocks, scoring and how actual moves are ranked are unchanged between A and B.",
+        }
+    if a == (False, False) and b == (True, False):
+        return {
+            "A · P1 and P2": "Original Rust private search.",
+            "B · P3 and P4": "Adds opponent bid evidence, rechecks leading bids against Pass and stops play inside bid simulations once payouts are fixed.",
+        }
+    if a == b:
+        return {
+            "A/A control": "Both pairs use the same Rust policy. This measures variation between repeated timed searches."
+        }
+    return {}
+
+
+def match_notes(meta):
+    if "comparison" in meta:
+        return meta["comparison"]
+    return comparison_notes(meta["players"])
+
+
 def _played_as(game, seat, bid):
     """Match the actual declaring seat and strain. Shared individual bids
     have separate payoffs and are excluded from this single-bidder check."""

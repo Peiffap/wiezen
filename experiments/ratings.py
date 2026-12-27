@@ -505,6 +505,10 @@ def report(meta, boards, *, replay=False):
         "",
         f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. Player names show card budgets. The nominal bidding multiplier is {meta.get('bid_multiplier', 1):g}×. Search evaluates settlements through trick 13 or stops once all payouts are fixed. The timing report includes scheduling and Python overhead.",
         "",
+        *(
+            f"**{label}** · {note}\n"
+            for label, note in behavior.match_notes(meta).items()
+        ),
         "## Results",
         "",
         "| Player | Points | Points per deal | Positive | Neutral | Negative | Positive rate | Relative Elo |",

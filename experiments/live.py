@@ -4,6 +4,8 @@ from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from experiments import behavior
+
 
 def summary(game):
     seats = game["agent_by_seat"]
@@ -79,6 +81,10 @@ def render(meta, finished):
         f"{config['budget'] * 1000:g} ms play · {config['bid_budget'] * 1000:g} ms bid{averages(i)}</article>"
         for i, config in enumerate(meta["players"])
     )
+    notes = "".join(
+        f"<div><strong>{escape(label)}</strong> {escape(note)}</div>"
+        for label, note in behavior.match_notes(meta).items()
+    )
     games = "".join(
         f"<tr><td>{index}</td><td>{(index - 1) // 4 + 1}</td><td>{escape(name)}</td>"
         f"{''.join(map(score, points, work))}<td>{number(bids)}</td><td>{number(plays)}</td></tr>"
@@ -91,6 +97,7 @@ def render(meta, finished):
 body{{margin:3vw auto;width:94%;max-width:1180px;background:#102625;color:#e5efea;font:15px system-ui;font-variant-numeric:tabular-nums}}
 h1{{margin:.4em 0}}p,th{{color:#b2cdc5}}section{{display:flex;flex-wrap:wrap;gap:12px}}
 article{{background:#1b3b38;flex:1;padding:16px;border-radius:10px;font-size:13px}}b{{display:block;font-size:24px;padding:8px 0}}
+aside{{line-height:1.5;margin:16px 0}}aside div{{margin:6px 0}}strong{{color:#74dfab;margin-right:.45em}}
 progress{{width:100%;margin-bottom:20px;accent-color:#74dfab}}table{{width:100%;border-collapse:collapse;white-space:nowrap}}
 td,th{{border-bottom:1px solid #33524e;padding:10px;text-align:right}}th{{position:sticky;top:0;background:#102625}}td:nth-child(3),th:nth-child(3){{text-align:left}}
 small{{display:block;color:#b2cdc5;margin-top:5px}}.win{{color:#73efbe}}.loss{{color:#ffac91}}tr:first-child td{{background:#1b3b38}}
@@ -98,6 +105,7 @@ small{{display:block;color:#b2cdc5;margin-top:5px}}.win{{color:#73efbe}}.loss{{c
 <p>WIEZEN &nbsp; / &nbsp; Seed {meta["seed"]} &nbsp; / &nbsp; {status}</p>
 <h1>{len(finished)} of {total} games</h1><progress value="{len(finished)}" max="{total}"></progress>
 <section>{players}</section>
+<aside>{notes}</aside>
 <p>Newest result first. Under each score are bidding / card visits for that game. Averages exclude forced cards without search. Counts show inner Rust tree visits, including repeats and interrupted searches. A dash means unavailable.</p>
 <table><thead><tr><th>Game</th><th>Board</th><th>Contract · declarers</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Bid visits</th><th>Play visits</th></tr></thead>
 <tbody>{games}</tbody></table></html>"""

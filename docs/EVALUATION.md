@@ -19,7 +19,10 @@ The default `--baseline current` uses the B player from the
 a finalist recheck and score-only auction continuations. Only B uses the
 settlement timing tie-break in simulated card choices during bidding and
 play. Each policy plays at 100 and 250 ms. Version 5 logs identify these
-settings in `baseline`, `enhanced` and `settlement_tiebreak`.
+settings in `baseline`, `enhanced` and `settlement_tiebreak`. New logs
+also save the explanation of both policies in `comparison`. The console,
+live scoreboard and Markdown report display the same description.
+For older logs the report recognizes known lineups from player settings.
 
 To reproduce the earlier comparison use `--baseline rust_a --bid-multiplier 10`.
 For a timing control `--baseline rust` retains the two original A replicas
@@ -82,6 +85,26 @@ still gets one Rust thread. On a busy or thermally limited host, running
 more games concurrently can reduce the work completed inside every clock.
 Avoid other CPU-heavy tasks, compare visits per second and inspect retries.
 For fresh reports from existing logs use `experiments.ratings` alone.
+
+### Runner timing check
+
+One board with seed 615031 and the default 25× clocks took 95.73 s with
+one worker and 24.55 s with four (3.90× speedup). Both used the same
+four Troel rotations, one Rust thread per game, and no retries. This is
+a short throughput check against serial execution. The 60-board audit
+already used six parallel workers.
+
+| Player | Bid visits, 1 worker | Bid visits, 4 workers | Card visits, 1 worker | Card visits, 4 workers |
+|---|---:|---:|---:|---:|
+| A 100 ms | 36.39M | 40.79M | 1.33M | 1.28M |
+| A 250 ms | 90.24M | 99.21M | 3.54M | 3.31M |
+| B 100 ms | 35.50M | 39.90M | 1.32M | 1.27M |
+| B 250 ms | 86.80M | 97.01M | 3.54M | 3.30M |
+
+These are averages per searched decision. All four sequences of played
+cards differed. Three scores matched and the fourth partnership won 12
+tricks in serial play and ten in parallel. Fixed clocks permit different
+sample counts. Compare both work and score when changing concurrency.
 
 ## Schedule and fairness
 
