@@ -235,9 +235,9 @@ Rebuild the isolated wheel before training.
   a reduction in redeals on different deals as proof of better bidding.
 - Each Vraag is either joined, outbid, declined or accepted alone. A higher
   bid can still replace a joined Vraag. Several players can consider Meegaan.
-  Earlier passers get a join-only invitation after fresh bidders. The dashboard
-  counts those turns separately and reports the mean settlement per returning
-  partner. A successful return closes the auction immediately.
+  Earlier passers can join, pass or raise. The dashboard counts their
+  return turns separately and reports the mean settlement of returning
+  partners, including deals where the partnership was overbid.
 - The favorite column asks how often a **sampled** action was also the one
   search preferred. It does not estimate a win rate. Lower-ranked actions
   can still be sampled.

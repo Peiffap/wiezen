@@ -210,22 +210,25 @@ def test_return_offers_count_each_choice_but_only_pay_a_joiner():
 
     def hand(contract, actions, points):
         records = [([], legal, [], 0) for _, legal in actions]
-        return (contract, records), [(a, a, 1, 0) for a, _ in actions], points
+        partner = -25 if contract == "Solo" else (points[0] if points else 0)
+        bids = [(a, a, 1, partner if a == 54 else 0) for a, _ in actions]
+        return (contract, records), bids, points
 
     opening = [(52, [52, 53])] * 2 + [(53, [52, 53])]
     first = (52, [52, 54, 55])
-    decline = (52, [52, 54])
-    join = (54, [52, 54])
+    decline = (52, [52, 54, 55])
+    join = (54, [52, 54, 55])
     counts = auction_counts(
         [
             hand("Vraag + meegaan", opening + [first, decline, join], [-6]),
             hand("Vraag + meegaan", opening + [(54, [52, 54, 55])], [2]),
+            hand("Solo", opening + [first, join, (74, [52, 74])], [75]),
             hand("Redeal", opening + [first, decline, decline, (81, [80, 81])], []),
         ]
     )
-    assert counts["return_offers"] == 4
-    assert counts["joined"] == 2 and counts["return_joined"] == 1
-    assert counts["return_points"] == -6
+    assert counts["return_offers"] == 5
+    assert counts["joined"] == 3 and counts["return_joined"] == 2
+    assert counts["return_points"] == -31
 
 
 def test_bid_visits_include_unpicked_options_and_ignore_cards():

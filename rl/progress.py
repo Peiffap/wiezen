@@ -317,7 +317,7 @@ def auction_report(training, trials, verified=None, bid_temperature=1.0):
         parts.append(f"<div>{title}<strong>{n:,}</strong>{rate}</div>")
     parts.append("</section>")
     if "return_offers" in counts:
-        parts.append("""<p>After an opening pass, a player may still join an open Vraag.
+        parts.append("""<p>After an opening pass, a player can join, pass or raise on a new Vraag.
         Return turns count each such decision. A single request can give up to
         three earlier passers a choice. Points cover those who joined.</p>""")
     elif "join_possible" in counts or verified:

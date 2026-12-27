@@ -41,14 +41,13 @@ def auction_counts(batch):
         actions = {a for a, *_ in bids}
         if 53 in actions:
             counts["asked"] += 1
-            # Only a returning passer has exactly Pass and Meegaan.
-            offers = sum(
-                len(legal) == 2 and JOIN in legal for _, legal, _, _ in records
-            )
+            # A Vraag can only follow opening passes. Every join option
+            # after the first four turns belongs to an opening passer.
+            offers = sum(JOIN in legal for _, legal, _, _ in records[4:])
             counts["return_offers"] += offers
             if offers and JOIN in actions:
                 counts["return_joined"] += 1
-                counts["return_points"] += int(settlements[0])
+                counts["return_points"] += int(next(b[3] for b in bids if b[0] == JOIN))
             if JOIN in actions:
                 counts["joined"] += 1
                 if contract != "Vraag + meegaan":
