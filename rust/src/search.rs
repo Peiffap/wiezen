@@ -7,6 +7,33 @@ pub(super) use crate::budget::{check_time, effort};
 pub(super) use crate::tree::Tree;
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 
+/// Paired differences in acting-seat points on common hidden deals.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Gap {
+    sum: f64,
+    squares: f64,
+    pub(crate) unequal: usize,
+}
+impl Gap {
+    pub(crate) fn add(mut self, d: f64) -> Self {
+        self.sum += d;
+        self.squares += d * d;
+        self.unequal += usize::from(d != 0.);
+        self
+    }
+
+    // One-sided paired margin in seat points. Repeated looks and leader
+    // selection make this an allocation heuristic, not a confidence guarantee.
+    pub(crate) fn clear(self, draws: usize) -> bool {
+        if draws < 8 || self.unequal < 6 || self.sum <= 0. {
+            return false;
+        }
+        let n = draws as f64;
+        let width_sq = 2.75_f64.powi(2) + (n / 8.).ln();
+        (n - 1.) * self.sum * self.sum > width_sq * (n * self.squares - self.sum * self.sum)
+    }
+}
+
 /// Small copyable state shared by root continuations and private trials.
 #[derive(Clone, Copy)]
 pub(super) struct Position {
@@ -165,6 +192,17 @@ impl Evidence<'_> {
         tree: &mut Tree,
         rng: &mut StdRng,
     ) -> Result<Card, String> {
+        self.choose_inner::<false>(pos, hand, tree, rng, &mut 0)
+    }
+
+    fn choose_inner<const PRUNE: bool>(
+        self,
+        pos: Position,
+        hand: Hand,
+        tree: &mut Tree,
+        rng: &mut StdRng,
+        skipped: &mut u64,
+    ) -> Result<Card, String> {
         let legal = tree.choices(pos.legal(hand));
         if legal.len() == 1 {
             return Ok(legal.cards().next().unwrap());
@@ -173,7 +211,13 @@ impl Evidence<'_> {
         known[pos.next as usize] = hand;
         let mut totals = [CardEstimate::default(); 13];
         tree.reset();
-        for _ in 0..effort() {
+        let limit = effort();
+        let prune = PRUNE && limit > 8;
+        let mut active = legal;
+        // The private effort controller allows at most 32 draws. Reuse
+        // the actor's own outcomes, never an outer-deal score.
+        let mut history = [[0.; 13]; crate::budget::MAX_EFFORT];
+        for draw in 0..limit {
             check_time()?;
             let sample = private_draw(
                 known,
@@ -186,13 +230,48 @@ impl Evidence<'_> {
                 rng,
             )?;
             for (i, candidate) in legal.cards().enumerate() {
+                if PRUNE && !active.contains(candidate) {
+                    continue;
+                }
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
-                totals[i].record(pos, won)?;
+                let score = totals[i].record(pos, won)?;
+                if prune {
+                    history[draw][i] = score;
+                }
+            }
+            // Check in blocks to avoid spending more on tests than on
+            // the short private searches. A cut saves all remaining trials.
+            let n = draw + 1;
+            if prune && n % 8 == 0 && n < limit {
+                let leader = legal
+                    .cards()
+                    .enumerate()
+                    .filter(|(_, c)| active.contains(*c))
+                    .min_by(|(a, _), (b, _)| totals[*a].order(totals[*b]))
+                    .unwrap()
+                    .0;
+                for (i, c) in legal.cards().enumerate() {
+                    if i == leader || !active.contains(c) {
+                        continue;
+                    }
+                    let gap = history[..n]
+                        .iter()
+                        .fold(Gap::default(), |g, row| g.add(row[leader] - row[i]));
+                    if gap.clear(n) {
+                        active.remove(c);
+                        *skipped += (limit - n) as u64;
+                    }
+                }
+                if active.len() == 1 {
+                    *skipped += (limit - n) as u64;
+                    break;
+                }
             }
         }
         Ok(legal
             .cards()
             .zip(totals)
+            .filter(|(c, _)| !PRUNE || active.contains(*c))
             .min_by(|(_, a), (_, b)| a.order(*b))
             .unwrap()
             .0)
@@ -207,12 +286,13 @@ impl Evidence<'_> {
         rng: &mut StdRng,
         scores_only: bool,
     ) -> Result<[u8; 4], String> {
-        self.play_until(pos, hands, first, rng, scores_only, |_| Ok(false))?
+        self.play_until(pos, hands, first, rng, scores_only, None, |_| Ok(false))?
             .ok_or_else(|| "unexpected cutoff in exhaustive play".into())
     }
 
     /// The caller can abandon a losing challenger after a completed trick.
     /// No partial settlement is returned for an abandoned continuation.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn play_until(
         mut self,
         mut pos: Position,
@@ -220,6 +300,7 @@ impl Evidence<'_> {
         first: Option<Card>,
         rng: &mut StdRng,
         scores_only: bool,
+        mut private_skips: Option<&mut u64>,
         stop: impl Fn(Position) -> Result<bool, String>,
     ) -> Result<Option<[u8; 4]>, String> {
         let public = self.public.iter().fold(0, |mask, h| mask | h.0);
@@ -241,7 +322,12 @@ impl Evidence<'_> {
             let card = match forced.take() {
                 Some(card) => card,
                 None => {
-                    self.choose(pos, *hand, &mut tree, &mut StdRng::seed_from_u64(rng.gen()))?
+                    let mut stream = StdRng::seed_from_u64(rng.gen());
+                    if let Some(counter) = private_skips.as_deref_mut() {
+                        self.choose_inner::<true>(pos, *hand, &mut tree, &mut stream, counter)?
+                    } else {
+                        self.choose(pos, *hand, &mut tree, &mut stream)?
+                    }
                 }
             };
             debug_assert!(pos.legal(*hand).contains(card));
@@ -348,6 +434,7 @@ pub(super) fn exchange_request_fast(
     Ok(select().map_err(PyValueError::new_err)?.map(Card::text))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn play_contract(
     mut hands: [Hand; 4],
     spec: ContractSpec,
@@ -356,6 +443,7 @@ pub(super) fn play_contract(
     declaration: Declaration<'_>,
     rng: &mut StdRng,
     contract_ranks: bool,
+    private_skips: Option<&mut u64>,
 ) -> Result<[u8; 4], String> {
     let d = dealer as usize;
     let mut public = [Hand::default(); 4];
@@ -414,13 +502,17 @@ pub(super) fn play_contract(
         complete: true,
         swap,
     };
-    evidence.play(
-        Position::new(spec, [0; 4], &Trick::default()),
-        hands,
-        None,
-        rng,
-        true,
-    )
+    evidence
+        .play_until(
+            Position::new(spec, [0; 4], &Trick::default()),
+            hands,
+            None,
+            rng,
+            true,
+            private_skips,
+            |_| Ok(false),
+        )?
+        .ok_or_else(|| "unexpected cutoff in auction play".into())
 }
 
 #[cfg(test)]
@@ -523,6 +615,43 @@ mod tests {
                     .unwrap();
                 assert_eq!(card.text(), "C2");
             }
+        }
+    }
+
+    #[test]
+    fn bid_play_cuts_losing_private_trials_but_never_cuts_a_tie() {
+        let mut budget = crate::budget::Budget::new(std::time::Instant::now(), 1000);
+        budget.deepen();
+        budget.deepen();
+        for (cards, expected_skips) in [
+            (
+                [["CK", "C2"], ["C7", "CJ"], ["CQ", "C10"], ["CA", "C4"]],
+                16,
+            ),
+            ([["CK", "C10"], ["CA", "C4"], ["C5", "C6"], ["C7", "C8"]], 0),
+        ] {
+            let (mut pos, mut info, hands) = open_endgame(cards);
+            let seats = if expected_skips == 0 { 1 } else { 3 };
+            for pair in &cards[..seats] {
+                let card = Card::parse(pair[0]).unwrap();
+                info.record(pos, card);
+                pos.play(card);
+            }
+            let mut skipped = 0;
+            let chosen = budget
+                .run(|| {
+                    info.choose_inner::<true>(
+                        pos,
+                        hands[seats],
+                        &mut Tree::default(),
+                        &mut StdRng::seed_from_u64(7),
+                        &mut skipped,
+                    )
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(chosen.text(), "C4");
+            assert_eq!(skipped, expected_skips);
         }
     }
 

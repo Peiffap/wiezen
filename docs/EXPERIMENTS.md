@@ -359,3 +359,37 @@ The matrices have 96 or 128 draws. This analysis ignores variation in
 continuation time, mid-play savings, variable private depth and overhead.
 Held-out means are noisy estimates under the recorded player policy.
 These results cannot establish optimality or predict a timed match score.
+
+### Incumbent v2 during bidding
+
+V1 deliberately leaves bidding fixed so its timed comparison isolates
+card play. Compare v2 with v1 on fresh long-clock boards to isolate the
+incremental effect of the **bidding package**. Both use v1 at the table.
+
+- Before the halfway check, compare whole-auction seat payouts on matched
+  hidden deals. Apply the same positive evidence weight to both outcomes
+  in each difference. Its sign after summing agrees with comparing weighted
+  means. Require at least eight effective draws, the v1 margin and six
+  unequal samples. Always keep Pass and the leading three non-pass bids.
+  Remove trailing bids from subsequent sweeps. Recheck the surviving top
+  three and Pass on fresh draws as in Rust A. Keep all finalists active
+  throughout confirmation.
+- During the simulated card play of a resolved auction, each acting seat
+  checks the same margin for its own remaining legal cards every eight
+  private draws. A forced choice or a private budget of eight or fewer
+  draws needs no screening. The actual hidden hands stay fixed. No search
+  reads another seat's private estimates. This also applies during
+  confirmation and to an asker's play-alone estimate.
+- Reinvest work through the existing auction deadline. Separate initial
+  and confirmation draws, eliminated bids, skipped bid evaluations and
+  skipped inner card trials in the logs. The smallest trees inside a
+  simulated bidder's replies still use UCT. No partial scores are supplied
+  to a bidder. The paired test is heuristic and can misjudge rare wins.
+
+One 15-second opening-bid wiring check with one Rayon thread completed
+99 initial and 91 confirmation draws. It eliminated 23 bids, skipped 2,093
+later bid evaluations and omitted 43,432 private card trials. This verifies
+both paths on one position. It cannot establish a speed or points gain.
+Run the ignored `incumbent_auction_smoke` Rust test with feature `rl`,
+`RAYON_NUM_THREADS=1` and `PYTHONHOME` set to the interpreter's
+`sys.base_prefix` when embedding a relocatable Python distribution.

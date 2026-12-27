@@ -20,7 +20,7 @@ fn declarers(spec: &ContractSpec) -> Vec<u8> {
 
 // Match the four-player tournament. Retry once with identical inputs only
 // when the deadline interrupted the first comparison, never to improve a result.
-fn timed<T>(py: Python<'_>, search: impl Fn() -> PyResult<T>) -> Result<T, String> {
+fn timed<T>(py: Python<'_>, mut search: impl FnMut() -> PyResult<T>) -> Result<T, String> {
     match search() {
         Err(e)
             if matches!(
@@ -35,7 +35,14 @@ fn timed<T>(py: Python<'_>, search: impl Fn() -> PyResult<T>) -> Result<T, Strin
     }
 }
 
-fn auction(py: Python<'_>, g: &Game, actor: u8, millis: u64, seed: u64) -> Result<usize, String> {
+fn auction(
+    py: Python<'_>,
+    g: &Game,
+    actor: u8,
+    millis: u64,
+    seed: u64,
+    work: &mut crate::auction::AuctionWork,
+) -> Result<usize, String> {
     // The live auction API always advises seat zero. Rotate every public
     // seat, including the original asker and any anonymous declaration.
     let rotate = |p: u8| (p + 4 - actor) % 4;
@@ -46,7 +53,7 @@ fn auction(py: Python<'_>, g: &Game, actor: u8, millis: u64, seed: u64) -> Resul
         .map(|&(p, _)| rotate(p));
     let alone = matches!(g.phase, Phase::Alone);
     let rows = timed(py, || {
-        crate::auction_tree_advice_fast(
+        crate::auction::assess(
             py,
             cards(g.hands[actor as usize]),
             rotate(g.auction.dealer),
@@ -75,9 +82,11 @@ fn auction(py: Python<'_>, g: &Game, actor: u8, millis: u64, seed: u64) -> Resul
             g.declaration.map(|d| d.0),
             g.declaration.map(|d| rotate(d.1)),
             None,
+            false,
+            work,
         )
     })?;
-    let best = rows.first().ok_or("Rust A returned no bid")?;
+    let best = &rows.first().ok_or("Rust A returned no bid")?.0;
     if alone {
         // strategy.auction_tree_advice puts the zero-point redeal first on ties.
         return Ok(if best.2 > 0.0 {
@@ -169,7 +178,7 @@ pub(super) fn choose(
         return Ok(*only);
     }
     let choice = Python::with_gil(|py| match game.phase {
-        Phase::Auction | Phase::Alone => auction(py, game, actor, millis, seed),
+        Phase::Auction | Phase::Alone => auction(py, game, actor, millis, seed, &mut work.auction),
         Phase::Exchange => {
             let spec = game.spec.as_ref().ok_or("exchange requires a contract")?;
             let request = crate::search::exchange_request_fast(
@@ -195,4 +204,25 @@ pub(super) fn choose(
         ));
     }
     Ok(choice)
+}
+
+#[test]
+#[ignore = "one real 15-second auction, run separately with one Rayon thread"]
+fn incumbent_auction_smoke() {
+    pyo3::prepare_freethreaded_python();
+    let g = (0..)
+        .map(Game::deal)
+        .find(|g| g.declaration.is_none())
+        .unwrap();
+    let mut work = super::race::Work::default();
+    work.auction.prune = true;
+    let action = choose(&g, 15_000, 8331, &mut work).unwrap();
+    assert!(g.legal().contains(&action));
+    let a = work.auction;
+    eprintln!(
+        "Initial {}, confirmation {}, eliminated {}, skipped {}, private skips {}",
+        a.draws, a.confirmations, a.eliminated, a.skipped, a.private_skips
+    );
+    assert!(a.draws >= 8 && a.confirmations > 0);
+    assert!(a.eliminated > 0 && a.skipped > 0);
 }

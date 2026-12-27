@@ -31,6 +31,7 @@ LABELS = {
     "paired_v1": "Rust paired v1",
     "adaptive_v2": "Rust adaptive v2",
     "incumbent_v1": "Rust incumbent v1",
+    "incumbent_v2": "Rust incumbent v2",
 }
 
 
@@ -119,13 +120,17 @@ def render(games, target):
         body.append(
             "<p>Rust incumbent v1 uses Rust A bidding. During play it evaluates the leading card first and drops trailing cards using paired seat scores. Both Rust players use full settlements to choose cards.</p>"
         )
+    if games and games[0]["candidate_mode"] == "incumbent_v2":
+        body.append(
+            "<p>V2 uses the same card search as v1. During bidding it drops weak bids, protects Pass and the three leading alternatives, and prunes private card choices inside simulated contracts.</p>"
+        )
     if len(games) % 4:
         body.append(
             f"<h2>Board {n + 1} in progress</h2><p>These games enter the standings after all four rotations finish.</p>"
         )
         for g in games[4 * n :]:
             detail = f" · {sum(g['visits']):,} visits" if "visits" in g else ""
-            if g.get("screen") and g["candidate_mode"] == "incumbent_v1":
+            if g.get("screen") and g["candidate_mode"].startswith("incumbent_"):
                 work = Counter()
                 for seat, record in enumerate(g["screen"]):
                     if g["mask"] & (1 << seat):
@@ -155,12 +160,17 @@ def render(games, target):
                         if bool(g["mask"] & (1 << p)) == inside:
                             work.update(r)
             mode = first["candidate_mode" if inside else "reference_mode"]
-            if mode in ("incumbent_v1", "rust_a") and (
-                work["plays"] or mode == "incumbent_v1"
-            ):
+            if work["bids"]:
+                body.append(f"""<h2>{label} · bidding</h2>
+                    <p>{work["bids"]:,} choices · {work["bid_draws"] / work["bids"]:,.1f} initial hands per bid · {work["bid_confirmations"] / work["bids"]:,.1f} confirmation hands per bid · {work["bid_us"] / work["bids"] / 1e6:.2f} s per bid</p>""")
+                if mode == "incumbent_v2":
+                    body.append(
+                        f"""<p>{work["bid_eliminated"]:,} bids eliminated · {work["bid_skipped"]:,} bid evaluations skipped · {work["bid_private_skips"]:,} private card trials skipped</p>"""
+                    )
+            if mode.startswith("incumbent_") or (mode == "rust_a" and work["plays"]):
                 body.append(f"""<h2>{label} · card search</h2>
                 <p>{work["plays"]:,} choices · {work["full"]:,} completed continuations · {work["eliminated"]:,} cards eliminated</p>""")
-                if mode == "incumbent_v1":
+                if mode.startswith("incumbent_"):
                     body.append(
                         f"<p>{work['capped']:,} cut mid-play · {work['skipped']:,} later continuations skipped</p>"
                     )

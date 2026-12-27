@@ -8,31 +8,9 @@ use crate::{budget::Budget, score_for_seat, search::Position, Card, DealSampler}
 use rand::{rngs::StdRng, SeedableRng};
 use std::time::Instant;
 
-#[derive(Clone, Copy, Default)]
-struct Gap {
-    sum: f64,
-    squares: f64,
-    unequal: usize,
-}
+use crate::search::Gap;
+
 impl Gap {
-    fn add(mut self, d: f64) -> Self {
-        self.sum += d;
-        self.squares += d * d;
-        self.unequal += usize::from(d != 0.);
-        self
-    }
-
-    // One-sided paired margin in seat points. Repeated looks and leader
-    // selection make this an allocation heuristic, not a confidence guarantee.
-    fn clear(self, draws: usize) -> bool {
-        if draws < 8 || self.unequal < 6 || self.sum <= 0. {
-            return false;
-        }
-        let n = draws as f64;
-        let width_sq = 2.75_f64.powi(2) + (n / 8.).ln();
-        (n - 1.) * self.sum * self.sum > width_sq * (n * self.squares - self.sum * self.sum)
-    }
-
     fn cut(self, pos: Position, actor: u8, leader: f64, draws: usize) -> Result<bool, String> {
         if draws < 8 || self.unequal < 6 || pos.spec.kind.independent() {
             return Ok(false);
@@ -92,6 +70,7 @@ pub(super) fn choose(
                     Some(Card::from_index(legal[i] as u8)),
                     &mut StdRng::seed_from_u64(stream),
                     true,
+                    None,
                     |state| {
                         if i == best {
                             return Ok(false);

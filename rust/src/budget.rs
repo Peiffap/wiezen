@@ -37,6 +37,7 @@ pub(super) fn check_time() -> Result<(), String> {
     Ok(())
 }
 const MIN_EFFORT: usize = 4;
+pub(super) const MAX_EFFORT: usize = 32;
 const EXPIRED: &str = "search budget consumed";
 
 pub(super) struct Budget {
@@ -66,7 +67,7 @@ impl Budget {
     /// Once the field narrows, spend more on each simulated seat.
     pub(super) fn deepen(&mut self) {
         self.target *= 2;
-        self.effort = (self.effort * 2).min(32);
+        self.effort = (self.effort * 2).min(MAX_EFFORT);
     }
 
     pub(super) fn available(&self) -> bool {
@@ -78,7 +79,7 @@ impl Budget {
         } else {
             (self.cost * 3 + elapsed) / 4
         };
-        if self.cost * 2 < self.target && self.effort < 32 {
+        if self.cost * 2 < self.target && self.effort < MAX_EFFORT {
             self.effort *= 2;
             self.cost *= 2;
         } else if self.cost > self.target * 2 && self.effort > MIN_EFFORT {

@@ -12,6 +12,10 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub(super) struct Work {
+    pub auction: crate::auction::AuctionWork,
+    pub bids: u64,
+    pub bid_us: u64,
+    pub bid_visits: u64,
     pub plays: u64,
     pub play_us: u64,
     pub play_visits: u64,

@@ -253,12 +253,12 @@ fn rl_duel(
     paired: u8,
     reference_paired: u8,
 ) -> PyResult<(Match, [Counters; 4])> {
-    if paired > 3
-        || (paired == 3) != candidate.is_none()
-        || reference_paired > 2
+    if paired > 4
+        || (paired >= 3) != candidate.is_none()
+        || reference_paired > 3
         || ((paired != 0 || reference_paired != 0) && simulations != 0)
         || (paired != 0 && policy_only)
-        || (reference_paired != 0 && reference.is_none())
+        || (reference_paired != 0 && (reference_paired == 3) != reference.is_none())
     {
         return Err(PyValueError::new_err(
             "paired search requires a frozen model and a clock",
@@ -348,13 +348,14 @@ fn rl_duel(
                     } else {
                         reference_clock.unwrap_or((card_ms, bid_ms))
                     };
-                    let use_screen = hybrid != 0
-                        && game.phase == game::Phase::Play
-                        && legal.len() >= 4
-                        && game.records.len() < 36;
-                    let choice = if use_screen || (hybrid == 3 && game.phase == game::Phase::Play) {
+                    let incumbent = hybrid >= 3;
+                    work[p].auction.prune = hybrid == 4;
+                    let use_screen = game.phase == game::Phase::Play
+                        && (incumbent
+                            || (hybrid != 0 && legal.len() >= 4 && game.records.len() < 36));
+                    let choice = if use_screen {
                         let mut run = || {
-                            if hybrid == 3 {
+                            if incumbent {
                                 return incumbent::choose(
                                     &game,
                                     &legal,
@@ -394,6 +395,10 @@ fn rl_duel(
                             work[p].plays += 1;
                             work[p].play_visits += count;
                             work[p].play_us += start.elapsed().as_micros() as u64;
+                        } else {
+                            work[p].bids += 1;
+                            work[p].bid_us += start.elapsed().as_micros() as u64;
+                            work[p].bid_visits += count;
                         }
                     }
                     choice
@@ -406,6 +411,14 @@ fn rl_duel(
             (game.contract(), game.scores()?, visits, seconds),
             work.map(|w| {
                 Counters::from([
+                    ("bids", w.bids),
+                    ("bid_us", w.bid_us),
+                    ("bid_visits", w.bid_visits),
+                    ("bid_draws", w.auction.draws),
+                    ("bid_confirmations", w.auction.confirmations),
+                    ("bid_eliminated", w.auction.eliminated),
+                    ("bid_skipped", w.auction.skipped),
+                    ("bid_private_skips", w.auction.private_skips),
                     ("plays", w.plays),
                     ("play_visits", w.play_visits),
                     ("play_us", w.play_us),

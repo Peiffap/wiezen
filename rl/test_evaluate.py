@@ -281,3 +281,33 @@ def test_incumbent_is_weightless_and_uses_its_own_long_clock_league():
         and "5.0 hidden hands per choice" in page
         and "8 tree visits/s" in page
     )
+
+
+def test_auction_pruning_compares_against_same_card_player():
+    from match_dashboard import render
+
+    flags = [
+        "--engine",
+        "auction",
+        "--reference-engine",
+        "incumbent",
+        "--output",
+        "ignored",
+        "--reference",
+    ]
+    with pytest.raises(SystemExit):
+        evaluate.parse_args([*flags, "net"])
+    args = evaluate.parse_args([*flags, "live"])
+    args.boards = 1
+    out = io.StringIO()
+
+    def match(*params):
+        assert params[:2] == (None, None) and params[-2:] == (4, 3)
+        return ("Redeal", [0] * 4, [15] * 4, [1.0] * 4), [
+            dict(bids=1, bid_eliminated=2, bid_skipped=10, bid_private_skips=11)
+        ] * 4
+
+    evaluate.evaluate(args, "live", None, None, match, out)
+    page = render(list(map(json.loads, out.getvalue().splitlines())), 1)
+    assert "Rust incumbent v2 vs Rust incumbent v1" in page
+    assert "16 bids eliminated" in page and "88 private card trials skipped" in page

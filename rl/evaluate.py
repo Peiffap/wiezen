@@ -18,7 +18,9 @@ ENGINES = {
     "paired": "paired_v1",
     "adaptive": "adaptive_v2",
     "incumbent": "incumbent_v1",
+    "auction": "incumbent_v2",
 }
+RUST_ONLY = {"incumbent", "auction"}
 ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
 
 
@@ -155,7 +157,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
                     if args.policy_only
                     else ENGINES[args.engine],
                     reference_mode="rust_a"
-                    if reference is None
+                    if reference is None and args.reference_engine == "neural"
                     else ENGINES[args.reference_engine],
                     reference_card_ms=args.reference_clock[0]
                     if args.reference_clock
@@ -218,7 +220,7 @@ def parse_args(argv=None):
             flag,
             choices=ENGINES if flag == "--engine" else tuple(ENGINES)[:-1],
             default="neural",
-            help="Incumbent uses Rust only. Other search modes use frozen weights.",
+            help="Incumbent and auction use Rust only. Other challengers use frozen weights.",
         )
     parser.add_argument("candidates", type=Path, nargs="*")
     parser.add_argument(
@@ -269,15 +271,23 @@ def parse_args(argv=None):
         "--output", type=Path, required=True, help="New per-game JSONL file"
     )
     args = parser.parse_args(argv)
-    if (args.engine == "incumbent") == bool(args.candidates):
+    if (args.engine in RUST_ONLY) == bool(args.candidates):
         parser.error(
-            "Provide model paths except for --engine incumbent, which takes none"
+            "Provide model paths except for incumbent or auction, which take none"
         )
     if args.engine != "neural" or args.reference_engine != "neural":
         if (
             args.simulations
             or args.policy_only
-            or (args.reference_engine != "neural" and args.reference == "live")
+            or (
+                args.reference_engine in ("paired", "adaptive")
+                and args.reference == "live"
+            )
+            or (args.reference_engine in RUST_ONLY and args.reference != "live")
+            or (
+                args.reference_engine in RUST_ONLY
+                and args.reference_engine == args.engine
+            )
         ):
             parser.error("Screening requires clocks and a compatible reference")
     if args.workers < 1:
@@ -356,7 +366,7 @@ def main(argv=None):
                 else f"Rust A {cards}/{bids} ms"
             )
         print(
-            f"Candidate {args.engine} · Reference {args.reference} · {mode} · card/bid {budget} · {args.boards} boards",
+            f"Candidate {args.engine} · Reference {args.reference_engine if args.reference_engine != 'neural' else args.reference} · {mode} · card/bid {budget} · {args.boards} boards",
             flush=True,
         )
         for candidate in args.candidates:
@@ -364,7 +374,7 @@ def main(argv=None):
                 evaluate(
                     args,
                     candidate,
-                    None if args.engine == "incumbent" else load(candidate).export(),
+                    None if args.engine in RUST_ONLY else load(candidate).export(),
                     reference,
                     native.rl_duel
                     if args.engine != "neural" or args.reference_engine != "neural"

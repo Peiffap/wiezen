@@ -21,7 +21,7 @@ def player(g, side):
     prefix = "reference_" if side == "reference" else ""
     path = g[side]
     digest = g.get(side + "_hash") or fingerprint(path)
-    if mode in ("rust_a", "incumbent_v1"):
+    if mode in ("rust_a", "incumbent_v1", "incumbent_v2"):
         if path != "live" or digest:
             raise ValueError("Invalid live opponent")
         digest = ""

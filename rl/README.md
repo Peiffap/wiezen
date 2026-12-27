@@ -524,3 +524,12 @@ and only the biases and legal mask distinguish policy outputs. Search
 can still distinguish payouts. Compare mean absolute error in seat
 points alongside activity. The first model supplies all target scores.
 Treat this as a representation check, separate from playing strength.
+
+### Isolating bidding in the next comparison
+
+Use `--engine auction --reference live --reference-engine incumbent`
+with the long-clock runner and a new seed range to compare v2 against v1.
+Neither needs weights. Omit `--reference-engine incumbent` for Rust A.
+This comparison holds table play fixed and changes bidding as documented
+in [the experiment plan](../docs/EXPERIMENTS.md#incumbent-v2-during-bidding).
+Continue the first v1 match to completion before scheduling this one.
