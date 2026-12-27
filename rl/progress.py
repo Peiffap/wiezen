@@ -257,6 +257,9 @@ def auction_report(training, trials, verified=None):
     parts.append("""</table></div><small>Vraag alleen is the decision to accept after nobody joined. Pass is unavailable at that step. Solo pools five trump choices, including no trump.</small>
     <h2>Contracts played</h2><p>Final games after the auction. The last two columns count individual declarers.
     Partnerships count once, with points per partner. Independent contracts can have several declarers.</p>
+    <p><b>Mean points</b> shows the actual payout to a declarer when this contract was played.
+    Defenders are excluded. Only the sum across all four seats must be zero.
+    To check calibration, compare predictions with actual payouts on similar decisions.</p>
     <div class="scroll"><table><tr><th>Contract</th><th>Games</th><th>Share</th><th>Last batches</th>
     <th>Declarers won</th><th>Mean points</th></tr>""")
     recovered = Counter()
