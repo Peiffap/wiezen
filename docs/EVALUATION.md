@@ -104,3 +104,37 @@ play even with the deal and contract held fixed.
 Rust at 100 ms outscored Rust at 250 ms on 13 boards, tied on 37 and lost
 on 10. Its lead of 1.88 points per deal had a paired 95% interval from
 −0.48 to +4.50. The observed lead does not establish a stronger time budget.
+
+## Open Miserie diagnosis and policy change
+
+In game 29 the declarer led K♣. The next two plays were 7♣ and Q♣. The
+last defender held A♣ and 4♣ in clubs. The old quick policy spent the ace
+to take the trick. The tournament player played the four, leaving the
+declarer with the trick and an immediate failure. The regression test
+`leave_the_exposed_king_winning` preserves this decision.
+
+The original 72.2% forecast combined two engines and two short budgets.
+To compare the policies at equal time, rerun the Rust auction from each
+of the 111 historical open bids that stood. Rotate each actor to seat zero,
+use their starting hand, the dealer, turned card, anonymous declaration
+and preceding bids. Do not supply future exposed hands. Select the open
+bid's conditional success estimate even when another bid now ranks first.
+
+The check used one second per bid, one Rayon worker per search, four
+concurrent searches and seed `20261227 + shuffle_block * 10007 + bid_index`
+with zero-based indices. The reference outcomes are the original 29
+successes in 111 declarations (26.1%).
+
+| Rust revision | Mean bid forecast | Brier score | Times open ranked first | Quick policy successes on actual hands |
+| --- | ---: | ---: | ---: | ---: |
+| `9acb0ab` | 66.4% | 0.378 | 90 | 70 |
+| `36f4167` | 29.3% | 0.185 | 21 | 47 |
+
+The final column fixes the contract and the actual hands and uses the
+quick policy throughout. The forecast column samples possible hands and
+auction responses. Those two quantities answer different questions.
+
+These hands were selected by the original agents and also informed the
+policy change. The replay measures how forecasts changed on known examples.
+Validate win rates and calibration on fresh shuffles before making strength
+claims. Piccolo remains a separate calibration problem.
