@@ -585,3 +585,22 @@ was estimated at −0.34. The initial comparison allows a partner or
 redeal, while the final choice only allows solo play or zero. Audit the
 predicted response to Vraag and the conditional strength of hands after
 passes before changing any bidding thresholds.
+
+### Replaying the declined hands
+
+We then forced Vraag alone on those 86 declined rotations (44 unique
+board and asker combinations on 27 boards). For each, the correct leader
+chose one card using normal advice with 500 ms and only public information
+plus their own hand. We held that lead and the recorded hands fixed for 32
+continuations using the Rust review kernel with eight private draws per
+actor. Lead seed was 1234567 + 1024 × game number, followed by the next
+32 seeds. These simulations use the same search family as the forecasts.
+They do not recreate every player's tournament clock.
+
+The asker made five tricks or more in 274 of 2,752 continuations (10.0%).
+Mean payout was −18.92 against the forecast −19.26 and the observed
+redeal payout of zero. Only games 3, 4 and 155 had positive simulated
+means, representing two different hands. Game 34 made 13/32 with mean
+−5.63. These fixed-deal replays support declining most of these asks.
+They cannot establish whether those same hands should have asked in
+the first place or what an unchosen Pass would have earned.
