@@ -5,6 +5,7 @@ import json
 import random
 import time
 from collections import Counter
+from itertools import permutations
 from pathlib import Path
 
 import torch
@@ -123,6 +124,36 @@ def tensors(records):
     return x, mask, pi, value
 
 
+def suit_indices(order):
+    """Gather indices for Game::features and bid_id. Hearts is fixed for Troela."""
+    suits = (0, *order)
+    cards = [13 * s + rank for s in suits for rank in range(13)]
+    actions = list(range(ACTIONS))
+    actions[:52] = cards
+    for start in (56, 60, 64, 68, 74):  # Abondance 9–12 and Solo
+        actions[start : start + 4] = [start + s for s in suits]
+    features = list(range(FEATURES))
+    for start in range(0, 676, 52):  # hand, played, public, trick, turned card
+        features[start : start + 52] = [start + c for c in cards]
+    for start in (*range(732, 748, 4), 957, 970):  # voids, trump, lead
+        features[start : start + 4] = [start + s for s in suits]
+    for start in range(748, 888, 28):  # bid history by seat and current contract
+        features[start : start + 28] = [start + a - 52 for a in actions[52:80]]
+    features[988:] = [988 + 9 * s + n for s in suits for n in range(9)]
+    return torch.tensor(features), torch.tensor(actions)
+
+
+def permute_batch(batch, indices):
+    x, mask, pi, returns = batch
+    features, actions = indices
+    return (
+        x.index_select(1, features),
+        mask.index_select(1, actions),
+        pi.index_select(1, actions),
+        returns,
+    )
+
+
 def update(net, optimizer, batch):
     x, mask, pi, returns = batch
     logits, value = net(x, mask)
@@ -221,6 +252,9 @@ def train(args):
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
     rng = random.Random(args.seed)
+    # Independent stream keeps deal selection and minibatches reproducible.
+    suit_rng = random.Random(args.seed ^ 0x5A17)
+    mappings = [suit_indices(order) for order in permutations((1, 2, 3))]
     curriculum = Curriculum(args.seed) if args.curriculum else None
     if args.start:
         net = load(args.start)
@@ -297,8 +331,11 @@ def train(args):
             losses = []
             for _ in range(args.steps):
                 batch = torch.tensor(rng.sample(range(size), min(size, args.batch)))
+                examples = [t[batch] for t in memory]
+                if args.suit_augmentation:
+                    examples = permute_batch(examples, suit_rng.choice(mappings))
                 losses.append(
-                    update(net, optimizer, [t[batch].to(args.device) for t in memory])
+                    update(net, optimizer, [t.to(args.device) for t in examples])
                 )
             # Keep crash recovery independent from 100k strength checkpoints.
             total = previous + count
@@ -342,6 +379,11 @@ def main():
         help="Weights file or run directory (latest checkpoint). Fresh optimizer and replay.",
     )
     parser.add_argument(
+        "--suit-augmentation",
+        action=argparse.BooleanOptionalAction,
+        help="Randomly rename non-heart suits in replay (default on for curriculum runs)",
+    )
+    parser.add_argument(
         "--active-bids",
         action="store_true",
         help="Experiment with splitting auction exploration between noise and learned legal bids besides Pass",
@@ -381,6 +423,8 @@ def main():
     ).items():
         parser.add_argument("--" + name.replace("_", "-"), type=int, default=default)
     args = parser.parse_args()
+    if args.suit_augmentation is None:
+        args.suit_augmentation = args.curriculum
     if (
         args.lr <= 0
         or any(v < 1 for k, v in vars(args).items() if type(v) is int and k != "seed")

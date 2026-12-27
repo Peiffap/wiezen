@@ -567,3 +567,38 @@ def test_reopened_auction_trace_replays_every_action():
         native.rl_recheck(77, [r[1] for r in trace], 1000, 7)
     with pytest.raises(ValueError, match="illegal replay"):
         native.rl_recheck(77, [54], 1000, 7)
+
+
+def test_suit_relabeling_preserves_hearts_and_maps_all_observations_and_targets():
+    from itertools import permutations
+
+    from train import permute_batch, suit_indices
+
+    for order in permutations((1, 2, 3)):
+        x, a = suit_indices(order)
+        assert sorted(x.tolist()) == list(range(FEATURES))
+        assert sorted(a.tolist()) == list(range(ACTIONS))
+        assert a[[0, 12, 52, 56, 74, 78, 79, 82]].tolist() == [
+            0,
+            12,
+            52,
+            56,
+            74,
+            78,
+            79,
+            82,
+        ]
+        assert x[[957, 961, 970, 988]].tolist() == [957, 961, 970, 988]
+
+    # Swap clubs and diamonds. Include all 13 card planes and each bid plane.
+    def fixture(s):
+        features = [i + 13 * s + 3 for i in range(0, 676, 52)]
+        features += [i + s for i in (*range(732, 748, 4), 957, 970)]
+        features += [i + 4 + s for i in range(748, 888, 28)]
+        features += [988 + 9 * s + 7, 928, 896, 0]
+        actions = [13 * s + 3, 56 + s, 68 + s, 74 + s, 52]
+        return tensors([(features, actions, [0.4, 0.1, 0.2, 0.25, 0.05], -0.5)])
+
+    mapped = permute_batch(fixture(1), suit_indices((2, 1, 3)))
+    for got, want in zip(mapped, fixture(2), strict=True):
+        assert torch.equal(got, want)

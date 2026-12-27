@@ -542,3 +542,21 @@ Neither needs weights. Omit `--reference-engine incumbent` for Rust A.
 This comparison holds table play fixed and changes bidding as documented
 in [the experiment plan](../docs/EXPERIMENTS.md#incumbent-v2-during-bidding).
 Continue the first v1 match to completion before scheduling this one.
+
+### Clockwise self-play and suit augmentation
+
+Training checks the native auction version before opening a run. Every new
+bid or turned-suit raise reopens three clockwise responses. Accepting an
+invitation uses one response. The relative primary and dealer features
+locate the acting seat in the response window. The same Rust table supplies
+legal actions, self-play, practice and evaluation. Historical checkpoints
+can initialize weights but their results belong to a separate rating pool.
+
+Curriculum runs now try `--suit-augmentation`. On each replay update a
+uniform permutation of clubs, diamonds and spades maps every suit-dependent
+feature, legal mask and policy target together. The identity has probability
+1/6. Hearts stay fixed for Troela. The scalar seat settlement, real game,
+network dimensions and inference costs stay unchanged. A separate random
+stream keeps replay selection paired with `--no-suit-augmentation` controls.
+This is experimental. Watch both policy loss and settlement error on unseen
+deals before interpreting the rated results.
