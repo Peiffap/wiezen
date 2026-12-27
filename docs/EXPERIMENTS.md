@@ -4,22 +4,21 @@ Keep independent changes separate. Record the hypothesis here before tuning.
 Use [the evaluation guide](EVALUATION.md) for running and auditing duplicate
 matches. Keep raw deals in ignored tournament output and commit summary results.
 
-## First implementation plan
+## Current baseline
 
 1. Draw a legal deal once, and compare every legal bid or card on that deal.
    Play a real continuing auction, including displaced bidders and the choice
    to decline an unjoined Vraag. Score the acting seat's own settlement.
 2. On each future turn give the actor its hand and the public evidence.
    Draw private alternatives to evaluate legal actions. Only the chosen action
-   changes the original deal. Bound recursion with small inner searches and
-   uniform legal play at the leaves. Check that the root hand never leaks.
+   changes the original deal. Bound recursion with full-depth private
+   trees and one shared deadline. Check that the root hand never leaks.
 3. Reuse private samples and equivalent resolved contracts within one deal.
    Skip forced moves. Cut off score searches when all four payouts are fixed.
    Keep every independent declarer in the test. A partnership can still earn
    overtricks after reaching its target.
-4. Compare with Python and the previous Rust player, then check forecasts
-   and outcomes on fresh boards. Keep the comparison code until evidence
-   supports removing it.
+4. Use Rust players for all simulations. Check conditional win and point
+   forecasts, redeals and measured time against the configured clocks.
 
 ## Controlled comparison for each change
 

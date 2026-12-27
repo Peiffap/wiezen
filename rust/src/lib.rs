@@ -8,8 +8,10 @@ use pyo3::prelude::*;
 type AuctionRow = (String, Option<String>, f64, f64, f64, usize);
 type CardRow = (String, f64, f64, usize, f64, f64, usize, bool);
 mod auction;
+mod budget;
 mod open_miserie;
 mod search;
+mod tree;
 use auction::{auction_outcomes_fast, auction_tree_advice_fast};
 type CardSample = (usize, f64, f64);
 use pyo3::types::PyDict;
@@ -1386,7 +1388,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 6)?;
+    m.add("API_VERSION", 7)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollout_fast, m)?)?;
@@ -2371,6 +2373,7 @@ fn recommend_fast(
     exhaust_candidates: bool,
     previous_policy: bool,
 ) -> PyResult<Vec<CardRow>> {
+    let started = std::time::Instant::now();
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let leader = PlayerId::try_from(leader).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let declarer = PlayerId::try_from(declarer).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2646,41 +2649,22 @@ fn recommend_fast(
         let trump = parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
         bids_owned.push((p, Bid { action, trump }));
     }
-    let deadline = std::time::Duration::from_millis(time_budget_ms.clamp(1, 30_000));
-    let started = std::time::Instant::now();
-    let minimum = min_samples.max(1) as u64;
-    let batch_size = if !previous_policy {
-        rayon::current_num_threads().min(16)
-    } else if time_budget_ms <= 125 {
-        2usize
-    } else if time_budget_ms <= 300 {
-        4usize
-    } else {
-        16usize
-    };
+    let mut budget = budget::Budget::new(started, time_budget_ms.clamp(1, 30_000));
+    let batch_size = rayon::current_num_threads().min(16);
+
     let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
     let mut attempts = 0usize;
     let mut accepted = 0u64;
-    let mut sample_index = 0u64;
     let result: Result<(), String> = py.allow_threads(|| {
-        while started.elapsed() < deadline || accepted < minimum {
-            let batch = batch_size;
-            let deals = (0..batch)
-                .into_par_iter()
-                .map(|j| {
-                    let mut rng =
-                        StdRng::seed_from_u64(seed.wrapping_add(
-                            (sample_index + j as u64).wrapping_mul(0x9E3779B97F4A7C15),
-                        ));
-                    sampler.draw(&mut rng)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            attempts += deals.len();
-            let evaluated: Vec<Result<Vec<CardSample>, String>> = deals
-                .par_iter()
-                .enumerate()
-                .map(|(j, deal)| {
+        while budget.available() {
+            let width = if accepted == 0 {
+                min_samples.clamp(1, batch_size)
+            } else {
+                batch_size
+            };
+            let evaluated: Vec<Vec<CardSample>> =
+                budget.batch(&sampler, seed, attempts as u64, width, |deal, stream| {
                     let weight = if previous_policy {
                         let original = original_hands(deal, &records, swap)?;
                         bidding_likelihood_rust(
@@ -2693,13 +2677,12 @@ fn recommend_fast(
                     } else {
                         1.0
                     };
-                    let stream =
-                        seed ^ (sample_index + j as u64 + 1).wrapping_mul(0xD6E8FEB86659FD93);
                     let mut rows = Vec::with_capacity(candidates.len());
                     for (i, candidate) in candidates.iter().enumerate() {
                         if pruned[i] {
                             continue;
                         }
+                        search::check_time()?;
                         let totals = if previous_policy {
                             candidate_to_end(
                                 *deal,
@@ -2731,18 +2714,17 @@ fn recommend_fast(
                         rows.push((i, points / multiplier, weight));
                     }
                     Ok(rows)
-                })
-                .collect();
+                })?;
+            attempts += width;
+            accepted += evaluated.len() as u64;
             for row in evaluated {
-                for (i, value, weight) in row? {
+                for (i, value, weight) in row {
                     // Independent contracts report personal profit probability.
                     // Ordinary contracts report the declarer's chance of success.
                     let success = (value > 0.0) == (multi || declaring);
                     stats[i].add(value, success, 0, weight);
                 }
             }
-            sample_index += deals.len() as u64;
-            accepted = sample_index;
             if !exhaust_candidates && accepted >= 120 && stats.len() > 1 {
                 let best_lower = stats
                     .iter()
@@ -2769,12 +2751,12 @@ fn recommend_fast(
                     pruned[best] = false;
                 }
             }
-            if (started.elapsed() >= deadline
-                || (!previous_policy && (position.settled() || candidates.len() == 1)))
-                && accepted >= minimum
-            {
+            if !previous_policy && (position.settled() || candidates.len() == 1) && accepted > 0 {
                 break;
             }
+        }
+        if accepted == 0 {
+            return Err("card budget expired before a complete comparison".into());
         }
         Ok(())
     });

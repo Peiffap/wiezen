@@ -42,8 +42,8 @@ compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
    On your turn it compares legal cards automatically, using 9 seconds by
    default (adjustable from 1 to 30). Forced plays skip the search.
    Choose your own card and record it. Each simulated player searches from
-   their own information. The inner trials finish with random legal play,
-   so even high probabilities are estimates.
+   their own information. The search uses observed outcomes to guide later
+   choices in the tree. Even high probabilities are estimates.
 4. **Save the result.** After 13 tricks, verify the four changes and apply
    the score. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
@@ -75,7 +75,8 @@ uv run python -m experiments.duplicate --boards 60 --workers 4 --output /tmp/wie
 uv run python -m experiments.ratings /tmp/wiezen-match.jsonl > /tmp/wiezen-match.md
 ```
 
-Each shuffle is replayed four times. Every player gets every hand once.
+Bidding gets three times the card budget by default (300 and 750 ms).
+Set `--bid-multiplier` to change it. Each shuffle is replayed four times. Every player gets every hand once.
 The report checks legality, shows per-trick search counts and estimates
 ratings from the paired results. See [evaluation](docs/EVALUATION.md).
 
@@ -85,7 +86,7 @@ Other local checks include
 uv run python -m experiments.bench_engine --deals 256
 uv run python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four.json
 uv run python -m experiments.tournament --demo --games 2 --output /tmp/wiezen-demo/results.json
-uv run python -m experiments.tournament_mc_paired --decks 1 --horizons 0.001 0.002 0.004 0.008 --output /tmp/wiezen-paired.json
+uv run python -m experiments.tournament_mc_paired --decks 1 --horizons 0.1 0.25 0.5 1.0 --output /tmp/wiezen-paired.json
 uv run python -m experiments.hindsight_audit /tmp/wiezen-paired.json
 ```
 

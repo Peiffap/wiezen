@@ -115,7 +115,7 @@ class DemoLLMClient:
             target=5,
             declarer=observation["declarer_seat"],
             samples=1,
-            time_budget_seconds=0.001,
+            time_budget_seconds=0.1,
         )[0]["card"]
 
 

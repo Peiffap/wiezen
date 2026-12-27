@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | Rules and UI | `test_rules.py` and `test_app.py` cover invalid entries, forced leads, exposure, redeals, completed hands, restart and stale writes using temporary logs. | Streamlit AppTest does not exercise browser layout or multi-process file locking. |
 | Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and both engine paths. | Native auction settlement has separate Rust tests. |
-| Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Private searches use smaller budgets and sample random legal completions. |
+| Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Inner replies use bounded search and simplify later overcalls. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
 | Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. The benchmark compares 256 fixed-seed Vraag partnership rollouts. | Scalar/batch parity for a fixed contract cannot establish playing strength. |
 | Experiments | Tournament tests check observations, schedules, legality, score conservation, redeals and audit mechanics. A four-agent smoke run exercises auction and play. | Small runs cannot rank engines. No live model service is required. |
@@ -54,11 +54,11 @@ The current Rust engine searches private continuations for all seats. See
 Keep previous Rust as a controlled opponent. Evaluate extra
 time and optimizations separately using [the backlog](EXPERIMENTS.md).
 
-1. **Investigate unjoined Vraag.** In the time-only trial, 129 of 240
-   auctions ended with a declined Vraag. The responding bidder's inner
-   search currently values a pass as if the standing bid were played.
-   Compare that assumption with a search that includes the asker's final
-   choice. Check overcalls, joins, redeals and settlement separately.
+1. **Validate the revised search.** The reply model now considers subsequent
+   invitations and the unjoined asker's choice to decline. Verify join,
+   overcall, redeal and settlement rates on held-out shuffles. Track how
+   often a real join had no simulated standing outcomes. Check selected
+   Piccolo bids again using independent draws.
 2. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
    contracts, seat rotations and public PyO3 batch functions. Retain the

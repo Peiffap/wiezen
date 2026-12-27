@@ -476,7 +476,7 @@ def report(meta, boards, *, replay=False):
         "",
         f"{len(boards)} shuffles × four rotations = {games} auctions. Each player held each hand once per shuffle, with the same dealer and turned card. Opponent order cycles across six blocks. All 24 seat assignments occur once per six shuffles. Unplayed deals score zero.",
         "",
-        f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. Player names show card budgets. Bids use {meta.get('bid_multiplier', 1):g}× that budget. Search evaluates settlements through trick 13 or stops once all payouts are fixed. Times can exceed the nominal budget to finish a batch.",
+        f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. Player names show card budgets. The nominal bidding multiplier is {meta.get('bid_multiplier', 1):g}×. Search evaluates settlements through trick 13 or stops once all payouts are fixed. The timing report includes scheduling and Python overhead.",
         "",
         "## Results",
         "",

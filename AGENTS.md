@@ -45,7 +45,9 @@ Report any push failure immediately. Respect later requests to work locally.
   Simultaneous contracts, exchanges, refusals and hindsight must use Rust.
   Keep open hands public from the first lead in both search and the
   private simulations (`rust/src/search.rs`). Keep the outer deal fixed.
-  Give each future actor only their hand and public evidence. Keep
+  Give each future actor only their hand and public evidence. Use the
+  full-depth tree in `rust/src/tree.rs` and the shared deadline in
+  `rust/src/budget.rs` at all budgets. Keep
   `open_miserie.rs` confined to the previous comparison policy.
   Keep every simulation in Rust. Python may orchestrate tables, validate
   public facts, display results and score manually entered games.

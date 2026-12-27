@@ -6,7 +6,7 @@ import pytest
 import strategy
 
 
-@pytest.mark.parametrize("core", [None, SimpleNamespace(API_VERSION=5)])
+@pytest.mark.parametrize("core", [None, SimpleNamespace(API_VERSION=6)])
 def test_simulation_never_falls_back_to_python(monkeypatch, core):
     monkeypatch.setattr(strategy, "_rust_core", core)
     hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
@@ -49,7 +49,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 6
+        API_VERSION = 7
 
         def __init__(self):
             self.args = None
@@ -130,7 +130,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 6
+        API_VERSION = 7
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)

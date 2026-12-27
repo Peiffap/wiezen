@@ -26,7 +26,7 @@ def test_ordinary_deals_limit_aces_in_original_hands():
 def test_ordinary_auction_rejects_three_aces():
     hand = (_hand() - {"H2", "H3"}) | {"CA", "DA"}
     with pytest.raises(ValueError):
-        strategy.auction_tree_advice(hand, dealer=3, turned_card="D2", time_budget=0.05)
+        strategy.auction_tree_advice(hand, dealer=3, turned_card="D2", time_budget=0.15)
     with pytest.raises(ValueError):
         _wiezen_core.auction_tree_advice_fast(
             sorted(hand), 3, "D2", [], "auction", [0, 1, 2, 3], 50, 7, False
@@ -42,7 +42,7 @@ def test_joint_bid_limits_and_matching(name):
         return {
             r["action"]
             for r in strategy.auction_tree_advice(
-                _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.05
+                _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.15
             )
         }
 
@@ -56,7 +56,7 @@ def test_joint_bid_limits_and_matching(name):
 @native
 def test_auction_tree_returns_ranked_initial_actions_with_shared_samples():
     rows = strategy.auction_tree_advice(
-        _hand(), dealer=3, turned_card="D2", time_budget=0.08, seed=7
+        _hand(), dealer=3, turned_card="D2", time_budget=0.15, seed=7
     )
     assert rows
     assert rows[0]["expected_score"] >= rows[-1]["expected_score"]
@@ -75,7 +75,7 @@ def test_asker_can_counter_after_one_circuit():
         dict(seat=3, action="Pass"),
     ]
     rows = strategy.auction_tree_advice(
-        _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.05
+        _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.15
     )
     assert {(r["action"], r["trump"]) for r in rows} == {
         (action, suit)
@@ -94,7 +94,7 @@ def test_passing_respects_overcall():
         dict(seat=3, action="Pass"),
     ]
     rows = strategy.auction_tree_advice(
-        _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.05
+        _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.15
     )
     assert {row["action"] for row in rows} == {"Pass", "Solo slim"}
     # Seat zero has every trump. Seat two's Solo must fail.
@@ -148,7 +148,7 @@ def test_auction_declaration_constrains_deals(contract):
     kwargs = dict(
         dealer=3,
         turned_card="C2",
-        time_budget=0.05,
+        time_budget=0.15,
         troel_overcall=True,
         base_contract=contract,
         base_declarer=0,
@@ -217,7 +217,7 @@ def test_native_play_respects_turned_card_and_forced_opening():
         [],
         1,
         7,
-        5,
+        100,
     )
     assert [row[0] for row in rows] == ["HA"]
 
@@ -227,7 +227,7 @@ def test_bid_outcomes_distinguish_contract_success_from_passing():
     # Three passes leave the last bidder with all the trumps.
     bids = [{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)]
     rows = strategy.auction_tree_advice(
-        _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.05
+        _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.15
     )
     top = rows[0]
     assert top["action"] == "Solo slim"
@@ -249,7 +249,7 @@ def test_bid_outcomes_distinguish_contract_success_from_passing():
 @native
 def test_unjoined_asker_can_compare_playing_to_redeal():
     bids = [{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)]
-    args = dict(dealer=0, turned_card="H2", phase="ask_alone", time_budget=0.05)
+    args = dict(dealer=0, turned_card="H2", phase="ask_alone", time_budget=0.15)
     with pytest.raises(ValueError, match="unjoined"):
         strategy.auction_tree_advice(_hand(), bids=bids, **args)
     play, decline = strategy.auction_tree_advice(

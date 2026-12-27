@@ -3,16 +3,17 @@
 use super::*;
 use sampling::{private_draw, Exchange};
 
-const PRIVATE_DRAWS: usize = 4;
+pub(super) use crate::budget::{check_time, effort};
+pub(super) use crate::tree::Tree;
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 
 /// Small copyable state shared by root continuations and private trials.
 #[derive(Clone, Copy)]
 pub(super) struct Position {
-    spec: ContractSpec,
-    won: [u8; 4],
-    next: u8,
-    left: u8,
+    pub(super) spec: ContractSpec,
+    pub(super) won: [u8; 4],
+    pub(super) next: u8,
+    pub(super) left: u8,
     lead: Option<Suit>,
     winning: Option<PlayedCard>,
 }
@@ -33,7 +34,7 @@ impl Position {
         pos
     }
 
-    fn legal(self, hand: Hand) -> Hand {
+    pub(super) fn legal(self, hand: Hand) -> Hand {
         if let Some(suit) = self.lead {
             let following = hand.0 & (0x1fff << (13 * suit as u8));
             if following != 0 {
@@ -47,7 +48,7 @@ impl Position {
         hand
     }
 
-    fn play(&mut self, card: Card) {
+    pub(super) fn play(&mut self, card: Card) {
         let lead = *self.lead.get_or_insert(card.suit);
         if self
             .winning
@@ -88,37 +89,6 @@ impl Position {
             _ => false,
         }
     }
-
-    /// Finite recursion boundary. Shared random numbers by play index couple
-    /// alternatives. No card priorities or access to other players' cards.
-    fn finish(mut self, mut hands: [Hand; 4], random: &[u32; 52], scores_only: bool) -> [u8; 4] {
-        while self.left > 0 {
-            if scores_only && self.left % 4 == 0 && self.settled() {
-                break;
-            }
-            let hand = &mut hands[self.next as usize];
-            let legal = self.legal(*hand);
-            let mut bits = legal.0;
-            let index = (u64::from(random[self.left as usize - 1]) * u64::from(legal.len())) >> 32;
-            for _ in 0..index {
-                bits &= bits - 1;
-            }
-            let card = Card::from_index(bits.trailing_zeros() as u8);
-            hand.remove(card);
-            self.play(card);
-        }
-        self.won
-    }
-}
-
-fn noise(rng: &mut StdRng) -> [u32; 52] {
-    let mut draws = [0; 52];
-    rng.fill(&mut draws[..]);
-    draws
-}
-
-pub(super) fn random_contract(hands: [Hand; 4], spec: ContractSpec, rng: &mut StdRng) -> [u8; 4] {
-    Position::new(spec, [0; 4], &Trick::default()).finish(hands, &noise(rng), true)
 }
 
 #[derive(Clone, Copy)]
@@ -152,7 +122,9 @@ impl Evidence<'_> {
         let mut known = self.public;
         known[pos.next as usize] = hand;
         let mut totals = [0.; 13];
-        for _ in 0..PRIVATE_DRAWS {
+        let mut tree = Tree::default();
+        for _ in 0..effort() {
+            check_time()?;
             let sample = private_draw(
                 known,
                 self.played,
@@ -163,24 +135,26 @@ impl Evidence<'_> {
                 self.swap,
                 rng,
             )?;
-            let random = noise(rng);
             for (i, candidate) in legal.cards().enumerate() {
-                let mut hands = sample;
-                hands[pos.next as usize].remove(candidate);
-                let mut child = pos;
-                child.play(candidate);
-                let won = child.finish(hands, &random, true);
+                let won = tree.trial(pos, sample, Some(candidate), true)?;
                 totals[i] += score_for_seat(won, pos.spec, pos.next)?;
             }
         }
-        // Uniform tie-breaking avoids a preference for a particular suit or rank.
-        let best = totals[..legal.len() as usize]
-            .iter()
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max);
-        let options = || legal.cards().zip(totals).filter(|(_, v)| *v == best);
-        Ok(options()
-            .nth(rng.gen_range(0..options().count()))
+        // Prefer a proved payout to a tied estimate. The order of untried
+        // edges in a search never overrides observed point differences.
+        Ok(legal
+            .cards()
+            .zip(totals)
+            .max_by(|(a, x), (b, y)| {
+                x.total_cmp(y).then_with(|| {
+                    let fixed = |card| {
+                        let mut child = pos;
+                        child.play(card);
+                        child.settled()
+                    };
+                    fixed(*a).cmp(&fixed(*b))
+                })
+            })
             .unwrap()
             .0)
     }
@@ -196,11 +170,12 @@ impl Evidence<'_> {
     ) -> Result<[u8; 4], String> {
         let mut forced = first;
         while pos.left > 0 {
+            check_time()?;
             if forced.is_none() && pos.settled() {
                 return Ok(if scores_only {
                     pos.won
                 } else {
-                    pos.finish(hands, &noise(rng), false)
+                    Tree::default().trial(pos, hands, None, false)?
                 });
             }
             let hand = &mut hands[pos.next as usize];
@@ -230,7 +205,10 @@ fn request(
     let mut known = [Hand::default(); 4];
     known[d] = hand;
     let mut gains = [0.; 52];
-    for _ in 0..PRIVATE_DRAWS {
+    let mut baseline = Tree::default();
+    let mut alternatives: [Tree; 52] = std::array::from_fn(|_| Tree::default());
+    for _ in 0..effort() {
+        check_time()?;
         let sample = private_draw(
             known,
             [Hand::default(); 4],
@@ -241,9 +219,7 @@ fn request(
             None,
             rng,
         )?;
-        let random = noise(rng);
-        let start = Position::new(spec, [0; 4], &Trick::default());
-        let keep = score_for_seat(start.finish(sample, &random, true), spec, dealer)?;
+        let keep = score_for_seat(baseline.contract(sample, spec)?, spec, dealer)?;
         for (p, owner) in sample.iter().enumerate() {
             if spec.independent[p] {
                 continue;
@@ -253,8 +229,11 @@ fn request(
                 let pair = (1 << turned.index()) | (1 << card.index());
                 swapped[p].0 ^= pair;
                 swapped[d].0 ^= pair;
-                gains[card.index() as usize] +=
-                    score_for_seat(start.finish(swapped, &random, true), spec, dealer)? - keep;
+                gains[card.index() as usize] += score_for_seat(
+                    alternatives[card.index() as usize].contract(swapped, spec)?,
+                    spec,
+                    dealer,
+                )? - keep;
             }
         }
     }
@@ -459,9 +438,8 @@ mod tests {
             for i in 0..30 {
                 pos.spec.independent[2] = pos.spec.kind.independent() && i % 2 == 0;
                 let hands = sampler.draw(&mut rng).unwrap();
-                let stream = noise(&mut rng);
-                let short = pos.finish(hands, &stream, true);
-                let full = pos.finish(hands, &stream, false);
+                let short = Tree::default().trial(pos, hands, None, true).unwrap();
+                let full = Tree::default().trial(pos, hands, None, false).unwrap();
                 assert_eq!(full.iter().sum::<u8>(), 13);
                 for seat in 0..4 {
                     assert_eq!(

@@ -51,7 +51,7 @@ def test_tournament_game_completes_and_scores_zero_sum():
         trump="S",
         clients=clients,
         mc_samples=1,
-        mc_budget=0.01,
+        mc_budget=0.1,
         opening_leader=3,
     )
     assert len(result["decisions"]) == 52

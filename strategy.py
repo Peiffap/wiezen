@@ -12,7 +12,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 6
+_NATIVE_API_VERSION = 7
 # Only duplicate tournaments select the previous Rust player.
 _previous_policy = False
 try:
@@ -536,8 +536,8 @@ def recommend(
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
-    `samples` is a minimum target; after reaching it, sampling continues until
-    the time budget expires. Candidate cards share each sampled deal, reducing
+    `samples` hints at the initial batch size. The wall clock takes priority.
+    Candidate cards share each completed sampled deal, reducing
     variance in comparisons. Simulated Rust seats search using their own hand and public facts.
     Expected value is signed for the acting side. Success probability measures
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
@@ -937,7 +937,7 @@ def auction_tree_advice(
         [(b["seat"], b["action"], b.get("joins"), b.get("trump")) for b in bids],
         phase,
         order,
-        max(50, int(float(time_budget) * 1000)),
+        max(1, int(float(time_budget) * 1000)),
         int(seed),
         troel_overcall,
         *base,
@@ -963,7 +963,8 @@ def auction_tree_advice(
 
     if phase == "ask_alone":
         # Declining is always worth zero for this deal, without simulation.
-        results.append(
+        results.insert(
+            0,
             dict(
                 action="Redeal",
                 trump=None,
@@ -976,6 +977,6 @@ def auction_tree_advice(
                 contract_probability=None,
                 contract_expected_score=None,
                 contract_samples=0,
-            )
+            ),
         )
     return sorted(results, key=lambda x: x["expected_score"], reverse=True)

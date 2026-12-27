@@ -59,8 +59,8 @@ Each compatible sampled deal provides its own partner if Troel survives.
   personal points and probability of positive settlement. Candidates removed
   early retain their measured statistics. The display uses `expected_score`
   and `positive_probability` for the actor, including the threefold multiplier
-  for a sole declarer. Wall-clock budgets and minimum
-  sample counts mean timing and results can vary.
+  for a sole declarer. The clock takes precedence over the requested
+  sample count, which guides the size of the first batch.
 - `strategy.score_game` returns four seat deltas. For simultaneous Piccolo
   or either Miserie, `miserie_players` contains the two or three declarers,
   first bidder first, and `utility_per_opponent` is null.
@@ -80,25 +80,42 @@ using its own hand and a separate set of possible hidden hands. A private
 trial can never replace the hands at the table. The choice and any resulting
 public information are the only effects on the outer game.
 
-- **Auction.** In `rust/src/auction.rs`, each responding seat compares every
-  legal action on eight private deals. At this inner limit a candidate stands
-  after the remaining players pass. This avoids recursively expanding every
-  possible overcall. The outer simulation continues through all real rounds.
-  A bidder reuses its private deals and values of equivalent standing groups.
-  Within an outer deal, identical resolved contracts share one play result.
-- **Play.** In `rust/src/search.rs`, each actor with a choice compares legal
-  cards on four private deals using the current partial trick and totals.
-  Actions share random numbers at corresponding play positions. Ties among
-  the best inner cards are randomized. A forced move needs no search.
-- **Recursion boundary.** The private trials finish by sampling legal cards
-  uniformly. There are no contract-specific tactical rankings at this level.
-  More wall time buys additional outer trials. Inner counts stay fixed.
-  This finite approximation can still miss a defense a live player finds.
+- **Auction.** In `rust/src/auction.rs`, each responding seat compares
+  legal actions using common private deals. The outer simulation follows
+  overcalls and re-entry until the auction closes. Within a reply, ordinary
+  contracts are valued as standing. For an open Vraag, also simulate
+  subsequent invitations to join and the asker's decision to accept or
+  redeal. This extra layer permits only joining and passing. An asker makes
+  one decision on private estimates across possible deals. Giving the asker
+  the best decision on each actual deal would leak hidden information.
+  Equivalent resolved contracts share one result within an outer deal.
+- **Play.** In `rust/src/search.rs`, every actor with a choice runs a
+  private search from the current trick and trick counts. All legal cards
+  are tested on each private deal. A forced move needs no search. Exposed
+  cards, voids and the public play history follow the actual outer game.
+- **Tree.** In `rust/src/tree.rs`, grow a tree of public card sequences
+  across private samples for this decision. An edge accumulates its acting
+  seat's normalized points. Selection considers only cards in the acting
+  hand. It balances mean reward against exploration using upper confidence
+  bounds (UCT) and counts visits on which the card was available.
+  The number of branches grows roughly with the square root of visits.
+  New branches use a deterministic order derived from the legal cards.
+  Each trial continues to a fixed settlement or trick 13. Sparse nodes can
+  get just one visit. This is a bounded approximation, and deeper nodes
+  pool statistics across compatible hands.
+- **Time.** `rust/src/budget.rs` propagates one deadline to the Rayon
+  workers and nested searches. Each batch starts with the current effort
+  (initially four draws per actor) and updates it using measured cost.
+  Effort ranges from four to 32. The extra Vraag layer uses the rounded-up
+  square root of that count. At expiry discard unfinished comparisons.
+  If none finish, return an explicit error. A small reserve covers result
+  handling, though scheduling and language boundary costs can still cause
+  overruns. No separate policy is used on short clocks.
 - **Settlement.** Stop score searches when all payouts are invariant, including
   failed Solo, decided Abondance, or all independent declarers exceeding their
-  targets. Reaching a partnership target still leaves overtricks. If a caller
-  needs final trick counts, finish any score-irrelevant suffix with legal
-  random cards. The live table always records the full hand.
+  targets. Reaching a partnership target still leaves overtricks. Complete
+  score-irrelevant suffixes only when callers need final trick counts.
+  The live table always records the full hand.
 - **Review.** Hindsight fixes the actual outer deal. Its actors still receive
   only the evidence available at their turn. It shows a single continuation
   per candidate, separately from the public forecast over many possible deals.
@@ -144,7 +161,7 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 6 and its entry points.
+error. `strategy.require_native()` checks API version 7 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 

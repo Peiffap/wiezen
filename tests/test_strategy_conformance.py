@@ -105,7 +105,7 @@ def test_multiple_miserie_values_are_personal():
         declarer=1,
         miserie_players=[1, 2, 3],
         samples=1,
-        time_budget_seconds=0.001,
+        time_budget_seconds=0.1,
     )
     assert len(rows) == 13
     assert all(
@@ -210,7 +210,7 @@ def test_partner_can_only_lead_the_forced_card(name, opening):
         declarer=3,
         partner=1,
         samples=2,
-        time_budget_seconds=0.001,
+        time_budget_seconds=0.1,
     )
     assert [r["card"] for r in rows] == [opening]
 
@@ -265,7 +265,7 @@ def test_overcalled_troel_still_constrains_ace_ownership():
             dealer=3,
             turned_card="CA",
             samples=1,
-            time_budget_seconds=0.001,
+            time_budget_seconds=0.1,
         )
 
 
@@ -287,7 +287,7 @@ def test_overcalled_troel_uses_turned_card_and_anonymous_partner():
         dealer=0,
         turned_card="HA",
         samples=1,
-        time_budget_seconds=0.001,
+        time_budget_seconds=0.1,
     )
     rows = strategy.recommend(**args, declaration=("Troel", 1, None))
     assert len(rows) == 13
@@ -317,12 +317,12 @@ def test_defender_prefers_to_beat_the_declarer_after_showing_void():
         contract="Vraag alleen",
         target=5,
         declarer=0,
-        samples=400,
-        time_budget_seconds=0.001,
+        samples=100_000_000,
+        time_budget_seconds=0.1,
         exhaust_candidates=True,
     )
     assert len({r["samples"] for r in rows}) == 1
-    assert all(r["samples"] >= 400 and not r["pruned_early"] for r in rows)
+    assert all(0 < r["samples"] < 100_000_000 and not r["pruned_early"] for r in rows)
     assert all(
         r["positive_probability"] == 1 and r["expected_score"] == r["expected_value"]
         for r in rows
@@ -387,7 +387,7 @@ def test_open_hands_required_and_used_for_first_trick():
         dealer=3,
         turned_card="S2",
         samples=1,
-        time_budget_seconds=0.001,
+        time_budget_seconds=0.1,
     )
     with pytest.raises(ValueError, match="expose"):
         strategy.recommend(**args)
@@ -436,7 +436,7 @@ def test_public_exchange_and_refusal_condition_recommendations():
         dealer=0,
         turned_card="HQ",
         samples=1,
-        time_budget_seconds=0.001,
+        time_budget_seconds=0.1,
         exchange=("HQ", "C2", 1),
         miserie_players=[0, 2],
         refused=[("D2", 2)],
@@ -509,7 +509,7 @@ def test_bystander_probability_requires_strictly_positive_settlement(
         dealer=0,
         turned_card="HA",
         samples=1,
-        time_budget_seconds=0.001,
+        time_budget_seconds=0.1,
     )
     assert row["expected_score"] == points
     assert row["positive_probability"] == int(points > 0)
@@ -539,7 +539,7 @@ def test_native_replay_including_exchange_has_no_python_simulation(monkeypatch):
     updates = []
     rows = strategy.analyse_recorded_game(
         game,
-        time_budget_per_move=0.001,
+        time_budget_per_move=0.1,
         progress=lambda done, total: updates.append((done, total)),
     )
     assert updates == [(n, 13) for n in range(1, 14)]

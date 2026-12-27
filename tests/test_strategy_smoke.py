@@ -147,7 +147,7 @@ def test_optimized_trick_winner_matches_reference():
 def test_auction_advice_uses_turned_trump_and_ranks_logical_actions():
     hand = set(strategy.DECK[:13])
     rows = strategy.auction_tree_advice(
-        hand, dealer=3, turned_card="D7", time_budget=0.05, seed=7
+        hand, dealer=3, turned_card="D7", time_budget=0.15, seed=7
     )
     assert rows == sorted(rows, key=lambda row: row["expected_score"], reverse=True)
     assert all(0 <= row["success_probability"] <= 1 for row in rows)
@@ -165,7 +165,7 @@ def test_troel_overcalls_include_no_trump_solo_and_turned_solo_slim():
         hand,
         dealer=3,
         turned_card="D7",
-        time_budget=0.05,
+        time_budget=0.15,
         seed=7,
         troel_overcall=True,
         base_contract="Troel",
@@ -296,7 +296,7 @@ def test_tournament_harness_completes_game_with_legal_agent_moves():
         trump="H",
         clients=clients,
         mc_samples=1,
-        mc_budget=0.01,
+        mc_budget=0.1,
         opening_leader=1,
     )
     assert sum(result["tricks_won"]) == 13

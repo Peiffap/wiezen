@@ -738,7 +738,7 @@ with game_tab:
         - **Your points** estimates the change to your leaderboard total at the end of the deal.
         - **Gain points** estimates your chance of a positive settlement. A neutral result is possible.
         - **Deals** counts sampled distributions of the hidden cards. Late in play, the same distribution can recur.
-        - Simulated players search from their own information. Their inner trials use random legal plays. Estimates can change with more samples.
+        - Simulated players search from their own information. They use the scores of earlier trials to guide later choices. Estimates can change with more samples.
         """)
 
 

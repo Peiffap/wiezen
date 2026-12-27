@@ -12,7 +12,7 @@ from experiments import hindsight_audit, tournament_mc_paired
 @pytest.mark.skipif(strategy._rust_core is None, reason="Needs Rust")
 def test_rust_fixed_contract_and_both_review_modes(tmp_path):
     hands = [strategy.DECK[p * 13 : (p + 1) * 13] for p in range(4)]
-    game = tournament_mc_paired.play_game(1, 0, 0, hands, range(4), [0.001] * 4, 17)
+    game = tournament_mc_paired.play_game(1, 0, 0, hands, range(4), [0.1] * 4, 17)
     assert len(game["decisions"]) == 52
     assert sum(game["tricks_won"]) == 13
     assert sum(game["score_changes"]) == 0
@@ -25,9 +25,7 @@ def test_rust_fixed_contract_and_both_review_modes(tmp_path):
     older.write_text(json.dumps({"games_detail": [game]}))
     result = tmp_path / "audit.json"
     tournament_mc_paired.run(
-        SimpleNamespace(
-            audit_existing=older, audit_seconds=0.001, seed=33, output=result
-        )
+        SimpleNamespace(audit_existing=older, audit_seconds=0.1, seed=33, output=result)
     )
     audit = json.loads(result.read_text())["posthoc_audit"]
     assert len(audit) == 52 and all("estimated_regret" in row for row in audit)

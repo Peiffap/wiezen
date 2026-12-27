@@ -84,10 +84,13 @@ version. Prefer fresh output paths to keep earlier measurements reproducible.
 
 Keep one outer deal while allowing each simulated player to reason over
 possible hidden cards independently. Nested choices use the actor's settlement.
-Bound the recursion with smaller Monte Carlo trials and uniform legal finishes.
-This explicitly limits cost and leaves a measurable difference between
-simulated and live search. Handcrafted tactics, including the open Miserie
-policy, remain in the comparison players only.
+Bound the recursion with a full-depth tree. At a new node the search
+expands a legal action, then learns from the acting player's final score.
+Repeated visits can favor better continuations. A single shared deadline
+limits both the number of outer deals and work on simulated decisions.
+Discard incomplete comparisons so root order cannot bias the sample counts.
+This leaves a measurable gap between a simulated decision and a live one.
+Handcrafted tactics remain confined to the previous Rust comparison policy.
 
 Use [paired experiments](EXPERIMENTS.md) for time and engine changes. A future experiment can compare a second Rust player with access to the sampled hands
 during continuation play. Knowing all cards and computing an exact solution

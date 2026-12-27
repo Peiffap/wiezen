@@ -30,7 +30,7 @@ def lineup(baseline="rust", bid_multiplier=3.0):
             name=f"{engine}_{ms}ms" + (f"_{replica}" if baseline == "rust" else ""),
             engine=engine,
             budget=ms / 1000,
-            # Match the native auction timer's bounds and millisecond resolution.
+            # Keep tournament bids at 50 ms or more and round down to whole milliseconds.
             bid_budget=int(min(120_000, max(50, ms * bid_multiplier))) / 1000,
         )
         for replica, engine in (("A", baseline), ("B", "rust"))

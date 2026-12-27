@@ -26,7 +26,10 @@ per rotation. The CSV separates every auction turn, unjoined Vraag and all
 - A redeal gives everyone zero for this board. Keep it in the denominator
   to avoid selecting a different set of cards per agent. A swap or different
   auction is allowed to change what happens after the initial deal.
-- Compare Rust players at 100 and 250 ms per play. Each game runs
+- Compare Rust players at 100 and 250 ms per play. Bidding gets 300 and
+  750 ms respectively, including the unjoined decision. Change this with
+  `--bid-multiplier` (default 3, tournament bids limited to 50–120000 ms).
+  Each game runs
   sequentially in one process with one Rayon worker. Use fewer concurrent
   games than physical cores. The app normally allows Rayon to use more cores.
   The deal seed and nominal budget are fixed. Actual search counts depend on
@@ -36,7 +39,9 @@ per rotation. The CSV separates every auction turn, unjoined Vraag and all
   support many action evaluations, and late in play draws can repeat the
   same cards. Forced leads are recorded without a search. The current Rust
   player also skips single-card decisions. Use the multiple-option report
-  when comparing effort between players.
+  when comparing effort between players. Card draw counts include attempted
+  batches. Candidate evaluations and bid samples count completed comparisons
+  only. Neither measures inner tree nodes.
 - The report verifies all starting hands, seats, card ownership, turn order,
   follow suit, forced openings, trick winners and final scores. A missing
   rotation makes the report fail.
