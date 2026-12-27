@@ -12,3 +12,4 @@ target/
 .mypy_cache/
 .env
 .DS_Store
+.git-backup/
