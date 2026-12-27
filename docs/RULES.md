@@ -30,13 +30,51 @@ The auction has two terminal outcomes, **redeal** and **contract fixed**.
 A request to play alone still needs the asker's decision. Identifying a
 Troel partner, exposing hands and exchanging cards come after bidding.
 
-![Wiezen auction flow with the Troel branch, three responses to Vraag, terminal outcomes and contract priority](auction.png)
+[Open the zoomable state diagram](auction.svg) · [Full-size PNG](auction.png)
 
-[Open the full-size diagram](auction.png) · [View the vector source](auction.svg)
+![Auction states by contract, passes, declarers and eligible responses. Double circles fix a contract or redeal.](auction.png)
 
-Purple arrows lead to a higher bid. A raise can skip levels. Troel and
-Troela enter only through the declaration branch. Green indicates a fixed
-contract and red indicates a redeal.
+### Reading the states
+
+Each horizontal row tracks one bid and group size. The number after the dot
+counts passes **at this level**. For example, `P2·1` means two Piccolo
+declarers and one pass. A match keeps the count. A new bid or an Abondance
+suit upgrade starts at zero.
+
+- Follow **Pass** to the right. Follow **Meegaan** or **Match** down one row.
+- Purple arrows share a downward path. From any blue state in a band, a
+  seat that has never passed may jump directly to any destination listed
+  on the right. Intermediate rows require no action. The two declaration
+  rows have no incoming bid arrows.
+- Follow **Empty** immediately if no seat owes a turn. This takes precedence
+  over all bids. Double circles end the auction. The orange `Q·3` is a
+  decision for the asker, with only Accept and Decline available.
+
+For example, with dealer 3, seat 0 passes and seat 1 asks. Seats 2 and 3
+pass. The path is `O·0 → O·1 → Q·0 → Q·1 → Q·2`. Seat 0 may now join
+(`J·2`, partnership fixed) or pass (`Q·3`, asker decides). Seat 0 cannot
+raise because of the opening pass.
+
+### Mapping the diagram to Rust
+
+A circle groups positions with the same bid, group size and pass count.
+The complete state also needs the seats, the current trump and the turned
+card. [`AuctionState`](../rust/src/lib.rs) uses `pending` to decide when
+to stop. A pass counter alone cannot distinguish a live circle from the
+double circle with the same label.
+
+| Transition | State update |
+| --- | --- |
+| Deal → `O·0`, `T·0` or `TA·0` | `new` starts with all four seats pending and no passes. A compulsory declaration sets the bid and caller but leaves every seat eligible. |
+| Select the next seat | `next_bidder` scans clockwise from `cursor`. After each action `advance` moves the cursor one seat past the actor. |
+| Pass | Mark the seat in `passed` and clear it in `pending`. Keep the current bid and group. |
+| Join or match | `invitation` identifies the allowed action. Keep `primary`, add the actor to `standing` and remove them from `pending`. When the group fills, drop all remaining seats that already passed. |
+| Bid or improve suit | Replace `primary`, `standing` and `bid`. Start with all other seats pending. Keep earlier passers only if a fresh invitation exists. Solo slim clears all pending seats. |
+| No seat pending | `resolve` returns no contract for `O·4`. For `Q·3`, [the game](../rust/src/rl/game.rs) enters `Phase::Alone`. All other closures fix the standing contract. |
+
+For instance, an immediate Abondance 9 leaves three responses due.
+After three opening passes the same bid goes straight from `A9·0` to
+double-circled `A9·0`. The three previous passers cannot raise or match.
 
 ### Declarations
 
@@ -86,10 +124,6 @@ Miserie and starts a fresh invitation.
 
 Rotate the dealer one seat left after scoring or redealing. Manually
 abandoning entry retains the dealer.
-
-Example with dealer 3. Seat 0 passes, seat 1 asks, seats 2 and 3 pass.
-Seat 0 now chooses Meegaan or Pass. Joining forms a partnership with
-seat 1. Passing gives seat 1 the choice to play alone or redeal.
 
 Example with dealer 0. Seat 1 asks, seat 2 joins, seat 3 passes and seat 0
 bids Piccolo. Seats 1 and 2 may match, raise or pass. If both pass,
