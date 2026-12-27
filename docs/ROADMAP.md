@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | Rules and UI | `test_rules.py` and `test_app.py` cover invalid entries, forced leads, exposure, redeals, completed hands, restart and stale writes using temporary logs. | Streamlit AppTest does not exercise browser layout or multi-process file locking. |
 | Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and both engine paths. | Native auction settlement has separate Rust tests. |
-| Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Estimated future opponent actions remain heuristic. |
+| Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Private searches use smaller budgets and sample random legal completions. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
 | Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. The benchmark compares 256 fixed-seed Vraag partnership rollouts. | One deterministic scenario does not establish parity across all contracts or stochastic rankings. |
 | Experiments | Tournament tests check observations, schedules, legality, score conservation, redeals and audit mechanics. A four-agent smoke run exercises auction and play. | Small runs cannot rank engines. No live model service is required. |
@@ -50,30 +50,33 @@ separate from validation on held-out deals.
 
 ## Recommended next work
 
-Start by measuring where auction simulations diverge from actual defenses,
-especially when opponents can see the declarer's hand. Keep card play fixed
-to compare bidding models. Use fresh shuffle blocks for confirmation.
+The current Rust engine searches private continuations for all seats. See
+[the comparison results](EVALUATION.md#bounded-private-search-results).
+Keep Python and previous Rust as controlled opponents. Evaluate extra
+time and optimizations separately using [the backlog](EXPERIMENTS.md).
 
-1. **Broaden independent checks.** Enumerate small endgames to verify sampling
+1. **Investigate unjoined Vraag.** In the time-only trial, 129 of 240
+   auctions ended with a declined Vraag. The responding bidder's inner
+   search currently values a pass as if the standing bid were played.
+   Compare that assumption with a search that includes the asker's final
+   choice. Check overcalls, joins, redeals and settlement separately.
+2. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
    contracts, seat rotations and public PyO3 batch functions. Retain the
    current score vectors as an independent oracle.
-2. **Reduce drift.** Separate remaining auction, contract and policy code from
+3. **Reduce drift.** Separate remaining auction, contract and policy code from
    PyO3 exports. Introduce validated record types at the Python boundary.
    Keep native replay parity checks for exposed hands, refusals, swaps and
    multi-declarer contracts. Keep ratings anchored to a fixed opponent pool.
-3. **Review Piccolo's reward.** Compare opportunities, bid frequencies and
+4. **Review Piccolo's reward.** Compare opportunities, bid frequencies and
    points per deal with Abondance 9 and 10. Revisit the five-point stake
    only if sustained results suggest it rewards or penalizes Piccolo too much.
-4. **Evaluate advice before tuning it.** Measure bidder behavior and calibration
-   on independent deals. The simulated unjoined asker currently accepts
-   Vraag alone, while the app also offers a redeal. Compare opponent policies
+5. **Evaluate advice before tuning it.** Measure bidder behavior and calibration
+   on independent deals. The simulated asker can decline an
+   unjoined Vraag. Compare private search budgets
    and report uncertainty by shuffle before making strategy claims.
-5. **Consider storage changes only if needed.** The app is for one local
+6. **Consider storage changes only if needed.** The app is for one local
    server. Concurrent processes, persistent in-progress deals or name changes
    would need explicit identity and storage decisions.
 
 Keep performance tuning and new gameplay variants separate from this baseline.
-
-Track proposed search optimizations and the paired benchmark protocol in
-[Search experiments](EXPERIMENTS.md).

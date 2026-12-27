@@ -59,8 +59,9 @@ Closed Miserie and Piccolo keep hands private.
 ## Monte Carlo interpretation
 
 Treat card ownership, capacities and observed voids as hard constraints.
-Count legal completions before sampling. Treat observed bidding behavior as
-soft evidence. Evaluate candidates on shared deals through the final trick.
+Sample compatible deals uniformly. Preserve the observed auction for legal
+responses and resolution. Reserve hand-strength weights for the reference
+players. Evaluate candidates on shared deals until all payouts are fixed.
 Keep estimates for candidates eliminated early. Sign card values for the
 actor so defenders benefit from defeating the contract. Compare auction bids
 in actual seat points since partnership and single-declarer stakes differ.
@@ -78,3 +79,18 @@ hands once per shuffle. Across six shuffles all 24 seat assignments appear.
 The standalone Vraag experiment uses 24 permutations per partition. Treat a shuffle as the independent unit for future strength
 comparisons. Record the tournament schema separately from the scoring
 version. Prefer fresh output paths to keep earlier measurements reproducible.
+
+
+## Private search before full-information search
+
+Keep one outer deal while allowing each simulated player to reason over
+possible hidden cards independently. Nested choices use the actor's settlement.
+Bound the recursion with smaller Monte Carlo trials and uniform legal finishes.
+This explicitly limits cost and leaves a measurable difference between
+simulated and live search. Handcrafted tactics, including the open Miserie
+policy, remain in the comparison players only.
+
+Use [paired experiments](EXPERIMENTS.md) for time and engine changes. Once
+Python retires, compare a second Rust player with access to the sampled hands
+during continuation play. Knowing all cards and computing an exact solution
+are separate capabilities. Preserve the same root information in both players.

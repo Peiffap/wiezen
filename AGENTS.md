@@ -44,14 +44,15 @@ Report any push failure immediately. Respect later requests to work locally.
   engines for repeated bidding and anonymous Troel.
   Simultaneous contracts, exchanges, refusals and hindsight must use Rust.
   Keep open hands public from the first lead in both search and the
-  simulated play policy (`rust/src/open_miserie.rs`). Never expose them
-  during bidding or pass hidden opponents' hands to that policy.
+  private simulations (`rust/src/search.rs`). Keep the outer deal fixed.
+  Give each future actor only their hand and public evidence. Keep
+  `open_miserie.rs` confined to the previous comparison policy.
   Use Python simulation only as a controlled test and tournament reference.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
   duplicate rotations together when comparing performance. See
-  [evaluation](docs/EVALUATION.md).
+  [evaluation](docs/EVALUATION.md) and [experiments](docs/EXPERIMENTS.md).
 - Distinguish actor value, contract success and actual seat settlement.
-  Monte Carlo estimates depend on heuristic policies. Keep revealed-deal
+  Monte Carlo estimates depend on bounded inner searches. Keep revealed-deal
   hindsight separate from advice based on information available at the time.
 
 ## Verification

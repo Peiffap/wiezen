@@ -40,8 +40,10 @@ compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
    requires no hand entry for opponents. Record one card at a time.
    The assistant tracks the lead, legal plays, current trick and trick counts.
    On your turn it compares legal cards automatically, using 9 seconds by
-   default (adjustable from 1 to 30). A single legal card gets a short check.
-   Choose your own card and record it. Estimates depend on heuristic play.
+   default (adjustable from 1 to 30). Forced plays skip the search.
+   Choose your own card and record it. Each simulated player searches from
+   their own information. The inner trials finish with random legal play,
+   so even high probabilities are estimates.
 4. **Save the result.** After 13 tricks, verify the four changes and apply
    the score. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
@@ -102,3 +104,7 @@ uv run python -m experiments.hindsight_audit /tmp/wiezen-paired.json
 
 See [decisions](docs/DECISIONS.md) and [roadmap](docs/ROADMAP.md) for design
 constraints and remaining work.
+
+
+See [how Rust searches](docs/ARCHITECTURE.md#bounded-private-search) and
+the [experiment backlog](docs/EXPERIMENTS.md) for the comparison protocol.

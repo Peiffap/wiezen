@@ -31,10 +31,12 @@ per rotation. The CSV separates every auction turn, unjoined Vraag and all
   games than physical cores. The app normally allows Rayon to use more cores.
   The deal seed and nominal budget are fixed. Actual search counts depend on
   timing, contention and the last batch. Repeating a run can change decisions.
-- The same shuffle seeds each rotation. Both engines finish simulated deals
-  through trick 13 with heuristic play. Search breadth varies. One draw can
+- The same shuffle seeds each rotation. Search continues until trick 13 or
+  until settlement is fixed. Search breadth varies. One draw can
   support many action evaluations, and late in play draws can repeat the
-  same cards. A forced Troel lead is recorded without a search.
+  same cards. Forced leads are recorded without a search. The current Rust
+  player also skips single-card decisions. Use the multiple-option report
+  when comparing effort between players.
 - The report verifies all starting hands, seats, card ownership, turn order,
   follow suit, forced openings, trick winners and final scores. A missing
   rotation makes the report fail.
@@ -83,8 +85,8 @@ error. Avoid repeatedly stopping a match when an interim lead looks large.
 
 Run `uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --replay`
 to compare each pair of players and replay the recorded independent contracts.
-Use the same native revision as the tournament to diagnose the original policy.
-A different build tests a new policy on the same recorded hands.
+This diagnostic uses the previous deterministic Rust policy. The current
+private search is evaluated through the tournament and the review screen.
 
 Start with the exact cards and contract used in play. Run the quick card
 policy once. Then fix the first played card and let the policy finish the
@@ -138,3 +140,79 @@ These hands were selected by the original agents and also informed the
 policy change. The replay measures how forecasts changed on known examples.
 Validate win rates and calibration on fresh shuffles before making strength
 claims. Piccolo remains a separate calibration problem.
+
+## Bounded private search results
+
+The first two matches used the **same 30 fresh shuffles**, seed 170173.
+Each lineup played four rotations per shuffle, for 120 auctions per match.
+The comparison ran with six workers, one Rayon thread per game, in release
+mode. Search and lineup revisions were `b48ee0a` and `e671fea`. A later
+change shared dealer exchange search with the tournament. The new Rust
+player was never a dealer declaring closed Miserie in either match.
+
+Select the lineup by adding `--baseline python` or `--baseline rust_previous`
+to the duplicate command above. Change the board count and seed to match the
+experiment and give each run fresh file paths. Timing can change decisions.
+
+| Comparison at equal time | New Rust points/deal | Baseline points/deal | Paired gain [95% interval] | Positive outcomes, new vs baseline |
+| --- | ---: | ---: | ---: | ---: |
+| Previous Rust, 100 ms | +3.01 | −2.83 | +5.83 [+3.90, +7.90] | 56.7% vs 33.3% |
+| Previous Rust, 250 ms | +1.41 | −1.59 | +3.00 [+0.93, +5.13] | 47.5% vs 38.3% |
+| Python, 100 ms | +2.27 | −4.24 | +6.52 [+3.37, +9.38] | 50.8% vs 30.0% |
+| Python, 250 ms | +2.81 | −0.84 | +3.65 [+1.52, +5.78] | 54.2% vs 38.3% |
+
+Differences use unrounded scores. Against previous Rust, the new players
+earned +271 and +207 points as defenders and +84 and −34 as declarers
+at 100 and 250 ms respectively. The rest came from partnership seats.
+Previous Rust lost 406 and 365 points declaring. The experiment changes
+bidding, sampling and play together. It cannot attribute the gain to a
+single component. In the previous-Rust lineup the new 100 ms player led
+its 250 ms counterpart by 1.60 points per deal. Against Python the 250 ms
+player led by 0.53.
+
+### Work per decision
+
+These means count outer deals for decisions with multiple legal options.
+The private player also performs smaller searches within each trajectory.
+An action evaluated on a deal counts once even if two bids share the result.
+Distinct positions and private trial counts were not instrumented.
+
+| Lineup | Player | Bids 100 ms | Bids 250 ms | Plays 100 ms | Plays 250 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Rust comparison | Previous Rust | 451.2 | 3,321.3 | 1,268.4 | 4,091.6 |
+| Rust comparison | New Rust | 31.4 | 79.2 | 777.8 | 1,959.1 |
+| Python comparison | Python | 7.7 | 19.7 | 180.3 | 473.1 |
+| Python comparison | New Rust | 33.6 | 91.1 | 895.3 | 2,124.1 |
+
+### Isolating time
+
+With `--baseline rust --boards 60 --seed 221178 --workers 6`, two copies
+of the current player at each budget played 240 more rotations. The search
+was revision `2bc5df6`. The same-engine lineup and pooled analysis are
+available from `fef4a23`. Each budget gets eight observations per shuffle.
+Combine the copies before resampling the 60 shuffles.
+
+| Measure | 100 ms | 250 ms |
+| --- | ---: | ---: |
+| Points over 480 seat results | −74 | +74 |
+| Positive scores | 101 (21.0%) | 113 (23.5%) |
+| Mean outer deals per bid | 22.2 | 56.0 |
+| Mean outer deals per card decision | 998.1 | 2,450.9 |
+| Median outer deals per card decision | 116 | 290 |
+| Median outer deals on trick one | 41 | 99 |
+| Mean root action evaluations per card decision | 2,155 | 5,139 |
+
+The paired 250 ms advantage was +0.31 points per deal [−0.18, +0.77] and
++2.50 percentage points for positive outcomes [+0.21, +4.79]. More search
+clearly increased work. The points result remains uncertain. Card counts
+vary widely because score cutoffs and short endings make some draws cheap.
+
+**129 of 240 auctions ended in a declined unjoined Vraag.** All rotations
+redealt on 25 of the 60 shuffles. Retain them in the comparison. The inner
+bid model assumes the contract stands, even though the outer auction can
+end with the asker declining. Test that assumption independently.
+
+Forecast calibration remains open. On the all-Rust table, 19 standing
+Piccolo bids averaged 56.0% predicted success and made 6 (31.6%). Only
+two open Miserie bids stood. These small, selected samples cannot establish
+reliable probabilities. See the [experiment backlog](EXPERIMENTS.md).
