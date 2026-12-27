@@ -110,6 +110,7 @@ pub(super) fn choose(
         return Err("card budget expired before a complete comparison".into());
     }
     work.draws += draws as u64;
+    work.estimate = Some(totals[active[0]] / draws as f64);
     Ok(legal[active[0]])
 }
 

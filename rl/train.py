@@ -195,6 +195,8 @@ class Curriculum:
 
 
 def train(args):
+    if getattr(native, "AUCTION_RULES", None) != "clockwise_reopen_v1":
+        raise SystemExit("Rebuild the RL wheel for clockwise bidding after every raise")
     if getattr(native, "RL_SEARCH", None) != "observer_puct_v1" or not hasattr(
         native, "rl_training_outcomes"
     ):
@@ -239,6 +241,7 @@ def train(args):
         parameters=sum(p.numel() for p in net.parameters()),
         torch=torch.__version__,
         search=native.RL_SEARCH,
+        auction_rules=native.AUCTION_RULES,
     )
     config["width"] = net.hidden.out_features
     (args.output / "settings.json").write_text(
@@ -297,7 +300,10 @@ def train(args):
                 losses.append(
                     update(net, optimizer, [t[batch].to(args.device) for t in memory])
                 )
-            if (i + 1) % args.save_every == 0 or i + 1 == args.rounds:
+            # Keep crash recovery independent from 100k strength checkpoints.
+            total = previous + count
+            milestone = total // 100_000 != (total - len(games)) // 100_000
+            if milestone or (i + 1) % args.save_every == 0 or i + 1 == args.rounds:
                 save(count)
             report = dict(
                 games=count,

@@ -87,6 +87,7 @@ fn auction(
         )
     })?;
     let best = &rows.first().ok_or("Rust A returned no bid")?.0;
+    work.estimate = Some(if alone { best.2.max(0.0) } else { best.2 });
     if alone {
         // strategy.auction_tree_advice puts the zero-point redeal first on ties.
         return Ok(if best.2 > 0.0 {
@@ -160,6 +161,9 @@ fn play(
         )
     })?;
     let best = rows.first().ok_or("Rust A returned no card")?;
+    // The bridge reports contract units for a lone declarer.
+    let lone = players.len() == 1 && spec.partner.is_none() && actor == spec.declarer.0;
+    work.estimate = Some(if lone { best.1 * 3.0 } else { best.1 });
     work.draws += rows.iter().map(|r| r.3 as u64).max().unwrap_or(0);
     work.full += rows.iter().map(|r| r.3 as u64).sum::<u64>();
     work.eliminated += rows.iter().filter(|r| r.7).count() as u64;

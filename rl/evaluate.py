@@ -115,7 +115,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
         candidate_hash=fingerprint(candidate),
         reference_hash=fingerprint(args.reference),
     )
-    duel = args.engine != "neural" or args.reference_engine != "neural"
+    duel = args.trace or args.engine != "neural" or args.reference_engine != "neural"
 
     def play_board(board):
         seed = args.seed + board
@@ -132,11 +132,13 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 args.policy_only,
                 args.reference_clock,
             )
+            trace = []
             if duel:
                 result, work = match(
                     *params,
                     list(ENGINES).index(args.engine),
                     list(ENGINES).index(args.reference_engine),
+                    **({"trace": trace} if args.trace else {}),
                 )
             else:
                 result, work = match(*params), None
@@ -150,6 +152,11 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 seats,
                 dict(
                     **identity,
+                    **(
+                        {"trace": trace, "auction_rules": args.auction_rules}
+                        if args.trace
+                        else {}
+                    ),
                     screen=work,
                     candidate=str(candidate),
                     reference=args.reference,
@@ -270,6 +277,11 @@ def parse_args(argv=None):
     parser.add_argument(
         "--output", type=Path, required=True, help="New per-game JSONL file"
     )
+    parser.add_argument(
+        "--trace",
+        action="store_true",
+        help="Log public action IDs and seat estimates for offline replay",
+    )
     args = parser.parse_args(argv)
     if (args.engine in RUST_ONLY) == bool(args.candidates):
         parser.error(
@@ -338,6 +350,8 @@ def main(argv=None):
 
     if getattr(native, "RL_SEARCH", None) != "observer_puct_v1":
         raise SystemExit("Rebuild the Wiezen extension with RL support")
+    if args.trace:
+        args.auction_rules = native.AUCTION_RULES
     # Freeze paths once, even if a separate trainer publishes more weights.
     if args.reference != "live":
         args.reference = str(checkpoint(args.reference))
@@ -377,7 +391,9 @@ def main(argv=None):
                     None if args.engine in RUST_ONLY else load(candidate).export(),
                     reference,
                     native.rl_duel
-                    if args.engine != "neural" or args.reference_engine != "neural"
+                    if args.trace
+                    or args.engine != "neural"
+                    or args.reference_engine != "neural"
                     else native.rl_match,
                     stream,
                 )

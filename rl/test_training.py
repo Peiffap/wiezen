@@ -552,3 +552,18 @@ def test_widen_preserves_both_heads_and_new_columns_learn():
     assert not larger.head.weight[:, 8:].any()
     update(larger, torch.optim.SGD(larger.parameters(), lr=0.01), batch)
     assert larger.head.weight[:, 8:].any()
+
+
+def test_reopened_auction_trace_replays_every_action():
+    assert native.AUCTION_RULES == "clockwise_reopen_v1"
+    weights = Net(8).export()
+    trace = []
+    args = (weights, weights, 77, 3, 0, 0, 4, False, None, 0, 0)
+    result, _ = native.rl_duel(*args, trace=trace)
+    plain, _ = native.rl_duel(*args)
+    assert result[:3] == plain[:3]
+    assert trace and sum(r[4] for r in trace) == sum(result[2])
+    with pytest.raises(ValueError, match="finished replay"):
+        native.rl_recheck(77, [r[1] for r in trace], 1000, 7)
+    with pytest.raises(ValueError, match="illegal replay"):
+        native.rl_recheck(77, [54], 1000, 7)
