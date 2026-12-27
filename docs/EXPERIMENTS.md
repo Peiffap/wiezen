@@ -317,3 +317,45 @@ the estimated fraction of continuations omitted is 14.0% [11.3%, 17.0%].
 The observed change in selected-card value is small, with intervals
 spanning zero. These were Vraag positions with at least four choices.
 The experiment says little about rare contracts or actual time saved.
+
+### What the saved work buys in expected seat points
+
+The preceding audit left the savings unused. Re-run each archived
+`results.log` with `rl/.venv/bin/python rl/allocation_audit.py PATH --budget 32`.
+Use the recorded Rust full settlements, 256 draw orders per position and
+hold out the last 32 draws in each order. Compare three selected cards
+on those same held-out outcomes.
+
+1. Evaluate every card on the first 32 hidden hands.
+2. Prune with incumbent v1 through the same 32 hands, stopping when
+   one card survives. The change from 1 measures pruning alone.
+3. Continue comparing survivors with the saved work, paying one unit per
+   card per hand, using only complete comparisons. The change from 2
+   measures the effect of reinvesting. The change from 1 is the net effect.
+
+Average within position, then within board, then across boards. Report
+the share of comparisons that get extra hands, the mean number of extra
+hands across all comparisons, and how often the final card scores higher
+or lower than the exhaustive choice. All other comparisons tie on the
+held-out mean, including actions that did not change. Intervals use
+10,000 bootstrap samples of boards. The sets are separate because some
+Vraag and Piccolo fixtures come from the same clock study.
+
+| Fixture | Extra hands | Mean extra | Better / worse | Pruning alone | Reinvesting | Net points per choice [95% interval] |
+|---|---:|---:|---:|---:|---:|---:|
+| Vraag leads, short-search-150427, 32 boards | 60.5% | 3.91 | 7.09% / 6.10% | +0.0001 | +0.0126 | +0.0127 [+0.0048, +0.0213] |
+| Vraag leads and replies, replay-1011712, 17 boards | 55.4% | 4.09 | 5.90% / 5.45% | +0.0008 | +0.0048 | +0.0056 [+0.0006, +0.0113] |
+| Piccolo, short-search-528384, 22 boards | 37.2% | 2.36 | 2.88% / 2.89% | −0.0002 | −0.0006 | −0.0008 [−0.0187, +0.0149] |
+
+On Vraag leads and replies, pruning alone worsened the selected card
+0.32% of the time and improved it 0.38%. Additional comparisons helped
+5.68% and hurt 5.25% relative to stopping after 32. The final gains
+averaged +0.0463 and losses −0.0407 across all choices, counting zeros.
+At 48 draws the net changes in table order were +0.0118, +0.0055 and
+−0.0023. At 64 draws the longer Vraag set gave +0.0024 [−0.0036, +0.0083].
+
+Only 0.1–1.0% hit the data cap at 32, rising to 2.6–15.2% at 48.
+The matrices have 96 or 128 draws. This analysis ignores variation in
+continuation time, mid-play savings, variable private depth and overhead.
+Held-out means are noisy estimates under the recorded player policy.
+These results cannot establish optimality or predict a timed match score.
