@@ -171,7 +171,13 @@ impl Evidence<'_> {
         self.played[seat].0 |= 1 << card.index();
     }
 
-    fn choose(self, pos: Position, hand: Hand, rng: &mut StdRng) -> Result<Card, String> {
+    fn choose(
+        self,
+        pos: Position,
+        hand: Hand,
+        tree: &mut Tree,
+        rng: &mut StdRng,
+    ) -> Result<Card, String> {
         let legal = pos.legal(hand);
         if legal.len() == 1 {
             return Ok(legal.cards().next().unwrap());
@@ -179,7 +185,7 @@ impl Evidence<'_> {
         let mut known = self.public;
         known[pos.next as usize] = hand;
         let mut totals = [CardEstimate::default(); 13];
-        let mut tree = Tree::default();
+        tree.reset();
         for _ in 0..effort() {
             check_time()?;
             let sample = private_draw(
@@ -214,6 +220,7 @@ impl Evidence<'_> {
         rng: &mut StdRng,
         scores_only: bool,
     ) -> Result<[u8; 4], String> {
+        let mut tree = Tree::default();
         let mut forced = first;
         while pos.left > 0 {
             check_time()?;
@@ -227,7 +234,9 @@ impl Evidence<'_> {
             let hand = &mut hands[pos.next as usize];
             let card = match forced.take() {
                 Some(card) => card,
-                None => self.choose(pos, *hand, &mut StdRng::seed_from_u64(rng.gen()))?,
+                None => {
+                    self.choose(pos, *hand, &mut tree, &mut StdRng::seed_from_u64(rng.gen()))?
+                }
             };
             debug_assert!(pos.legal(*hand).contains(card));
             hand.remove(card);
@@ -480,7 +489,12 @@ mod tests {
         for flag in [false, true] {
             info.settlement_tiebreak = flag;
             let chosen = info
-                .choose(pos, hands[1], &mut StdRng::seed_from_u64(7))
+                .choose(
+                    pos,
+                    hands[1],
+                    &mut Tree::default(),
+                    &mut StdRng::seed_from_u64(7),
+                )
                 .unwrap();
             assert_eq!(chosen.text(), "C4");
         }
@@ -499,7 +513,12 @@ mod tests {
             info.settlement_tiebreak = timing;
             for seed in 0..16 {
                 let card = info
-                    .choose(pos, hands[3], &mut StdRng::seed_from_u64(seed))
+                    .choose(
+                        pos,
+                        hands[3],
+                        &mut Tree::default(),
+                        &mut StdRng::seed_from_u64(seed),
+                    )
                     .unwrap();
                 assert_eq!(card.text(), expected);
             }
@@ -542,7 +561,12 @@ mod tests {
         for seed in 0..16 {
             info.settlement_tiebreak = seed % 2 == 0;
             let choice = info
-                .choose(pos, hands[3], &mut StdRng::seed_from_u64(seed))
+                .choose(
+                    pos,
+                    hands[3],
+                    &mut Tree::default(),
+                    &mut StdRng::seed_from_u64(seed),
+                )
                 .unwrap();
             assert_eq!(choice.text(), "C4");
         }

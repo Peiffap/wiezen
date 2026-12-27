@@ -6,12 +6,14 @@ use super::*;
 
 #[derive(Default, Clone, Copy)]
 struct Edge {
+    // At most 13 root cards × 32 private draws per decision.
+    // The index zero is the tree root and the empty link.
     card: u8,
-    child: usize,
-    sibling: usize,
-    visits: u32,
+    child: u32,
+    sibling: u32,
+    visits: u16,
     total: f64,
-    available: u32,
+    available: u16,
 }
 
 #[derive(Default, Clone)]
@@ -19,15 +21,67 @@ pub(super) struct Tree {
     edges: Vec<Edge>,
 }
 
+// A root action is evaluated on at most 32 private draws. Larger
+// availability counts (including tests) use the identical formula.
+fn exploration(available: usize, visits: usize) -> f64 {
+    fn bonus(a: usize, n: usize) -> f64 {
+        (2.0 * (a as f64).ln() / n as f64).sqrt()
+    }
+    const N: usize = 33;
+    static TABLE: std::sync::OnceLock<[[f64; N]; N]> = std::sync::OnceLock::new();
+    if available >= N {
+        return bonus(available, visits);
+    }
+    TABLE
+        .get_or_init(|| std::array::from_fn(|a| std::array::from_fn(|n| bonus(a.max(1), n.max(1)))))
+        [available][visits]
+}
+
+/// Normalize a single settlement for the four acting seats.
+fn utilities(pos: Position) -> Result<[f64; 4], String> {
+    let spec = pos.spec;
+    if spec.kind.independent() {
+        let changes = independent_changes(pos.won, spec)?;
+        let unit = contract_utility_value(spec.kind, spec.target, 0, 0)?.abs() as f64;
+        let players = spec.independent.iter().filter(|v| **v).count() as f64;
+        return Ok(std::array::from_fn(|seat| {
+            let scale = unit * (players + if spec.independent[seat] { 2. } else { 0. });
+            f64::from(changes[seat]) / scale
+        }));
+    }
+    // Declarer and each opponent have the same normalized magnitude,
+    // including the threefold single-declarer stake.
+    let d = spec.declarer.0;
+    let points = score_for_seat(pos.won, spec, d)?;
+    let value = match spec.kind {
+        ContractKind::VraagAlone => points / 60.,
+        ContractKind::VraagWithPartner => points / 20.,
+        ContractKind::Troel => points / 28.,
+        ContractKind::Troela | ContractKind::HighHeartVariant => points / 24.,
+        _ => points.signum(),
+    };
+    let mut scores = [-value; 4];
+    scores[d as usize] = value;
+    if let Some(partner) = spec.partner {
+        scores[partner.0 as usize] = value;
+    }
+    Ok(scores)
+}
+
 impl Tree {
+    /// Retain the allocation, never the observations of another player.
+    pub(super) fn reset(&mut self) {
+        self.edges.clear();
+    }
+
     /// UCT with availability counts. A card absent in a sampled holding
     /// should not earn an exploration bonus on that visit. Expand unvisited
     /// actions in a cyclic order so the first branch isn't always a low card.
     fn select(&mut self, parent: usize, legal: Hand, phase: usize) -> usize {
-        let mut i = self.edges[parent].child;
+        let mut i = self.edges[parent].child as usize;
         let mut unseen = legal.0;
         let mut best = 0;
-        let mut explored = 0;
+        let mut explored = 0u16;
         let mut high = f64::NEG_INFINITY;
         while i != 0 {
             let edge = &mut self.edges[i];
@@ -36,25 +90,32 @@ impl Tree {
                 explored += 1;
                 unseen &= !bit;
                 edge.available += 1;
+                // The path still needs its visit and score on backup.
+                if legal.0 == bit {
+                    return i;
+                }
                 let n = f64::from(edge.visits);
-                let ucb = edge.total / n + (2.0 * f64::from(edge.available).ln() / n).sqrt();
+                let ucb =
+                    edge.total / n + exploration(edge.available as usize, edge.visits as usize);
                 if ucb > high {
                     high = ucb;
                     best = i;
                 }
             }
-            i = edge.sibling;
+            i = edge.sibling as usize;
         }
         // Widen roughly with the square root of visits. This leaves room
         // to use the backed-up scores even when many cards remain legal.
         if unseen == 0 || explored * explored > self.edges[parent].visits {
             return best;
         }
-        let skip = (phase
-            + legal.0.wrapping_mul(0x9E3779B97F4A7C15).rotate_left(17) as u32 as usize)
-            % unseen.count_ones() as usize;
-        for _ in 0..skip {
-            unseen &= unseen - 1;
+        if !unseen.is_power_of_two() {
+            let skip = (phase
+                + legal.0.wrapping_mul(0x9E3779B97F4A7C15).rotate_left(17) as u32 as usize)
+                % unseen.count_ones() as usize;
+            for _ in 0..skip {
+                unseen &= unseen - 1;
+            }
         }
         let index = self.edges.len();
         self.edges.push(Edge {
@@ -63,7 +124,7 @@ impl Tree {
             available: 1,
             ..Edge::default()
         });
-        self.edges[parent].child = index;
+        self.edges[parent].child = index as u32;
         index
     }
 
@@ -95,7 +156,7 @@ impl Tree {
             self.edges.reserve(64);
             self.edges.push(Edge::default());
         }
-        let mut path = [(0usize, 0u8); 52];
+        let mut path = [(0u32, 0u8); 52];
         let mut len = 0;
         let mut parent = 0;
         let mut forced = first;
@@ -114,43 +175,19 @@ impl Tree {
                 // Give all forced alternatives the same exploration phase.
                 iteration = self.edges[edge].visits as usize;
             }
-            path[len] = (edge, pos.next);
+            path[len] = (edge as u32, pos.next);
             len += 1;
             let card = Card::from_index(self.edges[edge].card);
             hand.remove(card);
             pos.play(card);
             parent = edge;
         }
-        let mut utility = [0.; 4];
-        // Normalize to the actual stake so the exploration coefficient
-        // has comparable meaning across contracts and player roles.
-        for (seat, value) in utility.iter_mut().enumerate() {
-            let points = score_for_seat(pos.won, pos.spec, seat as u8)?;
-            let scale = match pos.spec.kind {
-                ContractKind::VraagAlone => {
-                    if seat == pos.spec.declarer.0 as usize {
-                        60.
-                    } else {
-                        20.
-                    }
-                }
-                ContractKind::VraagWithPartner => 20.,
-                ContractKind::Troel => 28.,
-                ContractKind::Troela | ContractKind::HighHeartVariant => 24.,
-                kind if kind.independent() => {
-                    let unit = contract_utility_value(kind, pos.spec.target, 0, 0)?.abs() as f64;
-                    let players = pos.spec.independent.iter().filter(|v| **v).count() as f64;
-                    unit * (players + if pos.spec.independent[seat] { 2. } else { 0. })
-                }
-                _ => points.abs(),
-            };
-            *value = points / scale;
-        }
+        let utility = utilities(pos)?;
         budget::record_visits(len as u64);
         self.edges[0].visits += 1;
         for &(edge, seat) in &path[..len] {
-            self.edges[edge].visits += 1;
-            self.edges[edge].total += utility[seat as usize];
+            self.edges[edge as usize].visits += 1;
+            self.edges[edge as usize].total += utility[seat as usize];
         }
         Ok(pos.won)
     }
@@ -159,6 +196,76 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cached_exploration_matches_the_formula() {
+        for a in 2..=64 {
+            for n in 1..a {
+                assert_eq!(exploration(a, n), (2.0 * (a as f64).ln() / n as f64).sqrt());
+            }
+        }
+        assert!(std::mem::size_of::<Edge>() <= 24);
+    }
+
+    #[test]
+    fn resetting_a_tree_keeps_only_the_allocation() {
+        let mut tree = Tree::default();
+        tree.edges.push(Edge::default());
+        let index = tree.select(0, Hand(1 << 12), 1);
+        tree.edges[index].visits = 1;
+        tree.edges[index].total = 1.;
+        assert_eq!(tree.select(0, Hand(1 << 12), 2), index);
+        assert_eq!(tree.edges[index].available, 2);
+        let capacity = tree.edges.capacity();
+        tree.reset();
+        assert!(tree.edges.is_empty());
+        assert_eq!(tree.edges.capacity(), capacity);
+    }
+
+    #[test]
+    fn normalized_settlements_match_independent_seat_scoring() {
+        for (name, target, partner, scale) in [
+            ("Vraag alleen", 5, None, 20.),
+            ("Vraag + meegaan", 8, Some(3), 20.),
+            ("Troel", 8, Some(3), 28.),
+            ("Troela", 9, Some(3), 24.),
+            ("Abondance 9", 9, None, 5.),
+            ("Solo", 13, None, 25.),
+            ("Solo slim", 13, None, 30.),
+            ("Piccolo", 1, None, 5.),
+            ("Miserie", 0, None, 7.),
+            ("Miserie op tafel", 0, None, 14.),
+        ] {
+            let trump = (!matches!(name, "Piccolo" | "Miserie" | "Miserie op tafel"))
+                .then_some(Suit::Hearts);
+            let mut spec =
+                ContractSpec::new(1, partner, name, target, trump, partner.unwrap_or(1)).unwrap();
+            for n in 1..=if spec.kind.independent() { 3 } else { 1 } {
+                if spec.kind.independent() {
+                    spec.independent[n] = true;
+                }
+                for tricks in 0..=13 {
+                    let won = [13 - tricks, tricks, 0, 0];
+                    let scores = utilities(Position::new(spec, won, &Trick::default())).unwrap();
+                    for (seat, value) in scores.iter().enumerate() {
+                        let factor = if spec.kind.independent() {
+                            n + 2 * usize::from(spec.independent[seat])
+                        } else if seat == 1 && partner.is_none() {
+                            3
+                        } else {
+                            1
+                        };
+                        assert_eq!(
+                            *value,
+                            score_for_seat(won, spec, seat as u8).unwrap()
+                                / (scale * factor as f64),
+                            "{name} {tricks} {seat}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn backup_rewards_the_defenders_duck_on_repeat_visits() {
         let spec = ContractSpec::new(0, None, "Miserie", 0, None, 0).unwrap();
@@ -176,8 +283,8 @@ mod tests {
         for _ in 0..64 {
             tree.trial(pos, hands, None, true).unwrap();
         }
-        let first = tree.edges[0].child;
-        let second = tree.edges[first].sibling;
+        let first = tree.edges[0].child as usize;
+        let second = tree.edges[first].sibling as usize;
         assert_ne!(second, 0);
         let edges = [tree.edges[first], tree.edges[second]];
         assert_eq!(edges[0].visits + edges[1].visits, 64);
