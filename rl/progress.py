@@ -181,6 +181,70 @@ def request_rates(training):
     return "".join(section)
 
 
+ABONDANCES = tuple(f"Abondance {level}" for level in range(9, 13))
+
+
+def voluntary_bids(split=True):
+    levels = ABONDANCES if split else ("Abondance",)
+    return (
+        "Meegaan",
+        "Vraag alleen",
+        "Piccolo",
+        *levels,
+        "Miserie",
+        "Miserie op tafel",
+        "Solo",
+        "Solo slim",
+    )
+
+
+def abondance_report(visits, counts):
+    parts = [
+        """<h2>Abondance by level</h2>
+    <p>Each level has four separate trump choices. A legal opportunity counts once per decision.
+    Mean visits add all legal suits. First choice counts every search that ranked a suit at this level first,
+    even if training picked a different bid.</p>
+    <div class="scroll"><table><tr><th>Level</th><th>Legal</th><th>Mean visits</th>
+    <th>First choice</th><th>Expected picks</th><th>Picked</th><th>Played</th></tr>"""
+    ]
+    for name in ABONDANCES:
+        n = visits[name]
+        mean = f"{visits[name + '_visits'] / n:.2f}" if n else "—"
+        parts.append(f"""<tr><td>{name}</td><td>{n:,}</td><td>{mean}</td>
+        <td>{counts[name + "_favored"]:,}</td><td>{visits[name + "_expected"]:,.2f}</td>
+        <td>{counts[name]:,}</td><td>{counts[name + "_played"]:,}</td></tr>""")
+    parts.append("""</table></div><small>Expected picks sum the sampling probabilities on observed turns,
+    after temperature is applied to each suit. Raises can displace earlier picks. Small counts can fluctuate.</small>""")
+    return "".join(parts)
+
+
+def preference_report(counts):
+    parts = [
+        """<h2>How did the search favorites perform?</h2>
+    <p>Only bids that stood count here. A favorite was the exact first choice of that bidder’s search,
+    including trump. Other picks came from exploration. Both groups used noisy search during training.</p>
+    <div class="scroll"><table><tr><th rowspan="2">Final contract</th>
+    <th colspan="3" style="text-align:center">Search favorite</th>
+    <th colspan="3" style="text-align:center">Exploratory pick</th></tr>
+    <tr><th>Played</th><th>Win rate</th><th>Mean points</th>
+    <th>Played</th><th>Win rate</th><th>Mean points</th></tr>"""
+    ]
+    for name in voluntary_bids():
+        label = "Vraag + meegaan" if name == "Meegaan" else name
+        parts.append(f"<tr><td>{label}</td>")
+        for group in ("preferred", "exploratory"):
+            prefix = f"{name}_{group}"
+            n = counts[prefix + "_played"]
+            wins = f"{counts[prefix + '_won'] / n:.1%}" if n else "—"
+            points = f"{counts[prefix + '_points'] / n:+.2f}" if n else "—"
+            parts.append(f"<td>{n:,}</td><td>{wins}</td><td>{points}</td>")
+        parts.append("</tr>")
+    parts.append("""</table></div><small>Vraag uses the choice to join or accept alone.
+    Independent declarers count separately. Compulsory Troel and Troela have no bid choice.
+    A dash means no observations.</small>""")
+    return "".join(parts)
+
+
 def auction_report(training, trials, verified=None, bid_temperature=1.0):
     counts, games = Counter(), Counter()
     for row in training:
@@ -220,16 +284,19 @@ def auction_report(training, trials, verified=None, bid_temperature=1.0):
             parts.append(f"""<p>{label} · {opportunities - possible:,} of {opportunities:,} requests
             came after the other three players had passed. When at least one player could respond,
             {matches:,} of {possible:,} requests ({matches / possible:.1%}) got a partner.</p>""")
-    if "bid_visits" in training[-1]:
-        visits = Counter()
-        for row in training:
-            visits.update(row["bid_visits"])
+    visits = Counter()
+    for row in training:
+        visits.update(row.get("bid_visits", {}))
+    split = "Pass_expected" in visits
+    if visits:
         means = [
             f"{name} {visits[name + '_visits'] / visits[name]:.1f} ({visits[name]:,} opportunities)"
             for name in ("Pass", "Vraag", "Meegaan")
             if visits[name]
         ]
         parts.append(f"<p>Mean visits when legal · {' · '.join(means)}</p>")
+    if split:
+        parts.append(abondance_report(visits, counts))
     sampling = (
         "Bids are sampled in proportion to squared visits. A bid with ten visits is 100 times as likely to be picked as one with a single visit."
         if bid_temperature == 0.5
@@ -241,25 +308,20 @@ def auction_report(training, trials, verified=None, bid_temperature=1.0):
     Training adds exploration noise. These rankings can differ from live recommendations.</p>
     <div class="scroll"><table><tr><th>Action</th><th>Picked</th>
     <th>Search favorite</th><th>One visit</th><th>Pass favored</th></tr>""")
-    for group in (
-        "Vraag",
-        "Meegaan",
-        "Vraag alleen",
-        "Piccolo",
-        "Abondance",
-        "Miserie",
-        "Miserie op tafel",
-        "Solo",
-        "Solo slim",
-    ):
+    for group in ("Vraag", *voluntary_bids(split)):
+        label = "Abondance (all levels)" if group == "Abondance" else group
         n = counts[group]
         cells = "".join(
             f"<td>{counts[group + suffix] / n:.1%}</td>" if n else "<td>—</td>"
             for suffix in ("_top", "_one", "_pass_top")
         )
-        parts.append(f"<tr><td>{group}</td><td>{n:,}</td>{cells}</tr>")
-    parts.append("""</table></div><small>Vraag alleen is the decision to accept after nobody joined. Pass is unavailable at that step. Solo pools five trump choices, including no trump.</small>
-    <h2>Contracts played</h2><p>Final games after the auction. The last two columns count individual declarers.
+        parts.append(f"<tr><td>{label}</td><td>{n:,}</td>{cells}</tr>")
+    parts.append(
+        """</table></div><small>Vraag alleen is the decision to accept after nobody joined. Pass is unavailable at that step. Solo pools five trump choices, including no trump.</small>"""
+    )
+    if split:
+        parts.append(preference_report(counts))
+    parts.append("""<h2>Contracts played</h2><p>Final games after the auction. The last two columns count individual declarers.
     Partnerships count once, with points per partner. Independent contracts can have several declarers.</p>
     <p><b>Mean points</b> shows the actual payout to a declarer when this contract was played.
     Defenders are excluded. Only the sum across all four seats must be zero.

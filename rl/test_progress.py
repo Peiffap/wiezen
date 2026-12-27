@@ -190,3 +190,36 @@ def test_request_denominators_and_partial_coverage():
     rows[0]["auction"].update(Troel_played=10, Troel_won=4, Troel_points=14)
     page = progress.auction_report(rows, 192, sample)
     assert "4 / 10" in page and "1 / 2 (sample)" not in page
+
+
+def test_abondance_levels_and_preference_tables_include_unpicked_bids():
+    row = {
+        "contracts": {"Abondance 9": 2},
+        "join_available": 0,
+        "bid_visits": {
+            "Pass_expected": 3,
+            "Abondance 10": 5,
+            "Abondance 10_visits": 13,
+            "Abondance 10_expected": 0.23,
+        },
+        "auction": {
+            "Abondance 9": 2,
+            "Abondance 9_played": 2,
+            "Abondance 9_preferred_played": 1,
+            "Abondance 9_preferred_won": 1,
+            "Abondance 9_preferred_points": 15,
+            "Abondance 9_exploratory_played": 1,
+            "Abondance 9_exploratory_points": -15,
+            "Abondance 10_favored": 1,
+        },
+    }
+    page = " ".join(progress.auction_report([row], 192, bid_temperature=0.5).split())
+    assert "Abondance (all levels)" not in page
+    assert "Abondance 10</td><td>5</td><td>2.60</td> <td>1</td><td>0.23</td>" in page
+    assert "Abondance 11" in page and "Abondance 12" in page
+    assert "100.0%</td><td>+15.00</td><td>1</td><td>0.0%</td><td>-15.00" in page
+    del row["bid_visits"]
+    row["auction"] = {"Abondance": 2}
+    legacy = progress.auction_report([row], 192)
+    assert "Abondance (all levels)" in legacy
+    assert "Expected picks" not in legacy and "Exploratory pick" not in legacy

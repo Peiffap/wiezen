@@ -142,6 +142,21 @@ trace separately from the training targets. Only batch totals are logged.
 New training logs include the mean search visits shown on the dashboard
 for Pass, Vraag and Meegaan. Each denominator counts all decisions where
 that action was legal, even if it received zero visits.
+
+The Abondance table reports 9, 10, 11 and 12 separately. Each level counts
+once per legal decision. Visits sum across suits. Expected picks sum the
+individual suit probabilities after applying temperature, including actions
+never picked. First choice includes searches where training picked something
+else. Compare levels using these columns alongside actual bids and final
+contracts. A lower level can lose to a higher bid or a turned-suit raise.
+Older logs that pooled bid levels remain explicitly labelled.
+
+The results table splits voluntary contracts by whether the exact bid that
+stood was the search favorite. Joined Vraag uses the partner's decision,
+and Vraag alone uses the asker's final choice. Every simultaneous declarer
+contributes their own result. Compulsory declarations appear in the full
+contract table only. Both columns include exploration during search.
+
 The Rust `rl_training_outcomes` function also returns the final declarers'
 settlements, separately from bids. This includes compulsory calls, the
 winning Abondance level after any overcall and every independent declarer.
@@ -155,7 +170,8 @@ Rebuild the isolated wheel before training.
 - Each Vraag is either joined, outbid, declined or accepted alone. A higher
   bid can still replace a joined Vraag. Several players can consider Meegaan.
 - The favorite column asks how often a **sampled** action was also the one
-  search preferred. It does not estimate a win rate. Lower-ranked actions can still be sampled.
+  search preferred. It does not estimate a win rate. Lower-ranked actions
+  can still be sampled.
 - Contract counts include games reaching settlement. Success and points
   use individual declarers of the final contract. A partnership counts
   once and shows points per partner. The recent share uses 64 batches.
@@ -167,7 +183,8 @@ logging. Its `verified-outcomes.json` contains only the missing Troel,
 Troela and Abondance statistics from a sample of 64 deals starting at
 each saved checkpoint. To reproduce a batch, load its numbered weights,
 run `rl_training_outcomes` from the run seed plus the checkpoint's deal
-count with the recorded budgets, and compare the contract histogram,
+count with the recorded budgets and temperature 1. Sum the four levels
+for historical pooled Abondance bid counters. Compare the contract histogram,
 number of training decisions and all original auction counters before
 including the result. The dashboard labels these samples explicitly.
 Complete results take precedence, so no sample is counted twice.

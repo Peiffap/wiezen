@@ -18,6 +18,22 @@ from wiezen_core import _wiezen_core as native
 JOIN = 54  # Stable Meegaan id in rust/src/rl/game.rs
 
 
+# The network has one output per level and suit. Pool suits only for display.
+BID_NAMES = {
+    52: "Pass",
+    53: "Vraag",
+    JOIN: "Meegaan",
+    55: "Piccolo",
+    **{i: f"Abondance {9 + (i - 56) // 4}" for i in range(56, 72)},
+    72: "Miserie",
+    73: "Miserie op tafel",
+    **dict.fromkeys(range(74, 79), "Solo"),
+    79: "Solo slim",
+    80: "Vraag alleen",
+    81: "Decline",
+}
+
+
 def auction_counts(batch):
     """Count sampled bids before overcalls and final declarers separately."""
     counts = Counter()
@@ -35,43 +51,55 @@ def auction_counts(batch):
                 counts["overbid"] += 1
         if 53 in actions and any(JOIN in legal for _, legal, _, _ in records):
             counts["join_possible"] += 1
-        for action, best, visits, _ in bids:
+        key = "Meegaan" if contract == "Vraag + meegaan" else contract
+        standing = []
+        for action, best, visits, points in bids:
+            counts[BID_NAMES[best] + "_favored"] += 1
             if action == 52:
                 continue
-            group = {
-                53: "Vraag",
-                JOIN: "Meegaan",
-                55: "Piccolo",
-                72: "Miserie",
-                73: "Miserie op tafel",
-                79: "Solo slim",
-                80: "Vraag alleen",
-                81: "Decline",
-            }.get(action, "Solo" if 74 <= action <= 78 else "Abondance")
+            group = BID_NAMES[action]
             counts[group] += 1
             counts[group + "_top"] += action == best
             counts[group + "_one"] += visits == 1
             counts[group + "_pass_top"] += best == 52
-        # Compulsory calls have no bid. The final contract can also differ
-        # from earlier bids of the same family (e.g. Abondance trump raises).
-        key = "Meegaan" if contract == "Vraag + meegaan" else contract
+            if group == key:
+                standing.append((action == best, points))
+
+        # Troel and Troela have no voluntary bid. Use the final spec for totals.
         for points in settlements:
             counts[key + "_played"] += 1
             counts[key + "_won"] += points > 0
             counts[key + "_points"] += int(points)
+
+        # Only the last same-level trump raise survives. For independent
+        # contracts each matched bid survives, with that bidder's own points.
+        if key.startswith("Abondance "):
+            standing = standing[-1:]
+        for preferred, points in standing:
+            prefix = key + ("_preferred" if preferred else "_exploratory")
+            counts[prefix + "_played"] += 1
+            counts[prefix + "_won"] += points > 0
+            counts[prefix + "_points"] += int(points)
     return counts
 
 
-def bid_visits(records, trials):
-    """Count search work on all opportunities, including actions never picked."""
+def bid_visits(records, trials, bid_temperature=0.5):
+    """Count each legal level once per decision, including unvisited options."""
     counts = Counter()
     for _, legal, pi, _ in records:
         if 52 not in legal:
             continue
-        for action, label in ((52, "Pass"), (53, "Vraag"), (JOIN, "Meegaan")):
-            if action in legal:
-                counts[label] += 1
-                counts[label + "_visits"] += round(trials * pi[legal.index(action)])
+        total = sum(p * p for p in pi) if bid_temperature == 0.5 else 1.0
+        available = set()
+        for action, p in zip(legal, pi, strict=True):
+            label = BID_NAMES[action]
+            available.add(label)
+            counts[label + "_visits"] += round(trials * p)
+            # Apply temperature before grouping by level, just like Rust.
+            counts[label + "_expected"] += (
+                p * p / total if bid_temperature == 0.5 else p
+            )
+        counts.update(available)
     return counts
 
 
@@ -206,7 +234,9 @@ def train(args):
                 ),
                 contracts=Counter(k for k, _ in games),
                 auction=auction_counts(episodes),
-                bid_visits=bid_visits(records, 4 * args.simulations),
+                bid_visits=bid_visits(
+                    records, 4 * args.simulations, args.bid_temperature
+                ),
                 policy_loss=sum(p for p, _ in losses) / len(losses),
                 value_loss=sum(v for _, v in losses) / len(losses),
             )

@@ -271,3 +271,77 @@ def test_bid_temperature_changes_sampling_only_after_search():
         assert a[0][1] == b[0][1]
     with pytest.raises(ValueError, match="bid_temperature"):
         native.rl_training_outcomes(*args, bid_temperature=0)
+
+
+def test_abondance_visits_and_sampling_are_separate_for_each_level():
+    from train import bid_visits
+
+    legal = [52, *range(56, 72)]
+    visits = [8, 2, 2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3]
+    records = [
+        ([], legal, [v / 16 for v in visits], 0.0),
+        ([], [52, 69], [1.0, 0.0], 0.0),
+    ]
+    c = bid_visits(records, 16)
+    assert c["Abondance 9"] == c["Abondance 10"] == c["Abondance 11"] == 1
+    assert c["Abondance 12"] == 2
+    assert [c[f"Abondance {i}_visits"] for i in range(9, 13)] == [4, 1, 0, 3]
+    # Two suits with two visits each contribute 2² + 2², never (2 + 2)².
+    assert c["Abondance 9_expected"] == pytest.approx(8 / 82)
+    assert c["Abondance 12_expected"] == pytest.approx(9 / 82)
+    assert bid_visits(records, 16, 1)["Abondance 9_expected"] == 4 / 16
+    assert sum(v for k, v in c.items() if k.endswith("_expected")) == pytest.approx(2)
+
+
+def test_only_standing_bids_receive_their_own_preference_and_settlement():
+    from train import auction_counts
+
+    batch = [
+        (
+            ("Abondance 10", []),
+            [(56, 56, 20, -6), (60, 60, 25, -6), (63, 52, 1, 18)],
+            [18],
+        ),
+        (("Abondance 11", []), [(67, 67, 100, -24)], [-24]),
+        (("Redeal", []), [(52, 71, 3, 0)], []),
+        (("Miserie", []), [(72, 72, 100, -28), (72, 52, 20, 28)], [28, -28]),
+        (("Vraag + meegaan", []), [(53, 52, 10, 2), (54, 54, 90, 2)], [2]),
+        (("Vraag alleen", []), [(53, 53, 120, -12), (80, 81, 5, -12)], [-12]),
+    ]
+    c = auction_counts(batch)
+    assert "Abondance" not in c
+    assert c["Abondance 9_top"] == 1 and not c["Abondance 9_preferred_played"]
+    assert c["Abondance 10"] == 2 and c["Abondance 10_played"] == 1
+    assert (
+        c["Abondance 10_exploratory_points"] == 18
+        and not c["Abondance 10_preferred_played"]
+    )
+    assert c["Abondance 11_preferred_points"] == -24
+    assert c["Abondance 12_favored"] == 1 and not c["Abondance 12"]
+    assert (
+        c["Miserie_preferred_points"] == -28 and c["Miserie_exploratory_points"] == 28
+    )
+    assert (
+        c["Meegaan_preferred_points"] == 2
+        and c["Vraag alleen_exploratory_points"] == -12
+    )
+
+
+@pytest.mark.parametrize("temperature", [0.5, 1.0])
+def test_preference_split_reconciles_with_native_settlements(temperature):
+    from train import auction_counts
+
+    torch.manual_seed(47)
+    games = native.rl_training_outcomes(
+        Net(12).export(), 678, 96, 8, bid_temperature=temperature
+    )
+    c = auction_counts(games)
+    for (contract, _), _, _ in games:
+        if contract in ("Troel", "Troela", "Redeal"):
+            continue
+        key = "Meegaan" if contract == "Vraag + meegaan" else contract
+        for metric in ("played", "won", "points"):
+            assert (
+                c[f"{key}_{metric}"]
+                == c[f"{key}_preferred_{metric}"] + c[f"{key}_exploratory_{metric}"]
+            )
