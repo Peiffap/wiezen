@@ -14,7 +14,7 @@ import strategy
 GUIDE = """Seat 0 is you. Seats increase clockwise. H, C, D and S mean hearts,
 clubs, diamonds and spades. Each trick lists plays in order.
 
-The estimates come from heuristic Monte Carlo play. Points are your expected
+The estimates come from bounded Monte Carlo search. Points are your expected
 change on the leaderboard. Positive is the chance you gain points. The gap
 is the estimated difference between the top option and your choice. Small
 differences can be sampling noise. Gaps across decisions cannot be added
@@ -442,7 +442,7 @@ def _overview(group):
 
 def _note(heading, game):
     if heading == "Full-deal hindsight":
-        return "These simulated alternatives use everyone's actual remaining cards, including cards hidden at the time. The resulting points depend on the play policy."
+        return "These simulated alternatives use everyone's actual remaining cards, including cards hidden at the time. Each simulated player searches from their own hand and the public evidence. Each alternative shows one possible continuation."
     settings = game.get("review_settings")
     if heading == "Deep review" and settings:
         return (

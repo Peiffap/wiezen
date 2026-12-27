@@ -89,10 +89,10 @@ def auction_adviser(state):
             f"If this bid stands, you make the contract in **{_percent(top['contract_probability'])}** "
             f"of simulations and average **{_points(top['contract_expected_score'])} points**."
         )
-    if top["action"] in ("Miserie op tafel", "Piccolo"):
+    if top["contract_samples"] < 30 and top["contract_probability"] is not None:
         st.caption(
-            "In short-budget self-play, this model often overestimated the chance "
-            "of making open Miserie and Piccolo. Treat these estimates cautiously."
+            f"Only {top['contract_samples']} simulations reached this bid. "
+            "The conditional estimates may change substantially with more samples."
         )
     st.dataframe(
         [
@@ -114,7 +114,7 @@ def auction_adviser(state):
         "Ranked by your average score change, including overcalls and passes. "
         "‘If played’ estimates only count deals where your original bid stood. "
         "A Vraag can stand alone or with a partner. A dash means no estimate applies. "
-        "Opponent bidding and card play are heuristic."
+        "Simulated players run smaller searches using their own hand and public facts."
     )
 
 
@@ -133,11 +133,15 @@ def log_bid(state):
 def play_adviser(state, remaining, open_hands):
     # A deal only advances. Its cached ranking is reset on a new hand or refresh.
     key = (len(state.played_records), state.play_seconds)
+    legal = strategy.legal_cards(remaining, state.trick, state.trump)
+    if len(legal) == 1:
+        state.recommendations = []
+        st.success(f"Only legal card · **{card_name(legal[0])}**")
+        return
     if st.button("Refresh analysis", key="refresh_live_analysis"):
         state.recommendation_position_key = None
     if state.recommendation_position_key != key:
         state.recommendations = []
-        legal = strategy.legal_cards(remaining, state.trick, state.trump)
         try:
             strategy.require_native()
             with st.spinner("Comparing legal cards on shared hidden deals…"):
@@ -155,9 +159,9 @@ def play_adviser(state, remaining, open_hands):
                     target=state.target,
                     declarer=state.declarer,
                     partner=state.partner,
-                    samples=180,
+                    samples=1,
                     bids=state.bids,
-                    time_budget_seconds=state.play_seconds if len(legal) > 1 else 0.05,
+                    time_budget_seconds=state.play_seconds,
                     dealer=state.dealer,
                     turned_card=state.turned_card,
                     declaration=state.declaration,
@@ -173,9 +177,8 @@ def play_adviser(state, remaining, open_hands):
     if not rows:
         return
     top = rows[0]
-    label = "Only legal card" if len(rows) == 1 else "Suggested play"
     st.success(
-        f"{label} · **{card_name(top['card'])}** · "
+        f"Suggested play · **{card_name(top['card'])}** · "
         f"{_points(top['expected_score'])} expected points for you · "
         f"{_percent(top['positive_probability'])} chance of gaining points"
     )
@@ -187,7 +190,6 @@ def play_adviser(state, remaining, open_hands):
                 "Gain points": _percent(r["positive_probability"]),
                 "Gap to best": f"{max(0, top['expected_score'] - r['expected_score']):.2f}",
                 "Deals": r["samples"],
-                "Effective deals": r["effective_samples"],
                 "Stopped early": r["pruned_early"],
             }
             for r in rows

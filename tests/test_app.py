@@ -199,6 +199,7 @@ def test_three_miseries_preserve_defender_and_individual_scores(monkeypatch):
     observed = []
 
     def observe(*args, **kwargs):
+        assert len(strategy.legal_cards(args[0], args[3], args[7])) > 1
         observed.append(kwargs["miserie_players"])
         return []
 
@@ -213,7 +214,7 @@ def test_three_miseries_preserve_defender_and_individual_scores(monkeypatch):
         for suit in "CDSH":
             play(app, suit + rank)
             assert not app.error
-    assert len(observed) == 13
+    assert len(observed) == 12  # The last card is forced.
     assert all(set(declarers) == {1, 2, 3} for declarers in observed)
     click(app, "Apply calculated score and start next game")
     (game,) = game_history.load_history()

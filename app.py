@@ -737,8 +737,8 @@ with game_tab:
         st.markdown("""
         - **Your points** estimates the change to your leaderboard total at the end of the deal.
         - **Gain points** estimates your chance of a positive settlement. A neutral result is possible.
-        - **Effective deals** accounts for unequal weights assigned to hidden hands based on previous bids.
-        - Simulations use heuristic play. The highest estimate is not a guarantee of optimal play.
+        - **Deals** counts sampled distributions of the hidden cards. Late in play, the same distribution can recur.
+        - Simulated players search from their own information. Their inner trials use random legal plays. Estimates can change with more samples.
         """)
 
 

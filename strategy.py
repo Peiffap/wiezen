@@ -1,7 +1,7 @@
 """Lightweight Monte Carlo advice engine for the manual Wiezen tracker.
 
-This is a baseline imperfect-information engine, not a solved game. It samples
-hidden deals consistent with observed voids and uses a trick-aware rollout policy.
+The Rust engine searches private continuations on sampled legal deals.
+The deterministic Python policy is retained for comparison experiments.
 """
 
 from __future__ import annotations
@@ -24,9 +24,8 @@ _BUILD_INSTRUCTIONS = (
     "in the project root and restart the app."
 )
 _NATIVE_API_VERSION = 6
-_previous_policy = (
-    False  # Only the duplicate tournament selects the previous Rust player.
-)
+# Only duplicate tournaments select the previous Rust player.
+_previous_policy = False
 try:
     from wiezen_core import _wiezen_core as _rust_core
 except ImportError as exc:
@@ -902,7 +901,7 @@ def recommend(
 
     `samples` is a minimum target; after reaching it, sampling continues until
     the time budget expires. Candidate cards share each sampled deal, reducing
-    variance in comparisons. Every simulated seat uses the same tactical policy.
+    variance in comparisons. Simulated Rust seats search using their own hand and public facts.
     Expected value is signed for the acting side. Success probability measures
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
@@ -1131,6 +1130,7 @@ def _hindsight_ranking(
     contract,
     target,
     multi,
+    review=None,
 ):
     """Compare every legal card on the actual remaining deal. Only used after play."""
     candidates = sorted(legal, key=DECK.index)
@@ -1148,6 +1148,7 @@ def _hindsight_ranking(
             contract,
             target,
             list(multi) or None,
+            review,
         )[0]
     else:
         outcomes = [
@@ -1313,7 +1314,7 @@ def analyse_recorded_game(
                 target=target,
                 declarer=declarer,
                 partner=partner,
-                samples=120,
+                samples=1,
                 seed=seed + index,
                 bids=game.get("bids", []),
                 time_budget_seconds=time_budget_per_move,
@@ -1338,6 +1339,15 @@ def analyse_recorded_game(
                 contract,
                 target,
                 multi,
+                review=(
+                    prefix,
+                    dealer,
+                    turned,
+                    tuple(declaration) if declaration else None,
+                    tuple(exchange) if exchange else None,
+                    [tuple(pair) for pair in refused or ()],
+                    seed + index,
+                ),
             )
             results.append(_review_decision(index, card, ranked, hindsight))
             if progress is not None:

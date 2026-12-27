@@ -240,3 +240,49 @@ def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypa
     ] == [20, -20, 0, 0]
     with pytest.raises(RuntimeError):
         strategy.require_native()
+
+
+def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
+    core = strategy._rust_core
+    if core is None:
+        pytest.skip("Needs native review")
+    seen = []
+
+    def observe(*args):
+        prefix, dealer, turned, declaration, exchange, refused, seed = args[-1]
+        assert prefix == plays[: len(prefix)]
+        assert (dealer, turned, declaration, exchange, refused) == (
+            3,
+            "S2",
+            None,
+            None,
+            [],
+        )
+        assert seed == 100 + len(prefix)
+        seen.append(len(prefix))
+        return core.evaluate_candidates_fast(*args)
+
+    monkeypatch.setattr(strategy, "recommend", lambda *a, **k: [])
+    monkeypatch.setattr(
+        strategy,
+        "_rust_core",
+        SimpleNamespace(
+            API_VERSION=6,
+            evaluate_candidates_fast=observe,
+            score_game_fast=core.score_game_fast,
+        ),
+    )
+    plays = [(p, suit + r) for r in strategy.RANKS for p, suit in enumerate("HCDS")]
+    rows = strategy.analyse_recorded_game(
+        dict(
+            hand=strategy.DECK[:13],
+            dealer=3,
+            turned_card="S2",
+            contract="Solo",
+            declarer=0,
+            played_records=plays,
+        ),
+        seed=100,
+    )
+    assert seen == list(range(0, 52, 4))
+    assert all(row["chosen_hindsight_score"] == 75 for row in rows)
