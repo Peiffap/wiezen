@@ -99,3 +99,6 @@ It has no equilibrium or optimality guarantee.
   at most one exchange request. A co-declarer refuses and the dealer keeps
   the card. Manual play supports further requests. A redeal is one neutral
   training episode. A fresh shuffle starts the next episode.
+
+See the [pilot results](PILOT.md) for the learning curve, contract coverage,
+measured throughput, cost assumptions and limits of the strength estimate.

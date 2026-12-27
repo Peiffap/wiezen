@@ -473,6 +473,20 @@ mod tests {
     }
 
     #[test]
+    fn join_stays_legal_and_both_partners_receive_the_payout() {
+        let mut g = table();
+        g.step(53).unwrap();
+        assert!(g.legal().contains(&54));
+        actions(&mut g, &[54, 52, 52]);
+        assert_eq!(g.contract(), "Vraag + meegaan");
+        assert_eq!(g.spec.unwrap().partner, Some(PlayerId(1)));
+        while let Some(&c) = g.legal().first() {
+            g.step(c).unwrap();
+        }
+        assert_eq!(g.scores().unwrap(), [-20., -20., 20., 20.]);
+    }
+
+    #[test]
     fn unjoined_vraag_and_early_solo_failure() {
         let mut g = table();
         actions(&mut g, &[53, 52, 52, 52]);
