@@ -345,3 +345,28 @@ def test_preference_split_reconciles_with_native_settlements(temperature):
                 c[f"{key}_{metric}"]
                 == c[f"{key}_preferred_{metric}"] + c[f"{key}_exploratory_{metric}"]
             )
+
+
+def test_practice_replays_only_the_opener_and_never_labels_a_scripted_bid():
+    torch.manual_seed(55)
+    net = Net(12).export()
+    starts = [(i, False) for i in range(24)] + [(i, True) for i in range(24)]
+    args = (net, 930, starts, 8, 0.5, False)
+    batch = native.rl_practice(*args)
+    assert batch == native.rl_practice(*args)
+    for post, pre in zip(batch[:24], batch[24:], strict=True):
+        target, actual, points, rows = post
+        assert target == actual == pre[0]
+        assert all(max(legal) < 52 for _, legal, _, _ in rows)
+        assert 52 in pre[3][0][1] and 53 in pre[3][0][1]
+        assert all(p * 64 == pytest.approx(round(p * 64)) for p in pre[3][0][2])
+        holding = {f for f in rows[0][0] if f < 52}
+        assert len(holding) == 13
+        assert holding == {f for f in pre[3][0][0] if f < 52}
+        for _, _, score, examples in (post, pre):
+            for x, actions, pi, value in examples:
+                assert {f for f in x if f < 52} <= holding
+                assert len(actions) == len(pi)
+                assert sum(pi) == pytest.approx(1)
+                assert value * 30 == pytest.approx(score, abs=1e-5)
+    assert min(p for _, _, p, _ in batch[:24]) < 0 < max(p for _, _, p, _ in batch[:24])

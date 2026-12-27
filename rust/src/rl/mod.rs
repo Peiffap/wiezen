@@ -1,5 +1,6 @@
 //! Optional PyTorch self-play environment. No registration in the app build.
 mod baseline;
+mod curriculum;
 mod game;
 mod network;
 mod search;
@@ -28,8 +29,26 @@ fn episode(
     exploration: Exploration,
     bid_temperature: f32,
 ) -> Result<TrainingOutcome, String> {
-    let mut game = Game::deal(seed);
-    let mut rng = StdRng::seed_from_u64(seed ^ 0xa5adbd25f93);
+    play_episode(
+        net,
+        Game::deal(seed),
+        &mut StdRng::seed_from_u64(seed ^ 0xa5adbd25f93),
+        trials,
+        exploration,
+        bid_temperature,
+        false,
+    )
+}
+
+fn play_episode(
+    net: &Net,
+    mut game: Game,
+    rng: &mut StdRng,
+    trials: u32,
+    exploration: Exploration,
+    bid_temperature: f32,
+    practice: bool,
+) -> Result<TrainingOutcome, String> {
     let mut records = Vec::new();
     let mut bids = Vec::new();
     while let Some(p) = game.actor() {
@@ -37,21 +56,31 @@ fn episode(
         let action = if legal.len() == 1 {
             legal[0]
         } else {
-            let n = if game.bidding() { trials * 4 } else { trials };
-            let decision = search::search(&game, &legal, net, &mut rng, n, None, exploration)?;
+            let n = if practice && game.bidding() && game.bids.is_empty() {
+                trials * 8
+            } else if game.bidding() {
+                trials * 4
+            } else {
+                trials
+            };
+            let decision = search::search(&game, &legal, net, rng, n, None, exploration)?;
             // Temperature affects the action only. Keep the full search
             // distribution as the policy target, including rare probes.
             let choice = if game.bidding() && bid_temperature == 0.5 {
-                search::draw_squared(&decision.policy, &mut rng)
+                search::draw_squared(&decision.policy, rng)
             } else {
-                search::draw(&decision.policy, &mut rng)
+                search::draw(&decision.policy, rng)
             };
             let picked = legal[choice];
-            if game.bidding() {
+            if !practice && game.bidding() {
                 let visits = (decision.policy[choice] * n as f32).round() as u32;
                 bids.push((picked, legal[decision.best], visits, p));
             }
-            records.push((game.features(), legal, decision.policy, p));
+            // Practice conditions the deal on the opener's private hand.
+            // Avoid teaching opponents about that artificial distribution.
+            if !practice || p == 0 {
+                records.push((game.features(), legal, decision.policy, p));
+            }
             picked
         };
         game.step(action)?;
@@ -291,6 +320,7 @@ fn rl_predict(
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RL_SEARCH", "observer_puct_v1")?;
+    m.add_function(wrap_pyfunction!(curriculum::rl_practice, m)?)?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
     m.add_function(wrap_pyfunction!(rl_training_batch, m)?)?;
     m.add_function(wrap_pyfunction!(rl_training_outcomes, m)?)?;

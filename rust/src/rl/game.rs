@@ -73,7 +73,7 @@ impl Game {
         Self::start(hands, dealer, deck[51])
     }
 
-    fn start(hands: [Hand; 4], dealer: u8, turned: Card) -> Self {
+    pub(super) fn start(hands: [Hand; 4], dealer: u8, turned: Card) -> Self {
         let declaration = hands.iter().enumerate().find_map(|(p, hand)| {
             let name = match hand.cards().filter(|c| c.rank == Rank::Ace).count() {
                 3 => "Troel",
