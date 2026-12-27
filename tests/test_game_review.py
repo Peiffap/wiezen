@@ -235,3 +235,25 @@ def test_native_guard_and_failed_review_never_save(monkeypatch, simulations):
     assert not app.button and len(app.get("download_button")) == 2
     with pytest.raises(RuntimeError, match="Engine unavailable"):
         game_review.deep_review(game(), 1, 1, lambda *_: None)
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native extension required")
+def test_short_deep_review_uses_only_recorded_turns():
+    data = game()
+    data.update(
+        contract="Miserie",
+        target=0,
+        ended_early=True,
+        bids=[dict(seat=p, action="Pass" if p else "Miserie") for p in range(4)],
+        played_records=data["played_records"][:4],
+        tricks_won=[1, 0, 0, 0],
+        score_changes=[-21, 7, 7, 7],
+    )
+    updates = []
+    result = game_review.deep_review(data, 1, 0.5, lambda *args: updates.append(args))
+    assert updates[-1][:2] == (2, 2)
+    assert len(result["posthoc_analysis"]) == 1
+    assert not result["posthoc_analysis"][0]["hindsight_ranking"]
+    report = game_review.export_markdown(result)
+    assert "Full-deal hindsight is unavailable" in report
+    assert "## Full-deal hindsight" not in report

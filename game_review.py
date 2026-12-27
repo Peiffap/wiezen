@@ -21,7 +21,9 @@ differences can be sampling noise. Gaps across decisions cannot be added
 to predict a different final score.
 
 For bids, stands measures how often your bid survives the auction. Success
-and points if standing are conditional on that outcome. For card play,
+and points if standing are conditional on that outcome. Rechecked bids
+compete on a fresh set of deals. Initial-only bids did not reach that
+round. Each stage has its own sample count and uncertainty. For card play,
 contract success refers to the declaring side. Effective samples account for
 unequal weights. A pruned option received fewer trials in live analysis.
 Deep review compares every legal card on the same simulated deals.
@@ -30,7 +32,9 @@ A dash means the estimate was unavailable or inapplicable."""
 
 TABLE_RULES = """Deal 13 cards each, aces high. Follow suit if possible. Otherwise
 any card is legal. The highest trump wins, or the highest card of the led
-suit if no trump was played. The winner leads next.
+suit if no trump was played. The winner leads next. Stop recording after
+the first completed trick that fixes every payout. A failed co-declarer
+continues playing while another result is unresolved.
 
 The dealer's last card is public before declarations. Three aces force Troel,
 four Troela. Only if the contract stands does the partner reveal themselves.
@@ -54,7 +58,8 @@ where a different choice looks most valuable. Reconstruct what was public
 at each turn, keeping any Troel partner anonymous during bidding. Explain
 which cards, voids, contract risks and scoring incentives matter. Discuss
 uncertainty and suggest a practical rule of thumb for each close decision.
-Use the full deal only in a separate hindsight section."""
+When a record ends early, keep unobserved cards unknown. Use a complete
+deal only in a separate hindsight section."""
 
 
 def _bid_turns(game):
@@ -209,7 +214,7 @@ def _summary(game):
         f"**{_text(game['contract'])}** · {side} · Target {_text(target)} · "
         f"Trump {_text(game.get('trump') or 'none')}\n\n"
         + (
-            f"All payouts were fixed after {sum(tricks)} tricks. Unplayed cards are unknown, so review uses public information only.\n\n"
+            f"All payouts were fixed after {sum(tricks)} tricks. Review uses your hand and public information. Full-deal hindsight is unavailable.\n\n"
             if game.get("ended_early")
             else ""
         )
