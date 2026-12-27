@@ -169,3 +169,47 @@ reading to stop a continuation. A next test should compare a current
 value model and full paired scores alone under identical work, using
 unseen deals and including Piccolo. Separate decision quality from
 wall-clock timing and track the cost of mistakes that change the payout.
+
+### Piccolo follow-up at 528,384 ordinary deals
+
+The fixed-work Rust probe at `899f4ea` used the first Piccolo game per
+deal from clocks-150427. On tricks 1, 4 and 7 take the lead and first
+subsequent play with at least four legal cards where available. This
+gave 116 decisions on 22 deals and 962 legal cards. The local artifact
+`tournament_results/short-search-528384` includes the fixtures, test
+harness, weights, raw results and analysis. Each decision used 96 draws
+to settlement, plus one- and two-trick estimates on the first 16.
+Each sampled hand and random stream was shared across legal cards.
+
+| Initial evidence under the two-standard-error guard | Cards removed | Best set lost | Loss ≥1 point |
+|---|---:|---:|---:|
+| Eight full results | 64 | 4 | 0 |
+| Sixteen full results | 155 | 7 | 0 |
+| Sixteen one-trick estimates | 324 | 39 | 8 |
+| Sixteen two-trick estimates | 221 | 24 | 7 |
+| Agreement of eight full and eight two-trick estimates | 14 | 0 | 0 |
+
+The reference is the mean of draws 17–96. Two-trick values cost about
+47% of a full draw at the median. On leads the centered within-pair
+correlations with settlement were 0.076, 0.124 and 0.217 for tricks
+1, 4 and 7. Both the early values and the full results depend on the
+simulated players. The guard is a heuristic.
+
+To check how sensitive the full-only screen is to draw order, randomly
+split each 96-draw record 256 times. Reserve 48 draws for assessment.
+At a budget of 32 complete sweeps, keep the top half after eight full
+draws and allocate the rest to survivors, capped at 48 draws per card.
+Average the change in loss first within each position and then within
+each deal. Bootstrap the deals 10,000 times. Negative means improvement.
+
+| Study | Always halve | Keep uncertain cards under the guard |
+|---|---:|---:|
+| 32 Vraag deals | −0.027 [−0.044, −0.013] | −0.010 [−0.020, −0.002] |
+| 22 Piccolo deals | −0.008 [−0.024, +0.009] | −0.001 [−0.009, +0.007] |
+
+The repeated splits reuse the same data. The cost model charges equal
+work per continuation. These small gains in Vraag warrant testing a
+full-settlement shortlist with occasional recovery on fresh positions.
+Avoid promoting a short-value filter for Piccolo. The
+[network audit](../rl/RESULTS.md#piccolo-defense-and-network-width)
+found a frequent constant value in defensive play.

@@ -438,3 +438,76 @@ the paired run won 48/104 for −120 declarer points. The control won
 players also changing. Check whether the loss of recall persists and
 replay identical auctions before altering the deployed policy. Include
 alternate-trump winners in the next independent probe.
+
+### First shared Rust A 50 ms comparison
+
+Frozen neural players had 100 ms per card and 2,500 ms per bid against
+Rust A at 50 and 1,250 ms respectively. Both used the same six fresh
+boards 18000201–18000206 and identical seat rotations. The local reports
+are in `league/neural-528384-rust50` and `league/neural-397312-rust50`.
+The two-worker matches ran sequentially alongside training.
+
+| Ordinary deals | Board W/D/L | Pair points | Points gap per seat | Neural trials/s | Rust A tree visits/s |
+|---|---:|---:|---:|---:|---:|
+| 397,312 | 2/3/1 | −66 | −2.75 [−10.00, +1.42] | 76,286 | 16.07M |
+| 528,384 | 1/3/2 | +2 | +0.08 [−3.25, +4.50] | 62,839 | 17.33M |
+
+The throughput columns count different work and include both bidding
+and play. Timed runs varied in background load. Each match had 11 joined
+Vraag games, six Troels, four redeals, two open Miseries and one Piccolo.
+The neural pair scored zero net on every joined Vraag. On board 4,
+Rust seat 2 played open Miserie twice. It won both against the earlier
+network and lost both against the later network. That single hand moved
+the neural comparison by 112 points. Troel changed from −20 to −44 and
+Piccolo from +10 to −10. Removing board 4 reverses the overall ordering.
+The logs record results, so attribution to a specific play needs a replay.
+Board rating and points disagree here. There is no basis for promotion.
+
+On 2,048 ordinary training-style deals from seed 730010000, the 528,384
+network made 511 of its 772 requests after three passes. Of the 512 solo
+Vraag games, 481 were by the dealer. It chose Vraag on 67/1,687 legal
+first-seat opportunities and 511/1,375 last-seat opportunities. Check
+the value of asking early versus passing with the same hands before
+changing partner acceptance. The earlier network played 94 Piccolos and
+the newer network played eight. On the 148 paired trump probes the new
+checkpoint gave no losing alternate hand positive value but missed 15
+of 56 original wins. This warrants checking excessive caution.
+
+### Piccolo defense and network width
+
+The `rl/activity.py` default probe uses the 397,312 player to generate
+observations and settlement targets. At 528,384 all 64 ReLUs were
+inactive in 265 of 626 Piccolo defense decisions (42.3%). That left a
+constant −1.096 point estimate and policy logits equal to their biases
+before masking. It happened in none of the 210 declaring decisions.
+The earlier model was already inactive in 201/626 defensive decisions.
+Search can still distinguish moves through later observations and actual
+settlements. Inactivity alone does not explain the earlier bidding errors.
+
+Train another 8,192 ordinary deals plus the same practice schedule from
+528,384 with the same seeds and optimizer restart. Use 64 units in the
+main run and 80 in the side experiment (`b91b4bf`). The added units
+start with zero outgoing weights. The first batches had identical contract
+counts and 1,922 decisions each. Compare the resulting 536,576 versions.
+
+| Measurement | 64 units | 80 units |
+|---|---:|---:|
+| Parameters | 71,060 | 88,804 |
+| Inactive Piccolo defense decisions | 244/626 | 73/626 |
+| Piccolo defense point MAE | 4.60 | 5.04 |
+| Overall MAE on 14,364 decisions | 4.61 | 4.67 |
+| Paired probe original wins missed | 9/56 | 4/58 |
+| Paired probe alternate losses valued above zero | 0/148 | 1/148 |
+| Ordinary redeals in training | 3,728 | 3,581 |
+| Joined Vraag in training | 865 | 974 |
+| Search-preferred Piccolo wins and net declarer points | 32/72, −120 | 40/78, +30 |
+
+A fresh 1,024-deal check from seed 730020000 with the same observation
+source found 506/1,217 inactive Piccolo defense decisions for 64 units
+and 161/1,217 for 80 units. Defensive MAE changed from 4.95 to 4.88
+while overall MAE changed from 4.39 to 4.41. Width consistently reduced
+inactivity. The error change was small and reversed direction between
+samples. Training outcomes reflect different selected hands and evolving
+opponents. Keep the 64-unit line running. Test how much point information
+is available across plausible hidden deals for the same observation,
+then compare with network estimates and account for inference cost.
