@@ -50,7 +50,7 @@ separate from validation on held-out deals.
 ## Recommended next work
 
 The current Rust engine searches private continuations for all seats. See
-[the latest comparison](EVALUATION.md#full-depth-private-tree-results).
+[the 10× bidding audit](BIDDING_AUDIT.md).
 Longer clocks helped on the repeated boards, yet the selected Piccolo,
 Miserie and Abondance bids substantially overpredicted success. Keep
 previous Rust as a controlled opponent. Evaluate extra time and optimizations

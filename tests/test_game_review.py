@@ -184,7 +184,7 @@ def test_scoring_explanation(contract, partner, expected):
     strategy._rust_core is None, reason="Native extension not installed"
 )
 def test_native_review_full_deal():
-    record = game_review.deep_review(game(), 0.05, 0.05, lambda *_: None)
+    record = game_review.deep_review(game(), 1.0, 0.1, lambda *_: None)
     assert len(record["posthoc_auction"]) == 2
     assert len(record["posthoc_analysis"]) == 13
     assert "Full-deal hindsight" in game_review.export_markdown(record)

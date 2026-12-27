@@ -1,5 +1,8 @@
 # Comparing Wiezen players
 
+Read the [10× bidding audit](BIDDING_AUDIT.md) for the latest results,
+Pass estimates and individual hand reviews.
+
 ## Reproduce a duplicate match
 
 From the repository root, use a current native extension and fresh output paths.
