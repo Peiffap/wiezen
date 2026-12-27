@@ -464,6 +464,7 @@ pub(super) fn auction_tree_advice_fast(
         base_partner,
         false,
         false,
+        false,
     )?
     .into_iter()
     .map(|row| row.0)
@@ -473,7 +474,7 @@ pub(super) fn auction_tree_advice_fast(
 /// Use shared hidden deals for all legal actions. Track the conditional result
 /// of playing the original bid separately from its whole-auction value.
 #[pyfunction]
-#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, previous_policy=false, enhanced=false))]
+#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, previous_policy=false, enhanced=false, settlement_tiebreak=false))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn auction_outcomes_fast(
     py: Python<'_>,
@@ -491,6 +492,7 @@ pub(super) fn auction_outcomes_fast(
     base_partner: Option<u8>,
     previous_policy: bool,
     enhanced: bool,
+    settlement_tiebreak: bool,
 ) -> PyResult<Vec<OutcomeRow>> {
     let started = std::time::Instant::now();
     let dealer = PlayerId::try_from(dealer).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -666,7 +668,10 @@ pub(super) fn auction_outcomes_fast(
                                         state.turned,
                                         declaration,
                                         &mut rng,
-                                        enhanced,
+                                        search::Continuation {
+                                            scores_only: enhanced,
+                                            settlement_tiebreak,
+                                        },
                                     )?;
                                     outcomes.push((spec, won));
                                     won

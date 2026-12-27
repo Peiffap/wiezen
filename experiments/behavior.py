@@ -154,12 +154,17 @@ def _option(row):
     return " ".join(filter(None, (row["action"], row.get("trump"))))
 
 
+def policy(player):
+    """Version 4 logs used enhanced alone to distinguish A and B."""
+    return player.get("enhanced", False), player.get("settlement_tiebreak", False)
+
+
 def comparisons(boards, players):
     """One row per shared option, including bids B dropped after screening."""
     for key, (i, x, left, g), (j, y, right, h) in matched(boards):
-        if players[i]["budget"] != players[j]["budget"] or players[i].get(
-            "enhanced"
-        ) == players[j].get("enhanced"):
+        if players[i]["budget"] != players[j]["budget"] or policy(players[i]) == policy(
+            players[j]
+        ):
             continue
         a, b = (d["alternatives"] for d in (left, right))
         other = {_option(r): r for r in b}

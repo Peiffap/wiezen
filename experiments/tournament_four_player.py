@@ -19,11 +19,12 @@ import rules
 import strategy
 
 DEFAULT_BID_MULTIPLIER = 25.0
+BASELINES = ("current", "rust", "rust_a", "rust_previous")
 
 
-def lineup(baseline="rust", bid_multiplier=DEFAULT_BID_MULTIPLIER):
+def lineup(baseline="current", bid_multiplier=DEFAULT_BID_MULTIPLIER):
     """Keep agent IDs and time budgets paired across both comparisons."""
-    if baseline not in ("rust", "rust_previous", "rust_a"):
+    if baseline not in BASELINES:
         raise ValueError(f"Unknown tournament engine {baseline!r}")
     if not math.isfinite(bid_multiplier) or bid_multiplier <= 0:
         raise ValueError("Provide a finite, positive bid multiplier")
@@ -32,13 +33,14 @@ def lineup(baseline="rust", bid_multiplier=DEFAULT_BID_MULTIPLIER):
             name=f"{engine}_{ms}ms"
             + (f"_{replica}" if baseline != "rust_previous" else ""),
             engine=engine,
-            enhanced=baseline == "rust_a" and replica == "B",
+            enhanced=baseline == "current" or (baseline == "rust_a" and replica == "B"),
+            settlement_tiebreak=baseline == "current" and replica == "B",
             budget=ms / 1000,
             # Keep tournament bids at 50 ms or more and round down to whole milliseconds.
             bid_budget=int(min(120_000, max(50, ms * bid_multiplier))) / 1000,
         )
         for replica, engine in (
-            ("A", "rust" if baseline == "rust_a" else baseline),
+            ("A", "rust_previous" if baseline == "rust_previous" else "rust"),
             ("B", "rust"),
         )
         for ms in (100, 250)
@@ -120,6 +122,7 @@ def _auction_decision(
         phase=phase,
         time_budget=budget,
         enhanced=config.get("enhanced", False),
+        settlement_tiebreak=config.get("settlement_tiebreak", False),
         seed=seed,
         **kwargs,
     )
@@ -342,6 +345,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
                     bids=bids,
                     time_budget_seconds=config["budget"],
                     enhanced=config.get("enhanced", False),
+                    settlement_tiebreak=config.get("settlement_tiebreak", False),
                     dealer=dealer,
                     turned_card=resolved["turned_card"],
                     declaration=resolved["declaration"],
@@ -462,7 +466,8 @@ def run(args):
     out.write_text(
         json.dumps(
             {
-                "schema_version": 3,
+                "schema_version": 4,
+                "players": configs,
                 "bid_multiplier": args.bid_multiplier,
                 "seed": args.seed,
                 "games": games,
@@ -484,8 +489,6 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=20261227)
     ap.add_argument("--output", default="tournament_four_player_results.json")
     ap.add_argument("--progress-every", type=int, default=1)
-    ap.add_argument(
-        "--baseline", choices=("rust", "rust_previous", "rust_a"), default="rust"
-    )
+    ap.add_argument("--baseline", choices=BASELINES, default="current")
     ap.add_argument("--bid-multiplier", type=float, default=DEFAULT_BID_MULTIPLIER)
     run(ap.parse_args())

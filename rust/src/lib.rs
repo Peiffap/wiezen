@@ -1337,6 +1337,7 @@ fn evaluate_candidates_fast(
                         forced_opening: None,
                     };
                     let info = search::Evidence {
+                        settlement_tiebreak: false,
                         public,
                         played,
                         voids,
@@ -1388,7 +1389,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 8)?;
+    m.add("API_VERSION", 9)?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
@@ -2342,7 +2343,7 @@ fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
 /// auction-conditioned importance weights, candidate rollouts, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, previous_policy=false, enhanced=false))]
+#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, previous_policy=false, enhanced=false, settlement_tiebreak=false))]
 #[allow(clippy::too_many_arguments)]
 fn recommend_fast(
     py: Python<'_>,
@@ -2374,6 +2375,7 @@ fn recommend_fast(
     exhaust_candidates: bool,
     previous_policy: bool,
     enhanced: bool,
+    settlement_tiebreak: bool,
 ) -> PyResult<Vec<CardRow>> {
     let started = std::time::Instant::now();
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2631,6 +2633,7 @@ fn recommend_fast(
     };
     let position = search::Position::new(spec, won, &current);
     let evidence = search::Evidence {
+        settlement_tiebreak,
         public,
         played: played_by,
         voids: void_mask,

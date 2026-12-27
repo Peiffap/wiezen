@@ -109,6 +109,7 @@ pub(super) fn payouts_fixed(
 
 #[derive(Clone, Copy)]
 pub(super) struct Evidence<'a> {
+    pub settlement_tiebreak: bool,
     pub public: [Hand; 4],
     pub played: [Hand; 4],
     pub voids: [u8; 4],
@@ -137,7 +138,7 @@ impl Evidence<'_> {
         }
         let mut known = self.public;
         known[pos.next as usize] = hand;
-        let mut totals = [0.; 13];
+        let mut totals = [(0., 0i32); 13];
         let mut tree = Tree::default();
         for _ in 0..effort() {
             check_time()?;
@@ -153,7 +154,11 @@ impl Evidence<'_> {
             )?;
             for (i, candidate) in legal.cards().enumerate() {
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
-                totals[i] += score_for_seat(won, pos.spec, pos.next)?;
+                let points = score_for_seat(won, pos.spec, pos.next)?;
+                totals[i].0 += points;
+                if self.settlement_tiebreak {
+                    totals[i].1 += settlement_timing(points, won);
+                }
             }
         }
         // Prefer a proved payout to a tied estimate. The order of untried
@@ -161,15 +166,17 @@ impl Evidence<'_> {
         Ok(legal
             .cards()
             .zip(totals)
-            .max_by(|(a, x), (b, y)| {
-                x.total_cmp(y).then_with(|| {
-                    let fixed = |card| {
-                        let mut child = pos;
-                        child.play(card);
-                        child.settled()
-                    };
-                    fixed(*a).cmp(&fixed(*b))
-                })
+            .max_by(|(a, (x, tx)), (b, (y, ty))| {
+                x.total_cmp(y)
+                    .then_with(|| {
+                        let fixed = |card| {
+                            let mut child = pos;
+                            child.play(card);
+                            child.settled()
+                        };
+                        fixed(*a).cmp(&fixed(*b))
+                    })
+                    .then_with(|| tx.cmp(ty))
             })
             .unwrap()
             .0)
@@ -296,6 +303,17 @@ pub(super) fn exchange_request_fast(
     Ok(select().map_err(PyValueError::new_err)?.map(Card::text))
 }
 
+/// Among otherwise equal private estimates, prefer winning earlier and
+/// losing later. Never add this to seat points or to a reported probability.
+fn settlement_timing(points: f64, won: [u8; 4]) -> i32 {
+    (points as i32).signum() * (13 - i32::from(won.iter().sum::<u8>()))
+}
+
+pub(super) struct Continuation {
+    pub scores_only: bool,
+    pub settlement_tiebreak: bool,
+}
+
 pub(super) fn play_contract(
     mut hands: [Hand; 4],
     spec: ContractSpec,
@@ -303,7 +321,7 @@ pub(super) fn play_contract(
     turned: Card,
     declaration: Declaration<'_>,
     rng: &mut StdRng,
-    scores_only: bool,
+    mode: Continuation,
 ) -> Result<[u8; 4], String> {
     let d = dealer as usize;
     let mut public = [Hand::default(); 4];
@@ -348,6 +366,7 @@ pub(super) fn play_contract(
         }
     }
     let evidence = Evidence {
+        settlement_tiebreak: mode.settlement_tiebreak,
         public,
         played: [Hand::default(); 4],
         voids: [0; 4],
@@ -365,7 +384,7 @@ pub(super) fn play_contract(
         hands,
         None,
         rng,
-        scores_only,
+        mode.scores_only,
     )
 }
 
@@ -399,12 +418,10 @@ mod tests {
         assert!(position("Abondance 9", 9, [7, 5, 0, 0]).settled());
     }
 
-    #[test]
-    fn defender_ducks_to_defeat_miserie_by_search_alone() {
-        // After eleven tricks, four players each have two clubs. Taking
-        // the king with the ace would let the declarer shed C2 safely.
-        let mut pos = position("Miserie op tafel", 0, [0, 4, 4, 3]);
+    fn open_clubs(cards: [[&str; 2]; 4]) -> (Position, Evidence<'static>, [Hand; 4]) {
+        let pos = position("Miserie op tafel", 0, [0, 4, 4, 3]);
         let mut info = Evidence {
+            settlement_tiebreak: false,
             public: [Hand::default(); 4],
             played: [Hand::default(); 4],
             voids: [0; 4],
@@ -413,7 +430,7 @@ mod tests {
             complete: false,
             swap: None,
         };
-        let hands = [["CK", "C2"], ["C7", "CJ"], ["CQ", "C10"], ["CA", "C4"]].map(|pair| {
+        let hands = cards.map(|pair| {
             let mut hand = Hand::default();
             for text in pair {
                 hand.insert(Card::parse(text).unwrap()).unwrap();
@@ -425,6 +442,35 @@ mod tests {
         for (i, c) in Hand(((1 << 52) - 1) ^ remaining).cards().enumerate() {
             info.played[i / 11].insert(c).unwrap();
         }
+        (pos, info, hands)
+    }
+
+    #[test]
+    fn private_tiebreak_rewards_earlier_wins_only_after_equal_points() {
+        // Defenders win either way. Duck now or win the ace and be
+        // forced to return a low club to the declarer's ten next trick.
+        let (mut pos, mut info, hands) =
+            open_clubs([["CK", "C10"], ["CA", "C4"], ["C5", "C6"], ["C7", "C8"]]);
+        let king = Card::parse("CK").unwrap();
+        info.record(pos, king);
+        pos.play(king);
+        for (flag, expected) in [(false, "CA"), (true, "C4")] {
+            info.settlement_tiebreak = flag;
+            let chosen = info
+                .choose(pos, hands[1], &mut StdRng::seed_from_u64(7))
+                .unwrap();
+            assert_eq!(chosen.text(), expected);
+        }
+        assert_eq!(settlement_timing(0., [0, 6, 3, 3]), 0);
+        assert!(settlement_timing(-15., [0, 6, 3, 3]) < settlement_timing(-15., [0, 7, 3, 3]));
+    }
+
+    #[test]
+    fn defender_ducks_to_defeat_miserie_by_search_alone() {
+        // After eleven tricks, four players each have two clubs. Taking
+        // the king with the ace would let the declarer shed C2 safely.
+        let (mut pos, mut info, hands) =
+            open_clubs([["CK", "C2"], ["C7", "CJ"], ["CQ", "C10"], ["CA", "C4"]]);
         for text in ["CK", "C7", "CQ"] {
             let card = Card::parse(text).unwrap();
             info.record(pos, card);
@@ -432,6 +478,7 @@ mod tests {
         }
         assert_eq!(info.public[0].len(), 1);
         for seed in 0..16 {
+            info.settlement_tiebreak = seed % 2 == 0;
             let choice = info
                 .choose(pos, hands[3], &mut StdRng::seed_from_u64(seed))
                 .unwrap();

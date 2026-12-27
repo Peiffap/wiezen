@@ -14,12 +14,16 @@ uv run python -m experiments.duplicate --boards 60 --workers 6 --seed 20261227 -
 uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen-steps.csv > /tmp/wiezen-match.md
 ```
 
-For an A/B run add `--baseline rust_a` to the duplicate command. Seats
-rotate through 100 and 250 ms baseline A and the same two clocks for B.
-B adds bid evidence, a finalist recheck and score-only auction continuations.
-The default `--baseline rust` retains two identical A replicas at each clock
-as a timing control. Read the `enhanced` field in the header to distinguish
-a control replica named B from the experimental bidder.
+The default `--baseline current` uses the B player from the
+[settlement audit](SETTLEMENT_AUDIT.md) as A. Both sides use bid evidence,
+a finalist recheck and score-only auction continuations. Only B uses the
+settlement timing tie-break in simulated card choices during bidding and
+play. Each policy plays at 100 and 250 ms. Version 5 logs identify these
+settings in `baseline`, `enhanced` and `settlement_tiebreak`.
+
+To reproduce the earlier comparison use `--baseline rust_a --bid-multiplier 10`.
+For a timing control `--baseline rust` retains the two original A replicas
+at each clock. Player suffixes A and B are local to a match.
 
 The first command rebuilds the extension. The second runs actual games.
 It automatically validates the rotations and writes `wiezen-match.report.md`
@@ -428,7 +432,7 @@ repeated with the revised margin, and elapsed-time limits remain best effort.
 
 ## Compare A and B on identical decisions
 
-For a version 4 A/B log add `--comparisons /tmp/wiezen-options.csv` to the
+For a version 4 or 5 A/B log add `--comparisons /tmp/wiezen-options.csv` to the
 ratings command. This writes one row per option on decisions with matching
 boards, seats, public prefixes and clock. The turn is one-based within bid
 or play. Seats are zero-based. Unjoined decisions are in the raw log and

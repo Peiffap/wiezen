@@ -46,7 +46,7 @@ stateDiagram-v2
     Exchange --> Exchange : Co-declarer refuses a request
     Exchange --> Play : Keep, swap or withdraw after refusal
     Resolve --> Play : Other contract
-    Play --> Score : Thirteen tricks
+    Play --> Score : All payouts fixed
     Score --> Reveal : Next dealer
     Redeal --> Reveal : Next dealer
 ```

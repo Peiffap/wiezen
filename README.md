@@ -75,7 +75,9 @@ uv run python -m experiments.duplicate --boards 60 --workers 4 --output /tmp/wie
 ```
 
 Open `/tmp/wiezen-match.live.html` in a browser during the match for
-game-by-game results and counts of Rust tree visits. The local page
+game-by-game results and counts of Rust tree visits. A uses the live
+policy. B adds a tie-break based on when simulated payouts become final.
+Both use observed bids and independently recheck finalists. The local page
 refreshes every three seconds until the final game. Bidding gets 25
 times the card budget by default (2.5 and 6.25 seconds).
 Set `--bid-multiplier` to change it. Each shuffle is replayed four times. Every player gets every hand once.

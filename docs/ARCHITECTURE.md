@@ -6,7 +6,7 @@ The Streamlit entry point is `app.py`. Session state holds the active deal.
 The [auction diagram](RULES.md#auction-state-diagram) follows the live
 phases. Reveal the dealer's last card before declarations. Before play,
 resolve the surviving contract's partner, exchange or exposed hands.
-After trick 13 the user reviews and applies the settlement. `live_advice.py`
+Once payouts are fixed the user reviews and applies the settlement. `live_advice.py`
 renders the ranked bids and legal plays. `game_review.py` selects a completed
 record, replays decisions and exports Markdown and JSON locally. A completed
 deep run stores `posthoc_auction`, `posthoc_analysis` and `review_settings`.
@@ -94,6 +94,14 @@ public information are the only effects on the outer game.
   private search from the current trick and trick counts. All legal cards
   are tested on each private deal. A forced move needs no search. Exposed
   cards, voids and the public play history follow the actual outer game.
+  The live engine and benchmark A retain the private policy from the
+  [settlement audit](SETTLEMENT_AUDIT.md). For exact ties in simulated
+  play, both versions prefer a card proving the payout immediately.
+  Then benchmark B compares the sum over private trials of tricks unused
+  at settlement times the sign of the acting seat's points. Earlier wins
+  and later losses rank higher. Remaining ties keep the original iteration
+  order. This affects simulated decisions during bidding and play. The rule
+  leaves root ranking, settlement and the scores backed up by UCT unchanged.
 - **Tree.** In `rust/src/tree.rs`, grow a tree of public card sequences
   across private samples for this decision. An edge accumulates its acting
   seat's normalized points. Selection considers only cards in the acting
@@ -142,16 +150,16 @@ The Rust sampler counts
 per-suit allocations with multinomial weights. Each branch is chosen in
 proportion to its number of completions. The unconstrained sampling helpers
 also support synthetic positions where no declaration phase took place.
-The baseline A and card search give compatible deals equal weight. In the
-B auction, each opponent re-evaluates their observed action from the proposed
+Card search gives compatible deals equal weight. In both current
+benchmark bidders and the live auction, each opponent re-evaluates their observed action from the proposed
 hand and public prefix using four private draws. A deal receives weight
 `exp(-mean(min(4, regret / 2)))` where regret is the actor's estimated loss
 in points relative to their highest valued action. This approximate scale
 keeps every legal hand possible. Own actions supply no evidence. All root
 choices share that weight. A zero-length history gives unit weight.
 
-After half the bidding budget and at least eight completed comparisons, B
-shortlists Pass and up to three other bids by expected personal points.
+After half the bidding budget and at least eight completed comparisons,
+the engine shortlists Pass and up to three other bids by expected personal points.
 It increases the target effort for simulated seats and ranks the finalists
 on fresh common draws. Initial-only alternatives stay visible separately.
 Without a completed second round, use the initial comparison. The unjoined
@@ -177,7 +185,7 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 8 and its entry points.
+error. `strategy.require_native()` checks API version 9 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 

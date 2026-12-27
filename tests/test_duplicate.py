@@ -69,6 +69,14 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
                 dict(
                     seat=p,
                     action="Pass",
+                    alternatives=[
+                        dict(
+                            action="Pass",
+                            samples=2,
+                            expected_score=0,
+                            effective_samples=2,
+                        )
+                    ],
                     analysis=dict(
                         draws=2,
                         evaluations=4,
@@ -101,6 +109,11 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
     ]
     assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
     multiplier = 25 if baseline == "rust" else 1.5
+    if baseline == "rust":
+        assert header["baseline"] == "current"
+        assert [ratings.behavior.policy(p) for p in header["players"]] == [
+            (True, False)
+        ] * 2 + [(True, True)] * 2
     assert header["bid_multiplier"] == multiplier
     assert [c["bid_budget"] for c in header["players"]] == pytest.approx(
         [c["budget"] * multiplier for c in header["players"]]

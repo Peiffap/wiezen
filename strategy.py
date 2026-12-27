@@ -12,7 +12,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 8
+_NATIVE_API_VERSION = 9
 # Only duplicate tournaments select the previous Rust player.
 _previous_policy = False
 try:
@@ -553,6 +553,7 @@ def recommend(
     refused=None,
     exhaust_candidates=False,
     enhanced=True,
+    settlement_tiebreak=False,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -678,6 +679,7 @@ def recommend(
         exhaust_candidates,
         _previous_policy,
         enhanced and not _previous_policy,
+        settlement_tiebreak and not _previous_policy,
     )
     return _card_rows(native, seat, declarer, partner, multi)
 
@@ -963,6 +965,7 @@ def auction_tree_advice(
     base_declarer=None,
     base_partner=None,
     enhanced=True,
+    settlement_tiebreak=False,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine."""
     started = time.perf_counter()
@@ -1000,6 +1003,7 @@ def auction_tree_advice(
         *base,
         _previous_policy,
         enhanced and not _previous_policy,
+        settlement_tiebreak and not _previous_policy,
     )
     elapsed = time.perf_counter() - started
     results = [

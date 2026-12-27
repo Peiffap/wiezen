@@ -10,6 +10,7 @@ from pathlib import Path
 import strategy
 from experiments import live, ratings
 from experiments.tournament_four_player import (
+    BASELINES,
     CONFIGS,
     DEFAULT_BID_MULTIPLIER,
     lineup,
@@ -97,9 +98,9 @@ def run():
     )
     parser.add_argument(
         "--baseline",
-        choices=("rust_previous", "rust", "rust_a"),
-        default="rust",
-        help="Compare a baseline with current Rust. Use rust_a for the original A versus enhanced B, or rust for equal policies.",
+        choices=BASELINES,
+        default="current",
+        help="Default current compares the previous B with settlement tie-breaking. Use rust_a for the prior A/B match or rust for its A/A control.",
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -123,7 +124,8 @@ def run():
         ProcessPoolExecutor(max_workers=args.workers) as pool,
     ):
         meta = dict(
-            schema_version=4,
+            schema_version=5,
+            baseline=args.baseline,
             bid_multiplier=args.bid_multiplier,
             boards=args.boards,
             seed=args.seed,

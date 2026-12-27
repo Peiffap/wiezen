@@ -49,7 +49,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 8
+        API_VERSION = 9
 
         def __init__(self):
             self.args = None
@@ -92,6 +92,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
         bids=[{"seat": 0, "action": "Abondance 9", "trump": "H"}],
         samples=1,
         seed=7,
+        settlement_tiebreak=True,
         time_budget_seconds=0.1,
     )
     assert rows[0]["card"] == "HA"
@@ -101,6 +102,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
     assert fake.args is not None
     assert fake.args[15] == [(0, "Abondance 9", "H")]
     assert 0 < fake.args[18] <= 100
+    assert fake.args[-3:] == (False, True, True)
 
 
 def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
@@ -125,7 +127,12 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     monkeypatch.setattr(strategy, "require_native", lambda: fake)
     hand = {f"H{rank}" for rank in strategy.RANKS}
     rows = strategy.auction_tree_advice(
-        hand, dealer=3, turned_card="D2", time_budget=0.1, seed=9
+        hand,
+        dealer=3,
+        turned_card="D2",
+        time_budget=0.1,
+        seed=9,
+        settlement_tiebreak=True,
     )
     assert rows[0]["action"] == "Vraag"
     assert rows[0]["expected_score"] == 1.5
@@ -135,11 +142,12 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     assert rows[0]["contract_samples"] == 16
     assert fake.args is not None
     assert 0 < fake.args[6] <= 100
+    assert fake.args[-3:] == (False, True, True)
 
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 8
+        API_VERSION = 9
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
@@ -207,6 +215,7 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         False,
         False,
         True,
+        False,
     )
     assert rows[0]["expected_score"] == 14
     assert rows[0]["positive_probability"] == 0.75
