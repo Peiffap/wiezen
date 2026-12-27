@@ -153,7 +153,35 @@ def redeal_trend(training):
     return "".join(parts)
 
 
-def auction_report(training, trials):
+def request_rates(training):
+    """Use requests as denominator for joining and actual choices for declining."""
+    n = min(len(training), 128)
+    section = [
+        """<h2>Do requests get a partner?</h2>
+    <p>Joined counts a partner saying Meegaan even if a later bid wins.
+    Decline rate only counts hands where the original asker actually got
+    the play-alone or pass choice. All four players passing is separate.</p>
+    <div class="scroll"><table><tr><th>Window</th><th>Joined / asked</th>
+    <th>Declined / unjoined choices</th><th>Played together</th><th>Troel</th>
+    <th>Played alone</th></tr>"""
+    ]
+    for label, window in [("This run", training), ("Latest", training[-n:])]:
+        a, c = Counter(), Counter()
+        for row in window:
+            a.update(row["auction"])
+            c.update(row["contracts"])
+
+        def fraction(number, total):
+            return f"{number:,} / {total:,} ({number / total:.1%})" if total else "—"
+
+        section.append(f"""<tr><td>{label} {c.total():,}</td><td>{fraction(a["joined"], a["asked"])}</td>
+        <td>{fraction(a["declined"], a["declined"] + c["Vraag alleen"])}</td>
+        <td>{c["Vraag + meegaan"]:,}</td><td>{c["Troel"]:,}</td><td>{c["Vraag alleen"]:,}</td></tr>""")
+    section.append("</table></div>")
+    return "".join(section)
+
+
+def auction_report(training, trials, verified=None):
     counts, games = Counter(), Counter()
     for row in training:
         counts.update(row["auction"])
@@ -161,10 +189,11 @@ def auction_report(training, trials):
     asked, joined = counts["asked"], counts["joined"]
     offers = sum(r["join_available"] for r in training)
     parts = [
+        request_rates(training),
         f"""<h2>Where Vraag ends up</h2>
     <p>Players asked <b>{asked:,}</b> times. Meegaan was legal at {offers:,} decisions
     and chosen {joined:,} times. Several seats can consider the same request.</p>
-    <section class="funnel">"""
+    <section class="funnel">""",
     ]
     for title, n in (
         ("Played alone", games["Vraag alleen"]),
@@ -176,6 +205,21 @@ def auction_report(training, trials):
         rate = f"{n / asked:.1%}" if asked else "—"
         parts.append(f"<div>{title}<strong>{n:,}</strong>{rate}</div>")
     parts.append("</section>")
+    if "join_possible" in counts or verified:
+        if "join_possible" in counts:
+            label = "This run"
+            possible = counts["join_possible"]
+            opportunities = asked
+            matches = joined
+        else:
+            label = "Verified checkpoint sample"
+            possible = sum(r.get("join_possible", 0) for r in verified.values())
+            opportunities = sum(r.get("asked", 0) for r in verified.values())
+            matches = sum(r.get("joined", 0) for r in verified.values())
+        if possible:
+            parts.append(f"""<p>{label} · {opportunities - possible:,} of {opportunities:,} requests
+            came after the other three players had passed. When at least one player could respond,
+            {matches:,} of {possible:,} requests ({matches / possible:.1%}) got a partner.</p>""")
     if "bid_visits" in training[-1]:
         visits = Counter()
         for row in training:
@@ -212,21 +256,34 @@ def auction_report(training, trials):
         parts.append(f"<tr><td>{group}</td><td>{n:,}</td>{cells}</tr>")
     parts.append("""</table></div><small>Vraag alleen is the decision to accept after nobody joined. Pass is unavailable at that step. Solo pools five trump choices, including no trump.</small>
     <h2>Contracts played</h2><p>Final games after the auction. The last two columns count individual declarers.
-    Joined Vraag uses the partner’s result. Independent contracts can have several declarers.</p>
+    Partnerships count once, with points per partner. Independent contracts can have several declarers.</p>
     <div class="scroll"><table><tr><th>Contract</th><th>Games</th><th>Share</th><th>Last batches</th>
     <th>Declarers won</th><th>Mean points</th></tr>""")
+    recovered = Counter()
+    for entry in (verified or {}).values():
+        recovered.update(entry["auction"])
     recent = Counter()
     for row in training[-64:]:
         recent.update(row["contracts"])
     for contract, n in games.most_common():
         key = "Meegaan" if contract == "Vraag + meegaan" else contract
-        played = counts[key + "_played"]
-        wins = f"{counts[key + '_won']:,} / {played:,}" if played else "—"
-        points = f"{counts[key + '_points'] / played:+.1f}" if played else "—"
+        sampled = not counts[key + "_played"] and recovered[key + "_played"]
+        data = recovered if sampled else counts
+        played = data[key + "_played"]
+        wins = f"{data[key + '_won']:,} / {played:,}" if played else "—"
+        points = f"{data[key + '_points'] / played:+.1f}" if played else "—"
+        if sampled:
+            wins += " (sample)"
+            points += " (sample)"
         parts.append(f"""<tr><td>{escape(contract)}</td><td>{n:,}</td><td>{n / games.total():.2%}</td>
         <td>{recent[contract] / recent.total():.2%}</td><td>{wins}</td><td>{points}</td></tr>""")
     parts.append(f"""</table></div><small>Last batches cover {recent.total():,} deals.
     A dash means no declarer statistic was recorded.</small>""")
+    if verified:
+        total = sum(v["deals"] for v in verified.values())
+        parts.append(f"""<p>Sample rows use {total:,} replayed deals from the first batch after each saved checkpoint.
+        These batches matched the original contract counts, decision counts and bid statistics.
+        Other rows use the full run. Redeals have no declarer.</p>""")
     return "".join(parts)
 
 
@@ -282,7 +339,9 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
             )
         if "auction" in last:
             parts.append(redeal_trend(training))
-            parts.append(auction_report(training, 4 * n))
+            source = directory / "verified-outcomes.json"
+            verified = json.loads(source.read_text()) if source.exists() else None
+            parts.append(auction_report(training, 4 * n, verified))
         parts.append(chart(training))
     results = list(matches(directory))
     if results:
@@ -354,7 +413,7 @@ def main():
     print(output.resolve(), flush=True)
     previous = None
     while True:
-        sizes = {p: p.stat().st_size for p in args.directory.glob("*.jsonl")}
+        sizes = {p: p.stat().st_size for p in args.directory.glob("*.json*")}
         if previous != sizes:
             if args.until_trained:
                 settings = json.loads((args.directory / "settings.json").read_text())

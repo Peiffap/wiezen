@@ -21,7 +21,7 @@ JOIN = 54  # Stable Meegaan id in rust/src/rl/game.rs
 def auction_counts(batch):
     """Count sampled bids before overcalls and final declarers separately."""
     counts = Counter()
-    for (contract, _), bids in batch:
+    for (contract, records), bids, settlements in batch:
         actions = {a for a, *_ in bids}
         if 53 in actions:
             counts["asked"] += 1
@@ -33,7 +33,9 @@ def auction_counts(batch):
                 counts["declined"] += 1
             elif 80 not in actions:
                 counts["overbid"] += 1
-        for action, best, visits, points in bids:
+        if 53 in actions and any(JOIN in legal for _, legal, _, _ in records):
+            counts["join_possible"] += 1
+        for action, best, visits, _ in bids:
             if action == 52:
                 continue
             group = {
@@ -50,12 +52,13 @@ def auction_counts(batch):
             counts[group + "_top"] += action == best
             counts[group + "_one"] += visits == 1
             counts[group + "_pass_top"] += best == 52
-            if group == contract or (
-                group == "Meegaan" and contract == "Vraag + meegaan"
-            ):
-                counts[group + "_played"] += 1
-                counts[group + "_won"] += points > 0
-                counts[group + "_points"] += int(points)
+        # Compulsory calls have no bid. The final contract can also differ
+        # from earlier bids of the same family (e.g. Abondance trump raises).
+        key = "Meegaan" if contract == "Vraag + meegaan" else contract
+        for points in settlements:
+            counts[key + "_played"] += 1
+            counts[key + "_won"] += points > 0
+            counts[key + "_points"] += int(points)
     return counts
 
 
@@ -102,7 +105,7 @@ def update(net, optimizer, batch):
 
 def train(args):
     if getattr(native, "RL_SEARCH", None) != "observer_puct_v1" or not hasattr(
-        native, "rl_training_batch"
+        native, "rl_training_outcomes"
     ):
         raise SystemExit("Rebuild the RL wheel for self-play auction diagnostics")
     previous = 0
@@ -157,7 +160,7 @@ def train(args):
             tick = time.monotonic()
             # Publish the current network to all seats for this batch.
             # Saving to disk is independent of updating self-play weights.
-            episodes = native.rl_training_batch(
+            episodes = native.rl_training_outcomes(
                 net.export(),
                 args.seed + count,
                 args.games,
@@ -165,7 +168,7 @@ def train(args):
                 active_bids=args.active_bids,
             )
             generated = time.monotonic()
-            games = [game for game, _ in episodes]
+            games = [game for game, _, _ in episodes]
             records = [row for _, rows in games for row in rows]
             count += len(games)
             if not records:

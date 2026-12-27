@@ -18,6 +18,7 @@ type Episode = (&'static str, Vec<Example>);
 // Keep bid diagnostics outside replay and the network's input.
 type BidTrace = (usize, usize, u32, f32);
 type TrainingGame = (Episode, Vec<BidTrace>);
+type TrainingOutcome = (Episode, Vec<BidTrace>, Vec<f32>);
 type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);
 
 fn episode(
@@ -25,7 +26,7 @@ fn episode(
     seed: u64,
     trials: u32,
     exploration: Exploration,
-) -> Result<TrainingGame, String> {
+) -> Result<TrainingOutcome, String> {
     let mut game = Game::deal(seed);
     let mut rng = StdRng::seed_from_u64(seed ^ 0xa5adbd25f93);
     let mut records = Vec::new();
@@ -60,7 +61,17 @@ fn episode(
         .into_iter()
         .map(|(a, b, n, p)| (a, b, n, scores[p as usize]))
         .collect();
-    Ok((examples, trace))
+    // Count each partnership once and every independent declarer separately.
+    // The final spec also covers compulsory declarations and trump overcalls.
+    let mut declarers = Vec::new();
+    if let Some(spec) = game.spec {
+        for (seat, points) in scores.into_iter().enumerate() {
+            if seat == spec.declarer.0 as usize || spec.independent[seat] {
+                declarers.push(points);
+            }
+        }
+    }
+    Ok((examples, trace, declarers))
 }
 
 #[pyfunction]
@@ -89,6 +100,24 @@ fn rl_training_batch(
     simulations: u32,
     active_bids: bool,
 ) -> PyResult<Vec<TrainingGame>> {
+    Ok(
+        rl_training_outcomes(py, weights, seed, games, simulations, active_bids)?
+            .into_iter()
+            .map(|(game, bids, _)| (game, bids))
+            .collect(),
+    )
+}
+
+#[pyfunction]
+#[pyo3(signature=(weights,seed,games,simulations,active_bids=false))]
+fn rl_training_outcomes(
+    py: Python<'_>,
+    weights: Weights,
+    seed: u64,
+    games: usize,
+    simulations: u32,
+    active_bids: bool,
+) -> PyResult<Vec<TrainingOutcome>> {
     let exploration = if active_bids {
         Exploration::ActiveBids
     } else {
@@ -230,6 +259,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RL_SEARCH", "observer_puct_v1")?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
     m.add_function(wrap_pyfunction!(rl_training_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(rl_training_outcomes, m)?)?;
     m.add_function(wrap_pyfunction!(rl_match, m)?)?;
     m.add_function(wrap_pyfunction!(rl_predict, m)?)?;
     Ok(())

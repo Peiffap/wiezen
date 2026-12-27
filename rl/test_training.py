@@ -112,9 +112,9 @@ def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monke
     def self_play(weights, seed, games, simulations, *, active_bids):
         assert not active_bids
         batches.append((seed, weights))
-        return [(("Redeal", [([0], [52, 53], [1.0, 0.0], 0.0)]), [])] * games
+        return [(("Redeal", [([0], [52, 53], [1.0, 0.0], 0.0)]), [], [])] * games
 
-    monkeypatch.setattr(native, "rl_training_batch", self_play)
+    monkeypatch.setattr(native, "rl_training_outcomes", self_play)
     output = tmp_path / "new"
     monkeypatch.setattr(
         sys,
@@ -171,7 +171,11 @@ def test_opening_join_and_final_contract_are_distinct():
     from train import auction_counts
 
     def hand(contract, *actions):
-        return ((contract, []), [(a, 52, 1, -75) for a in actions])
+        return (
+            (contract, []),
+            [(a, 52, 1, -75) for a in actions],
+            [] if contract == "Redeal" else [-75],
+        )
 
     counts = auction_counts(
         [
@@ -213,3 +217,39 @@ def test_active_bid_search_is_opt_in_and_repeatable():
     variant = native.rl_training_batch(*args, active_bids=True)
     assert variant == native.rl_training_batch(*args, active_bids=True)
     assert regular != variant
+
+
+def test_settled_declarers_come_from_final_contract_independent_of_bid_trace():
+    from train import auction_counts
+
+    batch = [
+        (("Troel", []), [], [4]),
+        (("Troela", []), [], [-6]),
+        (("Abondance 9", []), [(56, 56, 10, 5), (57, 57, 20, -15)], [-15]),
+        (("Abondance 12", []), [(68, 68, 16, 27)], [27]),
+        (("Miserie", []), [], [28, -28]),
+        (("Redeal", []), [], []),
+    ]
+    c = auction_counts(batch)
+    assert c["Troel_won"] == 1 and c["Troel_points"] == 4
+    assert c["Troela_played"] == 1 and c["Troela_won"] == 0
+    assert c["Abondance 9_played"] == 1 and c["Abondance 9_points"] == -15
+    assert c["Abondance 12_won"] == 1 and c["Abondance 12_points"] == 27
+    assert c["Miserie_played"] == 2 and c["Miserie_won"] == 1
+    assert not c["Redeal_played"]
+
+
+def test_native_outcomes_keep_both_existing_interfaces():
+    torch.manual_seed(331)
+    args = (Net(8).export(), 4100, 32, 4)
+    outcomes = native.rl_training_outcomes(*args)
+    assert [(game, bids) for game, bids, _ in outcomes] == native.rl_training_batch(
+        *args
+    )
+    for (contract, _), _, points in outcomes:
+        if contract == "Redeal":
+            assert points == []
+        elif contract in ("Piccolo", "Miserie", "Miserie op tafel"):
+            assert 1 <= len(points) <= 3
+        else:
+            assert len(points) == 1

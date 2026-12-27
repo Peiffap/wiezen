@@ -122,8 +122,11 @@ trace separately from the training targets. Only batch totals are logged.
 New training logs include the mean search visits shown on the dashboard
 for Pass, Vraag and Meegaan. Each denominator counts all decisions where
 that action was legal, even if it received zero visits.
-`rl_self_play` retains its existing interface. Rebuild the isolated wheel
-for `rl_training_batch` before training.
+The Rust `rl_training_outcomes` function also returns the final declarers'
+settlements, separately from bids. This includes compulsory calls, the
+winning Abondance level after any overcall and every independent declarer.
+`rl_self_play` and `rl_training_batch` retain their existing interfaces.
+Rebuild the isolated wheel before training.
 
 - Compare the first and latest non-overlapping windows of up to 128
   batches each. Redeals split into four passes and an unjoined asker
@@ -135,8 +138,20 @@ for `rl_training_batch` before training.
   search preferred. It does not estimate a win rate. Training samples the
   full visit distribution, so a very poor action can still be played.
 - Contract counts include games reaching settlement. Success and points
-  use individual declarers of the final contract where recorded. Each joined
-  Vraag counts the partner once. The recent share uses the last 64 batches.
+  use individual declarers of the final contract. A partnership counts
+  once and shows points per partner. The recent share uses 64 batches.
+  The join rate counts each request once. The decline rate divides by
+  actual play-alone decisions, excluding raises and all-pass deals.
+
+The active run that began at seed 363311 predates complete settlement
+logging. Its `verified-outcomes.json` contains only the missing Troel,
+Troela and Abondance statistics from a sample of 64 deals starting at
+each saved checkpoint. To reproduce a batch, load its numbered weights,
+run `rl_training_outcomes` from the run seed plus the checkpoint's deal
+count with the recorded budgets, and compare the contract histogram,
+number of training decisions and all original auction counters before
+including the result. The dashboard labels these samples explicitly.
+Complete results take precedence, so no sample is counted twice.
 
 Use one directory per training run. Put only its `training.jsonl` and
 `evaluate.py` match logs there as JSONL. The dashboard combines disjoint

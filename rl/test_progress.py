@@ -138,3 +138,36 @@ def test_redeal_trend_splits_reasons_and_uses_actual_contract_count():
     assert "50.0%" in section and "30.0%" in section and "20.0%" in section
     assert "10.0%" in section and "-6.00" in section and "+2.00" in section
     assert "—" in section and not progress.redeal_trend([first])
+
+
+def test_request_denominators_and_partial_coverage():
+    rows = [
+        {
+            "contracts": {
+                "Vraag alleen": 3,
+                "Redeal": 4,
+                "Vraag + meegaan": 2,
+                "Troel": 10,
+            },
+            "auction": {
+                "asked": 8,
+                "joined": 3,
+                "declined": 1,
+                "joined_overbid": 1,
+                "overbid": 1,
+            },
+            "join_available": 12,
+        }
+    ]
+    sample = {
+        "0": {
+            "deals": 5,
+            "auction": {"Troel_played": 2, "Troel_won": 1, "Troel_points": -2},
+        }
+    }
+    page = progress.auction_report(rows, 192, sample)
+    assert "3 / 8 (37.5%)" in page and "1 / 4 (25.0%)" in page
+    assert "1 / 2 (sample)" in page and "-1.0 (sample)" in page
+    rows[0]["auction"].update(Troel_played=10, Troel_won=4, Troel_points=14)
+    page = progress.auction_report(rows, 192, sample)
+    assert "4 / 10" in page and "1 / 2 (sample)" not in page
