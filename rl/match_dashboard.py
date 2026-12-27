@@ -29,6 +29,7 @@ LABELS = {
     "observer_puct_v1": "Neural search",
     "rust_a": "Rust A",
     "paired_v1": "Rust paired v1",
+    "adaptive_v2": "Rust adaptive v2",
 }
 
 
@@ -129,7 +130,7 @@ def render(games, target):
                             work.update(r)
             if work["decisions"]:
                 body.append(
-                    f"""<p>{label} · {work["decisions"]:,} screened decisions · {work["short"]:,} short readings · {work["full"]:,} full evaluations · {work["skipped"]:,} skipped · {work["rechecks"]:,} rechecks · {work["restored"]:,} restorations</p>"""
+                    f"""<p>{label} · {work["decisions"]:,} screened decisions · {work["short"]:,} short readings · {work["full"]:,} full evaluations · {work["capped"]:,} capped · {work["skipped"]:,} skipped · {work["rechecks"]:,} rechecks · {work["restored"]:,} restorations</p>"""
                 )
     body.append(f"""<p>Checkpoint {escape(first["candidate"])} · {first["card_ms"]} ms per card · {first["bid_ms"]:,} ms per bid · Equal clocks</p>
     <section><article>{left} points<strong>{signed(total)}</strong>{total / (8 * n):+.2f} per seat</article>

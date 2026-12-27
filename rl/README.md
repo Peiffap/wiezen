@@ -410,3 +410,23 @@ Short readings reuse the full trajectory. Skips count evaluations omitted
 on accepted deals. A restoration is a formerly paused card admitted again.
 Use `--reference-engine paired --reference PATH` for a frozen paired
 opponent. A six-board run checks operation and has little rating precision.
+
+### Rust adaptive v2
+
+Use `--engine adaptive` or `--reference-engine adaptive`. This adds a
+third possible allocation between a full continuation and a skipped
+card. After four full comparisons, trailing cards can receive only a
+two-trick evaluation on alternating draws. The choice to cap depends
+on earlier common draws, before seeing the new deal. Leading cards
+continue to settlement. Only complete full comparisons contribute to
+the paired settlement margin, and only actual settlements enter each
+card's final point estimate. Every eighth draw forces a full comparison.
+
+The paired margin is the mean lead in seat points divided by the
+estimated standard error of paired differences. V2 uses a threshold
+of `sqrt(4 + ln(short_draws / 4) + 8 / full_draws)`, with counts for
+common draws only. This exploratory schedule is more conservative than
+v1 at small counts and widens with repeated looks. It has no guaranteed
+confidence coverage. Compare the number of capped and skipped actions,
+restorations, and actual board points on new deals. A high count of
+omitted continuations alone cannot establish an improvement.

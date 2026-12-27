@@ -203,3 +203,24 @@ def test_screened_match_logs_both_modes_and_work():
         options("live", "--reference-engine", "paired")
     with pytest.raises(SystemExit):
         options("reference", "--engine", "paired", "--simulations", "5")
+
+
+def test_adaptive_work_is_separated_from_full_settlements():
+    from match_dashboard import render
+
+    args = options("live", "--engine", "adaptive", "--boards", "1")
+    out = io.StringIO()
+
+    def match(*params):
+        assert params[-2:] == (2, 0)
+        return ("Redeal", [0] * 4, [0] * 4, [0.0] * 4), [
+            {"decisions": 1, "capped": 3, "full": 5}
+        ] * 4
+
+    evaluate.evaluate(args, "model", (), None, match, out)
+    result = render(list(map(json.loads, out.getvalue().splitlines())), 1)
+    assert (
+        "Rust adaptive v2" in result
+        and "24 capped" in result
+        and "40 full evaluations" in result
+    )

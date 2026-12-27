@@ -228,8 +228,8 @@ fn rl_match(
         simulations,
         policy_only,
         reference_clock,
-        false,
-        false,
+        0,
+        0,
     )
     .map(|d| d.0)
 }
@@ -249,12 +249,14 @@ fn rl_duel(
     simulations: u32,
     policy_only: bool,
     reference_clock: Option<(u64, u64)>,
-    paired: bool,
-    reference_paired: bool,
+    paired: u8,
+    reference_paired: u8,
 ) -> PyResult<(Match, [Counters; 4])> {
-    if ((paired || reference_paired) && simulations != 0)
-        || (paired && policy_only)
-        || (reference_paired && reference.is_none())
+    if paired > 2
+        || reference_paired > 2
+        || ((paired != 0 || reference_paired != 0) && simulations != 0)
+        || (paired != 0 && policy_only)
+        || (reference_paired != 0 && reference.is_none())
     {
         return Err(PyValueError::new_err(
             "paired search requires a frozen model and a clock",
@@ -313,10 +315,10 @@ fn rl_duel(
                 reference_paired
             };
             let action = match (model, hybrid) {
-                (Some(model), false) if candidate_seat && policy_only => {
+                (Some(model), 0) if candidate_seat && policy_only => {
                     model.greedy(&game.features(), &legal)
                 }
-                (Some(model), false) => {
+                (Some(model), 0) => {
                     let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
                     let n = if game.bidding() {
                         4 * simulations
@@ -341,13 +343,21 @@ fn rl_duel(
                     } else {
                         reference_clock.unwrap_or((card_ms, bid_ms))
                     };
-                    let use_screen = hybrid
+                    let use_screen = hybrid != 0
                         && game.phase == game::Phase::Play
                         && legal.len() >= 4
                         && game.records.len() < 36;
                     let choice = if let Some(value) = model.filter(|_| use_screen) {
                         let mut run = || {
-                            race::choose(&game, value, &legal, cards, decision_seed, &mut work[p])
+                            race::choose(
+                                &game,
+                                value,
+                                &legal,
+                                cards,
+                                decision_seed,
+                                &mut work[p],
+                                hybrid == 2,
+                            )
                         };
                         match run() {
                             Err(e) if e == "card budget expired before a complete comparison" => {
@@ -378,6 +388,7 @@ fn rl_duel(
                     ("decisions", w.decisions),
                     ("full", w.full),
                     ("short", w.short),
+                    ("capped", w.capped),
                     ("skipped", w.skipped),
                     ("rechecks", w.rechecks),
                     ("restored", w.restored),

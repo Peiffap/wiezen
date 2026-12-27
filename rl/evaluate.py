@@ -13,6 +13,11 @@ from statistics import fmean
 
 from checkpoints import checkpoint
 
+ENGINES = {
+    "neural": "observer_puct_v1",
+    "paired": "paired_v1",
+    "adaptive": "adaptive_v2",
+}
 ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
 
 
@@ -126,7 +131,9 @@ def evaluate(args, candidate, weights, reference, match, stream):
             )
             if duel:
                 result, work = match(
-                    *params, args.engine == "paired", args.reference_engine == "paired"
+                    *params,
+                    list(ENGINES).index(args.engine),
+                    list(ENGINES).index(args.reference_engine),
                 )
             else:
                 result, work = match(*params), None
@@ -145,14 +152,10 @@ def evaluate(args, candidate, weights, reference, match, stream):
                     reference=args.reference,
                     candidate_mode="policy_only"
                     if args.policy_only
-                    else "paired_v1"
-                    if args.engine == "paired"
-                    else "observer_puct_v1",
+                    else ENGINES[args.engine],
                     reference_mode="rust_a"
                     if reference is None
-                    else "paired_v1"
-                    if args.reference_engine == "paired"
-                    else "observer_puct_v1",
+                    else ENGINES[args.reference_engine],
                     reference_card_ms=args.reference_clock[0]
                     if args.reference_clock
                     else args.card_ms,
@@ -212,7 +215,7 @@ def parse_args(argv=None):
     for flag in ("--engine", "--reference-engine"):
         parser.add_argument(
             flag,
-            choices=("neural", "paired"),
+            choices=ENGINES,
             default="neural",
             help="Use a frozen model for neural PUCT or Rust card screening",
         )
