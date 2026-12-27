@@ -1706,8 +1706,8 @@ struct Bid {
     trump: Option<Suit>,
 }
 
-/// Standing bidders sit out until displaced. A pass ends bidding rights
-/// but preserves the chance to join a subsequent Vraag.
+/// A pass ends raising rights. Pending seats still owe a response to this
+/// level, including earlier passers if there is a new invitation.
 #[derive(Clone, Copy, Debug)]
 struct AuctionState {
     contract_ranks: bool,
@@ -1715,6 +1715,7 @@ struct AuctionState {
     turned: Card,
     cursor: u8,
     passed: [bool; 4],
+    pending: [bool; 4],
     standing: [bool; 4],
     primary: Option<u8>,
     bid: Bid,
@@ -1745,6 +1746,7 @@ impl AuctionState {
             cursor: clockwise[0],
             contract_ranks: false,
             passed: [false; 4],
+            pending: [true; 4],
             standing: [false; 4],
             primary,
             bid: Bid {
@@ -1755,23 +1757,33 @@ impl AuctionState {
     }
 
     fn next_bidder(&self) -> Option<u8> {
-        // An open Vraag visits each other seat exactly once, with no skips.
-        if self.bid.action == BidAction::Vraag {
-            return (Some(self.cursor) != self.primary).then_some(self.cursor);
-        }
         (0..4)
             .map(|i| (self.cursor + i) % 4)
-            .find(|p| !self.passed[*p as usize] && !self.standing[*p as usize])
+            .find(|&p| self.pending[p as usize])
+    }
+
+    fn invitation(&self) -> Option<BidAction> {
+        use BidAction::*;
+        match self.bid.action {
+            Vraag => Some(Meegaan),
+            a @ (Piccolo | Miserie | MiserieOpTafel)
+                if self.standing.iter().filter(|v| **v).count() < 3 =>
+            {
+                Some(a)
+            }
+            _ => None,
+        }
     }
 
     fn legal_bids(&self) -> Vec<Bid> {
         use BidAction::*;
-        let current = self.bid.action;
-        if current == Vraag && self.next_bidder().is_none() {
+        let Some(seat) = self.next_bidder() else {
             return Vec::new();
-        }
-        if current == Vraag && self.passed[self.cursor as usize] {
-            return [Pass, Meegaan]
+        };
+        let current = self.bid.action;
+        let invitation = self.invitation();
+        if self.passed[seat as usize] {
+            return [Pass, invitation.expect("only an invitation reopens a pass")]
                 .map(|action| Bid {
                     action,
                     trump: None,
@@ -1786,10 +1798,8 @@ impl AuctionState {
                 Pass => true,
                 Troel | Troela => false,
                 Vraag => level == 0,
-                Meegaan => current == Vraag,
-                Piccolo | Miserie | MiserieOpTafel if same => {
-                    self.standing.iter().filter(|v| **v).count() < 3
-                }
+                Meegaan => invitation == Some(Meegaan),
+                Piccolo | Miserie | MiserieOpTafel if same => invitation == Some(action),
                 Abondance(_) if same => self.bid.trump != Some(self.turned.suit),
                 _ => action.priority() > level,
             };
@@ -1848,20 +1858,33 @@ impl AuctionState {
         self.cursor = (seat + 1) % 4;
         if bid.action == Pass {
             self.passed[seat as usize] = true;
+            self.pending[seat as usize] = false;
             return;
         }
-        if !(bid.action == Meegaan
-            || (bid.action == self.bid.action
-                && matches!(bid.action, Piccolo | Miserie | MiserieOpTafel)))
-        {
+        if self.invitation() != Some(bid.action) {
+            // A new level (or a better Abondance suit) replaces the group.
             self.standing = [false; 4];
             self.primary = Some(seat);
+            self.pending = [true; 4];
         }
         self.standing[seat as usize] = true;
         self.bid = bid;
+        let can_join = self.invitation().is_some();
+        for p in 0..4 {
+            self.pending[p] &=
+                !self.standing[p] && (can_join || !self.passed[p]) && bid.action != SoloSlim;
+        }
     }
 
     fn resolve(&self, deal: &[Hand; 4]) -> Result<Option<ContractSpec>, String> {
+        if self.next_bidder().is_some() {
+            return Err("auction still needs a response".into());
+        }
+        self.standing_contract(deal)
+    }
+
+    // Private trials can price a provisional contract before the table closes.
+    fn standing_contract(&self, deal: &[Hand; 4]) -> Result<Option<ContractSpec>, String> {
         use BidAction::*;
         let Some(d) = self.primary else {
             return Ok(None);
@@ -2899,6 +2922,10 @@ mod auction_engine_tests {
         assert_eq!(state.next_bidder(), Some(1));
         state.replay(1, "Piccolo", None, None).unwrap();
         state.replay(2, "Pass", None, None).unwrap();
+        assert_eq!(state.next_bidder(), Some(3));
+        assert!(state.resolve(&[Hand::default(); 4]).is_err());
+        assert_eq!(state.legal_bids().len(), 2);
+        state.replay(3, "Pass", None, None).unwrap();
         assert_eq!(state.next_bidder(), None);
         let spec = state.resolve(&[Hand::default(); 4]).unwrap().unwrap();
         assert_eq!(spec.independent, [true, true, false, false]);
@@ -2954,9 +2981,12 @@ mod auction_engine_tests {
             let mut state = auction();
             state.replay(1, "Pass", None, None).unwrap();
             state.replay(2, action, None, None).unwrap();
-            for p in [3, 0] {
-                state.replay(p, "Pass", None, None).unwrap();
+            if action == "Solo" {
+                for p in [3, 0] {
+                    state.replay(p, "Pass", None, None).unwrap();
+                }
             }
+            assert!(state.legal_bids().is_empty());
             let spec = state.resolve(&[Hand::default(); 4]).unwrap().unwrap();
             assert_eq!(spec.opening_leader, PlayerId(2));
             assert_eq!(spec.trump, trump);

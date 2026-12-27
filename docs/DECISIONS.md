@@ -19,8 +19,10 @@ Our table gives an opening passer one chance to join a later Vraag.
 This clarifies a case the IWWA text leaves implicit. The invitation
 visits each other seat once in order, even after three opening passes.
 It never restores an earlier passer’s right to raise. A join or overcall
-ends the invitation. Outside it, skip passed seats and the standing
-group. See the [state diagram](RULES.md#auction-state-diagram).
+ends the invitation. Apply the same opportunity to match a new Piccolo
+or either Miserie while the group has space. A response remains final
+at its own level. Solo slim closes immediately because no other seat
+has a choice. See the [state diagram](RULES.md#auction-state-diagram).
 
 Always show the dealer's card. Only identify the Troel partner if the contract
 survives. Each simulated world must derive the partner from the actual cards

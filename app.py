@@ -407,11 +407,11 @@ with game_tab:
             state.bids, state.turned_card, state.base_contract
         )
         if "Vraag" in options:
-            st.caption("Passing now still lets you join a later Vraag.")
-        elif options == ["Pass", "Meegaan"]:
             st.caption(
-                "This player passed earlier and can still join this Vraag or pass."
+                "Passing gives up raises. You may still join a later invitation."
             )
+        elif len(options) == 2 and options[1] in rules.MULTI | {"Meegaan"}:
+            st.caption("This player passed earlier and can now join or pass.")
         st.write("**Your hand**  " + " ".join(map(card_name, state.your_hand)))
         if seat == 0 and analysis_enabled:
             live_advice.auction_adviser(state)

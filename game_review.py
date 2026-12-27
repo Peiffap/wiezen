@@ -43,8 +43,9 @@ caller's hand for Troela. That lead establishes trump.
 
 Bids start left of the dealer. Vraag invites the three others clockwise
 until someone joins or raises. Earlier passers can only join or pass.
-Otherwise skip passers and standing bidders until the latter are overcalled.
-After three refusals, the asker can
+An earlier passer may also match a new Piccolo or either Miserie while
+there is room. Each seat responds once per level. Solo slim closes bidding.
+After three consecutive refusals of Vraag, the asker can
 accept Vraag alone or redeal. A passed-out deal scores zero. Abondance can
 match the current level only by switching to the turned suit. Up to three
 players may share Piccolo, closed Miserie or open Miserie of the same kind.

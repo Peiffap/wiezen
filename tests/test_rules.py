@@ -80,7 +80,12 @@ def test_special_bid_beats_vraag(bid, suit, target, contract, trump, leader):
         dict(seat=3, action="Pass"),
         dict(seat=0, action="Pass"),
     ]
-    assert rules.next_bidder(0, bids) == 1
+    if bid == "Solo slim":
+        bids = bids[:2]
+    else:
+        assert rules.next_bidder(0, bids) == 1
+        bids.append(dict(seat=1, action="Pass"))
+    assert rules.next_bidder(0, bids) is None
     assert rules.resolve(bids, 0, "H9") == dict(
         contract=contract,
         target=target,
@@ -93,7 +98,7 @@ def test_special_bid_beats_vraag(bid, suit, target, contract, trump, leader):
 
 def test_pass_after_vraag_is_final_and_raise_reopens_both_members():
     bids = [dict(seat=1, action="Vraag"), dict(seat=2, action="Meegaan", joins=1)]
-    assert rules.resolve(bids, 0, "C2") == dict(
+    assert rules.standing_contract(bids, 0, "C2") == dict(
         contract="Vraag + meegaan", target=8, declarer=1, partner=2, trump="C", leader=1
     )
     bids.extend([dict(seat=3, action="Pass"), dict(seat=0, action="Piccolo")])
@@ -129,7 +134,7 @@ def test_three_independent_declarers_leave_one_defender(name):
     assert name not in rules.legal_actions(bids, "D2")
     assert rules.next_bidder(0, bids) == 0
     assert "Solo" in rules.legal_actions(bids, "D2")
-    assert rules.resolve(bids, 0, "D2")["miserie_players"] == [1, 2, 3]
+    assert rules.standing_contract(bids, 0, "D2")["miserie_players"] == [1, 2, 3]
 
 
 def test_open_replaces_closed_and_can_be_matched():
@@ -141,7 +146,7 @@ def test_open_replaces_closed_and_can_be_matched():
         "Miserie op tafel",
     }
     bids.append(dict(seat=3, action="Miserie op tafel"))
-    result = rules.resolve(bids, 0, "D2")
+    result = rules.standing_contract(bids, 0, "D2")
     assert result["miserie_players"] == [2, 3]
     assert rules.next_bidder(0, bids + [dict(seat=0, action="Pass")]) == 1
 
@@ -153,7 +158,7 @@ def test_abondance_same_level_only_for_turned_suit():
     bids.append(dict(seat=3, action="Abondance 9", trump="D"))
     rules.validate_auction(1, "D2", bids, "auction", [2, 3, 0, 1])
     assert "Abondance 9" not in rules.legal_actions(bids, "D2")
-    assert rules.resolve(bids, 1, "D2")["declarer"] == 3
+    assert rules.standing_contract(bids, 1, "D2")["declarer"] == 3
     bids[-1]["trump"] = "S"
     with pytest.raises(ValueError):
         rules.validate_auction(1, "D2", bids, "auction", [2, 3, 0, 1])
@@ -189,7 +194,9 @@ def test_exchanges_and_declining_miserie():
     for p, card in [(1, "C2"), (1, "C4"), (2, "HA")]:
         with pytest.raises(ValueError):
             play(p, card)
-    spec = rules.resolve([dict(seat=p, action="Miserie") for p in (0, 1)], 0, "HA")
+    spec = rules.standing_contract(
+        [dict(seat=p, action="Miserie") for p in (0, 1)], 0, "HA"
+    )
     remaining = rules.withdraw_dealer(spec, 0)
     assert remaining["declarer"] == 1 and "miserie_players" not in remaining
     assert rules.withdraw_dealer(remaining, 1) is None
@@ -210,7 +217,7 @@ def test_turned_card_and_anonymous_troel():
     rules.validate_partner(HAND, "Troel", 1, 0, 1, "CA")
     with pytest.raises(ValueError):
         rules.validate_partner(HAND, "Troel", 1, 0, 2, "CA")
-    spec = rules.resolve([], 2, "D2", "Troel", 1)
+    spec = rules.standing_contract([], 2, "D2", "Troel", 1)
     assert spec["leader"] is spec["partner"] is None
     assert set(rules.legal_actions([], "D2", "Troel")) == {
         "Pass",
@@ -259,7 +266,7 @@ def test_vraag_invites_each_other_seat_once(dealer, earlier):
         else:
             assert "Piccolo" in actions
         joined = [*bids, dict(seat=p, action="Meegaan", joins=asker)]
-        assert rules.resolve(joined, dealer, "H9")["partner"] == p
+        assert rules.standing_contract(joined, dealer, "H9")["partner"] == p
         assert rules.next_bidder(dealer, joined) == (
             order[earlier + offset + 1] if earlier + offset < 3 else None
         )
@@ -272,7 +279,72 @@ def test_overcall_closes_invitation_and_skips_opening_passers():
         dict(seat=0, action="Pass"),
         dict(seat=1, action="Vraag"),
         dict(seat=2, action="Pass"),
-        dict(seat=3, action="Piccolo"),
+        dict(seat=3, action="Abondance 9", trump="H"),
     ]
     assert rules.next_bidder(3, bids) == 1
     assert "Meegaan" not in rules.legal_actions(bids, "H9")
+
+
+@pytest.mark.parametrize("name", sorted(rules.MULTI))
+def test_late_independent_bid_reopens_matching_until_full(name):
+    bids = [dict(seat=p, action="Pass") for p in (1, 2, 3)]
+    bids.append(dict(seat=0, action=name))
+    for p in (1, 2):
+        assert rules.next_bidder(0, bids) == p
+        assert rules.legal_actions(bids, "D2") == ["Pass", name]
+        with pytest.raises(ValueError, match="response"):
+            rules.resolve(bids, 0, "D2")
+        bids.append(dict(seat=p, action=name))
+    assert rules.next_bidder(0, bids) is None
+    assert not rules.legal_actions(bids, "D2")
+    assert rules.resolve(bids, 0, "D2")["miserie_players"] == [0, 1, 2]
+
+
+def test_only_three_passes_after_vraag_close_the_invitation():
+    bids = [dict(seat=p, action="Pass") for p in (1, 2, 3)]
+    bids.append(dict(seat=0, action="Vraag"))
+    for p in (1, 2, 3):
+        with pytest.raises(ValueError, match="response"):
+            rules.resolve(bids, 0, "D2")
+        bids.append(dict(seat=p, action="Pass"))
+    assert rules.resolve(bids, 0, "D2")["contract"] == "Vraag alleen"
+
+
+def test_reachable_auction_states_terminate_and_never_lower_the_bid():
+    # Fix the dealer and turned suit by symmetry. Histories that leave the
+    # same rights, standing group and speaker have the same continuations.
+    seen, path = set(), set()
+
+    def visit(bids, base):
+        standing, passed, pending = rules._auction(bids)
+        seat = rules.next_bidder(3, bids)
+        group = tuple((b["seat"], b["action"], b["trump"]) for b in standing)
+        key = base, group, frozenset(passed), frozenset(pending), seat
+        assert key not in path, "Auction cycle"
+        if key in seen:
+            return
+        seen.add(key)
+        actions = rules.legal_actions(bids, "H2", base)
+        if seat is None:
+            assert not actions
+            result = rules.resolve(bids, 3, "H2", base, 0 if base else None)
+            if result is None or result["contract"] in {"Troel", "Troela"}:
+                assert [b["action"] for b in bids] == ["Pass"] * 4
+            elif result["contract"] == "Vraag alleen":
+                assert [b["action"] for b in bids[-4:]] == ["Vraag"] + ["Pass"] * 3
+            return
+        path.add(key)
+        assert "Pass" in actions
+        top = standing[0]["action"] if standing else base or "Pass"
+        if seat in passed:
+            assert actions == ["Pass", "Meegaan" if top == "Vraag" else top]
+            assert top in rules.MULTI | {"Vraag"}
+        for action in actions:
+            if action != "Pass":
+                assert rules.PRIORITY[action] >= rules.PRIORITY[top]
+            for trump in rules.bid_suits(action, bids, "H2"):
+                visit([*bids, dict(seat=seat, action=action, trump=trump)], base)
+        path.remove(key)
+
+    for base in (None, "Troel", "Troela"):
+        visit([], base)

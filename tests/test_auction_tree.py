@@ -243,7 +243,16 @@ def test_bid_outcomes_distinguish_contract_success_from_passing():
     assert passed["contract_expected_score"] is None
     piccolo = next(r for r in rows if r["action"] == "Piccolo")
     assert piccolo["contract_probability"] == 0
-    assert piccolo["contract_expected_score"] == pytest.approx(-15)
+    # All hearts cannot take a trick from this seat without trump. From
+    # zero to two other seats can now match and change our loss by ±5 each.
+    assert -25 <= piccolo["contract_expected_score"] <= -5
+    assert piccolo["expected_score"] == pytest.approx(
+        piccolo["contract_expected_score"]
+    )
+    guaranteed = next(
+        r for r in rows if r["action"] == "Abondance 9" and r["trump"] == "H"
+    )
+    assert guaranteed["contract_expected_score"] == pytest.approx(15)
 
 
 @native
@@ -298,4 +307,16 @@ def test_earlier_passer_gets_only_meegaan_or_pass_in_native_advice():
         _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.25
     )
     assert {row["action"] for row in rows} == {"Meegaan", "Pass"}
+    assert all(row["samples"] > 0 for row in rows)
+
+
+@pytest.mark.parametrize("name", sorted(rules.MULTI))
+@native
+def test_passers_can_only_match_the_new_independent_contract(name):
+    bids = [dict(seat=p, action="Pass") for p in (0, 1, 2)]
+    bids.append(dict(seat=3, action=name))
+    rows = strategy.auction_tree_advice(
+        _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.25
+    )
+    assert {row["action"] for row in rows} == {"Pass", name}
     assert all(row["samples"] > 0 for row in rows)

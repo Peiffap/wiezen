@@ -606,7 +606,7 @@ mod tests {
         assert_eq!(g.records.len(), 52);
         assert_eq!(g.scores().unwrap(), [-36., 12., 12., 12.]);
         let mut solo = table();
-        actions(&mut solo, &[79, 52, 52, 52, 0, 13, 26, 39]);
+        actions(&mut solo, &[79, 0, 13, 26, 39]);
         assert_eq!(solo.actor(), None);
         assert_eq!(solo.scores().unwrap(), [-90., 30., 30., 30.]);
     }
@@ -614,11 +614,11 @@ mod tests {
     #[test]
     fn exposure_refusal_and_swap_fix_only_public_cards() {
         let mut g = table();
-        actions(&mut g, &[52, 73, 73, 52]);
+        actions(&mut g, &[52, 73, 73, 52, 52]);
         assert_eq!(g.public[1..3], g.hands[1..3]);
         assert_eq!(g.public[0].len(), 0);
         let mut g = table();
-        actions(&mut g, &[52, 72, 52, 72]);
+        actions(&mut g, &[52, 72, 52, 72, 52]);
         assert_eq!(g.phase, Phase::Exchange);
         let mut refused = g.clone();
         refused.step(13).unwrap();

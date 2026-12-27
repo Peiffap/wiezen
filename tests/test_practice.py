@@ -111,7 +111,8 @@ def test_deal_play_score_and_rotation(tmp_path):
     assert len([b for b in first["menu"] if b[1] == "Abondance 9"]) == 4
     with pytest.raises(ValueError):
         t.next_deal(0)
-    t.act(0, 79)  # Solo slim, every opponent must pass.
+    t.act(0, 79)  # No bid can beat Solo slim.
+    assert t.view()["phase"] == "Play"
     for _ in range(56):
         v = t.view()
         if v["actor"] is None:

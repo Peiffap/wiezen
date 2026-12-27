@@ -130,59 +130,64 @@ def forced_card(hands, contract, declarer, partner):
 MULTI = {"Piccolo", "Miserie", "Miserie op tafel"}
 
 
-def _standing(bids):
-    """The latest raise and any followers still holding that bid."""
-    active = []
+def _invitation(standing):
+    if standing:
+        action = standing[0]["action"]
+        if action == "Vraag" and len(standing) == 1:
+            return "Meegaan"
+        if action in MULTI and len(standing) < 3:
+            return action
+    return None
+
+
+def _auction(bids):
+    """Replay the standing group, lost raising rights and outstanding turns."""
+    standing, passed, pending = [], set(), set(range(4))
     for bid in bids:
-        action = bid["action"]
+        seat, action = bid["seat"], bid["action"]
         if action == "Pass":
-            continue
-        if action == "Meegaan" or (
-            active and action in MULTI and active[0]["action"] == action
-        ):
-            active.append(bid)
+            passed.add(seat)
         else:
-            active = [bid]
-    return active
+            if action == _invitation(standing):
+                standing.append(bid)
+            else:
+                standing = [bid]
+                pending = set(range(4))
+            if action == "Solo slim":
+                pending.clear()
+            elif not _invitation(standing):
+                pending -= passed
+        pending.discard(seat)
+    return standing, passed, pending
 
 
-def _open_vraag(standing):
-    return len(standing) == 1 and standing[0]["action"] == "Vraag"
-
-
-def next_bidder(dealer, bids):
-    """An open Vraag makes one uninterrupted lap. Otherwise skip passers."""
-    _seats(dealer)
-    # Troel itself is a declaration, not a bid. Its caller may also overcall.
-    standing = _standing(bids)
-    last = bids[-1]["seat"] if bids else dealer
-    if _open_vraag(standing):
-        seat = (last + 1) % 4
-        return None if seat == standing[0]["seat"] else seat
-    waiting = {b["seat"] for b in standing}
-    passed = {b["seat"] for b in bids if b["action"] == "Pass"}
-    for offset in range(1, 5):
-        seat = (last + offset) % 4
-        if seat not in passed and seat not in waiting:
+def _speaker(last, pending):
+    for i in range(1, 5):
+        seat = (last + i) % 4
+        if seat in pending:
             return seat
     return None
 
 
+def next_bidder(dealer, bids):
+    """The next clockwise seat that owes a response, or None at closure."""
+    _seats(dealer)
+    _, _, pending = _auction(bids)
+    return _speaker(bids[-1]["seat"] if bids else dealer, pending)
+
+
 def legal_actions(bids, turned_card, base_contract=None):
-    standing = _standing(bids)
+    standing, passed, pending = _auction(bids)
+    if not pending:
+        return []
     top = standing[0]["action"] if standing else base_contract or "Pass"
     actions = ["Pass"]
     if top == "Pass":
         actions.append("Vraag")
-    if _open_vraag(standing):
-        seat = (bids[-1]["seat"] + 1) % 4
-        if seat == standing[0]["seat"]:
-            return []
-        actions.append("Meegaan")
-        if any(b["seat"] == seat and b["action"] == "Pass" for b in bids):
+    if invitation := _invitation(standing):
+        actions.append(invitation)
+        if _speaker(bids[-1]["seat"], pending) in passed:
             return actions
-    if top in MULTI and len(standing) < 3:
-        actions.append(top)
     if top.startswith("Abondance") and standing[0]["trump"] != turned_card[0]:
         actions.append(top)
     actions.extend(
@@ -233,6 +238,7 @@ def validate_auction(
             raise ValueError("Invalid Troel/Troela declaration")
     elif base_declarer is not None:
         raise ValueError("Unexpected declarer")
+    asker = None
     for i, b in enumerate(bids):
         _seats(b.get("seat"))
         prefix = bids[:i]
@@ -241,8 +247,9 @@ def validate_auction(
         a = b.get("action")
         if a not in legal_actions(prefix, turned_card, base_contract):
             raise ValueError(f"Illegal bid: {a}")
-        asker = _standing(prefix)[0]["seat"] if a == "Meegaan" else None
-        if b.get("joins") != asker:
+        if a == "Vraag":
+            asker = b["seat"]
+        if b.get("joins") != (asker if a == "Meegaan" else None):
             raise ValueError("Meegaan must name the current asker")
         suit = b.get("trump")
         if suit is None and a in ("Vraag", "Solo slim"):
@@ -250,7 +257,7 @@ def validate_auction(
         if suit not in bid_suits(a, prefix, turned_card):
             raise ValueError("Invalid trump for bid")
     if phase == "ask_alone":
-        final = resolve(bids, dealer, turned_card)
+        final = standing_contract(bids, dealer, turned_card)
         if (
             next_bidder(dealer, bids) is not None
             or not final
@@ -265,8 +272,19 @@ def validate_auction(
 def resolve(
     bids, dealer, turned_card, base_contract=None, base_declarer=None, base_partner=None
 ):
-    """Resolve the current standing group. Only identify a surviving Troel partner."""
-    standing = _standing(bids)
+    """Close bidding only when nobody still owes a response."""
+    if next_bidder(dealer, bids) is not None:
+        raise ValueError("Auction still needs a response")
+    return standing_contract(
+        bids, dealer, turned_card, base_contract, base_declarer, base_partner
+    )
+
+
+def standing_contract(
+    bids, dealer, turned_card, base_contract=None, base_declarer=None, base_partner=None
+):
+    """Preview the current contract without deciding whether bidding is over."""
+    standing, _, _ = _auction(bids)
     leader = (dealer + 1) % 4
     partner = None
     if not standing:

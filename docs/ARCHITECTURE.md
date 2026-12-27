@@ -30,16 +30,19 @@ the [current table](RULES.md#scoring) to complete unscored results.
 
 ## Auction state
 
-Python derives the standing group from ordered bids in `rules._standing`.
-Rust's `AuctionState` stores the cursor, passed seats, standing seats, primary
-bidder and winning bid. During an open Vraag, both follow the cursor until
-it reaches the asker. An earlier passer at that cursor has only Pass and
-Meegaan. Outside this invitation both skip passed seats. A raise frees all
-displaced seats. A match adds one standing seat. An equal Abondance can only
-improve to the turned suit once per level. Because the invitation lasts at most three turns, ranks
-are bounded and groups have a fixed maximum size, the simulation terminates
-without a fixed number of rounds. Troel sets a floor before ordinary bids.
-Each compatible sampled deal provides its own partner if Troel survives.
+Python replays the bid prefix in `rules._auction`. Rust updates the same
+state incrementally in `AuctionState::advance`. Track standing bidders,
+seats that have passed and seats pending a response separately. A pass
+clears a pending turn. A new level rebuilds the pending set, including
+earlier passers only if matching is possible. A match shrinks it. The
+cursor selects the next pending seat clockwise. The rank, suit improvement
+and group limits bound the number of turns without a round limit.
+
+`resolve` rejects a nonempty pending set. An unjoined Vraag then needs
+the asker's decision before play. The separate `standing_contract` operation
+prices a provisional outcome in private searches. A Troel declaration sets
+a floor before ordinary bids. Each compatible sampled deal provides its
+own partner if Troel survives.
 
 ## Decision flow
 

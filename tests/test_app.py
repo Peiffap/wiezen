@@ -102,6 +102,8 @@ def test_bid_again_after_overcall_only_until_pass():
     bid(app, "Pass")
     assert not any(b.label.startswith("Analyse auction") for b in app.button)
     bid(app, "Piccolo")
+    assert app.selectbox[0].options == ["Pass", "Piccolo"]
+    bid(app, "Pass")
     assert app.session_state["miserie_players"] == [3, 1]
     assert app.session_state["target"] == 1
     assert app.session_state["phase"] == "play"
@@ -118,8 +120,9 @@ def test_overcalled_troel_partner_stays_hidden_and_solo_leads(solo):
     if solo == "Solo":
         app.selectbox[1].select("No trump")
     click(app, "Record Across's action")
-    bid(app, "Pass")
-    bid(app, "Pass")
+    if solo == "Solo":
+        bid(app, "Pass")
+        bid(app, "Pass")
     assert app.session_state["phase"] == "play"
     assert app.session_state["declaration"] == ("Troel", 1, None)
     assert app.session_state["lead"] == 2
@@ -256,7 +259,7 @@ def test_open_miserie_reveal_and_public_ownership(monkeypatch):
 
     monkeypatch.setattr(strategy, "recommend", observe)
     app = ordinary_auction()
-    for action in ("Pass", "Miserie op tafel", "Pass", "Pass"):
+    for action in ("Pass", "Miserie op tafel", "Pass", "Pass", "Pass"):
         bid(app, action)
     assert app.session_state["phase"] == "expose"
     assert app.session_state["target"] == 0
@@ -413,7 +416,7 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch):
 
 def test_sole_open_declarer_reuses_own_hand():
     app = ordinary_auction()
-    for action in ("Pass", "Pass", "Pass", "Miserie op tafel"):
+    for action in ("Pass", "Pass", "Pass", "Miserie op tafel", "Pass", "Pass", "Pass"):
         bid(app, action)
     assert app.session_state["phase"] == "play"
     assert app.session_state["open_hands"] == {0: app.session_state["your_hand"]}

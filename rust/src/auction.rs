@@ -20,7 +20,9 @@ type Standing = (Bid, Option<u8>, [bool; 4]);
 struct Trials(Vec<(ContractSpec, [Hand; 4], search::Tree)>);
 impl Trials {
     fn points(&mut self, seat: u8, state: AuctionState, hands: [Hand; 4]) -> Result<f64, String> {
-        let spec = state.resolve(&hands)?.ok_or("missing standing contract")?;
+        let spec = state
+            .standing_contract(&hands)?
+            .ok_or("missing standing contract")?;
         let exposed = std::array::from_fn(|p| {
             if spec.kind == ContractKind::MiserieOnTable && spec.independent[p] {
                 hands[p]
@@ -404,7 +406,7 @@ fn auction_terminal(
     state.advance(0, root);
     let mut stands = state.standing[0];
     // Each non-pass raises the bid, improves an Abondance to the turned
-    // suit or adds one declarer. Only Vraag can invite earlier passers once.
+    // suit or adds one declarer. Each level invites every eligible seat at most once.
     while let Some(p) = state.next_bidder() {
         let hand = deal[p as usize];
         search::check_time()?;

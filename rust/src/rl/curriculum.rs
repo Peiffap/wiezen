@@ -75,8 +75,9 @@ fn start(id: u64) -> (Game, usize) {
 }
 
 fn enter_contract(game: &mut Game, action: usize) -> Result<(), String> {
-    for bid in [action, 52, 52, 52] {
-        game.step(bid)?;
+    game.step(action)?;
+    while game.bidding() {
+        game.step(52)?;
     }
     Ok(())
 }
