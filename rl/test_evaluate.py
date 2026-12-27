@@ -63,7 +63,10 @@ def test_candidate_games_share_deal_and_record_raw_results(workers):
     args = options("live", "--boards", "2", "--seed", "14", "--workers", workers)
     log = io.StringIO()
 
-    def match(weights, reference, seed, mask, card_ms, bid_ms, simulations):
+    def match(
+        weights, reference, seed, mask, card_ms, bid_ms, simulations, policy_only
+    ):
+        assert not policy_only
         assert reference is None and (card_ms, bid_ms, simulations) == (10, 250, 0)
         return "Solo", [75, -25, -25, -25], [0] * 4, [0.1] * 4
 
@@ -85,7 +88,10 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         models.append(path.name)
         return SimpleNamespace(export=lambda: path.name)
 
-    def match(candidate, reference, seed, mask, card_ms, bid_ms, simulations):
+    def match(
+        candidate, reference, seed, mask, card_ms, bid_ms, simulations, policy_only
+    ):
+        assert policy_only
         assert candidate in ("early", "late") and reference == "initial"
         assert (card_ms, bid_ms, simulations) == (0, 0, 4)
         return "Redeal", [0] * 4, [4] * 4, [0.01] * 4
@@ -107,6 +113,7 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         "initial",
         "--simulations",
         "4",
+        "--policy-only",
         "early",
         "late",
     ]
@@ -114,6 +121,9 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
     assert models == ["initial", "early", "late"]
     content = log.read_text()
     assert len(content.splitlines()) == 8
+    for row in map(json.loads, content.splitlines()):
+        assert row["candidate_mode"] == "policy_only"
+        assert row["reference_mode"] == "search"
     with pytest.raises(FileExistsError):
         evaluate.main(args)
     assert log.read_text() == content

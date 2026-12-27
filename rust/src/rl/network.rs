@@ -22,6 +22,17 @@ impl Net {
         Ok(Self(w))
     }
 
+    pub(super) fn greedy(&self, x: &[usize], legal: &[usize]) -> usize {
+        let (policy, _) = self.predict(x, legal);
+        let mut best = 0;
+        for i in 1..legal.len() {
+            if policy[i] > policy[best] {
+                best = i;
+            }
+        }
+        legal[best]
+    }
+
     pub(super) fn predict(&self, x: &[usize], legal: &[usize]) -> (Vec<f32>, f32) {
         let (input, bias, output, offset) = &self.0;
         let width = bias.len();
@@ -48,5 +59,20 @@ impl Net {
             *p /= sum;
         }
         (policy, logit(ACTIONS))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_policy_ignores_illegal_actions_and_keeps_first_tie() {
+        let mut logits = vec![0.; ACTIONS + 1];
+        logits[79] = 9.;
+        logits[54] = 2.;
+        let model = Net::new((vec![0.; 1024], vec![0.], vec![0.; ACTIONS + 1], logits)).unwrap();
+        assert_eq!(model.greedy(&[11], &[52, 54]), 54);
+        assert_eq!(model.greedy(&[11], &[2, 1]), 2);
     }
 }

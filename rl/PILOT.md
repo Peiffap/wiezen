@@ -111,3 +111,19 @@ limits before promoting a model. Keep real seat points alongside Elo.
   GPU training accelerates only the update step in this prototype.
   The cost to reach any specific strength remains unknown. No cloud
   job was purchased.
+
+## How much does search add to the same network?
+
+On 120 new boards starting at seed 907611, two seats chose the highest
+legal policy probability with a single network call. The other two used
+the identical 16,384-deal checkpoint with 48 trials per play and 192 per
+bid. Each seat assignment rotated four ways per board. Neither side trained.
+
+The search side gained **0.72 points per seat per game** relative to direct
+play (95% board bootstrap interval +0.33 to +1.17). It won 17 boards, tied
+101 and lost two. On 64 boards all four rotations were redeals. The direct
+side recorded zero tree trials. Across 480 games it lost 346 points in
+total, including 284 in the 108 Vraag alone games. The logs do not isolate
+whether bidding, defending or declaring caused this difference. This
+comparison measures the benefit of extra work for one checkpoint. A
+policy trained without any search could behave differently.

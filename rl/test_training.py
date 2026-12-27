@@ -67,3 +67,21 @@ def test_network_match_repeats_and_rejects_bad_inputs():
         native.rl_predict(([], [], [], []), [0], [1])
     with pytest.raises(ValueError):
         native.rl_predict(w, [1024], [1])
+
+
+def test_direct_candidate_never_searches_or_uses_a_clock():
+    # Select Vraag, then Pass on all following bids, then accept alone.
+    net = Net(16)
+    with torch.no_grad():
+        net.head.weight.zero_()
+        net.head.bias.zero_()
+        net.head.bias[53] = 4
+        net.head.bias[52] = 3
+        net.head.bias[80] = 2
+    w = net.export()
+    for mask in (3, 12):
+        result = native.rl_match(w, w, 1949, mask, 0, 0, 16, True)
+        visits, seconds = result[2:]
+        assert all(v == 0 for i, v in enumerate(visits) if mask & (1 << i))
+        assert any(t > 0 for i, t in enumerate(seconds) if mask & (1 << i))
+        assert sum(visits) > 0

@@ -102,3 +102,25 @@ It has no equilibrium or optimality guarantee.
 
 See the [pilot results](PILOT.md) for the learning curve, contract coverage,
 measured throughput, cost assumptions and limits of the strength estimate.
+
+## Playing directly from the learned policy
+
+Use `--policy-only` for a candidate that makes exactly one forward pass
+per non-forced decision. It sees the acting seat's features and the legal
+actions, picks the highest policy probability and keeps the first legal
+action on a tie. No hidden deal is sampled. The value output is unused.
+Training and the default search player are unchanged. Rebuild the isolated
+wheel before using this flag.
+
+To isolate the effect of search, use the same frozen weights on both sides.
+Here only the reference uses 48 trials per card decision and 192 per bid.
+With `--reference live`, only Rust A uses its clock. JSONL records both modes
+and zero visits for direct decisions.
+
+```sh
+M=tournament_results/rl-example/0016384.safetensors
+rl/.venv/bin/python rl/evaluate.py --policy-only --reference "$M" --simulations 48 --boards 120 --workers 4 --seed 907611 --output /tmp/wiezen-direct.jsonl "$M"
+```
+
+This example uses the larger pilot's 16,384-deal checkpoint. For the short
+run above, substitute `0002048.safetensors`.

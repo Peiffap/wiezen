@@ -66,7 +66,7 @@ fn rl_self_play(
 }
 
 #[pyfunction]
-#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations))]
+#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,policy_only=false))]
 #[allow(clippy::too_many_arguments)]
 fn rl_match(
     py: Python<'_>,
@@ -77,6 +77,7 @@ fn rl_match(
     card_ms: u64,
     bid_ms: u64,
     simulations: u32,
+    policy_only: bool,
 ) -> PyResult<Match> {
     if mask >= 16
         || mask.count_ones() != 2
@@ -107,12 +108,17 @@ fn rl_match(
             let start = Instant::now();
             let ms = if game.bidding() { bid_ms } else { card_ms };
             let decision_seed = streams.gen();
-            let model = if mask & (1 << p) != 0 {
+            let candidate_seat = mask & (1 << p) != 0;
+            let model = if candidate_seat {
                 Some(&net)
             } else {
                 other.as_ref()
             };
-            let action = if let Some(model) = model {
+            let action = if candidate_seat && policy_only {
+                // One observation and a legality mask. The network cannot see
+                // the table, random stream, clock, or other players' hands.
+                net.greedy(&game.features(), &legal)
+            } else if let Some(model) = model {
                 let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
                 let n = if game.bidding() {
                     4 * simulations

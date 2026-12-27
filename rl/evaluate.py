@@ -77,6 +77,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 args.card_ms,
                 args.bid_ms,
                 args.simulations,
+                args.policy_only,
             )
             if (
                 not all(len(v) == 4 for v in (scores, visits, seconds))
@@ -88,6 +89,8 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 dict(
                     candidate=str(candidate),
                     reference=args.reference,
+                    candidate_mode="policy_only" if args.policy_only else "search",
+                    reference_mode="rust_a" if reference is None else "search",
                     board=board,
                     rotation=rotation,
                     seed=seed,
@@ -164,6 +167,11 @@ def parse_args(argv=None):
         help="Per bid for each player (default 25 times card clock)",
     )
     parser.add_argument(
+        "--policy-only",
+        action="store_true",
+        help="Choose the candidate's top legal network action in one pass. Only the reference uses the search budget.",
+    )
+    parser.add_argument(
         "--simulations",
         type=int,
         default=0,
@@ -215,8 +223,13 @@ def main(argv=None):
             if args.simulations
             else f"{args.card_ms}/{args.bid_ms} ms"
         )
+        mode = (
+            "Candidate uses one policy pass · reference only"
+            if args.policy_only
+            else "Both players search"
+        )
         print(
-            f"Reference {args.reference} · card/bid {budget} · {args.boards} boards",
+            f"Reference {args.reference} · {mode} · card/bid {budget} · {args.boards} boards",
             flush=True,
         )
         for candidate in args.candidates:
