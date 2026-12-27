@@ -1,0 +1,246 @@
+"""Compare saved networks with a fixed checkpoint or the live Rust player."""
+
+import argparse
+import itertools
+import json
+import math
+import os
+import random
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from statistics import fmean
+
+ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
+
+
+def rotations(board):
+    """Seats of candidate A, candidate B, reference A and reference B.
+
+    Rotating through a different seat order per board avoids playing an
+    identical opposite-seat mask twice on a deterministic deal.
+    """
+    order = ORDERS[board % len(ORDERS)]
+    for i in range(4):
+        yield order[i:] + order[:i]
+
+
+def elo_delta(points):
+    """Score each board once. One additional draw keeps short sweeps finite."""
+    wins = sum(d > 0 for d in points)
+    half_draws = (points.count(0) + 1) / 2
+    losses = sum(d < 0 for d in points)
+    return 400 * math.log10((wins + half_draws) / (losses + half_draws))
+
+
+def interval(values, statistic, samples=2000):
+    """Resample complete paired boards. Flag a degenerate interval explicitly."""
+    if len(set(values)) < 2:
+        return None
+    rng = random.Random(20261228)
+    estimates = sorted(
+        statistic(rng.choices(values, k=len(values))) for _ in range(samples)
+    )
+    low, high = estimates[int(samples * 0.025)], estimates[int(samples * 0.975)]
+    return (low, high) if low != high else None
+
+
+def estimate(values, statistic):
+    bounds = interval(values, statistic)
+    limits = f"{bounds[0]:+.2f}, {bounds[1]:+.2f}" if bounds else "unavailable"
+    return f"{statistic(values):+.2f} [{limits}]"
+
+
+def summarize(candidate, totals):
+    # Each policy occupied eight seats per board, including any redeals.
+    left, right = zip(*totals, strict=True)
+    differences = [(a - b) / 8 for a, b in totals]
+    wins = sum(d > 0 for d in differences)
+    ties = differences.count(0)
+    losses = len(differences) - wins - ties
+    return (
+        f"{candidate}  points/seat {fmean(left) / 8:+.2f} vs {fmean(right) / 8:+.2f}  "
+        f"gap {estimate(differences, fmean)}  boards W/D/L {wins}/{ties}/{losses}  "
+        f"ΔElo {estimate(differences, elo_delta)}"
+    )
+
+
+def evaluate(args, candidate, weights, reference, match, stream):
+    def play_board(board):
+        seed = args.seed + board
+        for rotation, seats in enumerate(rotations(board)):
+            mask = (1 << seats[0]) | (1 << seats[1])
+            label, scores, visits, seconds = match(
+                weights,
+                reference,
+                seed,
+                mask,
+                args.card_ms,
+                args.bid_ms,
+                args.simulations,
+            )
+            if (
+                not all(len(v) == 4 for v in (scores, visits, seconds))
+                or sum(scores) != 0
+            ):
+                raise ValueError("Expected four seat records and zero-sum settlement")
+            yield (
+                seats,
+                dict(
+                    candidate=str(candidate),
+                    reference=args.reference,
+                    board=board,
+                    rotation=rotation,
+                    seed=seed,
+                    mask=mask,
+                    card_ms=args.card_ms,
+                    bid_ms=args.bid_ms,
+                    simulations=args.simulations,
+                    bid_simulations=4 * args.simulations,
+                    workers=args.workers,
+                    contract=label,
+                    scores=scores,
+                    visits=visits,
+                    seconds=seconds,
+                ),
+            )
+
+    totals = []
+    cumulative = 0
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        # Keep the four rotations together. Only the driver writes output.
+        boards = range(args.boards)
+        results = (
+            map(play_board, boards)
+            if args.workers == 1
+            else pool.map(lambda i: list(play_board(i)), boards)
+        )
+        for board, games in enumerate(results):
+            left = right = 0
+            for rotation, (seats, record) in enumerate(games):
+                scores = record["scores"]
+                points = sum(scores[p] for p in seats[:2])
+                left += points
+                cumulative += points
+                right += sum(scores[p] for p in seats[2:])
+                print(
+                    json.dumps(record, separators=(",", ":"), allow_nan=False),
+                    file=stream,
+                    flush=True,
+                )
+                print(
+                    f"{candidate}  board {board + 1}/{args.boards}  game {rotation + 1}/4  "
+                    f"seats {seats[:2]}  {record['contract']}  {points:+g}  board {left:+g}  total {cumulative:+g}",
+                    flush=True,
+                )
+            totals.append((left, right))
+    return summarize(candidate, totals)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("candidates", type=Path, nargs="+")
+    parser.add_argument(
+        "--reference", required=True, help="Fixed checkpoint path or live for Rust A"
+    )
+    parser.add_argument(
+        "--boards",
+        type=int,
+        default=6,
+        help="Use multiples of six for balanced seating",
+    )
+    parser.add_argument("--seed", type=int, default=20261228)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Concurrent independent boards (default 1)",
+    )
+    parser.add_argument(
+        "--card-ms", type=int, help="Per card for each player (default 10)"
+    )
+    parser.add_argument(
+        "--bid-ms",
+        type=int,
+        help="Per bid for each player (default 25 times card clock)",
+    )
+    parser.add_argument(
+        "--simulations",
+        type=int,
+        default=0,
+        help="Fixed simulations per card, four times as many per bid (networks only)",
+    )
+    parser.add_argument(
+        "--output", type=Path, required=True, help="New per-game JSONL file"
+    )
+    args = parser.parse_args(argv)
+    if args.workers < 1:
+        parser.error("Provide at least one worker")
+    if args.boards <= 0 or args.seed < 0 or args.seed + args.boards > 2**64:
+        parser.error("Provide a positive board count and unsigned 64-bit deal seeds")
+    if args.simulations:
+        if not 1 <= args.simulations <= 1_000_000 or args.reference == "live":
+            parser.error(
+                "Fixed simulations require 1 to 1000000 trials and a network reference"
+            )
+        if args.card_ms is not None or args.bid_ms is not None:
+            parser.error("Use either fixed simulations or clocks")
+        args.card_ms = args.bid_ms = 0
+    else:
+        if args.card_ms is None:
+            args.card_ms = 10
+        if args.bid_ms is None:
+            args.bid_ms = args.card_ms * 25
+        if not 1 <= args.card_ms <= 30000 or not 1 <= args.bid_ms <= 120000:
+            parser.error("Use 1–30000 ms per card and 1–120000 ms per bid")
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    os.environ.setdefault("RAYON_NUM_THREADS", "1")
+    from model import load
+
+    from wiezen_core import _wiezen_core as native
+
+    if not hasattr(native, "rl_match"):
+        raise SystemExit("Rebuild the Wiezen extension with RL support")
+    reference = (
+        None if args.reference == "live" else load(Path(args.reference)).export()
+    )
+    args.output.parent.mkdir(exist_ok=True, parents=True)
+    results = []
+    with args.output.open("x", encoding="utf-8") as stream:
+        budget = (
+            f"{args.simulations}/{4 * args.simulations} simulations"
+            if args.simulations
+            else f"{args.card_ms}/{args.bid_ms} ms"
+        )
+        print(
+            f"Reference {args.reference} · card/bid {budget} · {args.boards} boards",
+            flush=True,
+        )
+        for candidate in args.candidates:
+            results.append(
+                evaluate(
+                    args,
+                    candidate,
+                    load(candidate).export(),
+                    reference,
+                    native.rl_match,
+                    stream,
+                )
+            )
+    print(
+        f"Reference {args.reference} · Paired board Elo, half credit for ties and one extra draw."
+    )
+    print(
+        "95% board bootstrap intervals describe this matchup only. Small samples are provisional. "
+        "Intervals are unavailable without observed spread."
+    )
+    if args.boards % len(ORDERS):
+        print("Incomplete six-board cycle. Seat layouts are only partially balanced.")
+    print(*results, sep="\n")
+
+
+if __name__ == "__main__":
+    main()

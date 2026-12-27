@@ -1,0 +1,8 @@
+# The Intel Mac pilot uses Python 3.11.
+torch==2.2.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
+numpy<2 ; sys_platform == "darwin" and platform_machine == "x86_64"
+torch>=2.6 ; sys_platform != "darwin" or platform_machine != "x86_64"
+numpy>=1.26 ; sys_platform != "darwin" or platform_machine != "x86_64"
+safetensors>=0.5
+maturin>=1.7,<2
+pytest>=8

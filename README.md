@@ -118,3 +118,9 @@ constraints and remaining work.
 
 See [how Rust searches](docs/ARCHITECTURE.md#bounded-private-search) and
 the [experiment backlog](docs/EXPERIMENTS.md) for the comparison protocol.
+
+## Reinforcement learning experiment
+
+See the [isolated PyTorch player](rl/README.md) for self-play, checkpoints
+and matches against live Rust. Its Rust module is opt-in. The app keeps
+its existing engine and dependencies.

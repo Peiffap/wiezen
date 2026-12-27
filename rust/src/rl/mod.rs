@@ -1,0 +1,166 @@
+//! Optional PyTorch self-play environment. No registration in the app build.
+mod baseline;
+mod game;
+mod network;
+mod search;
+
+use game::Game;
+use network::{Net, Weights, ACTIONS, SCALE};
+use pyo3::{exceptions::PyValueError, prelude::*};
+use rand::{rngs::StdRng, Rng, SeedableRng};
+use rayon::prelude::*;
+use std::time::{Duration, Instant};
+
+type Example = (Vec<usize>, Vec<usize>, Vec<f32>, f32);
+type Episode = (&'static str, Vec<Example>);
+type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);
+
+fn episode(net: &Net, seed: u64, trials: u32) -> Result<Episode, String> {
+    let mut game = Game::deal(seed);
+    let mut rng = StdRng::seed_from_u64(seed ^ 0xa5adbd25f93);
+    let mut records = Vec::new();
+    while let Some(p) = game.actor() {
+        let legal = game.legal();
+        let action = if legal.len() == 1 {
+            legal[0]
+        } else {
+            let n = if game.bidding() { trials * 4 } else { trials };
+            let decision = search::search(&game, &legal, net, &mut rng, n, None)?;
+            let picked = legal[search::draw(&decision.policy, &mut rng)];
+            records.push((game.features(), legal, decision.policy, p));
+            picked
+        };
+        game.step(action)?;
+    }
+    let scores = game.scores()?;
+    Ok((
+        game.contract(),
+        records
+            .into_iter()
+            .map(|(x, legal, pi, p)| (x, legal, pi, scores[p as usize] / SCALE))
+            .collect(),
+    ))
+}
+
+#[pyfunction]
+fn rl_self_play(
+    py: Python<'_>,
+    weights: Weights,
+    seed: u64,
+    games: usize,
+    simulations: u32,
+) -> PyResult<Vec<Episode>> {
+    if !(1..=4096).contains(&games) || !(1..=1_000_000).contains(&simulations) {
+        return Err(PyValueError::new_err(
+            "invalid training batch or simulation count",
+        ));
+    }
+    let net = Net::new(weights).map_err(PyValueError::new_err)?;
+    py.allow_threads(|| {
+        (0..games)
+            .into_par_iter()
+            .map(|i| episode(&net, seed.wrapping_add(i as u64), simulations))
+            .collect::<Result<_, String>>()
+    })
+    .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations))]
+#[allow(clippy::too_many_arguments)]
+fn rl_match(
+    py: Python<'_>,
+    candidate: Weights,
+    reference: Option<Weights>,
+    seed: u64,
+    mask: u8,
+    card_ms: u64,
+    bid_ms: u64,
+    simulations: u32,
+) -> PyResult<Match> {
+    if mask >= 16
+        || mask.count_ones() != 2
+        || simulations > 1_000_000
+        || (simulations == 0
+            && (!(1..=30000).contains(&card_ms) || !(1..=120000).contains(&bid_ms)))
+        || (simulations != 0 && reference.is_none())
+    {
+        return Err(PyValueError::new_err("invalid seats or clocks for match"));
+    }
+    let net = Net::new(candidate).map_err(PyValueError::new_err)?;
+    let other = reference
+        .map(Net::new)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
+    py.allow_threads(|| -> Result<Match, String> {
+        let mut game = Game::deal(seed);
+        let mut streams = StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e);
+        let mut visits = [0; 4];
+        let mut seconds = [0.; 4];
+        while let Some(actor) = game.actor() {
+            let p = actor as usize;
+            let legal = game.legal();
+            if legal.len() == 1 {
+                game.step(legal[0])?;
+                continue;
+            }
+            let start = Instant::now();
+            let ms = if game.bidding() { bid_ms } else { card_ms };
+            let decision_seed = streams.gen();
+            let model = if mask & (1 << p) != 0 {
+                Some(&net)
+            } else {
+                other.as_ref()
+            };
+            let action = if let Some(model) = model {
+                let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
+                let n = if game.bidding() {
+                    4 * simulations
+                } else {
+                    simulations
+                };
+                let choice = search::search(
+                    &game,
+                    &legal,
+                    model,
+                    &mut StdRng::seed_from_u64(decision_seed),
+                    n,
+                    deadline,
+                )?;
+                visits[p] += u64::from(choice.visits);
+                legal[choice.best]
+            } else {
+                baseline::choose(&game, ms, decision_seed)?
+            };
+            seconds[p] += start.elapsed().as_secs_f64();
+            game.step(action)?;
+        }
+        Ok((game.contract(), game.scores()?, visits, seconds))
+    })
+    .map_err(PyValueError::new_err)
+}
+
+// Compare the exported CPU network directly against PyTorch before training.
+#[pyfunction]
+fn rl_predict(
+    weights: Weights,
+    features: Vec<usize>,
+    legal: Vec<usize>,
+) -> PyResult<(Vec<f32>, f32)> {
+    if features.iter().any(|&i| i >= 1024)
+        || legal.is_empty()
+        || legal.iter().any(|&i| i >= ACTIONS)
+    {
+        return Err(PyValueError::new_err("invalid feature or action"));
+    }
+    Ok(Net::new(weights)
+        .map_err(PyValueError::new_err)?
+        .predict(&features, &legal))
+}
+
+pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
+    m.add_function(wrap_pyfunction!(rl_match, m)?)?;
+    m.add_function(wrap_pyfunction!(rl_predict, m)?)?;
+    Ok(())
+}
