@@ -1,8 +1,8 @@
 # Comparing Wiezen players
 
-Read the [early settlement A/B audit](SETTLEMENT_AUDIT.md) for the latest
-results, matched estimates and hand reviews. The previous [10× bidding
-audit](BIDDING_AUDIT.md) describes the baseline.
+See the [rare contract investigation](RARE_CONTRACTS.md) for the current
+comparison. Earlier results are in the [settlement audit](SETTLEMENT_AUDIT.md)
+and [10× bidding audit](BIDDING_AUDIT.md).
 
 ## Reproduce a duplicate match
 

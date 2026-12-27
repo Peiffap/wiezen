@@ -20,6 +20,16 @@ matches. Keep raw deals in ignored tournament output and commit summary results.
 4. Use Rust players for all simulations. Check conditional win and point
    forecasts, redeals and measured time against the configured clocks.
 
+## Current hypothesis
+
+With sparse private trees, many cards return the same seat points on every
+draw. Check whether a secondary preference for earlier wins and later losses
+removes artificial defensive mistakes. For an exact tie after the existing
+immediate settlement check, compare signed unused tricks. Keep estimates
+in points and reuse the same draws. Measure both versions on the same
+played bids, including those one version rejected. The [fixed-deal
+experiments](RARE_CONTRACTS.md) document the motivation and limitations.
+
 ## Controlled comparison for each change
 
 - Freeze a reference revision. Toggle one change. Seat baseline 100 ms,

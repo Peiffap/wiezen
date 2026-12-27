@@ -103,8 +103,10 @@ are separate capabilities. Preserve the same root information in both players.
 ## Bid estimation
 
 The live bidder rechecks leading bids against Pass on independent deals
-and uses a soft likelihood for previous opponent actions. Keep the
-[baseline A and experimental B](SETTLEMENT_AUDIT.md) reproducible in
-duplicate tournaments. The observed points advantage remains uncertain.
+and uses a soft likelihood for previous opponent actions. The
+[settlement match](SETTLEMENT_AUDIT.md) remains reproducible with
+`--baseline rust_a --bid-multiplier 10`. Its B is now the default A. The
+[new experiment](RARE_CONTRACTS.md) changes only the simulated play
+tie-break for B. Keep the live player at A until independently validated.
 Keep initial-only alternatives separate from rechecked estimates. Do not
 fit contract penalties to the same shuffles used for evaluation.
