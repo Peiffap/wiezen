@@ -617,7 +617,13 @@ with game_tab:
                     state.last_winner = winner
                     state.trick = []
                     state.lead = winner
-                    if sum(state.tricks_won) == 13:
+                    if strategy.payouts_fixed(
+                        state.contract,
+                        state.target,
+                        state.tricks_won,
+                        state.declarer,
+                        state.miserie_players,
+                    ):
                         state.phase = "score"
                 st.rerun()
             except ValueError as exc:
@@ -635,6 +641,10 @@ with game_tab:
     if state.phase == "score":
         st.subheader("7. Automatic game scoring")
         tricks = list(state.tricks_won)
+        if sum(tricks) < 13:
+            st.info(
+                f"All payouts are fixed after {sum(tricks)} tricks. No further plays are needed."
+            )
         contract = state.contract
         declarer = state.declarer
         partner = state.partner
@@ -707,6 +717,7 @@ with game_tab:
                 "opening_leader": state.opening_leader,
                 "played_records": list(state.played_records),
                 "tricks_won": tricks,
+                "ended_early": sum(tricks) < 13,
                 "decision_log": list(state.decision_log),
                 "auction_log": state.auction_log,
                 "utility_per_opponent": result["utility_per_opponent"],

@@ -5,7 +5,7 @@
 //! trick can contain at most four distinct player plays.
 use pyo3::prelude::*;
 
-type AuctionRow = (String, Option<String>, f64, f64, f64, usize);
+type AuctionRow = (String, Option<String>, f64, f64, Option<f64>, usize);
 type CardRow = (String, f64, f64, usize, f64, f64, usize, bool);
 mod auction;
 mod budget;
@@ -1388,7 +1388,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 7)?;
+    m.add("API_VERSION", 8)?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
@@ -2342,7 +2342,7 @@ fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
 /// auction-conditioned importance weights, candidate rollouts, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, previous_policy=false))]
+#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, previous_policy=false, enhanced=false))]
 #[allow(clippy::too_many_arguments)]
 fn recommend_fast(
     py: Python<'_>,
@@ -2373,6 +2373,7 @@ fn recommend_fast(
     refused: Option<Vec<(String, u8)>>,
     exhaust_candidates: bool,
     previous_policy: bool,
+    enhanced: bool,
 ) -> PyResult<Vec<CardRow>> {
     let started = std::time::Instant::now();
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2651,6 +2652,26 @@ fn recommend_fast(
         bids_owned.push((p, Bid { action, trump }));
     }
     let mut budget = budget::Budget::new(started, time_budget_ms.clamp(1, 30_000));
+    if enhanced && position.settled() {
+        // Validate the position and legal cards first. No sampled worlds
+        // are needed to report a known settlement, even in a replay.
+        let points = score_for_seat(won, spec, seat.0).map_err(PyValueError::new_err)?;
+        let value = if !multi && partner.is_none() && seat == declarer {
+            points / 3.
+        } else {
+            points
+        };
+        let success = if (value > 0.) == (multi || declaring) {
+            1.
+        } else {
+            0.
+        };
+        let elapsed = started.elapsed().as_secs_f64();
+        return Ok(candidates
+            .iter()
+            .map(|card| (card.text(), value, success, 0, 0., elapsed, 0, false))
+            .collect());
+    }
     let batch_size = rayon::current_num_threads().min(16);
 
     let mut stats = vec![OnlineStats::default(); candidates.len()];
@@ -2808,9 +2829,9 @@ fn score_game_fast(
             "declarer cannot be their own partner",
         ));
     }
-    if tricks_won.len() != 4 || tricks_won.iter().map(|v| *v as usize).sum::<usize>() != 13 {
+    if tricks_won.len() != 4 || tricks_won.iter().map(|v| *v as usize).sum::<usize>() > 13 {
         return Err(pyo3::exceptions::PyValueError::new_err(
-            "scoring requires four trick totals summing to 13",
+            "scoring requires four trick totals summing to at most 13",
         ));
     }
     let won: [u8; 4] = tricks_won
@@ -2828,6 +2849,18 @@ fn score_game_fast(
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     let mask = declarer_mask(kind, declarer, miserie_players.as_deref())
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    if !search::payouts_fixed(
+        kind,
+        target,
+        declarer.0,
+        mask,
+        won,
+        13 - won.iter().sum::<u8>(),
+    ) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "remaining tricks can change settlement",
+        ));
+    }
     if mask.iter().filter(|v| **v).count() > 1 {
         let changes = independent_settlement(won, kind, target, mask)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;

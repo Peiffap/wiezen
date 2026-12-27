@@ -72,22 +72,38 @@ impl Position {
     /// Does every legal completion have exactly the same four settlements?
     /// A failed co-declarer is still interested in the others' results.
     pub(super) fn settled(self) -> bool {
-        if self.left == 0 {
-            return true;
-        }
-        let remaining = self.left.div_ceil(4);
         let spec = self.spec;
-        let taken = self.won[spec.declarer.0 as usize];
-        match spec.kind {
-            ContractKind::Solo | ContractKind::SoloSlim | ContractKind::Abondance => {
-                taken >= spec.target || taken + remaining < spec.target
-            }
-            kind if kind.independent() => {
-                (0..4).all(|p| !spec.independent[p] || self.won[p] > spec.target)
-            }
-            // Vraag, Troel and Troela pay for overtricks and undertricks.
-            _ => false,
+        payouts_fixed(
+            spec.kind,
+            spec.target,
+            spec.declarer.0,
+            spec.independent,
+            self.won,
+            self.left.div_ceil(4),
+        )
+    }
+}
+
+/// Shared by running searches and the scoring boundary. A partial trick
+/// stays winnable until the fourth card determines its owner.
+pub(super) fn payouts_fixed(
+    kind: ContractKind,
+    target: u8,
+    declarer: u8,
+    independent: [bool; 4],
+    won: [u8; 4],
+    remaining: u8,
+) -> bool {
+    if remaining == 0 {
+        return true;
+    }
+    let taken = won[declarer as usize];
+    match kind {
+        ContractKind::Solo | ContractKind::SoloSlim | ContractKind::Abondance => {
+            taken >= target || taken + remaining < target
         }
+        k if k.independent() => (0..4).all(|p| !independent[p] || won[p] > target),
+        _ => false,
     }
 }
 
@@ -287,6 +303,7 @@ pub(super) fn play_contract(
     turned: Card,
     declaration: Declaration<'_>,
     rng: &mut StdRng,
+    scores_only: bool,
 ) -> Result<[u8; 4], String> {
     let d = dealer as usize;
     let mut public = [Hand::default(); 4];
@@ -348,7 +365,7 @@ pub(super) fn play_contract(
         hands,
         None,
         rng,
-        false,
+        scores_only,
     )
 }
 

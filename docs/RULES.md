@@ -15,7 +15,14 @@ permitted exchange.
 
 Follow the led suit whenever possible. Otherwise discard any card or play
 trump. The highest trump wins, or the highest card of the led suit if no
-trump was played. The winner leads next. Complete all 13 tricks.
+trump was played. The winner leads next. Stop after the first complete trick
+that fixes all four payouts. Abondance and either Solo end on reaching
+the target or when even winning all remaining tricks falls short. Piccolo
+ends early only if **every** declarer has at least two tricks. Either
+Miserie ends early only if every declarer has taken a trick. A failed
+co-declarer keeps playing while someone else's outcome is unresolved.
+Vraag (alone or joined), Troel and Troela always play 13 tricks because
+each additional trick can affect the settlement. Record actual tricks only.
 
 ## Auction state diagram
 

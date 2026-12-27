@@ -98,6 +98,12 @@ def auction_adviser(state):
         [
             {
                 "Bid": bid_name(r),
+                "Stage": {True: "Rechecked", False: "Initial"}.get(
+                    r.get("confirmed"), "Single"
+                ),
+                "Effective deals": round(r["effective_samples"], 1)
+                if r.get("effective_samples") is not None
+                else None,
                 "Your points": _points(r["expected_score"]),
                 "Gain points": _percent(r["success_probability"]),
                 "Bid stands": _percent(r["stands_probability"]),
@@ -111,7 +117,8 @@ def auction_adviser(state):
         hide_index=True,
     )
     st.caption(
-        "Ranked by your average score change, including overcalls and passes. "
+        "When bids are rechecked, only those bids compete for the recommendation. "
+        "Estimates include overcalls and passes. Effective deals account for unequal weights from earlier bids. "
         "‘If played’ estimates only count deals where your original bid stood. "
         "A Vraag can stand alone or with a partner. A dash means no estimate applies. "
         "Simulated players run smaller searches using their own hand and public facts."

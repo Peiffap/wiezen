@@ -49,7 +49,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 7
+        API_VERSION = 8
 
         def __init__(self):
             self.args = None
@@ -110,7 +110,16 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
 
         def auction_outcomes_fast(self, *args):
             self.args = args
-            return [(("Vraag", "H", 1.5, 0.7, 5.2, 20), 0.8, 0.75, 2.0, 16)]
+            return [
+                (
+                    ("Vraag", "H", 1.5, 0.7, 5.2, 20),
+                    0.8,
+                    0.75,
+                    2.0,
+                    16,
+                    (None, 20, None, 20.0),
+                )
+            ]
 
     fake = FakeRust()
     monkeypatch.setattr(strategy, "require_native", lambda: fake)
@@ -130,7 +139,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 7
+        API_VERSION = 8
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
@@ -197,6 +206,7 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         [("C2", 1)],
         False,
         False,
+        True,
     )
     assert rows[0]["expected_score"] == 14
     assert rows[0]["positive_probability"] == 0.75

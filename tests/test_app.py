@@ -439,3 +439,17 @@ def test_defender_enters_all_three_open_hands_before_play(monkeypatch):
     for card in ("C2", "D2", "S2"):
         play(app, card)
     assert observed == [{p: sorted(hand[1:]) for p, hand in exposed.items()}]
+
+
+def test_miserie_failure_scores_after_one_trick_and_persists():
+    app = ordinary_auction()
+    for action in ("Miserie", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    for suit in "CDSH":
+        play(app, suit + "2")
+    assert app.session_state["phase"] == "score"
+    click(app, "Apply calculated score and start next game")
+    (game,) = game_history.load_history()
+    assert game["ended_early"] and len(game["played_records"]) == 4
+    assert game["score_changes"] == [7, -21, 7, 7]
+    assert app.session_state["scores"] == game["score_changes"]

@@ -63,6 +63,12 @@ impl Budget {
             effort: MIN_EFFORT,
         }
     }
+    /// Once the field narrows, spend more on each simulated seat.
+    pub(super) fn deepen(&mut self) {
+        self.target *= 2;
+        self.effort = (self.effort * 2).min(32);
+    }
+
     pub(super) fn available(&self) -> bool {
         self.end.saturating_duration_since(Instant::now()) > self.cost / 2
     }

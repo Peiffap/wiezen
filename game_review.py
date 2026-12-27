@@ -81,6 +81,7 @@ def deep_review(game, bid_seconds, move_seconds, progress):
     """Return a replacement record only after every requested simulation succeeds."""
     strategy.require_native()
     turns = list(_bid_turns(game))
+    nplays = len(game.get("played_records", [])) // 4
     seed = 20261226
     auction = []
     if turns:
@@ -92,7 +93,9 @@ def deep_review(game, bid_seconds, move_seconds, progress):
             raise ValueError("Auction review requires the dealer's turned card.")
         contract, caller = _declaration(game)
         for done, (i, phase) in enumerate(turns):
-            progress(done, len(turns) + 13, f"Reviewing bid {done + 1} of {len(turns)}")
+            progress(
+                done, len(turns) + nplays, f"Reviewing bid {done + 1} of {len(turns)}"
+            )
             advice = strategy.auction_tree_advice(
                 hand or game["hand"],
                 dealer=dealer,
@@ -114,7 +117,7 @@ def deep_review(game, bid_seconds, move_seconds, progress):
             len(turns) + done, len(turns) + total, f"Reviewed {done} of {total} plays"
         )
 
-    play_progress(0, 13)
+    play_progress(0, nplays)
     plays = strategy.analyse_recorded_game(
         game, time_budget_per_move=move_seconds, seed=seed, progress=play_progress
     )
@@ -205,6 +208,11 @@ def _summary(game):
     return (
         f"**{_text(game['contract'])}** · {side} · Target {_text(target)} · "
         f"Trump {_text(game.get('trump') or 'none')}\n\n"
+        + (
+            f"All payouts were fixed after {sum(tricks)} tricks. Unplayed cards are unknown, so review uses public information only.\n\n"
+            if game.get("ended_early")
+            else ""
+        )
         + _table(
             ["Seat", "Player", "Tricks", "Points"],
             [[p, names[p], tricks[p], _points(changes[p], 0)] for p in range(4)],
@@ -298,12 +306,18 @@ def _compare(title, chosen, rows, kind, multi=False):
     personal = all(row.get(score) is not None for row in rows)
     if not personal:
         score = "utility" if hindsight else "expected_value"
-    options = sorted(rows, key=lambda row: row.get(score) or 0, reverse=True)
+    options = sorted(
+        rows,
+        key=lambda row: (row.get("confirmed") is not False, row.get(score) or 0),
+        reverse=True,
+    )
     values = {(_bid(r) if bid else r["card"]): r.get(score) for r in options}
     top = next(iter(values))
     gap = None
     explanation = "The record lacks an estimate for your choice."
-    if values.get(chosen) is not None and values[top] is not None:
+    if bid and any(r.get("confirmed") is False and _bid(r) == chosen for r in options):
+        explanation = "Your bid was evaluated only in the first round. Its estimate cannot be compared directly with the rechecked bids."
+    elif values.get(chosen) is not None and values[top] is not None:
         gap = values[top] - values[chosen]
         if len(values) == 1:
             explanation = "Only one option was evaluated."
@@ -338,6 +352,7 @@ def _compare(title, chosen, rows, kind, multi=False):
                 "Success if standing",
                 "Points if standing",
                 "Your tricks",
+                "Search stage",
                 "Deals",
                 "Deals standing",
             ]
@@ -361,6 +376,9 @@ def _compare(title, chosen, rows, kind, multi=False):
                     round(r["expected_tricks"], 2)
                     if r.get("expected_tricks") is not None
                     else None,
+                    {True: "Rechecked", False: "Initial"}.get(
+                        r.get("confirmed"), "Single"
+                    ),
                     r.get("samples"),
                     r.get("contract_samples"),
                 ]
@@ -491,8 +509,12 @@ def export_json(game):
 
 def _run_control(game, index, state, persist):
     st.subheader("Review settings")
-    if len(game.get("hand") or []) != 13 or len(game.get("played_records") or []) != 52:
-        st.caption("Review requires your 13 cards and all 52 recorded plays.")
+    count = len(game.get("played_records") or [])
+    nplays = count // 4
+    if len(game.get("hand") or []) != 13 or not 0 < count <= 52 or count % 4:
+        st.caption(
+            "Review requires your 13 cards and complete tricks through settlement."
+        )
         return game
     try:
         strategy.require_native()
@@ -507,9 +529,9 @@ def _run_control(game, index, state, persist):
     move_seconds = right.slider(
         "Seconds per play", 1, 30, 15, key="review_play_seconds"
     )
-    minutes, seconds = divmod(turns * bid_seconds + 13 * move_seconds, 60)
+    minutes, seconds = divmod(turns * bid_seconds + nplays * move_seconds, 60)
     st.caption(
-        f"{turns} bidding decisions and 13 plays · About {minutes} min {seconds} s plus overhead. "
+        f"{turns} bidding decisions and {nplays} plays · About {minutes} min {seconds} s plus overhead. "
         "A completed review replaces any earlier deep estimates for this game. Live estimates stay intact."
     )
     if not st.button("Run deep review", type="primary", key=f"posthoc_{index}"):

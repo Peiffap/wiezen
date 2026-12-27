@@ -149,7 +149,18 @@ def test_auction_advice_uses_turned_trump_and_ranks_logical_actions():
     rows = strategy.auction_tree_advice(
         hand, dealer=3, turned_card="D7", time_budget=0.15, seed=7
     )
-    assert rows == sorted(rows, key=lambda row: row["expected_score"], reverse=True)
+    assert rows == sorted(
+        rows,
+        key=lambda row: (row["confirmed"] is not False, row["expected_score"]),
+        reverse=True,
+    )
+    if rows[0]["confirmed"]:
+        assert sum(r["confirmed"] for r in rows) == 4
+        assert next(r for r in rows if r["action"] == "Pass")["confirmed"]
+        assert (
+            rows[0]["evaluated_samples"]
+            == rows[0]["initial_samples"] + rows[0]["samples"]
+        )
     assert all(0 <= row["success_probability"] <= 1 for row in rows)
     for action in ("Vraag", "Solo slim"):
         assert [row["trump"] for row in rows if row["action"] == action] == ["D"]

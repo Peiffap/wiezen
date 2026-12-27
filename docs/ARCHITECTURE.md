@@ -64,10 +64,11 @@ Each compatible sampled deal provides its own partner if Troel survives.
 - `strategy.score_game` returns four seat deltas. For simultaneous Piccolo
   or either Miserie, `miserie_players` contains the two or three declarers,
   first bidder first, and `utility_per_opponent` is null.
-- `strategy.analyse_recorded_game` verifies a complete record and rebuilds
+- `strategy.analyse_recorded_game` verifies the record through settlement and rebuilds
   the public position at each user decision. Open hands are public from the
   opening lead. The separately labelled hindsight ranking uses actual
-  remaining hands. Deep review uses `exhaust_candidates=True` to disable
+  remaining hands only for 52-card logs. For shorter records validate that
+  the public position admits a legal completion and the score is final. Deep review uses `exhaust_candidates=True` to disable
   card pruning. Bid review reconstructs the bidding hand before any swap,
   strips the future partner and takes only the bids preceding each choice.
 
@@ -116,7 +117,9 @@ public information are the only effects on the outer game.
   failed Solo, decided Abondance, or all independent declarers exceeding their
   targets. Reaching a partnership target still leaves overtricks. Complete
   score-irrelevant suffixes only when callers need final trick counts.
-  The live table always records the full hand.
+  The live table and duplicate runner stop at the same completed trick.
+  Python and Rust both reject partial scores with unresolved payouts.
+  The live bidder skips decided suffixes and omits expected trick counts.
 - **Review.** Hindsight fixes the actual outer deal. Its actors still receive
   only the evidence available at their turn. It shows a single continuation
   per candidate, separately from the public forecast over many possible deals.
@@ -139,10 +142,22 @@ The Rust sampler counts
 per-suit allocations with multinomial weights. Each branch is chosen in
 proportion to its number of completions. The unconstrained sampling helpers
 also support synthetic positions where no declaration phase took place.
-The current Rust search gives each compatible
-deal equal weight. Only the previous Rust player applies hand-strength weights
-to ordinary bids. The new search uses bid history for legality and contract
-resolution. Learning a bidder's likely holdings remains open.
+The baseline A and card search give compatible deals equal weight. In the
+B auction, each opponent re-evaluates their observed action from the proposed
+hand and public prefix using four private draws. A deal receives weight
+`exp(-mean(min(4, regret / 2)))` where regret is the actor's estimated loss
+in points relative to their highest valued action. This approximate scale
+keeps every legal hand possible. Own actions supply no evidence. All root
+choices share that weight. A zero-length history gives unit weight.
+
+After half the bidding budget and at least eight completed comparisons, B
+shortlists Pass and up to three other bids by expected personal points.
+It increases the target effort for simulated seats and ranks the finalists
+on fresh common draws. Initial-only alternatives stay visible separately.
+Without a completed second round, use the initial comparison. The unjoined
+decision compares the weighted solo estimate directly with zero. These
+are experimental methods for reducing selection bias, with no guarantee
+of better calibration. The previous comparison player remains separate.
 
 The private three-hidden-hand sampler groups cards by eligible seats and
 counts subsets with a binomial lookup table. Impossible suit allocations get
@@ -162,7 +177,7 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 7 and its entry points.
+error. `strategy.require_native()` checks API version 8 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 

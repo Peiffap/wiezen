@@ -44,14 +44,14 @@ compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
    Choose your own card and record it. Each simulated player searches from
    their own information. The search uses observed outcomes to guide later
    choices in the tree. Even high probabilities are estimates.
-4. **Save the result.** After 13 tricks, verify the four changes and apply
+4. **Save the result.** Once all payouts are fixed, verify the changes and apply
    the score. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
 5. **Review and export.** Open **Review & export** and select a saved deal.
-   **Run deep review** replays your bids and 13 plays using only the facts
+   **Run deep review** replays your bids and recorded plays using only the facts
    available then. The default is 45 seconds per bid and 15 per play. One
    bid and 13 plays take about four minutes. Every legal alternative stays
-   in the comparison. A separate hindsight section uses the complete deal.
+   in the comparison. Full-deal hindsight is available only after all 13 tricks.
    Successful reviews replace earlier deep estimates while preserving the
    original live advice. Download the Markdown report for a discussion or
    JSON for programmatic analysis. Both include the rules, payouts, choices,
