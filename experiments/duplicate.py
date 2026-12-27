@@ -3,6 +3,7 @@
 import argparse
 import itertools
 import json
+import math
 import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -63,6 +64,25 @@ def completed_games(pool, meta):
         raise RuntimeError(f"Incomplete tournament. Failed games {sorted(failed)}")
 
 
+def clock_lineup(clocks, multiplier):
+    if len(set(clocks)) != 4 or any(not 1 <= ms <= 30000 for ms in clocks):
+        raise ValueError("Provide four different card clocks from 1 to 30000 ms")
+    if not math.isfinite(multiplier) or any(
+        not 50 <= ms * multiplier <= 120000 for ms in clocks
+    ):
+        raise ValueError("Each scaled bid clock must be between 50 and 120000 ms")
+    return [
+        dict(
+            name=f"rust_{ms}ms",
+            engine="rust",
+            contract_ranks=False,
+            budget=ms / 1000,
+            bid_budget=int(ms * multiplier) / 1000,
+        )
+        for ms in clocks
+    ]
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boards", type=int, default=60)
@@ -79,7 +99,14 @@ def run():
         default=DEFAULT_BID_MULTIPLIER,
         help="Auction time relative to each card budget, including the unjoined Vraag decision (50–120000 ms).",
     )
-    parser.add_argument(
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument(
+        "--clocks-ms",
+        nargs=4,
+        type=int,
+        help="Four card clocks for the same live Rust A engine",
+    )
+    policy.add_argument(
         "--baseline",
         choices=BASELINES,
         default="current",
@@ -90,7 +117,11 @@ def run():
     if args.boards < 1 or args.workers < 1:
         parser.error("Provide positive board and worker counts")
     try:
-        configs = lineup(args.baseline, args.bid_multiplier)
+        configs = (
+            clock_lineup(args.clocks_ms, args.bid_multiplier)
+            if args.clocks_ms
+            else lineup(args.baseline, args.bid_multiplier)
+        )
     except ValueError as exc:
         parser.error(str(exc))
     os.environ["RAYON_NUM_THREADS"] = "1"
@@ -108,7 +139,7 @@ def run():
     ):
         meta = dict(
             schema_version=7,
-            baseline=args.baseline,
+            baseline="clocks" if args.clocks_ms else args.baseline,
             bid_multiplier=args.bid_multiplier,
             boards=args.boards,
             seed=args.seed,

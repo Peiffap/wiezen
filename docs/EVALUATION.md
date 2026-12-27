@@ -16,6 +16,15 @@ uv run python -m experiments.duplicate --boards 60 --workers 6 --seed 20261227 -
 uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen-steps.csv > /tmp/wiezen-match.md
 ```
 
+To compare four distinct thinking times with the same live Rust A engine,
+use `--clocks-ms` in place of `--baseline`. The 48 boards below cover
+all 24 seat orders eight times. A redeal scores zero without changing
+the hands used in another rotation.
+
+```sh
+uv run python -m experiments.duplicate --boards 48 --workers 8 --seed 150427 --clocks-ms 50 200 500 1500 --bid-multiplier 15 --output /tmp/wiezen-clocks.jsonl
+```
+
 The default `--baseline current` uses the live policy as A. Both sides use bid evidence,
 a finalist recheck and score-only auction continuations. Only B groups consecutive private
 cards of one suit, both at the table and inside simulations. Each policy

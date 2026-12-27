@@ -43,13 +43,17 @@ def test_metrics_distinguish_deals_from_evaluations():
     assert data["evaluations"] == 340
 
 
-@pytest.mark.parametrize("baseline", ["current", "control"])
+@pytest.mark.parametrize("baseline", ["current", "control", "clocks"])
 def test_duplicate_cli_dispatches_the_recorded_lineup(
     tmp_path, monkeypatch, baseline, capsys
 ):
     output = tmp_path / "match.jsonl"
     argv = ["duplicate", "--boards", "1", "--output", str(output)]
-    if baseline != "current":
+    if baseline == "clocks":
+        argv.extend(
+            ["--clocks-ms", "50", "200", "500", "1500", "--bid-multiplier", "15"]
+        )
+    elif baseline != "current":
         argv.extend(["--baseline", baseline, "--bid-multiplier", "1.5"])
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setenv("RAYON_NUM_THREADS", "1")
@@ -109,8 +113,13 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(
         assert note in final and note in console and note in report
     assert "4 of 4 games" in final and 'http-equiv="refresh"' not in final
     assert [c["engine"] for c in header["players"]] == ["rust"] * 4
-    assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
-    multiplier = 25 if baseline == "current" else 1.5
+    if baseline == "clocks":
+        assert "Clock comparison" in final and "A/A control" not in report
+        assert [c["budget"] for c in header["players"]] == [0.05, 0.2, 0.5, 1.5]
+        multiplier = 15
+    else:
+        assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
+        multiplier = 25 if baseline == "current" else 1.5
     assert header["baseline"] == baseline
     assert [c["contract_ranks"] for c in header["players"]] == [
         False,

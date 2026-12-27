@@ -191,6 +191,10 @@ def comparison_notes(players):
             "A · P1 and P2": "Original Rust private search.",
             "B · P3 and P4": "Adds opponent bid evidence, rechecks leading bids against Pass and stops play inside bid simulations once payouts are fixed.",
         }
+    if a == b == ("ranks", False) and len({p["budget"] for p in players}) == 4:
+        return {
+            "Clock comparison": "All four players use live Rust A. Only their clocks differ. Every player takes each hand once per board.",
+        }
     if a == b:
         return {
             "A/A control": "Both pairs use the same Rust policy. This measures variation between repeated timed searches."
