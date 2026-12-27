@@ -14,7 +14,7 @@ from evaluate import elo_delta, estimate, interval
 from match_dashboard import LABELS, completed, net
 from model import load
 from progress import rows
-from train import BID_NAMES, auction_counts, native, tensors
+from train import BID_NAMES, JOIN, auction_counts, native, tensors
 
 RULES = "clockwise_reopen_v1"
 BOARDS = 102
@@ -35,6 +35,25 @@ def milestones(factory):
                 yield total, path, config.get("suit_augmentation", False)
 
 
+def returning_joins(model, batch):
+    """Separate reopening opportunities, learned policy, search and action choice."""
+    # The only legal prefix before asking is a sequence of opening passes.
+    asks = Counter(
+        i + 1 for _, bids, _ in batch for i, b in enumerate(bids) if b[0] == 53
+    )
+    data = {"asks_by_turn": [asks[i] for i in range(1, 5)]}
+    records = [r for (_, rs), _, _ in batch for r in rs[4:] if JOIN in r[1]]
+    if records:
+        x, mask, pi, _ = tensors(records)
+        logits, _ = model(x, mask)
+        data.update(
+            join_prior=float(logits.softmax(dim=1)[:, JOIN].mean()),
+            join_search=float(pi[:, JOIN].mean()),
+            join_visited=int(pi[:, JOIN].count_nonzero()),
+        )
+    return data
+
+
 @torch.no_grad()
 def diagnose(total, path, augmented):
     model = load(path)
@@ -51,6 +70,7 @@ def diagnose(total, path, augmented):
         contracts=Counter(game[0] for game, _, _ in batch),
         offers=counts["return_offers"],
         joins=counts["return_joined"],
+        **returning_joins(model, batch),
     )
     for stage, phase in (("auction", 928), ("play", 931)):
         records = [r for (_, records), _, _ in batch for r in records if phase in r[0]]
@@ -177,6 +197,10 @@ def report(root, matches, reviews, diagnostics):
         lines.append(
             f"**{verdict(delta)}** · W/D/L {sum(v > 0 for v in delta)}/{delta.count(0)}/{sum(v < 0 for v in delta)} · gap/seat {estimate(delta, fmean)} · ΔElo {estimate(delta, elo_delta)}"
         )
+        if first.get("candidate_hash"):
+            lines.append(
+                f"Frozen checkpoint `{first['candidate']}` · SHA-256 `{first['candidate_hash']}`"
+            )
         for side in ("candidate", "reference"):
             lines.append(f"{side.title()} · {observed(games, side == 'candidate')}")
         lines.append(
@@ -196,6 +220,13 @@ def report(root, matches, reviews, diagnostics):
             + "".join(
                 f"\n| {d['deals']:,} | {d['augmented']} | {d['contracts'].get('Redeal', 0)} | {d['joins']} / {d['offers']} | {d.get('auction', '—')} | {d.get('play', '—')} |"
                 for d in diagnostics
+            ),
+            "Fourth bidder concentration and returning Meegaan decisions. Prior and search are mean legal policy probability and mean visit share. The selected action also depends on temperature.",
+            "| Deals | Vraag by turn 1 / 2 / 3 / 4 | Join prior | Search | Visited / offered |\n|---|---|---|---|---|"
+            + "".join(
+                f"\n| {d['deals']:,} | {' / '.join(map(str, d['asks_by_turn']))} | {d['join_prior']:.1%} | {d['join_search']:.1%} | {d['join_visited']} / {d['offers']} |"
+                for d in diagnostics
+                if "join_prior" in d
             ),
             "## Private-view reviews",
             "Each group of up to 12 boards supplies the first matching disagreement per phase, otherwise an agreement. Estimates and final seat points are shown in candidate then reference order. Deep Rust A gets 60 seconds per bid or 10 per card. Its opinion is noisy and reference-biased. Different continuations cannot establish causal losses.",

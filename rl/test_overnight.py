@@ -45,3 +45,21 @@ def test_no_promotion_from_small_samples_or_conflicting_points_and_wins():
     assert log.verdict([0] * 80 + [1] * 22) == "Too few decisive boards"
     assert log.verdict([1] * 90 + [-30] * 12) == "Keep reference"
     assert log.verdict([1] * 90 + [-1] * 12) == "Confirm on fresh boards"
+
+
+def test_milestones_split_search_mass_from_joining_after_a_pass():
+    import torch
+
+    def uniform(x, mask):
+        return torch.zeros_like(mask, dtype=torch.float).masked_fill(
+            ~mask, -torch.inf
+        ), None
+
+    offered = ([928], [52, 54], [0.75, 0.25], 0.0)
+    records = [offered] * 4 + [offered, ([928], [52, 54], [1.0, 0.0], 0.0)]
+    bids = [(52,)] * 3 + [(53,), (52,), (52,)]
+    diagnostic = log.returning_joins(uniform, [(("Redeal", records), bids, [])])
+    assert diagnostic == dict(
+        asks_by_turn=[0, 0, 0, 1], join_prior=0.5, join_search=0.125, join_visited=1
+    )
+    assert log.returning_joins(uniform, []) == {"asks_by_turn": [0] * 4}
