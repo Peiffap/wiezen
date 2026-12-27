@@ -31,14 +31,14 @@ the [current table](RULES.md#scoring) to complete unscored results.
 ## Auction state
 
 Python replays the bid prefix in `rules._auction`. Rust updates the same
-state incrementally in `AuctionState::advance`. Track standing bidders,
-seats that have passed and seats pending a response separately. A pass
-clears a pending turn. A new level rebuilds the pending set, including
-earlier passers only if matching is possible. A match shrinks it. The
-cursor selects the next pending seat clockwise. The rank, suit improvement
-and group limits bound the number of turns without a round limit.
+state incrementally in `AuctionState::advance`. Each round is a contiguous
+clockwise sequence. Both engines count four responses at opening, three
+after a new bid or turned-suit upgrade and zero for Solo slim. Passing or
+joining consumes one response. Historical passes remain public features
+for the network. They impose no restrictions at a new level. The rank,
+suit improvement and group limits bound the number of turns.
 
-`resolve` rejects a nonempty pending set. An unjoined Vraag then needs
+`resolve` requires zero outstanding responses. An unjoined Vraag then needs
 the asker's decision before play. The separate `standing_contract` operation
 prices a provisional outcome in private searches. A Troel declaration sets
 a floor before ordinary bids. Each compatible sampled deal provides its

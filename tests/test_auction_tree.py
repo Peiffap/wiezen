@@ -227,7 +227,7 @@ def test_bid_outcomes_distinguish_contract_success_from_passing():
     # Three passes leave the last bidder with all the trumps.
     bids = [{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)]
     rows = strategy.auction_tree_advice(
-        _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.15
+        _hand(), dealer=0, turned_card="H2", bids=bids, time_budget=0.5
     )
     top = rows[0]
     assert top["action"] == "Solo slim"
@@ -246,13 +246,15 @@ def test_bid_outcomes_distinguish_contract_success_from_passing():
     # All hearts cannot take a trick from this seat without trump. From
     # zero to two other seats can now match and change our loss by ±5 each.
     assert -25 <= piccolo["contract_expected_score"] <= -5
-    assert piccolo["expected_score"] == pytest.approx(
-        piccolo["contract_expected_score"]
-    )
     guaranteed = next(
         r for r in rows if r["action"] == "Abondance 9" and r["trump"] == "H"
     )
     assert guaranteed["contract_expected_score"] == pytest.approx(15)
+    # Earlier passers can overbid. The dealer can then rebid Solo slim
+    # with all thirteen trumps. Only standing trials price the initial bid.
+    assert 0 < guaranteed["contract_samples"] < guaranteed["samples"]
+    assert 0 < guaranteed["stands_probability"] < 1
+    assert guaranteed["expected_score"] > guaranteed["contract_expected_score"]
 
 
 @native
@@ -296,7 +298,7 @@ def test_pass_scores_defense_when_it_closes_the_auction():
 
 
 @native
-def test_earlier_passer_gets_only_meegaan_or_pass_in_native_advice():
+def test_earlier_passer_can_raise_or_join_in_native_advice():
     bids = [
         dict(seat=0, action="Pass"),
         dict(seat=1, action="Vraag"),
@@ -306,17 +308,17 @@ def test_earlier_passer_gets_only_meegaan_or_pass_in_native_advice():
     rows = strategy.auction_tree_advice(
         _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.25
     )
-    assert {row["action"] for row in rows} == {"Meegaan", "Pass"}
+    assert {row["action"] for row in rows} == set(rules.legal_actions(bids, "D2"))
     assert all(row["samples"] > 0 for row in rows)
 
 
 @pytest.mark.parametrize("name", sorted(rules.MULTI))
 @native
-def test_passers_can_only_match_the_new_independent_contract(name):
+def test_passers_can_match_or_raise_the_new_independent_contract(name):
     bids = [dict(seat=p, action="Pass") for p in (0, 1, 2)]
     bids.append(dict(seat=3, action=name))
     rows = strategy.auction_tree_advice(
         _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.25
     )
-    assert {row["action"] for row in rows} == {"Pass", name}
+    assert {row["action"] for row in rows} == set(rules.legal_actions(bids, "D2"))
     assert all(row["samples"] > 0 for row in rows)

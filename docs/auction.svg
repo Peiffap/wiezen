@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="4380" viewBox="0 0 1500 4380">
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="3568" viewBox="0 0 1500 3568">
 <!-- Render from docs with rsvg-convert -z 1.5 auction.svg -o auction.png -->
 <title>Wiezen auction state machine</title>
-<desc>Double circles end the auction. The right column lists every higher destination from live counts in each band. See RULES.md for the seat masks and suit guards.</desc>
-<rect width="1500" height="4380" fill="#E9EFF6"/>
+<desc>Double circles end the auction. The right column lists every higher destination from live counts in each band. See RULES.md for the response counts and suit rules.</desc>
+<rect width="1500" height="3568" fill="#E9EFF6"/>
 <g font-family="Arial, sans-serif">
 <style>g:target circle {stroke: #8d36da;stroke-width: 5;fill: #f2e7ff}</style>
 <defs>
@@ -15,7 +15,7 @@
 <rect x="0" y="0" width="1500" height="182" rx="0" fill="#172F49"/>
 <text x="49" y="57" text-anchor="start" font-size="39" fill="#FFFFFF" font-weight="700">Wiezen    /    The auction</text>
 <text x="49" y="101" text-anchor="start" font-size="24" fill="#E0EFFF" font-weight="400">Read left to right for passes. The number after · counts passes at this level. Joining keeps the count.</text>
-<text x="49" y="144" text-anchor="start" font-size="24" fill="#E0EFFF" font-weight="400">Follow purple arrows down to a listed bid. After passing, a seat may only pass or accept a fresh invitation.</text>
+<text x="49" y="144" text-anchor="start" font-size="24" fill="#E0EFFF" font-weight="400">A pass lasts one level. Every fresh bid gives all three other players a turn, even if they passed earlier.</text>
 <rect x="0" y="182" width="1500" height="91" rx="0" fill="#FFFFFF"/>
 <circle cx="62" cy="226" r="21" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
 <text x="96" y="235" text-anchor="start" font-size="22" fill="#205E9E" font-weight="700">Await a response</text>
@@ -25,8 +25,8 @@
 <circle cx="626" cy="226" r="21" fill="#FEEDE6" stroke="#AA3D2B" stroke-width="3"/>
 <circle cx="626" cy="226" r="15" fill="#FEEDE6" stroke="#AA3D2B" stroke-width="2"/>
 <text x="660" y="235" text-anchor="start" font-size="22" fill="#AA3D2B" font-weight="700">Redeal</text>
-<text x="811" y="220" text-anchor="start" font-size="22" fill="#007363" font-weight="700">Empty means no seat owes a response.</text>
-<text x="811" y="248" text-anchor="start" font-size="21" fill="#495F78" font-weight="400">Take that arrow immediately, before any other action.</text>
+<text x="811" y="220" text-anchor="start" font-size="22" fill="#007363" font-weight="700">Purple arrows lead to the listed higher bids.</text>
+<text x="811" y="248" text-anchor="start" font-size="21" fill="#495F78" font-weight="400">Skip any number of levels. Only Solo slim closes at once.</text>
 <path d="M50 356H129" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
 <circle cx="170" cy="356" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
 <text x="170" y="363" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">Deal</text>
@@ -53,7 +53,7 @@
 <text x="1068" y="345" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">T·0 and TA·0 start at the</text>
 <text x="1068" y="371" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">declaration rows below.</text>
 <text x="1068" y="397" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Keep the partner hidden.</text>
-<path d="M32 606V4257" stroke="#6337AD" stroke-width="3" fill="none"/>
+<path d="M32 606V3445" stroke="#6337AD" stroke-width="3" fill="none"/>
 <rect x="64" y="470" width="1416" height="204" rx="16" fill="#FFFFFF"/>
 <rect x="1068" y="479" width="402" height="186" rx="12" fill="#F4F0FC"/>
 <path d="M442 395V434H316V488" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
@@ -88,7 +88,7 @@
 <circle cx="996" cy="529" r="32" fill="#FEEDE6" stroke="#AA3D2B" stroke-width="2"/>
 <text x="996" y="536" text-anchor="middle" font-size="22" fill="#AA3D2B" font-weight="700">O·4</text>
 </g>
-<text x="280" y="608" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Four passes redeal. After a pass, a new invitation still allows a match.</text>
+<text x="280" y="608" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Four passes redeal. A bid starts a fresh count at zero.</text>
 <text x="280" y="634" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">The first seat to act is left of the dealer, even after a declaration.</text>
 <text x="1088" y="505" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">BID FROM O·0 TO O·3</text>
 <a href="#Q.0">
@@ -185,16 +185,8 @@
 <circle cx="656" cy="868" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
 <text x="656" y="875" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">J·2</text>
 </g>
-<path d="M316 907v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="935" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="990" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="990" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="997" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">J·0</text>
-<path d="M486 907v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="496" y="935" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="486" cy="990" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="990" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="997" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">J·1</text>
+<text x="280" y="944" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Meegaan takes one response. The remaining seats may</text>
+<text x="280" y="970" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">still raise. Nobody can join a second time.</text>
 <text x="1088" y="733" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#A9.0">
 <path d="M1089 765h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
@@ -234,7 +226,7 @@
 </a>
 <text x="1088" y="892" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Q·3 returns to the asker.</text>
 <text x="1088" y="918" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Accept for five tricks or decline.</text>
-<text x="1088" y="944" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">No partner can join after Q·3.</text>
+<text x="1088" y="944" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">No raises or joins after Q·3.</text>
 <text x="1088" y="970" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">A joined pair needs eight tricks.</text>
 <path d="M865 746H953" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
 <text x="910" y="735" text-anchor="middle" font-size="18" fill="#9C4810" font-weight="700">Accept</text>
@@ -251,9 +243,9 @@
 <circle cx="32" cy="703" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
 <path d="M130 990H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
 <text x="141" y="996" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="1056" width="1416" height="292" rx="16" fill="#FFFFFF"/>
+<rect x="64" y="1056" width="1416" height="188" rx="16" fill="#FFFFFF"/>
 <path d="M32 1038v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="1065" width="402" height="274" rx="12" fill="#F4F0FC"/>
+<rect x="1068" y="1065" width="402" height="170" rx="12" fill="#F4F0FC"/>
 <text x="72" y="1163" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Abondance 9</text>
 <text x="72" y="1193" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose a suit</text>
 <g id="A9.0">
@@ -279,25 +271,10 @@
 <circle cx="826" cy="1166" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
 <text x="826" y="1173" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">A9·3</text>
 </g>
-<path d="M316 1205v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="1233" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="1288" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="1288" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="1295" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">A9·0</text>
-<path d="M486 1205v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="496" y="1233" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="486" cy="1288" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="1288" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="1295" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">A9·1</text>
-<path d="M656 1205v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="666" y="1233" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="656" cy="1288" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="1288" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="1295" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">A9·2</text>
 <path d="M656 1127V1098H316V1125" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
 <path d="M486 1127V1098" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
 <path d="M277 1166h-12v-68h51" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
-<text x="471" y="1086" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Upgrade to turned suit</text>
+<text x="486" y="1086" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Same target in the turned suit</text>
 <text x="1088" y="1100" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#P1.0">
 <path d="M1089 1132h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
@@ -331,686 +308,610 @@
 <path d="M1215 1204h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
 <text x="1253" y="1211" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="1260" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">If you still have raising rights,</text>
-<text x="1088" y="1286" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">you may switch to the turned</text>
-<text x="1088" y="1312" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit once. Reset passes to zero.</text>
+<text x="881" y="1142" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Only if a different</text>
+<text x="881" y="1168" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit was bid.</text>
+<text x="881" y="1194" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Reset to zero.</text>
 <path d="M32 1116H247V1182H279" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
 <circle cx="32" cy="1116" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 1243H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="1249" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="1362" width="1416" height="472" rx="16" fill="#FFFFFF"/>
-<path d="M32 1344v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="1371" width="402" height="454" rx="12" fill="#F4F0FC"/>
-<text x="86" y="1412" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Piccolo</text>
-<text x="86" y="1442" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">1 declarer</text>
+<path d="M130 1225H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="1231" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="1258" width="1416" height="370" rx="16" fill="#FFFFFF"/>
+<path d="M32 1240v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="1267" width="402" height="352" rx="12" fill="#F4F0FC"/>
+<text x="86" y="1308" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Piccolo</text>
+<text x="86" y="1338" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">1 declarer</text>
 <g id="P1.0">
-<circle cx="316" cy="1415" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="1422" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P1·0</text>
+<circle cx="316" cy="1311" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="1318" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P1·0</text>
 </g>
-<path d="M355 1415h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="1405" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 1311h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="1301" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="P1.1">
-<circle cx="486" cy="1415" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="1422" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P1·1</text>
+<circle cx="486" cy="1311" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="1318" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P1·1</text>
 </g>
-<path d="M525 1415h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="1405" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 1311h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="1301" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="P1.2">
-<circle cx="656" cy="1415" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="1422" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P1·2</text>
+<circle cx="656" cy="1311" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="1318" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P1·2</text>
 </g>
-<path d="M695 1415h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="1405" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 1311h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="1301" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="P1.3">
-<circle cx="826" cy="1415" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="826" cy="1415" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="826" y="1422" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">P1·3</text>
+<circle cx="826" cy="1311" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="826" cy="1311" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="826" y="1318" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">P1·3</text>
 </g>
-<path d="M316 1454v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="325" y="1482" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M486 1454v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="495" y="1482" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M656 1454v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="665" y="1482" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<text x="86" y="1534" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Piccolo</text>
-<text x="86" y="1564" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">2 declarers</text>
+<path d="M316 1350v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="325" y="1378" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M486 1350v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="495" y="1378" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M656 1350v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="665" y="1378" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<text x="86" y="1430" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Piccolo</text>
+<text x="86" y="1460" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">2 declarers</text>
 <g id="P2.0">
-<circle cx="316" cy="1537" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="1544" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P2·0</text>
+<circle cx="316" cy="1433" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="1440" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P2·0</text>
 </g>
-<path d="M355 1537h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="1527" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 1433h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="1423" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="P2.1">
-<circle cx="486" cy="1537" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="1544" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P2·1</text>
+<circle cx="486" cy="1433" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="1440" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P2·1</text>
 </g>
-<path d="M525 1537h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="1527" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 1433h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="1423" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="P2.2">
-<circle cx="656" cy="1537" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="1537" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="1544" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">P2·2</text>
+<circle cx="656" cy="1433" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="656" cy="1433" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="656" y="1440" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">P2·2</text>
 </g>
-<path d="M316 1576v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="325" y="1604" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M486 1576v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="495" y="1604" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<text x="86" y="1656" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Piccolo</text>
-<text x="86" y="1686" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">3 declarers</text>
+<path d="M316 1472v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="325" y="1500" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M486 1472v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="495" y="1500" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<text x="86" y="1552" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Piccolo</text>
+<text x="86" y="1582" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">3 declarers</text>
 <g id="P3.0">
-<circle cx="316" cy="1659" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="1666" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P3·0</text>
+<circle cx="316" cy="1555" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="1562" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">P3·0</text>
 </g>
-<path d="M355 1659h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="1649" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 1555h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="1545" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="P3.1">
-<circle cx="486" cy="1659" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="1659" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="1666" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">P3·1</text>
+<circle cx="486" cy="1555" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="486" cy="1555" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="486" y="1562" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">P3·1</text>
 </g>
-<path d="M316 1698v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="1726" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="1781" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="1781" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="1788" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">P3·0</text>
-<text x="1088" y="1407" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<text x="1088" y="1303" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#A10.0">
-<path d="M1089 1439h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="1446" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A10·0</text>
+<path d="M1089 1335h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="1342" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A10·0</text>
 </a>
 <a href="#M1.0">
-<path d="M1215 1439h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="1446" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">M1·0</text>
+<path d="M1215 1335h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="1342" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">M1·0</text>
 </a>
 <a href="#A11.0">
-<path d="M1341 1439h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="1446" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A11·0</text>
+<path d="M1341 1335h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="1342" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A11·0</text>
 </a>
 <a href="#A12.0">
-<path d="M1089 1475h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="1482" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
+<path d="M1089 1371h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="1378" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
 </a>
 <a href="#MO1.0">
-<path d="M1215 1475h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="1482" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
+<path d="M1215 1371h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="1378" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
 </a>
 <a href="#S.0">
-<path d="M1341 1475h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="1482" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
+<path d="M1341 1371h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="1378" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
 </a>
 <a href="#SS.0">
-<path d="M1089 1511h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="1518" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1089 1407h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="1414" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="1572" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Match adds one declarer.</text>
-<text x="1088" y="1598" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Keep passes at this level.</text>
-<text x="1088" y="1624" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">With three declarers, the last</text>
-<text x="1088" y="1650" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">seat acts only if it can raise.</text>
-<path d="M32 1372H208L276 1400" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="1372" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 1755H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="1761" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="1848" width="1416" height="292" rx="16" fill="#FFFFFF"/>
-<path d="M32 1830v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="1857" width="402" height="274" rx="12" fill="#F4F0FC"/>
-<text x="72" y="1955" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Abondance 10</text>
-<text x="72" y="1985" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose a suit</text>
+<text x="1088" y="1468" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Match adds one declarer.</text>
+<text x="1088" y="1494" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Keep passes at this level.</text>
+<text x="1088" y="1520" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">At three declarers, the fourth</text>
+<text x="1088" y="1546" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">seat can only pass or raise.</text>
+<path d="M32 1268H208L276 1296" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="1268" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<path d="M130 1607H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="1613" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="1642" width="1416" height="188" rx="16" fill="#FFFFFF"/>
+<path d="M32 1624v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="1651" width="402" height="170" rx="12" fill="#F4F0FC"/>
+<text x="72" y="1749" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Abondance 10</text>
+<text x="72" y="1779" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose a suit</text>
 <g id="A10.0">
-<circle cx="316" cy="1958" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="1965" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A10·0</text>
+<circle cx="316" cy="1752" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="1759" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A10·0</text>
 </g>
-<path d="M355 1958h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="1948" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 1752h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="1742" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A10.1">
-<circle cx="486" cy="1958" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="1965" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A10·1</text>
+<circle cx="486" cy="1752" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="1759" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A10·1</text>
 </g>
-<path d="M525 1958h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="1948" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 1752h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="1742" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A10.2">
-<circle cx="656" cy="1958" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="1965" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A10·2</text>
+<circle cx="656" cy="1752" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="1759" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A10·2</text>
 </g>
-<path d="M695 1958h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="1948" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 1752h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="1742" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A10.3">
-<circle cx="826" cy="1958" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="826" cy="1958" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="826" y="1965" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A10·3</text>
+<circle cx="826" cy="1752" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="826" cy="1752" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="826" y="1759" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A10·3</text>
 </g>
-<path d="M316 1997v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="2025" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="2080" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="2080" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="2087" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A10·0</text>
-<path d="M486 1997v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="496" y="2025" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="486" cy="2080" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="2080" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="2087" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A10·1</text>
-<path d="M656 1997v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="666" y="2025" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="656" cy="2080" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="2080" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="2087" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A10·2</text>
-<path d="M656 1919V1890H316V1917" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
-<path d="M486 1919V1890" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
-<path d="M277 1958h-12v-68h51" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
-<text x="471" y="1878" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Upgrade to turned suit</text>
-<text x="1088" y="1892" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<path d="M656 1713V1684H316V1711" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
+<path d="M486 1713V1684" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
+<path d="M277 1752h-12v-68h51" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
+<text x="486" y="1672" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Same target in the turned suit</text>
+<text x="1088" y="1686" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#M1.0">
-<path d="M1089 1924h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="1931" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">M1·0</text>
+<path d="M1089 1718h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="1725" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">M1·0</text>
 </a>
 <a href="#A11.0">
-<path d="M1215 1924h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="1931" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A11·0</text>
+<path d="M1215 1718h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="1725" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A11·0</text>
 </a>
 <a href="#A12.0">
-<path d="M1341 1924h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="1931" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
+<path d="M1341 1718h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="1725" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
 </a>
 <a href="#MO1.0">
-<path d="M1089 1960h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="1967" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
+<path d="M1089 1754h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="1761" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
 </a>
 <a href="#S.0">
-<path d="M1215 1960h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="1967" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
+<path d="M1215 1754h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="1761" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
 </a>
 <a href="#SS.0">
-<path d="M1341 1960h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="1967" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1341 1754h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="1761" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="2016" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">If you still have raising rights,</text>
-<text x="1088" y="2042" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">you may switch to the turned</text>
-<text x="1088" y="2068" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit once. Reset passes to zero.</text>
-<path d="M32 1908H247V1974H279" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="1908" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 2035H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="2041" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="2154" width="1416" height="472" rx="16" fill="#FFFFFF"/>
-<path d="M32 2136v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="2163" width="402" height="454" rx="12" fill="#F4F0FC"/>
-<text x="86" y="2204" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie</text>
-<text x="86" y="2234" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">1 declarer</text>
+<text x="881" y="1728" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Only if a different</text>
+<text x="881" y="1754" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit was bid.</text>
+<text x="881" y="1780" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Reset to zero.</text>
+<path d="M32 1702H247V1768H279" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="1702" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<path d="M130 1811H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="1817" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="1844" width="1416" height="370" rx="16" fill="#FFFFFF"/>
+<path d="M32 1826v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="1853" width="402" height="352" rx="12" fill="#F4F0FC"/>
+<text x="86" y="1894" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie</text>
+<text x="86" y="1924" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">1 declarer</text>
 <g id="M1.0">
-<circle cx="316" cy="2207" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="2214" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M1·0</text>
+<circle cx="316" cy="1897" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="1904" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M1·0</text>
 </g>
-<path d="M355 2207h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="2197" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 1897h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="1887" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="M1.1">
-<circle cx="486" cy="2207" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="2214" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M1·1</text>
+<circle cx="486" cy="1897" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="1904" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M1·1</text>
 </g>
-<path d="M525 2207h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="2197" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 1897h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="1887" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="M1.2">
-<circle cx="656" cy="2207" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="2214" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M1·2</text>
+<circle cx="656" cy="1897" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="1904" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M1·2</text>
 </g>
-<path d="M695 2207h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="2197" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 1897h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="1887" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="M1.3">
-<circle cx="826" cy="2207" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="826" cy="2207" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="826" y="2214" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">M1·3</text>
+<circle cx="826" cy="1897" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="826" cy="1897" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="826" y="1904" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">M1·3</text>
 </g>
-<path d="M316 2246v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="325" y="2274" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M486 2246v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="495" y="2274" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M656 2246v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="665" y="2274" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<text x="86" y="2326" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie</text>
-<text x="86" y="2356" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">2 declarers</text>
+<path d="M316 1936v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="325" y="1964" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M486 1936v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="495" y="1964" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M656 1936v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="665" y="1964" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<text x="86" y="2016" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie</text>
+<text x="86" y="2046" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">2 declarers</text>
 <g id="M2.0">
-<circle cx="316" cy="2329" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="2336" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M2·0</text>
+<circle cx="316" cy="2019" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="2026" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M2·0</text>
 </g>
-<path d="M355 2329h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="2319" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 2019h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="2009" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="M2.1">
-<circle cx="486" cy="2329" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="2336" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M2·1</text>
+<circle cx="486" cy="2019" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="2026" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M2·1</text>
 </g>
-<path d="M525 2329h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="2319" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 2019h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="2009" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="M2.2">
-<circle cx="656" cy="2329" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="2329" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="2336" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">M2·2</text>
+<circle cx="656" cy="2019" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="656" cy="2019" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="656" y="2026" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">M2·2</text>
 </g>
-<path d="M316 2368v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="325" y="2396" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M486 2368v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="495" y="2396" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<text x="86" y="2448" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie</text>
-<text x="86" y="2478" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">3 declarers</text>
+<path d="M316 2058v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="325" y="2086" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M486 2058v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="495" y="2086" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<text x="86" y="2138" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie</text>
+<text x="86" y="2168" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">3 declarers</text>
 <g id="M3.0">
-<circle cx="316" cy="2451" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="2458" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M3·0</text>
+<circle cx="316" cy="2141" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="2148" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">M3·0</text>
 </g>
-<path d="M355 2451h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="2441" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 2141h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="2131" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="M3.1">
-<circle cx="486" cy="2451" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="2451" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="2458" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">M3·1</text>
+<circle cx="486" cy="2141" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="486" cy="2141" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="486" y="2148" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">M3·1</text>
 </g>
-<path d="M316 2490v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="2518" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="2573" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="2573" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="2580" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">M3·0</text>
-<text x="1088" y="2199" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<text x="1088" y="1889" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#A11.0">
-<path d="M1089 2231h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="2238" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A11·0</text>
+<path d="M1089 1921h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="1928" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A11·0</text>
 </a>
 <a href="#A12.0">
-<path d="M1215 2231h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="2238" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
+<path d="M1215 1921h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="1928" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
 </a>
 <a href="#MO1.0">
-<path d="M1341 2231h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="2238" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
+<path d="M1341 1921h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="1928" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
 </a>
 <a href="#S.0">
-<path d="M1089 2267h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="2274" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
+<path d="M1089 1957h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="1964" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
 </a>
 <a href="#SS.0">
-<path d="M1215 2267h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="2274" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1215 1957h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="1964" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="2328" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Match adds one declarer.</text>
-<text x="1088" y="2354" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Keep passes at this level.</text>
-<text x="1088" y="2380" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">With three declarers, the last</text>
-<text x="1088" y="2406" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">seat acts only if it can raise.</text>
-<text x="1088" y="2469" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Open Miserie replaces closed</text>
-<text x="1088" y="2495" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Miserie and starts a new group.</text>
-<path d="M32 2164H208L276 2192" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="2164" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 2547H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="2553" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="2640" width="1416" height="292" rx="16" fill="#FFFFFF"/>
-<path d="M32 2622v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="2649" width="402" height="274" rx="12" fill="#F4F0FC"/>
-<text x="72" y="2747" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Abondance 11</text>
-<text x="72" y="2777" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose a suit</text>
+<text x="1088" y="2018" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Match adds one declarer.</text>
+<text x="1088" y="2044" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Keep passes at this level.</text>
+<text x="1088" y="2070" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">At three declarers, the fourth</text>
+<text x="1088" y="2096" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">seat can only pass or raise.</text>
+<text x="1088" y="2159" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Open Miserie replaces closed</text>
+<text x="1088" y="2185" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Miserie and starts a new group.</text>
+<path d="M32 1854H208L276 1882" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="1854" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<path d="M130 2193H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="2199" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="2228" width="1416" height="188" rx="16" fill="#FFFFFF"/>
+<path d="M32 2210v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="2237" width="402" height="170" rx="12" fill="#F4F0FC"/>
+<text x="72" y="2335" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Abondance 11</text>
+<text x="72" y="2365" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose a suit</text>
 <g id="A11.0">
-<circle cx="316" cy="2750" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="2757" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A11·0</text>
+<circle cx="316" cy="2338" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="2345" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A11·0</text>
 </g>
-<path d="M355 2750h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="2740" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 2338h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="2328" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A11.1">
-<circle cx="486" cy="2750" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="2757" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A11·1</text>
+<circle cx="486" cy="2338" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="2345" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A11·1</text>
 </g>
-<path d="M525 2750h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="2740" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 2338h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="2328" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A11.2">
-<circle cx="656" cy="2750" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="2757" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A11·2</text>
+<circle cx="656" cy="2338" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="2345" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A11·2</text>
 </g>
-<path d="M695 2750h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="2740" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 2338h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="2328" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A11.3">
-<circle cx="826" cy="2750" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="826" cy="2750" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="826" y="2757" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A11·3</text>
+<circle cx="826" cy="2338" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="826" cy="2338" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="826" y="2345" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A11·3</text>
 </g>
-<path d="M316 2789v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="2817" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="2872" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="2872" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="2879" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A11·0</text>
-<path d="M486 2789v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="496" y="2817" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="486" cy="2872" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="2872" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="2879" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A11·1</text>
-<path d="M656 2789v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="666" y="2817" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="656" cy="2872" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="2872" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="2879" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A11·2</text>
-<path d="M656 2711V2682H316V2709" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
-<path d="M486 2711V2682" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
-<path d="M277 2750h-12v-68h51" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
-<text x="471" y="2670" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Upgrade to turned suit</text>
-<text x="1088" y="2684" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<path d="M656 2299V2270H316V2297" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
+<path d="M486 2299V2270" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
+<path d="M277 2338h-12v-68h51" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
+<text x="486" y="2258" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Same target in the turned suit</text>
+<text x="1088" y="2272" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#A12.0">
-<path d="M1089 2716h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="2723" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
+<path d="M1089 2304h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="2311" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">A12·0</text>
 </a>
 <a href="#MO1.0">
-<path d="M1215 2716h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="2723" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
+<path d="M1215 2304h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="2311" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
 </a>
 <a href="#S.0">
-<path d="M1341 2716h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="2723" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
+<path d="M1341 2304h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="2311" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
 </a>
 <a href="#SS.0">
-<path d="M1089 2752h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="2759" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1089 2340h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="2347" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="2808" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">If you still have raising rights,</text>
-<text x="1088" y="2834" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">you may switch to the turned</text>
-<text x="1088" y="2860" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit once. Reset passes to zero.</text>
-<path d="M32 2700H247V2766H279" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="2700" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 2827H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="2833" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="2946" width="1416" height="292" rx="16" fill="#FFFFFF"/>
-<path d="M32 2928v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="2955" width="402" height="274" rx="12" fill="#F4F0FC"/>
-<text x="72" y="3053" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Abondance 12</text>
-<text x="72" y="3083" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose a suit</text>
+<text x="881" y="2314" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Only if a different</text>
+<text x="881" y="2340" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit was bid.</text>
+<text x="881" y="2366" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Reset to zero.</text>
+<path d="M32 2288H247V2354H279" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="2288" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<path d="M130 2397H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="2403" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="2430" width="1416" height="188" rx="16" fill="#FFFFFF"/>
+<path d="M32 2412v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="2439" width="402" height="170" rx="12" fill="#F4F0FC"/>
+<text x="72" y="2537" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Abondance 12</text>
+<text x="72" y="2567" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose a suit</text>
 <g id="A12.0">
-<circle cx="316" cy="3056" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="3063" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A12·0</text>
+<circle cx="316" cy="2540" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="2547" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A12·0</text>
 </g>
-<path d="M355 3056h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="3046" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 2540h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="2530" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A12.1">
-<circle cx="486" cy="3056" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="3063" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A12·1</text>
+<circle cx="486" cy="2540" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="2547" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A12·1</text>
 </g>
-<path d="M525 3056h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="3046" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 2540h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="2530" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A12.2">
-<circle cx="656" cy="3056" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="3063" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A12·2</text>
+<circle cx="656" cy="2540" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="2547" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">A12·2</text>
 </g>
-<path d="M695 3056h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="3046" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 2540h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="2530" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="A12.3">
-<circle cx="826" cy="3056" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="826" cy="3056" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="826" y="3063" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A12·3</text>
+<circle cx="826" cy="2540" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="826" cy="2540" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="826" y="2547" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A12·3</text>
 </g>
-<path d="M316 3095v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="3123" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="3178" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="3178" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="3185" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A12·0</text>
-<path d="M486 3095v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="496" y="3123" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="486" cy="3178" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="3178" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="3185" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A12·1</text>
-<path d="M656 3095v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="666" y="3123" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="656" cy="3178" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="3178" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="3185" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">A12·2</text>
-<path d="M656 3017V2988H316V3015" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
-<path d="M486 3017V2988" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
-<path d="M277 3056h-12v-68h51" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
-<text x="471" y="2976" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Upgrade to turned suit</text>
-<text x="1088" y="2990" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<path d="M656 2501V2472H316V2499" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m9C4810)"/>
+<path d="M486 2501V2472" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
+<path d="M277 2540h-12v-68h51" fill="none" stroke="#9C4810" stroke-width="2.7" stroke-linejoin="round"/>
+<text x="486" y="2460" text-anchor="middle" font-size="19" fill="#9C4810" font-weight="700">Same target in the turned suit</text>
+<text x="1088" y="2474" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#MO1.0">
-<path d="M1089 3022h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="3029" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
+<path d="M1089 2506h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="2513" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
 </a>
 <a href="#S.0">
-<path d="M1215 3022h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="3029" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
+<path d="M1215 2506h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="2513" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
 </a>
 <a href="#SS.0">
-<path d="M1341 3022h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="3029" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1341 2506h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="2513" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="3078" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">If you still have raising rights,</text>
-<text x="1088" y="3104" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">you may switch to the turned</text>
-<text x="1088" y="3130" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit once. Reset passes to zero.</text>
-<path d="M32 3006H247V3072H279" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="3006" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 3133H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="3139" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="3252" width="1416" height="245" rx="16" fill="#FFFFFF"/>
-<path d="M32 3234v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="3261" width="402" height="227" rx="12" fill="#F4F0FC"/>
-<text x="86" y="3311" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Troel</text>
-<text x="86" y="3341" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Declaration only</text>
+<text x="881" y="2516" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Only if a different</text>
+<text x="881" y="2542" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">suit was bid.</text>
+<text x="881" y="2568" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Reset to zero.</text>
+<path d="M32 2490H247V2556H279" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="2490" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<path d="M130 2599H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="2605" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="2632" width="1416" height="245" rx="16" fill="#FFFFFF"/>
+<path d="M32 2614v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="2641" width="402" height="227" rx="12" fill="#F4F0FC"/>
+<text x="86" y="2691" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Troel</text>
+<text x="86" y="2721" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Declaration only</text>
 <g id="T.0">
-<circle cx="316" cy="3314" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="3321" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·0</text>
+<circle cx="316" cy="2694" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="2701" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·0</text>
 </g>
-<path d="M355 3314h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="3304" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 2694h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="2684" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="T.1">
-<circle cx="486" cy="3314" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="3321" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·1</text>
+<circle cx="486" cy="2694" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="2701" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·1</text>
 </g>
-<path d="M525 3314h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="3304" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 2694h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="2684" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="T.2">
-<circle cx="656" cy="3314" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="3321" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·2</text>
+<circle cx="656" cy="2694" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="2701" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·2</text>
 </g>
-<path d="M695 3314h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="3304" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 2694h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="2684" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="T.3">
-<circle cx="826" cy="3314" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="826" y="3321" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·3</text>
+<circle cx="826" cy="2694" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="826" y="2701" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">T·3</text>
 </g>
-<path d="M865 3314h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="911" y="3304" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M865 2694h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="911" y="2684" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="T.4">
-<circle cx="996" cy="3314" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="996" cy="3314" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="996" y="3321" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">T·4</text>
+<circle cx="996" cy="2694" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="996" cy="2694" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="996" y="2701" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">T·4</text>
 </g>
-<text x="86" y="3431" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Troela</text>
-<text x="86" y="3461" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Declaration only</text>
+<text x="86" y="2811" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Troela</text>
+<text x="86" y="2841" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Declaration only</text>
 <g id="TA.0">
-<circle cx="316" cy="3434" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="3441" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·0</text>
+<circle cx="316" cy="2814" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="2821" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·0</text>
 </g>
-<path d="M355 3434h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="3424" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 2814h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="2804" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="TA.1">
-<circle cx="486" cy="3434" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="3441" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·1</text>
+<circle cx="486" cy="2814" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="2821" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·1</text>
 </g>
-<path d="M525 3434h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="3424" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 2814h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="2804" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="TA.2">
-<circle cx="656" cy="3434" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="3441" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·2</text>
+<circle cx="656" cy="2814" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="2821" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·2</text>
 </g>
-<path d="M695 3434h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="3424" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 2814h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="2804" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="TA.3">
-<circle cx="826" cy="3434" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="826" y="3441" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·3</text>
+<circle cx="826" cy="2814" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="826" y="2821" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">TA·3</text>
 </g>
-<path d="M865 3434h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="911" y="3424" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M865 2814h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="911" y="2804" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="TA.4">
-<circle cx="996" cy="3434" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="996" cy="3434" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="996" y="3441" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">TA·4</text>
+<circle cx="996" cy="2814" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="996" cy="2814" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="996" y="2821" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">TA·4</text>
 </g>
-<text x="1088" y="3300" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<text x="1088" y="2680" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#MO1.0">
-<path d="M1089 3332h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="3339" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
+<path d="M1089 2712h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="2719" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">MO1·0</text>
 </a>
 <a href="#S.0">
-<path d="M1215 3332h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="3339" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
+<path d="M1215 2712h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="2719" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
 </a>
 <a href="#SS.0">
-<path d="M1341 3332h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1379" y="3339" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1341 2712h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1379" y="2719" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="3379" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">All four seats may respond,</text>
-<text x="1088" y="3405" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">including the caller. Four passes</text>
-<text x="1088" y="3431" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">fix the declared contract.</text>
-<path d="M130 3373H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="3379" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="3511" width="1416" height="472" rx="16" fill="#FFFFFF"/>
-<path d="M32 3493v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="3520" width="402" height="454" rx="12" fill="#F4F0FC"/>
-<text x="86" y="3561" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie op tafel</text>
-<text x="86" y="3591" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">1 declarer</text>
+<text x="1088" y="2759" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">All four seats may respond,</text>
+<text x="1088" y="2785" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">including the caller. Four passes</text>
+<text x="1088" y="2811" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">fix the declared contract.</text>
+<path d="M130 2753H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="2759" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="2891" width="1416" height="370" rx="16" fill="#FFFFFF"/>
+<path d="M32 2873v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="2900" width="402" height="352" rx="12" fill="#F4F0FC"/>
+<text x="86" y="2941" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie op tafel</text>
+<text x="86" y="2971" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">1 declarer</text>
 <g id="MO1.0">
-<circle cx="316" cy="3564" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="3571" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO1·0</text>
+<circle cx="316" cy="2944" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="2951" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO1·0</text>
 </g>
-<path d="M355 3564h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="3554" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 2944h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="2934" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="MO1.1">
-<circle cx="486" cy="3564" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="3571" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO1·1</text>
+<circle cx="486" cy="2944" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="2951" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO1·1</text>
 </g>
-<path d="M525 3564h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="3554" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 2944h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="2934" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="MO1.2">
-<circle cx="656" cy="3564" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="3571" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO1·2</text>
+<circle cx="656" cy="2944" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="2951" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO1·2</text>
 </g>
-<path d="M695 3564h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="3554" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 2944h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="2934" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="MO1.3">
-<circle cx="826" cy="3564" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="826" cy="3564" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="826" y="3571" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">MO1·3</text>
+<circle cx="826" cy="2944" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="826" cy="2944" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="826" y="2951" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">MO1·3</text>
 </g>
-<path d="M316 3603v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="325" y="3631" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M486 3603v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="495" y="3631" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M656 3603v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="665" y="3631" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<text x="86" y="3683" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie op tafel</text>
-<text x="86" y="3713" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">2 declarers</text>
+<path d="M316 2983v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="325" y="3011" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M486 2983v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="495" y="3011" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M656 2983v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="665" y="3011" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<text x="86" y="3063" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie op tafel</text>
+<text x="86" y="3093" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">2 declarers</text>
 <g id="MO2.0">
-<circle cx="316" cy="3686" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="3693" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO2·0</text>
+<circle cx="316" cy="3066" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="3073" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO2·0</text>
 </g>
-<path d="M355 3686h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="3676" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 3066h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="3056" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="MO2.1">
-<circle cx="486" cy="3686" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="3693" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO2·1</text>
+<circle cx="486" cy="3066" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="3073" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO2·1</text>
 </g>
-<path d="M525 3686h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="3676" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 3066h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="3056" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="MO2.2">
-<circle cx="656" cy="3686" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="3686" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="3693" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">MO2·2</text>
+<circle cx="656" cy="3066" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="656" cy="3066" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="656" y="3073" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">MO2·2</text>
 </g>
-<path d="M316 3725v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="325" y="3753" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<path d="M486 3725v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
-<text x="495" y="3753" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
-<text x="86" y="3805" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie op tafel</text>
-<text x="86" y="3835" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">3 declarers</text>
+<path d="M316 3105v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="325" y="3133" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<path d="M486 3105v42" fill="none" stroke="#205E9E" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m205E9E)"/>
+<text x="495" y="3133" text-anchor="start" font-size="18" fill="#205E9E" font-weight="700">Match</text>
+<text x="86" y="3185" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Miserie op tafel</text>
+<text x="86" y="3215" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">3 declarers</text>
 <g id="MO3.0">
-<circle cx="316" cy="3808" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="3815" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO3·0</text>
+<circle cx="316" cy="3188" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="3195" text-anchor="middle" font-size="20" fill="#205E9E" font-weight="700">MO3·0</text>
 </g>
-<path d="M355 3808h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="3798" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 3188h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="3178" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="MO3.1">
-<circle cx="486" cy="3808" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="3808" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="3815" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">MO3·1</text>
+<circle cx="486" cy="3188" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="486" cy="3188" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="486" y="3195" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">MO3·1</text>
 </g>
-<path d="M316 3847v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="3875" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="3930" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="3930" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="3937" text-anchor="middle" font-size="18" fill="#007363" font-weight="700">MO3·0</text>
-<text x="1088" y="3556" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<text x="1088" y="2936" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#S.0">
-<path d="M1089 3588h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="3595" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
+<path d="M1089 2968h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="2975" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">S·0</text>
 </a>
 <a href="#SS.0">
-<path d="M1215 3588h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1253" y="3595" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1215 2968h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1253" y="2975" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="3649" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Match adds one declarer.</text>
-<text x="1088" y="3675" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Keep passes at this level.</text>
-<text x="1088" y="3701" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">With three declarers, the last</text>
-<text x="1088" y="3727" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">seat acts only if it can raise.</text>
-<path d="M32 3521H208L276 3549" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="3521" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 3904H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="3910" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="3997" width="1416" height="230" rx="16" fill="#FFFFFF"/>
-<path d="M32 3979v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<rect x="1068" y="4006" width="402" height="212" rx="12" fill="#F4F0FC"/>
-<text x="72" y="4049" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Solo</text>
-<text x="72" y="4079" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">All 13 tricks</text>
+<text x="1088" y="3029" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Match adds one declarer.</text>
+<text x="1088" y="3055" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Keep passes at this level.</text>
+<text x="1088" y="3081" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">At three declarers, the fourth</text>
+<text x="1088" y="3107" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">seat can only pass or raise.</text>
+<path d="M32 2901H208L276 2929" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="2901" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<path d="M130 3240H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="3246" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="3275" width="1416" height="140" rx="16" fill="#FFFFFF"/>
+<path d="M32 3257v18" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<rect x="1068" y="3284" width="402" height="122" rx="12" fill="#F4F0FC"/>
+<text x="72" y="3327" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Solo</text>
+<text x="72" y="3357" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">All 13 tricks</text>
 <g id="S.0">
-<circle cx="316" cy="4052" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="316" y="4059" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">S·0</text>
+<circle cx="316" cy="3330" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="316" y="3337" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">S·0</text>
 </g>
-<path d="M355 4052h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="401" y="4042" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M355 3330h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="401" y="3320" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="S.1">
-<circle cx="486" cy="4052" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="486" y="4059" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">S·1</text>
+<circle cx="486" cy="3330" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="486" y="3337" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">S·1</text>
 </g>
-<path d="M525 4052h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="571" y="4042" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M525 3330h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="571" y="3320" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="S.2">
-<circle cx="656" cy="4052" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
-<text x="656" y="4059" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">S·2</text>
+<circle cx="656" cy="3330" r="38" fill="#EBF4FF" stroke="#205E9E" stroke-width="3"/>
+<text x="656" y="3337" text-anchor="middle" font-size="22" fill="#205E9E" font-weight="700">S·2</text>
 </g>
-<path d="M695 4052h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
-<text x="741" y="4042" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
+<path d="M695 3330h91" fill="none" stroke="#495F78" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m495F78)"/>
+<text x="741" y="3320" text-anchor="middle" font-size="19" fill="#495F78" font-weight="700">Pass</text>
 <g id="S.3">
-<circle cx="826" cy="4052" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="826" cy="4052" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="826" y="4059" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">S·3</text>
+<circle cx="826" cy="3330" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="826" cy="3330" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="826" y="3337" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">S·3</text>
 </g>
-<path d="M316 4091v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="326" y="4119" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="316" cy="4174" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="4174" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="4181" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">S·0</text>
-<path d="M486 4091v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="496" y="4119" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="486" cy="4174" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="486" cy="4174" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="486" y="4181" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">S·1</text>
-<path d="M656 4091v42" fill="none" stroke="#007363" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m007363)"/>
-<text x="666" y="4119" text-anchor="start" font-size="18" fill="#007363" font-weight="700">Empty</text>
-<circle cx="656" cy="4174" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="656" cy="4174" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="656" y="4181" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">S·2</text>
-<text x="1088" y="4041" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
+<text x="1088" y="3319" text-anchor="start" font-size="19" fill="#6337AD" font-weight="700">RAISE FROM BLUE STATES</text>
 <a href="#SS.0">
-<path d="M1089 4073h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="1127" y="4080" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
+<path d="M1089 3351h30" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="1127" y="3358" text-anchor="start" font-size="21" fill="#6337AD" font-weight="700">SS·0</text>
 </a>
-<text x="1088" y="4129" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose any suit or no trump.</text>
-<text x="1088" y="4155" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">A second Solo cannot replace it.</text>
-<path d="M32 4009H208L276 4037" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="4009" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
-<path d="M130 4129H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<text x="141" y="4135" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
-<rect x="64" y="4241" width="1416" height="119" rx="16" fill="#FFFFFF"/>
-<text x="86" y="4294" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Solo slim</text>
-<text x="86" y="4324" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Turned suit</text>
+<text x="1088" y="3380" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Choose any suit or no trump.</text>
+<path d="M32 3287H208L276 3315" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="3287" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<path d="M130 3389H33" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<text x="141" y="3395" text-anchor="start" font-size="18" fill="#6337AD" font-weight="700">Raise</text>
+<rect x="64" y="3429" width="1416" height="119" rx="16" fill="#FFFFFF"/>
+<text x="86" y="3482" text-anchor="start" font-size="22" fill="#172F49" font-weight="700">Solo slim</text>
+<text x="86" y="3512" text-anchor="start" font-size="20" fill="#495F78" font-weight="400">Turned suit</text>
 <g id="SS.0">
-<circle cx="316" cy="4300" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
-<circle cx="316" cy="4300" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
-<text x="316" y="4307" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">SS·0</text>
+<circle cx="316" cy="3488" r="38" fill="#E2F6EC" stroke="#007363" stroke-width="3"/>
+<circle cx="316" cy="3488" r="32" fill="#E2F6EC" stroke="#007363" stroke-width="2"/>
+<text x="316" y="3495" text-anchor="middle" font-size="22" fill="#007363" font-weight="700">SS·0</text>
 </g>
-<text x="400" y="4308" text-anchor="start" font-size="25" fill="#007363" font-weight="700">No higher bid or match exists. The auction ends immediately.</text>
-<path d="M32 4257H208L276 4285" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
-<circle cx="32" cy="4257" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
+<text x="400" y="3496" text-anchor="start" font-size="25" fill="#007363" font-weight="700">No higher bid or match exists. The auction ends immediately.</text>
+<path d="M32 3445H208L276 3473" fill="none" stroke="#6337AD" stroke-width="2.7" stroke-linejoin="round" marker-end="url(#m6337AD)"/>
+<circle cx="32" cy="3445" r="4" fill="#6337AD" stroke="#6337AD" stroke-width="1"/>
 </g></svg>

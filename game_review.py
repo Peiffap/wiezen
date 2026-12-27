@@ -42,9 +42,9 @@ They must lead the fourth ace for Troel or the highest heart outside the
 caller's hand for Troela. That lead establishes trump.
 
 Bids start left of the dealer. Vraag invites the three others clockwise
-until someone joins or raises. Earlier passers can only join or pass.
-An earlier passer may also match a new Piccolo or either Miserie while
-there is room. Each seat responds once per level. Solo slim closes bidding.
+until someone joins or raises. A pass applies only to the current bid.
+Each new bid or turned-suit upgrade reopens all three other seats. A join
+or match uses a turn without reopening bidding. Solo slim closes bidding.
 After three consecutive refusals of Vraag, the asker can
 accept Vraag alone or redeal. A passed-out deal scores zero. Abondance can
 match the current level only by switching to the turned suit. Up to three

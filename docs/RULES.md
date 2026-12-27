@@ -38,43 +38,38 @@ Troel partner, exposing hands and exchanging cards come after bidding.
 
 Each horizontal row tracks one bid and group size. The number after the dot
 counts passes **at this level**. For example, `P2·1` means two Piccolo
-declarers and one pass. A match keeps the count. A new bid or an Abondance
-suit upgrade starts at zero.
+declarers and one pass. A match keeps the count. A new bid starts at zero,
+including a same-target Abondance in the turned suit.
 
 - Follow **Pass** to the right. Follow **Meegaan** or **Match** down one row.
-- Purple arrows share a downward path. From any blue state in a band, a
-  seat that has never passed may jump directly to any destination listed
-  on the right. Intermediate rows require no action. The two declaration
-  rows have no incoming bid arrows.
-- Follow **Empty** immediately if no seat owes a turn. This takes precedence
-  over all bids. Double circles end the auction. The orange `Q·3` is a
-  decision for the asker, with only Accept and Decline available.
+- Purple arrows share a downward path. From any blue state a player may
+  choose any higher destination listed on the right, skipping intermediate
+  bids. Only the declaration branch enters Troel or Troela.
+- Double circles end the auction. The orange `Q·3` is a decision for the
+  asker, with only Accept and Decline available.
 
 For example, with dealer 3, seat 0 passes and seat 1 asks. Seats 2 and 3
 pass. The path is `O·0 → O·1 → Q·0 → Q·1 → Q·2`. Seat 0 may now join
-(`J·2`, partnership fixed) or pass (`Q·3`, asker decides). Seat 0 cannot
-raise because of the opening pass.
+(`J·2`, partnership fixed), pass (`Q·3`, asker decides) or raise. A raise
+to Abondance 9 enters `A9·0`. Seats 1, 2 and 3 each get a fresh turn.
 
 ### Mapping the diagram to Rust
 
-A circle groups positions with the same bid, group size and pass count.
-The complete state also needs the seats, the current trump and the turned
-card. [`AuctionState`](../rust/src/lib.rs) uses `pending` to decide when
-to stop. A pass counter alone cannot distinguish a live circle from the
-double circle with the same label.
+[`AuctionState`](../rust/src/lib.rs) stores the next seat in `cursor` and
+the number of responses still due in `remaining`. At an opening or compulsory
+declaration, subtract the pass count from four. After a voluntary bid other
+than Solo slim, subtract both the standing group size and the pass count from
+four. For example, `P2·1` has one remaining turn. Adding a third declarer is then
+terminal, as is a pass. A higher bid replaces the group.
 
 | Transition | State update |
 | --- | --- |
-| Deal → `O·0`, `T·0` or `TA·0` | `new` starts with all four seats pending and no passes. A compulsory declaration sets the bid and caller but leaves every seat eligible. |
-| Select the next seat | `next_bidder` scans clockwise from `cursor`. After each action `advance` moves the cursor one seat past the actor. |
-| Pass | Mark the seat in `passed` and clear it in `pending`. Keep the current bid and group. |
-| Join or match | `invitation` identifies the allowed action. Keep `primary`, add the actor to `standing` and remove them from `pending`. When the group fills, drop all remaining seats that already passed. |
-| Bid or improve suit | Replace `primary`, `standing` and `bid`. Start with all other seats pending. Keep earlier passers only if a fresh invitation exists. Solo slim clears all pending seats. |
-| No seat pending | `resolve` returns no contract for `O·4`. For `Q·3`, [the game](../rust/src/rl/game.rs) enters `Phase::Alone`. All other closures fix the standing contract. |
-
-For instance, an immediate Abondance 9 leaves three responses due.
-After three opening passes the same bid goes straight from `A9·0` to
-double-circled `A9·0`. The three previous passers cannot raise or match.
+| Deal → `O·0`, `T·0` or `TA·0` | `new` sets `remaining = 4` and starts left of the dealer. A declaration sets the bid and caller. |
+| Select the next seat | `next_bidder` returns `cursor` while responses remain. After each action `advance` moves one seat clockwise. |
+| Pass | Decrement `remaining`. Keep the bid and group. |
+| Join or match | Keep `primary`, add the actor to `standing`, update `bid` and decrement `remaining`. |
+| Bid or improve suit | Replace `primary`, `standing` and `bid`. Set `remaining = 3`, or zero for Solo slim. |
+| Zero responses left | `resolve` returns no contract for `O·4`. For `Q·3`, [the game](../rust/src/rl/game.rs) enters `Phase::Alone`. All other closures fix the standing contract. |
 
 ### Declarations
 
@@ -94,10 +89,11 @@ The priority from low to high is
 Abondance 11 → Abondance 12 → Troel / Troela → Miserie op tafel → Solo →
 Solo slim.**
 
-Track the seats **still owed a turn** separately from the seats that have
-**ever passed**. Visit the next outstanding seat clockwise. A pass removes
-that seat from the current level and gives up further raises. A fresh
-invitation at a higher level lets earlier passers match it or pass once.
+**A pass applies only to the current bid.** A new bid, including Vraag
+or a turned-suit upgrade, gives all three other seats a fresh response
+clockwise. Each can pass, join or match when allowed, or raise. A join or
+match uses one response without restarting the round. Solo slim ends the
+auction immediately.
 
 | Current state | Who still gets a turn | Outcome if nobody raises or joins |
 | --- | --- | --- |
@@ -105,30 +101,30 @@ invitation at a higher level lets earlier passers match it or pass once.
 | Troel or Troela | All four, including the caller | Four passes fix the compulsory contract |
 | Vraag | All three other seats, even earlier passers | Three consecutive passes **after Vraag** send the asker to the alone decision |
 | Alone decision | Only the asker | Accept fixes Vraag alleen, decline redeals |
-| Joined Vraag | Remaining seats that can raise, at most two | Partnership fixed |
+| Joined Vraag | Up to two seats that have not responded to Vraag | Partnership fixed |
 | Piccolo or either Miserie | Other seats that have not responded at this level | Fix the current one, two or three declarers |
-| Abondance or Solo | Other seats that can still raise | Fix the current declarer |
+| Abondance or Solo | All three other seats | Fix the current declarer |
 | Solo slim | Nobody | Fixed immediately |
 
-A fresh bid replaces the previous group and opens a new set of responses.
-A displaced bidder who has never passed may raise again. Only the turned
-suit can displace an equal Abondance in a different suit. Each level allows
-that improvement once. The first Solo has priority over another Solo.
+At each Abondance target, the turned suit has priority. For example, if
+hearts were turned, Abondance 9 in hearts beats Abondance 9 in clubs.
+Abondance 9 in spades cannot replace either. Once hearts are bid at nine,
+only a higher contract can beat it. The first Solo has priority over
+another Solo.
 
 Meegaan requires an open Vraag and closes it immediately. No second partner
 can join. Piccolo, closed Miserie and open Miserie each allow up to three
 independent declarers. Matching adds a declarer without reopening earlier
-refusals at that level. Once full, skip all who could only match. Anyone
-still entitled to raise gets their turn. Open Miserie replaces closed
-Miserie and starts a fresh invitation.
+refusals at that level. Once full, any remaining responder can pass or
+raise. Open Miserie replaces closed Miserie and starts a fresh invitation.
 
 Rotate the dealer one seat left after scoring or redealing. Manually
 abandoning entry retains the dealer.
 
 Example with dealer 0. Seat 1 asks, seat 2 joins, seat 3 passes and seat 0
-bids Piccolo. Seats 1 and 2 may match, raise or pass. If both pass,
-seat 3 can still match Piccolo. If both match, the group is full and
-seat 3 has no turn. A raise to Abondance 10 also skips seat 3.
+bids Piccolo. If seats 1 and 2 both match, the group is full. Seat 3
+still gets a turn and can pass or raise. If seat 3 bids Abondance 10,
+seats 0, 1 and 2 all get a fresh turn.
 
 ## Contracts and opening leads
 

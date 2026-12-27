@@ -15,14 +15,12 @@ supports public-information review. Require the complete deal for hindsight.
 
 ## Auction and public information
 
-Our table gives an opening passer one chance to join a later Vraag.
-This clarifies a case the IWWA text leaves implicit. The invitation
-visits each other seat once in order, even after three opening passes.
-It never restores an earlier passer’s right to raise. A join or overcall
-ends the invitation. Apply the same opportunity to match a new Piccolo
-or either Miserie while the group has space. A response remains final
-at its own level. Solo slim closes immediately because no other seat
-has a choice. See the [state diagram](RULES.md#auction-state-diagram).
+A pass applies only to the current bid. This is a table decision about
+a case the IWWA text leaves implicit. Every fresh bid or improvement to
+the turned suit reopens all three other seats, including previous passers.
+Joining Vraag or matching Piccolo or either Miserie consumes a response
+without restarting the round. Solo slim closes immediately. See the
+[state diagram](RULES.md#auction-state-diagram).
 
 Always show the dealer's card. Only identify the Troel partner if the contract
 survives. Each simulated world must derive the partner from the actual cards

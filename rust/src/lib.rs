@@ -1706,16 +1706,15 @@ struct Bid {
     trump: Option<Suit>,
 }
 
-/// A pass ends raising rights. Pending seats still owe a response to this
-/// level, including earlier passers if there is a new invitation.
+/// Responses are contiguous clockwise. A pass or match uses one turn.
+/// A fresh bid gives all three other seats a new turn, even after a pass.
 #[derive(Clone, Copy, Debug)]
 struct AuctionState {
     contract_ranks: bool,
     dealer: u8,
     turned: Card,
     cursor: u8,
-    passed: [bool; 4],
-    pending: [bool; 4],
+    remaining: u8,
     standing: [bool; 4],
     primary: Option<u8>,
     bid: Bid,
@@ -1745,8 +1744,7 @@ impl AuctionState {
             turned,
             cursor: clockwise[0],
             contract_ranks: false,
-            passed: [false; 4],
-            pending: [true; 4],
+            remaining: 4,
             standing: [false; 4],
             primary,
             bid: Bid {
@@ -1757,9 +1755,7 @@ impl AuctionState {
     }
 
     fn next_bidder(&self) -> Option<u8> {
-        (0..4)
-            .map(|i| (self.cursor + i) % 4)
-            .find(|&p| self.pending[p as usize])
+        (self.remaining > 0).then_some(self.cursor)
     }
 
     fn invitation(&self) -> Option<BidAction> {
@@ -1777,19 +1773,11 @@ impl AuctionState {
 
     fn legal_bids(&self) -> Vec<Bid> {
         use BidAction::*;
-        let Some(seat) = self.next_bidder() else {
+        if self.remaining == 0 {
             return Vec::new();
-        };
+        }
         let current = self.bid.action;
         let invitation = self.invitation();
-        if self.passed[seat as usize] {
-            return [Pass, invitation.expect("only an invitation reopens a pass")]
-                .map(|action| Bid {
-                    action,
-                    trump: None,
-                })
-                .to_vec();
-        }
         let level = current.priority();
         let mut bids = Vec::new();
         for (action, _) in BidAction::ACTIONS {
@@ -1855,25 +1843,22 @@ impl AuctionState {
     /// The caller has either validated the history or selected a legal bid.
     fn advance(&mut self, seat: u8, bid: Bid) {
         use BidAction::*;
+        debug_assert_eq!(self.next_bidder(), Some(seat));
         self.cursor = (seat + 1) % 4;
         if bid.action == Pass {
-            self.passed[seat as usize] = true;
-            self.pending[seat as usize] = false;
+            self.remaining -= 1;
             return;
         }
-        if self.invitation() != Some(bid.action) {
-            // A new level (or a better Abondance suit) replaces the group.
+        if self.invitation() == Some(bid.action) {
+            self.remaining -= 1;
+        } else {
+            // Includes an equal Abondance improved to the turned suit.
             self.standing = [false; 4];
             self.primary = Some(seat);
-            self.pending = [true; 4];
+            self.remaining = if bid.action == SoloSlim { 0 } else { 3 };
         }
         self.standing[seat as usize] = true;
         self.bid = bid;
-        let can_join = self.invitation().is_some();
-        for p in 0..4 {
-            self.pending[p] &=
-                !self.standing[p] && (can_join || !self.passed[p]) && bid.action != SoloSlim;
-        }
     }
 
     fn resolve(&self, deal: &[Hand; 4]) -> Result<Option<ContractSpec>, String> {
@@ -2906,7 +2891,7 @@ mod auction_engine_tests {
     }
 
     #[test]
-    fn displaced_bidders_return_while_responses_to_vraag_are_final() {
+    fn displaced_bidders_and_passers_can_raise_again() {
         let mut state = auction();
         state.replay(1, "Vraag", None, None).unwrap();
         assert!(has(&state, "Meegaan"));
@@ -2924,7 +2909,7 @@ mod auction_engine_tests {
         state.replay(2, "Pass", None, None).unwrap();
         assert_eq!(state.next_bidder(), Some(3));
         assert!(state.resolve(&[Hand::default(); 4]).is_err());
-        assert_eq!(state.legal_bids().len(), 2);
+        assert!(has(&state, "Piccolo") && has(&state, "Abondance 10"));
         state.replay(3, "Pass", None, None).unwrap();
         assert_eq!(state.next_bidder(), None);
         let spec = state.resolve(&[Hand::default(); 4]).unwrap().unwrap();
@@ -2982,7 +2967,7 @@ mod auction_engine_tests {
             state.replay(1, "Pass", None, None).unwrap();
             state.replay(2, action, None, None).unwrap();
             if action == "Solo" {
-                for p in [3, 0] {
+                for p in [3, 0, 1] {
                     state.replay(p, "Pass", None, None).unwrap();
                 }
             }

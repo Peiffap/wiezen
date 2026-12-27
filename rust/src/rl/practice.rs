@@ -327,11 +327,11 @@ mod tests {
             table.apply(action).unwrap();
         }
         assert_eq!(table.actor(), Some(0));
-        assert_eq!(
-            table.menu().iter().map(|a| a.0).collect::<Vec<_>>(),
-            [54, 52]
-        );
-        assert!(table.act(table.version, 55).is_err());
+        let actions: Vec<_> = table.menu().iter().map(|a| a.0).collect();
+        for action in [52, 54, 55, 79] {
+            assert!(actions.contains(&action));
+        }
+        assert!(table.act(table.version, 53).is_err());
         table.act(table.version, 54).unwrap();
         let spec = table.game.spec.unwrap();
         assert_eq!(spec.declarer, PlayerId(1));

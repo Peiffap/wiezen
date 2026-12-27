@@ -90,7 +90,7 @@ def test_troel_declaration_partner_and_forced_opening():
     assert app.session_state["trump"] == "H"
 
 
-def test_bid_again_after_overcall_only_until_pass():
+def test_bid_again_after_overcall_including_opening_passers():
     app = ordinary_auction()
     assert "Abondance 13" not in app.selectbox[0].options
     bid(app, "Vraag")
@@ -102,7 +102,7 @@ def test_bid_again_after_overcall_only_until_pass():
     bid(app, "Pass")
     assert not any(b.label.startswith("Analyse auction") for b in app.button)
     bid(app, "Piccolo")
-    assert app.selectbox[0].options == ["Pass", "Piccolo"]
+    assert {"Pass", "Piccolo", "Abondance 10"} <= set(app.selectbox[0].options)
     bid(app, "Pass")
     assert app.session_state["miserie_players"] == [3, 1]
     assert app.session_state["target"] == 1
@@ -121,8 +121,8 @@ def test_overcalled_troel_partner_stays_hidden_and_solo_leads(solo):
         app.selectbox[1].select("No trump")
     click(app, "Record Across's action")
     if solo == "Solo":
-        bid(app, "Pass")
-        bid(app, "Pass")
+        for _ in range(3):
+            bid(app, "Pass")
     assert app.session_state["phase"] == "play"
     assert app.session_state["declaration"] == ("Troel", 1, None)
     assert app.session_state["lead"] == 2
@@ -400,7 +400,7 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch):
     assert len(results) > 12
     bid(app, "Vraag")
     for _ in range(3):
-        assert app.selectbox[0].options == ["Pass", "Meegaan"]
+        assert {"Pass", "Meegaan", "Piccolo"} <= set(app.selectbox[0].options)
         bid(app, "Pass")
     click(app, "Analyse Vraag alone vs redeal (1s)")
     assert [r["action"] for r in app.session_state["bid_advice"]] == [
@@ -461,7 +461,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert app.session_state["scores"] == game["score_changes"]
 
 
-def test_last_eligible_seat_can_join_before_asker_gets_any_alone_choice():
+def test_join_still_leaves_an_opening_passer_a_chance_to_raise():
     app = ordinary_auction()
     bid(app, "Pass")
     bid(app, "Vraag")
@@ -471,6 +471,10 @@ def test_last_eligible_seat_can_join_before_asker_gets_any_alone_choice():
         assert "Vraag alleen" not in app.selectbox[0].options
         assert not any("plays Vraag alone" in b.label for b in app.button)
         bid(app, action)
+    assert app.session_state["phase"] == "auction"
+    assert "Piccolo" in app.selectbox[0].options
+    assert "Meegaan" not in app.selectbox[0].options
+    bid(app, "Pass")
     assert app.session_state["phase"] == "play"
     assert app.session_state["contract"] == "Vraag + meegaan"
     assert app.session_state["target"] == 8
@@ -483,7 +487,7 @@ def test_opening_passer_can_join_after_the_other_two_refuse():
     app = ordinary_auction()
     for action in ("Pass", "Vraag", "Pass", "Pass"):
         bid(app, action)
-    assert app.selectbox[0].options == ["Pass", "Meegaan"]
+    assert {"Pass", "Meegaan", "Piccolo"} <= set(app.selectbox[0].options)
     bid(app, "Meegaan")
     assert app.session_state["phase"] == "play"
     assert app.session_state["contract"] == "Vraag + meegaan"

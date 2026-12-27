@@ -943,8 +943,21 @@ mod tests {
             suit(Suit::Spades),
         ];
         let (spec, stands) = auction_terminal(&deal, state, root, &mut replies).unwrap();
-        assert!(stands);
-        assert_eq!(spec.unwrap().kind, ContractKind::VraagAlone);
+        // Each opponent holds a full suit and can now overbid the Vraag.
+        assert!(!stands);
+        assert_ne!(spec.unwrap().kind, ContractKind::VraagAlone);
+
+        // Only three passes *after* Vraag leave the dealer the choice.
+        state.advance(0, root);
+        for seat in 1..4 {
+            state.replay(seat, "Pass", None, None).unwrap();
+        }
+        let mut strong = Bidder::new(0, deal[0], state, None, 7).unwrap();
+        assert!(strong.vraag_value(state, 2, true).unwrap() > 0.0);
+        assert_eq!(
+            state.resolve(&deal).unwrap().unwrap().kind,
+            ContractKind::VraagAlone
+        );
     }
 
     #[test]
@@ -957,7 +970,10 @@ mod tests {
         state.replay(3, "Pass", None, None).unwrap();
         // The opening pass did not decline the still-open invitation.
         assert_eq!(state.next_bidder(), Some(0));
-        assert!(state.replay(0, "Piccolo", None, None).is_err());
+        assert!(state
+            .legal_bids()
+            .iter()
+            .any(|b| b.action == BidAction::Piccolo));
         state.replay(0, "Pass", None, None).unwrap();
         assert_eq!(state.next_bidder(), None);
         let hands = [
@@ -988,6 +1004,8 @@ mod tests {
         state.replay(1, "Vraag", None, None).unwrap();
         state.replay(2, "Solo", None, Some("C")).unwrap();
         state.replay(3, "Pass", None, None).unwrap();
+        assert_eq!(state.next_bidder(), Some(0));
+        state.replay(0, "Pass", None, None).unwrap();
         assert_eq!(state.next_bidder(), Some(1));
         // All hearts cannot win a Solo slim in spades.
         let mut actor = Bidder::new(1, suit(Suit::Hearts), state, None, 31).unwrap();

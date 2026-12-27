@@ -347,9 +347,6 @@ impl Game {
                     f.push(732 + 4 * r + s);
                 }
             }
-            if self.auction.passed[p] {
-                f.push(888 + r);
-            }
             if self.auction.standing[p] {
                 f.push(892 + r);
             }
@@ -359,13 +356,15 @@ impl Game {
         }
         f.push(624 + self.auction.turned.index() as usize);
 
-        // An opening passer can decline a subsequent Vraag. Keep the
-        // history feature binary in both sparse inference and dense training.
+        // Preserve the checkpoint's historical pass features. A seat can
+        // pass at many levels, but each feature is binary.
         let mut seen_pass = [false; 4];
         for &(p, bid) in &self.bids {
-            if bid.action == BidAction::Pass && std::mem::replace(&mut seen_pass[p as usize], true)
-            {
-                continue;
+            if bid.action == BidAction::Pass {
+                if std::mem::replace(&mut seen_pass[p as usize], true) {
+                    continue;
+                }
+                f.push(888 + rel(p));
             }
             f.push(748 + 28 * rel(p) + bid_id(bid) - 52);
         }
@@ -518,19 +517,14 @@ mod tests {
                     assert_eq!(g.actor(), Some(partner));
                     assert_eq!(g.phase, Phase::Auction);
                     assert!(g.legal().contains(&54));
-                    if offset + earlier_passes >= 4 {
-                        assert_eq!(g.legal(), [52, 54]);
-                        assert!(g.step(55).is_err());
-                    } else {
-                        assert!(g.legal().contains(&55));
-                    }
+                    assert!(g.legal().contains(&55));
                     assert!(g.step(ACCEPT).is_err());
                     assert!(g.step(DECLINE).is_err());
 
                     // Try joining at every eligible seat, including the last.
                     let mut joined = g.clone();
                     joined.step(54).unwrap();
-                    for _ in (offset + 1)..(4 - earlier_passes) {
+                    for _ in (offset + 1)..4 {
                         assert_eq!(joined.phase, Phase::Auction);
                         assert!(!joined.legal().contains(&54));
                         joined.step(52).unwrap();
@@ -560,6 +554,18 @@ mod tests {
                 assert_eq!(g.spec.unwrap().target, 5);
             }
         }
+    }
+
+    #[test]
+    fn opening_passer_can_join_then_raise_when_overbid() {
+        let mut g = table();
+        // 0 passes, 1 passes, 2 asks, 3 passes, 0 joins and 1 bids Piccolo.
+        actions(&mut g, &[52, 52, 53, 52, 54, 55, 52, 52]);
+        assert_eq!(g.actor(), Some(0));
+        assert!(g.legal().contains(&60)); // Abondance 10 in hearts
+        actions(&mut g, &[60, 52, 52, 52]);
+        assert_eq!(g.contract(), "Abondance 10");
+        assert_eq!(g.spec.unwrap().declarer, PlayerId(0));
     }
 
     #[test]

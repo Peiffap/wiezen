@@ -141,44 +141,32 @@ def _invitation(standing):
 
 
 def _auction(bids):
-    """Replay the standing group, lost raising rights and outstanding turns."""
-    standing, passed, pending = [], set(), set(range(4))
+    """Each fresh bid starts one clockwise lap. Joining uses one turn."""
+    standing, remaining = [], 4
     for bid in bids:
-        seat, action = bid["seat"], bid["action"]
+        action = bid["action"]
         if action == "Pass":
-            passed.add(seat)
+            remaining -= 1
+        elif action == _invitation(standing):
+            standing.append(bid)
+            remaining -= 1
         else:
-            if action == _invitation(standing):
-                standing.append(bid)
-            else:
-                standing = [bid]
-                pending = set(range(4))
-            if action == "Solo slim":
-                pending.clear()
-            elif not _invitation(standing):
-                pending -= passed
-        pending.discard(seat)
-    return standing, passed, pending
-
-
-def _speaker(last, pending):
-    for i in range(1, 5):
-        seat = (last + i) % 4
-        if seat in pending:
-            return seat
-    return None
+            standing = [bid]
+            remaining = 0 if action == "Solo slim" else 3
+    return standing, remaining
 
 
 def next_bidder(dealer, bids):
     """The next clockwise seat that owes a response, or None at closure."""
     _seats(dealer)
-    _, _, pending = _auction(bids)
-    return _speaker(bids[-1]["seat"] if bids else dealer, pending)
+    _, remaining = _auction(bids)
+    last = bids[-1]["seat"] if bids else dealer
+    return (last + 1) % 4 if remaining > 0 else None
 
 
 def legal_actions(bids, turned_card, base_contract=None):
-    standing, passed, pending = _auction(bids)
-    if not pending:
+    standing, remaining = _auction(bids)
+    if remaining <= 0:
         return []
     top = standing[0]["action"] if standing else base_contract or "Pass"
     actions = ["Pass"]
@@ -186,8 +174,6 @@ def legal_actions(bids, turned_card, base_contract=None):
         actions.append("Vraag")
     if invitation := _invitation(standing):
         actions.append(invitation)
-        if _speaker(bids[-1]["seat"], pending) in passed:
-            return actions
     if top.startswith("Abondance") and standing[0]["trump"] != turned_card[0]:
         actions.append(top)
     actions.extend(
@@ -284,7 +270,7 @@ def standing_contract(
     bids, dealer, turned_card, base_contract=None, base_declarer=None, base_partner=None
 ):
     """Preview the current contract without deciding whether bidding is over."""
-    standing, _, _ = _auction(bids)
+    standing, _ = _auction(bids)
     leader = (dealer + 1) % 4
     partner = None
     if not standing:
