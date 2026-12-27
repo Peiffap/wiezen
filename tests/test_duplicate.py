@@ -14,7 +14,7 @@ from experiments.tournament_four_player import _metrics
 
 
 def test_all_rotations_play_identical_hands_and_opponents_balance(monkeypatch):
-    def play(index, seed, configs, native, *, single_deal):
+    def play(index, seed, configs, *, single_deal):
         assert single_deal
         return dict(
             agent_by_seat=[(p - index) % 4 for p in range(4)],
@@ -43,18 +43,18 @@ def test_metrics_distinguish_deals_from_evaluations():
     assert data["evaluations"] == 340
 
 
-@pytest.mark.parametrize("baseline", ["python", "rust_previous", "rust"])
+@pytest.mark.parametrize("baseline", ["rust_previous", "rust"])
 def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, baseline):
     output = tmp_path / "match.jsonl"
     argv = ["duplicate", "--boards", "1", "--output", str(output)]
-    if baseline != "python":
+    if baseline != "rust":
         argv.extend(["--baseline", baseline])
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setenv("RAYON_NUM_THREADS", "1")
     monkeypatch.setattr(duplicate, "ProcessPoolExecutor", ThreadPoolExecutor)
     monkeypatch.setattr(strategy, "require_native", lambda: None)
 
-    def play(index, seed, configs, native, *, single_deal):
+    def play(index, seed, configs, *, single_deal):
         return dict(
             game=index + 1,
             shuffle_block=0,
@@ -80,8 +80,7 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
 
 def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
     configs = duplicate.lineup("rust_previous")
-    native = object()
-    monkeypatch.setattr(strategy, "_rust_core", None)
+    native = strategy._rust_core
     monkeypatch.setattr(strategy, "_previous_policy", False)
     monkeypatch.setattr(strategy, "require_native", lambda: native)
 
@@ -105,25 +104,25 @@ def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
 
     monkeypatch.setattr(strategy, "auction_tree_advice", auction)
     monkeypatch.setattr(strategy, "recommend", play)
-    game = tournament_four_player.play_game(0, 7, configs, native, single_deal=True)
+    game = tournament_four_player.play_game(0, 7, configs, single_deal=True)
     ratings.validate_game(game)
     steps, _ = ratings.collect([[game]])
     counts = [len(steps["All plays", p]) for p in range(4)]
     assert counts[:2] == [13, 13]
     assert all(0 < n < 13 for n in counts[2:])
-    assert strategy._rust_core is None and not strategy._previous_policy
+    assert strategy._rust_core is native and not strategy._previous_policy
     game["card_searches"][0] = None
     with pytest.raises(ValueError, match="non-forced"):
         ratings.validate_game(game)
 
-    def fail():
+    def fail(*args, **kwargs):
         assert strategy._previous_policy
         raise RuntimeError("Unavailable")
 
-    monkeypatch.setattr(strategy, "require_native", fail)
+    monkeypatch.setattr(strategy, "auction_tree_advice", fail)
     with pytest.raises(RuntimeError, match="Unavailable"):
-        tournament_four_player.play_game(0, 7, configs, native)
-    assert strategy._rust_core is None and not strategy._previous_policy
+        tournament_four_player.play_game(0, 7, configs)
+    assert strategy._rust_core is native and not strategy._previous_policy
 
 
 def test_ratings_tie_order_and_shuffle_resampling():
@@ -177,9 +176,13 @@ def test_duplicate_report_checks_complete_rotation_and_scores(tmp_path):
         for i in range(4)
     ]
     path = tmp_path / "tournament.jsonl"
-    meta = dict(
-        boards=1, players=duplicate.CONFIGS, seed=10, workers=1, rayon_threads=1
-    )
+    # Historical result files can still name retired agents.
+    players = [
+        dict(name=f"{engine}_{ms}ms", engine=engine, budget=ms / 1000)
+        for engine in ("python", "rust")
+        for ms in (100, 250)
+    ]
+    meta = dict(boards=1, players=players, seed=10, workers=1, rayon_threads=1)
 
     def read():
         path.write_text("\n".join(map(json.dumps, [meta, *games])))
@@ -225,7 +228,7 @@ def test_conditional_forecasts_use_each_declarers_own_goal():
     )
 
 
-def test_replay_tracks_each_declarer_on_recorded_hands(monkeypatch):
+def test_replay_tracks_each_declarer_on_recorded_hands():
     # Every seat plays one suit. Seat zero wins every trick during play.
     records = [[p, suit + r] for r in rules.RANKS for p, suit in enumerate("HCDS")]
     game = dict(
@@ -239,11 +242,6 @@ def test_replay_tracks_each_declarer_on_recorded_hands(monkeypatch):
     )
     if ratings.strategy._rust_core is None:
         pytest.skip("Needs Rust for replay")
-    monkeypatch.setattr(
-        ratings.strategy,
-        "_simulate_candidate_to_end",
-        lambda *a: pytest.fail("Python simulation"),
-    )
     count, start, finish, changes = ratings.replay_changes(game)
     assert (count, start, finish) == (2, 1, 1)
     assert sum(changes.values()) == finish - start

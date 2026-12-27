@@ -67,7 +67,7 @@ spelling can create a separate identity.
 ## Experiments
 
 The offline tools live in `experiments/`. Run them as modules from the project
-root. Use fresh output paths. For a balanced comparison of Python and Rust
+root. Use fresh output paths. For a balanced comparison of Rust players
 at 100 and 250 ms, use a multiple of six shuffles and run
 
 ```sh
@@ -85,21 +85,20 @@ Other local checks include
 uv run python -m experiments.bench_engine --deals 256
 uv run python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four.json
 uv run python -m experiments.tournament --demo --games 2 --output /tmp/wiezen-demo/results.json
-uv run python -m experiments.tournament_mc --games 4 --horizons 0.001 0.002 0.004 0.008 --output /tmp/wiezen-mc.json
 uv run python -m experiments.tournament_mc_paired --decks 1 --horizons 0.001 0.002 0.004 0.008 --output /tmp/wiezen-paired.json
 uv run python -m experiments.hindsight_audit /tmp/wiezen-paired.json
 ```
 
-- The benchmark compares deterministic trick totals for one fixed contract.
-  The four-player runner compares two time budgets per engine, including
-  bidding. Use `--python-only` for a mechanics check without Rust.
+- The benchmark compares scalar and batch Rust results for one fixed contract.
+  The four-player runner compares two budgets, including bidding.
+  Use `--baseline rust_previous` with `experiments.duplicate` to include
+  the earlier Rust policy. All simulation requires the extension.
 - The other tournaments isolate Vraag alleen play. The paired experiment
   runs 24 hand permutations per shuffle. Those games share cards and
   should be analyzed as a group.
 - Outside `--demo`, `experiments.tournament` sends observations to a model endpoint
   and may incur costs. Check the endpoint, model and credentials first.
-- `experiments.tournament_mc --audit-existing` updates the file passed to `--output`
-  in place. The hindsight script writes a sibling file and uses all hidden
+- The hindsight script writes a sibling file and uses all hidden
   cards, which were unavailable to players during the game.
 
 See [decisions](docs/DECISIONS.md) and [roadmap](docs/ROADMAP.md) for design

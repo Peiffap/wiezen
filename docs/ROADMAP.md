@@ -26,7 +26,7 @@
 | Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and both engine paths. | Native auction settlement has separate Rust tests. |
 | Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Private searches use smaller budgets and sample random legal completions. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
-| Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. The benchmark compares 256 fixed-seed Vraag partnership rollouts. | One deterministic scenario does not establish parity across all contracts or stochastic rankings. |
+| Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. The benchmark compares 256 fixed-seed Vraag partnership rollouts. | Scalar/batch parity for a fixed contract cannot establish playing strength. |
 | Experiments | Tournament tests check observations, schedules, legality, score conservation, redeals and audit mechanics. A four-agent smoke run exercises auction and play. | Small runs cannot rank engines. No live model service is required. |
 
 ## First duplicate tournament
@@ -34,8 +34,7 @@
 The 60-shuffle match at 100 and 250 ms used 240 auction rotations. Rust
 sampled more hands at both budgets. It scored positively more often at
 100 ms and less often at 250 ms. Both paired 95% intervals for differences
-in positive rates include zero. Keep Python simulation for controlled
-comparisons. The live app already requires Rust for all simulations.
+in positive rates include zero. These are historical results. Python players have since been retired.
 
 The biggest observed problem was auction calibration. Among independent
 declarers whose bids stood, open Miserie averaged 72.2% predicted success
@@ -52,7 +51,7 @@ separate from validation on held-out deals.
 
 The current Rust engine searches private continuations for all seats. See
 [the comparison results](EVALUATION.md#bounded-private-search-results).
-Keep Python and previous Rust as controlled opponents. Evaluate extra
+Keep previous Rust as a controlled opponent. Evaluate extra
 time and optimizations separately using [the backlog](EXPERIMENTS.md).
 
 1. **Investigate unjoined Vraag.** In the time-only trial, 129 of 240

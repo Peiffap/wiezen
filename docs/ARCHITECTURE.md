@@ -111,18 +111,18 @@ the declaration stands. Closed Miserie and Piccolo never expose hands.
 
 ## Hidden cards
 
-`deal_sampling.py` and `rust/src/sampling.rs` partition possible deals by
+`rust/src/sampling.rs` partitions possible deals by
 forced opening or by ace locations when the table denied Troel. Already played
 cards count towards original ownership. A suit shown void constrains remaining
 cards and later plays. Earlier cards of that suit are legal. A declaration
 continues to constrain ownership after an overcall.
 
-Python counts assignments of restricted cards with memoization. Rust counts
+The Rust sampler counts
 per-suit allocations with multinomial weights. Each branch is chosen in
 proportion to its number of completions. The unconstrained sampling helpers
 also support synthetic positions where no declaration phase took place.
 The current Rust search gives each compatible
-deal equal weight. Only the comparison players apply hand-strength weights
+deal equal weight. Only the previous Rust player applies hand-strength weights
 to ordinary bids. The new search uses bid history for legality and contract
 resolution. Learning a bidder's likely holdings remains open.
 
@@ -169,9 +169,9 @@ and use Rayon. Python maps result tuples back to display dictionaries.
 
 The Rust engine handles all interactive simulation, including simultaneous
 declarers and hindsight. Scoring uses `score_game_fast` when compatible.
-Offline Python simulation supports regression tests and the comparison
-player. The optional previous Rust policy is confined to comparison tools. The runner temporarily switches the engine pointer and restores it
-on exit. Run experiments in their own processes. See [evaluation](EVALUATION.md).
+The optional previous Rust policy is confined to comparison tools.
+Python orchestrates matches and verifies the recorded plays and payouts.
+Without the native extension, the app still supports manual entry and scoring. Run experiments in their own processes. See [evaluation](EVALUATION.md).
 
 ## Build and verification
 

@@ -384,9 +384,7 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch):
 
     if _wiezen_core is None:
         pytest.skip("Needs the Rust engine")
-    monkeypatch.setattr(
-        strategy, "_deal_sampler", lambda *a, **k: pytest.fail("Python sampler")
-    )
+    monkeypatch.setattr(strategy, "require_native", lambda: _wiezen_core)
     app = ordinary_auction()
     for _ in range(3):
         bid(app, "Pass")

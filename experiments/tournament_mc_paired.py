@@ -69,7 +69,7 @@ def recommend(position, budget, seed):
         seat=position["seat"],
         leader=position["leader"],
         trump=position["trump"],
-        voids=position["voids"],
+        voids={int(p): suits for p, suits in position["voids"].items()},
         contract="Vraag alleen",
         target=5,
         declarer=position["declarer"],
@@ -82,6 +82,7 @@ def recommend(position, budget, seed):
 
 
 def play_game(game_id, deck_id, perm_id, base_hands, permutation, horizons, seed):
+    strategy.require_native()
     # permutation[seat] is the original partition dealt to that seat.
     hands = {seat: set(base_hands[permutation[seat]]) for seat in range(4)}
     initial_hands = {p: sorted(h) for p, h in hands.items()}
@@ -198,8 +199,8 @@ def audit(games, audit_budget, seed):
             rows.append(
                 {
                     "game": game["game"],
-                    "deck_id": game["deck_id"],
-                    "permutation_id": game["permutation_id"],
+                    "deck_id": game.get("deck_id"),
+                    "permutation_id": game.get("permutation_id"),
                     "decision": d["index"],
                     "agent": d["agent"],
                     "seat": d["seat"],
@@ -214,6 +215,23 @@ def audit(games, audit_budget, seed):
 
 
 def run(a):
+    if a.audit_existing:
+        original = json.loads(a.audit_existing.read_text(encoding="utf-8"))
+        rows = audit(original["games_detail"], a.audit_seconds, a.seed)
+        out = Path(a.output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("x", encoding="utf-8") as stream:
+            json.dump(
+                dict(
+                    source=str(a.audit_existing),
+                    seed=a.seed,
+                    audit_budget_seconds=a.audit_seconds,
+                    posthoc_audit=rows,
+                ),
+                stream,
+                indent=2,
+            )
+        return
     if a.decks < 1 or a.audit_seconds <= 0:
         raise ValueError("Deck count and audit time must be positive")
     if len(a.horizons) != 4 or min(a.horizons) <= 0:
@@ -328,6 +346,12 @@ if __name__ == "__main__":
         metavar=("FAST", "SHORT", "MEDIUM", "LONG"),
     )
     p.add_argument("--audit", action="store_true")
+    p.add_argument(
+        "--audit-existing",
+        type=Path,
+        metavar="INPUT",
+        help="Review a paired or unpaired fixed-contract log and write a fresh --output file",
+    )
     p.add_argument("--audit-seconds", type=float, default=0.08)
     p.add_argument("--output", default="tournament_results/paired_extended_budget.json")
     run(p.parse_args())

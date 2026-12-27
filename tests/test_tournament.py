@@ -1,5 +1,7 @@
+import pytest
+
 import strategy
-from experiments import tournament, tournament_four_player, tournament_mc
+from experiments import tournament, tournament_four_player
 
 
 class FirstLegalClient:
@@ -38,6 +40,7 @@ def test_agent_rotation_balances_monte_carlo_seat_and_llm_seats():
     )
 
 
+@pytest.mark.skipif(strategy._rust_core is None, reason="Needs Rust")
 def test_tournament_game_completes_and_scores_zero_sum():
     clients = {seat: FirstLegalClient(seat) for seat in (1, 2, 3)}
     result = tournament.play_game(
@@ -58,30 +61,19 @@ def test_tournament_game_completes_and_scores_zero_sum():
     assert result["llm_fallbacks"] == 0
 
 
-def test_mc_budget_agents_rotate_and_play_complete_game():
-    horizons = [0.001, 0.002, 0.004, 0.008]
-    result = tournament_mc.play_game(0, 12345, horizons)
-    assert len(result["decisions"]) == 52
-    assert sum(result["tricks_won"]) == 13
-    assert sum(result["score_changes"]) == 0
-    assert [sum(d["agent"] == a for d in result["decisions"]) for a in range(4)] == [
-        13
-    ] * 4
-    assert all(d["chosen_card"] in d["legal_cards"] for d in result["decisions"])
-
-
-def test_posthoc_auditor_compares_with_same_information_set():
-    game = tournament_mc.play_game(0, 54321, [0.001] * 4)
-    rows = tournament_mc.audit_games([game], 0.001, 777)
-    assert len(rows) == 52
-    assert all("reference_best" in row and "estimated_regret" in row for row in rows)
+def test_tournaments_require_native_before_play(monkeypatch):
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    with pytest.raises(RuntimeError, match="Rust"):
+        tournament_four_player.play_game(0, 7, tournament_four_player.CONFIGS)
+    with pytest.raises(RuntimeError, match="Rust"):
+        tournament.play_game(0, 7, 0, 0, "S", {})
 
 
 def test_four_player_redeal_and_simultaneous_play(monkeypatch):
     observed = []
     native = strategy._rust_core
 
-    def auction(hands, dealer, turned, configs, native, game_seed):
+    def auction(hands, dealer, turned, configs, game_seed):
         observed.append(dealer)
         spec = None
         if len(observed) == 2:
@@ -104,10 +96,9 @@ def test_four_player_redeal_and_simultaneous_play(monkeypatch):
         return [dict(card=min(strategy.legal_cards(hand, trick, None)), samples=1)]
 
     monkeypatch.setattr(tournament_four_player, "_auction", auction)
+    monkeypatch.setattr(strategy, "require_native", lambda: native)
     monkeypatch.setattr(strategy, "recommend", recommend)
-    result = tournament_four_player.play_game(
-        0, 7, [{"engine": "python", "budget": 0.01}] * 4, native
-    )
+    result = tournament_four_player.play_game(0, 7, tournament_four_player.CONFIGS)
     assert observed == [0, 1]
     assert result["dealer"] == 1 and result["redeals"] == 1
     assert result["miserie_players"] == [2, 0]
@@ -126,14 +117,12 @@ def test_tournament_hides_troel_partner_until_resolution(monkeypatch):
         hands[seat].add(give)
 
     def auction_decision(*args, troel):
-        assert args[4] == "C2"
+        assert args[3] == "C2"
         assert troel == {"contract": "Troel", "declarer": 0}
-        return dict(seat=args[7], action="Pass"), 0, 0
+        return dict(seat=args[6], action="Pass"), 0, 0
 
     monkeypatch.setattr(tournament_four_player, "_auction_decision", auction_decision)
-    spec, bids, _, _ = tournament_four_player._auction(
-        hands, 1, "C2", [{}] * 4, None, 0
-    )
+    spec, bids, _, _ = tournament_four_player._auction(hands, 1, "C2", [{}] * 4, 0)
     assert len(bids) == 4
     assert spec["declaration"] == ("Troel", 0, 3)
     assert spec["forced_card"] == "SA" and spec["leader"] == 3

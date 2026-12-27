@@ -1,4 +1,4 @@
-"""Paired four-agent Wiezen tournament: Python/Rust x 100/250 ms.
+"""Paired four-agent Rust tournament at 100 and 250 ms.
 
 Every block of four games uses the same shuffled cards and dealer with
 rotating agents. Redeals can diverge if the auctions differ. Both auction
@@ -18,11 +18,17 @@ import rules
 import strategy
 
 
-def lineup(baseline="python"):
+def lineup(baseline="rust"):
     """Keep agent IDs and time budgets paired across both comparisons."""
+    if baseline not in ("rust", "rust_previous"):
+        raise ValueError(f"Unknown tournament engine {baseline!r}")
     return [
-        dict(name=f"{engine}_{ms}ms", engine=engine, budget=ms / 1000)
-        for engine in (baseline, "rust")
+        dict(
+            name=f"{engine}_{ms}ms" + (f"_{replica}" if baseline == "rust" else ""),
+            engine=engine,
+            budget=ms / 1000,
+        )
+        for replica, engine in (("A", baseline), ("B", "rust"))
         for ms in (100, 250)
     ]
 
@@ -34,16 +40,11 @@ def rot(seat: int, origin: int) -> int:
     return (seat - origin) % 4
 
 
-def _engine(config, native):
+def _engine(config):
     engine = config["engine"]
-    strategy._previous_policy = engine == "rust_previous"
-    if engine in ("rust", "rust_previous"):
-        strategy._rust_core = native
-        strategy.require_native()
-    elif engine == "python":
-        strategy._rust_core = None
-    else:
+    if engine not in ("rust", "rust_previous"):
         raise ValueError(f"Unknown tournament engine {engine!r}")
+    strategy._previous_policy = engine == "rust_previous"
 
 
 def _metrics(rows, elapsed):
@@ -62,7 +63,6 @@ def _metrics(rows, elapsed):
 
 def _auction_decision(
     config,
-    native,
     hand,
     dealer,
     turned,
@@ -73,7 +73,7 @@ def _auction_decision(
     troel=None,
     phase="auction",
 ):
-    _engine(config, native)
+    _engine(config)
     rbids = []
     for b in bids:
         item = {"seat": rot(b["seat"], seat), "action": b["action"]}
@@ -129,7 +129,7 @@ def _troel_declaration(hands, dealer):
     return None
 
 
-def _auction(hands, dealer, turned, configs, native, game_seed):
+def _auction(hands, dealer, turned, configs, game_seed):
     order = [(dealer + i) % 4 for i in range(1, 5)]
     troel = _troel_declaration(hands, dealer)
     bids = []
@@ -139,7 +139,6 @@ def _auction(hands, dealer, turned, configs, native, game_seed):
         agent = (seat - game_seed) % 4
         action, elapsed, n = _auction_decision(
             configs[agent],
-            native,
             hands[seat],
             dealer,
             turned,
@@ -160,7 +159,6 @@ def _auction(hands, dealer, turned, configs, native, game_seed):
         agent = (seat - game_seed) % 4
         decision, elapsed, n = _auction_decision(
             configs[agent],
-            native,
             hands[seat],
             dealer,
             turned,
@@ -189,13 +187,12 @@ def _auction(hands, dealer, turned, configs, native, game_seed):
     return spec, bids, times, samples
 
 
-def play_game(game_index, seed, configs, native, *, single_deal=False):
-    previous = strategy._rust_core
+def play_game(game_index, seed, configs, *, single_deal=False):
+    native = strategy.require_native()
     previous_policy = strategy._previous_policy
     try:
         return _play_game(game_index, seed, configs, native, single_deal)
     finally:
-        strategy._rust_core = previous
         strategy._previous_policy = previous_policy
 
 
@@ -212,7 +209,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
         hands = {p: set(deck[p * 13 : (p + 1) * 13]) for p in range(4)}
         turned = deck[13 * (dealer + 1) - 1]
         resolved, bids, times, samples = _auction(
-            hands, dealer, turned, configs, native, game_index
+            hands, dealer, turned, configs, game_index
         )
         for i in range(4):
             auction_time[i] += times[i]
@@ -249,15 +246,17 @@ def _play_game(game_index, seed, configs, native, single_deal):
     original_hands = [sorted(hands[i]) for i in range(4)]
     refused = []
     players = miserie_players or [declarer]
-    if (
-        contract == "Miserie"
-        and dealer in players
-        and configs[(dealer - game_index) % 4]["engine"] == "rust"
-    ):
+    exchange = None
+    if contract == "Miserie" and dealer in players:
+        previous = configs[(dealer - game_index) % 4]["engine"] == "rust_previous"
         requested = native.exchange_request_fast(
-            sorted(hands[dealer]), dealer, turned, players, seed + block
+            sorted(hands[dealer]),
+            dealer,
+            turned,
+            players,
+            seed + block,
+            *((True,) if previous else ()),
         )
-        exchange = None
         if requested:
             hands, exchange = strategy.resolve_request(
                 hands, dealer, turned, players, requested
@@ -266,8 +265,6 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 refused.append(
                     (requested, next(p for p in hands if requested in hands[p]))
                 )
-    else:
-        hands, exchange = strategy.simulate_exchange(hands, dealer, turned, resolved)
     exposed = (miserie_players or [declarer]) if contract == "Miserie op tafel" else []
     trump = resolved["trump"]
     leader = resolved["leader"]
@@ -288,7 +285,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 continue
             agent = (seat - game_index) % 4
             config = configs[agent]
-            _engine(config, native)
+            _engine(config)
             legal = strategy.legal_cards(hands[seat], trick, trump)
             compulsory = forced if not records else None
             if compulsory or (config["engine"] == "rust" and len(legal) == 1):
@@ -378,17 +375,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
 
 
 def run(args):
-    native = strategy._rust_core
-    configs = [dict(c) for c in CONFIGS]
-    if args.python_only:
-        for c in configs:
-            if c["engine"] == "rust":
-                c["engine"] = "python"
-                c["name"] += "_python_smoke"
-    if any(c["engine"] == "rust" for c in configs) and native is None:
-        raise SystemExit(
-            "Native Rust extension is unavailable. Build it with `uv sync` before running this tournament."
-        )
+    configs = lineup(args.baseline)
     if args.games < 1:
         raise ValueError("Provide at least one game")
     totals = defaultdict(int)
@@ -397,7 +384,7 @@ def run(args):
     games = []
     times = defaultdict(lambda: [0.0, 0.0, 0, 0])
     for i in range(args.games):
-        result = play_game(i, args.seed, configs, native)
+        result = play_game(i, args.seed, configs)
         games.append(result)
         for seat in range(4):
             agent = result["agent_by_seat"][seat]
@@ -463,9 +450,5 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=20261227)
     ap.add_argument("--output", default="tournament_four_player_results.json")
     ap.add_argument("--progress-every", type=int, default=1)
-    ap.add_argument(
-        "--python-only",
-        action="store_true",
-        help="Run a mechanics smoke test without the native extension",
-    )
+    ap.add_argument("--baseline", choices=("rust", "rust_previous"), default="rust")
     run(ap.parse_args())

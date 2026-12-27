@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  python-fallback:
+  manual-without-extension:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -40,7 +40,7 @@ jobs:
         run: uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml --release
       - name: Clippy
         run: uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --release --all-targets -- -D warnings
-      - name: Verify native import and compare full rollouts
+      - name: Compare native scalar and batch rollouts
         run: uv run --no-sync python -m experiments.bench_engine --deals 256
       - name: Python tests
         run: uv run --no-sync python -m pytest -q

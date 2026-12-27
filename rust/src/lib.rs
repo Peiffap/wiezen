@@ -2106,6 +2106,15 @@ fn negative_bid_probability(action: BidAction, hand: Hand) -> Option<f64> {
     Some(sigmoid_fast((target - hand_strength(hand, None)) / 0.65))
 }
 
+fn previous_request(hand: Hand, turned: Card) -> Option<Card> {
+    if turned.rank < Rank::Eight {
+        return None;
+    }
+    (0..turned.rank as u8)
+        .map(|r| Card::new(turned.suit, Rank::from_index(r)))
+        .find(|c| !hand.contains(*c))
+}
+
 /// In a closed Miserie the dealer may ask for a lower card. Choose a request
 /// from the dealer's hand alone. A co-declarer refuses the exchange in this
 /// policy, in which case the dealer keeps the original card.
@@ -2116,13 +2125,10 @@ fn simulate_exchange(
     spec: ContractSpec,
 ) -> Result<(), String> {
     let d = dealer as usize;
-    if spec.kind != ContractKind::Miserie || !spec.independent[d] || turned.rank < Rank::Eight {
+    if spec.kind != ContractKind::Miserie || !spec.independent[d] {
         return Ok(());
     }
-    let Some(request) = (0..turned.rank as u8)
-        .map(|r| Card::new(turned.suit, Rank::from_index(r)))
-        .find(|c| !hands[d].contains(*c))
-    else {
+    let Some(request) = previous_request(hands[d], turned) else {
         return Ok(());
     };
     let owner = hands

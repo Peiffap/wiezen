@@ -266,12 +266,14 @@ fn request(
 
 /// The tournament dealer gets exactly the same choices as a simulated dealer.
 #[pyfunction]
+#[pyo3(signature=(hand,dealer,turned,players,seed,previous_policy=false))]
 pub(super) fn exchange_request_fast(
     hand: Vec<String>,
     dealer: u8,
     turned: &str,
     players: Vec<u8>,
     seed: u64,
+    previous_policy: bool,
 ) -> PyResult<Option<String>> {
     use pyo3::exceptions::PyValueError;
     let select = || -> Result<Option<Card>, String> {
@@ -290,6 +292,9 @@ pub(super) fn exchange_request_fast(
             || cards.cards().filter(|c| c.rank == Rank::Ace).count() > 2
         {
             return Err("invalid closed Miserie dealer hand or seat".into());
+        }
+        if previous_policy {
+            return Ok(previous_request(cards, turned));
         }
         request(cards, d, turned, spec, &mut StdRng::seed_from_u64(seed))
     };

@@ -37,8 +37,7 @@ experiment output outside source control.
 ## Python and native execution
 
 Require Rust for simulation in the app. Use Python for manual input, display,
-storage, exports and scorekeeping without an extension. Reserve the reference
-simulator for tests and experiments. Surface broken
+storage, exports and scorekeeping without an extension. Run every simulator in Rust, including offline tournaments. Surface broken
 installed extensions so an import failure cannot silently skew benchmarks.
 Keep extension linking enabled in maturin and ordinary interpreter linking
 for Cargo tests. Use Python 3.10–3.13 with the pinned PyO3 release.
@@ -90,7 +89,6 @@ This explicitly limits cost and leaves a measurable difference between
 simulated and live search. Handcrafted tactics, including the open Miserie
 policy, remain in the comparison players only.
 
-Use [paired experiments](EXPERIMENTS.md) for time and engine changes. Once
-Python retires, compare a second Rust player with access to the sampled hands
+Use [paired experiments](EXPERIMENTS.md) for time and engine changes. A future experiment can compare a second Rust player with access to the sampled hands
 during continuation play. Knowing all cards and computing an exact solution
 are separate capabilities. Preserve the same root information in both players.

@@ -26,7 +26,7 @@ per rotation. The CSV separates every auction turn, unjoined Vraag and all
 - A redeal gives everyone zero for this board. Keep it in the denominator
   to avoid selecting a different set of cards per agent. A swap or different
   auction is allowed to change what happens after the initial deal.
-- Compare Python and Rust at 100 and 250 ms per decision. Each game runs
+- Compare Rust players at 100 and 250 ms per play. Each game runs
   sequentially in one process with one Rayon worker. Use fewer concurrent
   games than physical cores. The app normally allows Rayon to use more cores.
   The deal seed and nominal budget are fixed. Actual search counts depend on
@@ -150,8 +150,8 @@ mode. Search and lineup revisions were `b48ee0a` and `e671fea`. A later
 change shared dealer exchange search with the tournament. The new Rust
 player was never a dealer declaring closed Miserie in either match.
 
-Select the lineup by adding `--baseline python` or `--baseline rust_previous`
-to the duplicate command above. Change the board count and seed to match the
+The Python comparison was retired after these measurements. Reproducing
+those historical lineups requires revision `e671fea` and its matching binary. Change the board count and seed to match the
 experiment and give each run fresh file paths. Timing can change decisions.
 
 | Comparison at equal time | New Rust points/deal | Baseline points/deal | Paired gain [95% interval] | Positive outcomes, new vs baseline |

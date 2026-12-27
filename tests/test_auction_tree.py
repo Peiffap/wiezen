@@ -1,11 +1,12 @@
-import random
-
 import pytest
 
 import rules
 import strategy
-from deal_sampling import deal_sampler
 from wiezen_core import _wiezen_core
+
+native = pytest.mark.skipif(
+    _wiezen_core is None, reason="Native extension not installed"
+)
 
 
 def _hand():
@@ -13,35 +14,28 @@ def _hand():
 
 
 def test_ordinary_deals_limit_aces_in_original_hands():
-    sample = deal_sampler({}, ["HA"], [(1, "HA")], {}, declarations_complete=True)
-    rng = random.Random(7)
-    for _ in range(50):
-        deal = sample(rng)
-        deal[1].add("HA")
-        assert all(len(hand & rules.ACES) <= 2 for hand in deal.values())
+    cases = list(rules.ordinary_owners({}, [(1, "HA")]))
+    assert cases
+    for owners in cases:
+        original = [1, *owners.values()]
+        assert len(original) == 4
+        assert all(original.count(seat) <= 2 for seat in range(4))
 
 
-def test_ordinary_auction_rejects_three_aces(monkeypatch):
+@native
+def test_ordinary_auction_rejects_three_aces():
     hand = (_hand() - {"H2", "H3"}) | {"CA", "DA"}
-    monkeypatch.setattr(strategy, "_rust_core", None)
     with pytest.raises(ValueError):
         strategy.auction_tree_advice(hand, dealer=3, turned_card="D2", time_budget=0.05)
-    if _wiezen_core:
-        with pytest.raises(ValueError):
-            _wiezen_core.auction_tree_advice_fast(
-                sorted(hand), 3, "D2", [], "auction", [0, 1, 2, 3], 50, 7, False
-            )
-
-
-@pytest.fixture(params=[False, True])
-def engine(request, monkeypatch):
-    if request.param and _wiezen_core is None:
-        pytest.skip("Native extension not installed")
-    monkeypatch.setattr(strategy, "_rust_core", _wiezen_core if request.param else None)
+    with pytest.raises(ValueError):
+        _wiezen_core.auction_tree_advice_fast(
+            sorted(hand), 3, "D2", [], "auction", [0, 1, 2, 3], 50, 7, False
+        )
 
 
 @pytest.mark.parametrize("name", ["Miserie", "Piccolo", "Miserie op tafel"])
-def test_joint_bid_limits_and_matching(engine, name):
+@native
+def test_joint_bid_limits_and_matching(name):
     bids = [dict(seat=p, action=name) for p in (1, 2, 3)]
 
     def actions():
@@ -59,6 +53,7 @@ def test_joint_bid_limits_and_matching(engine, name):
     assert {"Vraag", "Meegaan", "Abondance 9"}.isdisjoint(actions())
 
 
+@native
 def test_auction_tree_returns_ranked_initial_actions_with_shared_samples():
     rows = strategy.auction_tree_advice(
         _hand(), dealer=3, turned_card="D2", time_budget=0.08, seed=7
@@ -71,7 +66,8 @@ def test_auction_tree_returns_ranked_initial_actions_with_shared_samples():
     assert len({(row["action"], row["trump"]) for row in rows}) == len(rows)
 
 
-def test_asker_can_counter_after_one_circuit(engine):
+@native
+def test_asker_can_counter_after_one_circuit():
     bids = [
         dict(seat=0, action="Vraag"),
         dict(seat=1, action="Pass"),
@@ -90,11 +86,8 @@ def test_asker_can_counter_after_one_circuit(engine):
     assert {r["trump"] for r in rows if r["action"] == "Solo"} == {None, *rules.SUITS}
 
 
-@pytest.mark.parametrize("native", [False, True])
-def test_passing_respects_overcall(monkeypatch, native):
-    if native and _wiezen_core is None:
-        pytest.skip("Native extension not installed")
-    monkeypatch.setattr(strategy, "_rust_core", _wiezen_core if native else None)
+@native
+def test_passing_respects_overcall():
     bids = [
         dict(seat=1, action="Pass"),
         dict(seat=2, action="Solo", trump="H"),
@@ -143,7 +136,8 @@ def test_reject_invalid_auction_history(actions):
 
 
 @pytest.mark.parametrize("contract", ["Troel", "Troela"])
-def test_auction_declaration_constrains_deals(engine, contract):
+@native
+def test_auction_declaration_constrains_deals(contract):
     hand = {
         "HA",
         "CA",
@@ -187,24 +181,18 @@ def test_auction_declaration_constrains_deals(engine, contract):
             )
 
 
-def test_anonymous_declaration_samples_more_than_one_possible_partner():
-    hand = (_hand() - {"H2", "H3"}) | {"CA", "DA"}
-    draw = deal_sampler({0: hand, 3: {"C2"}}, [], [], {}, "Troel", 0, None)
-    rng = random.Random(12)
-    assert {rules.forced_partner(draw(rng), "Troel", 0) for _ in range(50)} == {1, 2, 3}
+def test_anonymous_declaration_permits_every_other_partner():
+    owners = rules.declaration_owners("Troel", 0, None, "SA")
+    assert {case["SA"] for case in owners} == {1, 2, 3}
 
 
-def test_pre_exchange_ace_counts_apply_to_sampling():
-    rng = random.Random(7)
+def test_pre_exchange_ace_counts_apply_to_public_constraints():
     ex = ("HA", "C2", 1)
-    draw = deal_sampler({1: {"CA", "DA"}}, [], [], {}, dealer=0, exchange=ex)
-    for _ in range(10):
-        deal = draw(rng)
-        assert deal[1] & rules.ACES == {"HA", "CA", "DA"} and "C2" in deal[0]
-    # The dealer would originally have held three aces before giving HA away.
-    assert (
-        deal_sampler({0: {"CA", "DA"}}, [], [], {}, dealer=0, exchange=ex)(rng) is None
+    owners = list(rules.ordinary_owners({1: {"CA", "DA"}}, [], 0, ex))
+    assert owners and all(
+        case["HA"] == 1 and case["C2"] == 0 and case["SA"] != 1 for case in owners
     )
+    assert not list(rules.ordinary_owners({0: {"CA", "DA"}}, [], 0, ex))
 
 
 def test_native_play_respects_turned_card_and_forced_opening():
@@ -234,7 +222,8 @@ def test_native_play_respects_turned_card_and_forced_opening():
     assert [row[0] for row in rows] == ["HA"]
 
 
-def test_bid_outcomes_distinguish_contract_success_from_passing(engine):
+@native
+def test_bid_outcomes_distinguish_contract_success_from_passing():
     # Three passes leave the last bidder with all the trumps.
     bids = [{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)]
     rows = strategy.auction_tree_advice(
@@ -257,7 +246,8 @@ def test_bid_outcomes_distinguish_contract_success_from_passing(engine):
     assert piccolo["contract_expected_score"] == pytest.approx(-15)
 
 
-def test_unjoined_asker_can_compare_playing_to_redeal(engine):
+@native
+def test_unjoined_asker_can_compare_playing_to_redeal():
     bids = [{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)]
     args = dict(dealer=0, turned_card="H2", phase="ask_alone", time_budget=0.05)
     with pytest.raises(ValueError, match="unjoined"):

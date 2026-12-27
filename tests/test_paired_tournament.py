@@ -1,5 +1,38 @@
 import itertools
+import json
 from collections import Counter
+from types import SimpleNamespace
+
+import pytest
+
+import strategy
+from experiments import hindsight_audit, tournament_mc_paired
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Needs Rust")
+def test_rust_fixed_contract_and_both_review_modes(tmp_path):
+    hands = [strategy.DECK[p * 13 : (p + 1) * 13] for p in range(4)]
+    game = tournament_mc_paired.play_game(1, 0, 0, hands, range(4), [0.001] * 4, 17)
+    assert len(game["decisions"]) == 52
+    assert sum(game["tricks_won"]) == 13
+    assert sum(game["score_changes"]) == 0
+    assert Counter(d["agent"] for d in game["decisions"]) == {p: 13 for p in range(4)}
+    original = tmp_path / "log.json"
+    original.write_text(json.dumps({"games_detail": [game]}))
+    game.pop("deck_id")
+    game.pop("permutation_id")
+    older = tmp_path / "unpaired.json"
+    older.write_text(json.dumps({"games_detail": [game]}))
+    result = tmp_path / "audit.json"
+    tournament_mc_paired.run(
+        SimpleNamespace(
+            audit_existing=older, audit_seconds=0.001, seed=33, output=result
+        )
+    )
+    audit = json.loads(result.read_text())["posthoc_audit"]
+    assert len(audit) == 52 and all("estimated_regret" in row for row in audit)
+    reviewed = json.loads(hindsight_audit.audit(original).read_text())
+    assert len(reviewed["revealed_deal_hindsight"]["decisions"]) == 52
 
 
 def test_all_24_hand_permutations_are_unique_and_balanced():

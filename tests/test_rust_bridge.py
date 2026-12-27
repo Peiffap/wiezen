@@ -6,17 +6,18 @@ import pytest
 import strategy
 
 
-def test_python_rollout_fallback_conserves_thirteen_tricks(monkeypatch):
-    monkeypatch.setattr(strategy, "_rust_core", None)
-    rng = random.Random(812)
-    deck = strategy.DECK[:]
-    rng.shuffle(deck)
-    hands = {seat: set(deck[seat * 13 : (seat + 1) * 13]) for seat in range(4)}
-    won = strategy.rollout(
-        hands, 0, "H", rng, declarer=0, partner=2, contract="Vraag + meegaan"
-    )
-    assert sum(won) == 13
-    assert len(won) == 4
+@pytest.mark.parametrize("core", [None, SimpleNamespace(API_VERSION=5)])
+def test_simulation_never_falls_back_to_python(monkeypatch, core):
+    monkeypatch.setattr(strategy, "_rust_core", core)
+    hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
+    with pytest.raises(RuntimeError, match="uv sync"):
+        strategy.rollout(hands, 0, "H", declarer=0, partner=2)
+    with pytest.raises(RuntimeError, match="uv sync"):
+        strategy.auction_tree_advice(hands[0], dealer=3, turned_card="S2")
+    with pytest.raises(RuntimeError, match="uv sync"):
+        strategy.recommend(hands[0], [], [], [], [0] * 4, 0, 0, "H", {})
+    with pytest.raises(RuntimeError, match="uv sync"):
+        strategy.analyse_recorded_game({})
 
 
 def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
@@ -29,7 +30,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
             return [4, 3, 3, 3]
 
     fake = FakeRust()
-    monkeypatch.setattr(strategy, "_rust_core", fake)
+    monkeypatch.setattr(strategy, "require_native", lambda: fake)
     hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
     result = strategy.rollout(
         hands,
@@ -73,7 +74,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
             return [("HA", 1.25, 0.75, 12, 10.5, 0.1, 14, False)]
 
     fake = FakeRust()
-    monkeypatch.setattr(strategy, "_rust_core", fake)
+    monkeypatch.setattr(strategy, "require_native", lambda: fake)
     hand = {f"H{rank}" for rank in strategy.RANKS}
     rows = strategy.recommend(
         hand,
@@ -112,7 +113,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
             return [(("Vraag", "H", 1.5, 0.7, 5.2, 20), 0.8, 0.75, 2.0, 16)]
 
     fake = FakeRust()
-    monkeypatch.setattr(strategy, "_rust_core", fake)
+    monkeypatch.setattr(strategy, "require_native", lambda: fake)
     hand = {f"H{rank}" for rank in strategy.RANKS}
     rows = strategy.auction_tree_advice(
         hand, dealer=3, turned_card="D2", time_budget=0.1, seed=9
@@ -164,7 +165,9 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         return [("HA", 14.0, 0.75, 12, 10.5, 0.1, 14, False)]
 
     monkeypatch.setattr(
-        strategy, "_rust_core", SimpleNamespace(recommend_fast=recommend_fast)
+        strategy,
+        "require_native",
+        lambda: SimpleNamespace(recommend_fast=recommend_fast),
     )
     rows = strategy.recommend(
         strategy.DECK[:13],
@@ -206,16 +209,11 @@ def test_native_hindsight_batches_all_candidates_in_one_deal(monkeypatch):
         calls.append(args)
         return [[[5, 2, 4, 2], [4, 3, 4, 2]]]
 
-    def score_game_fast(name, target, won, *args):
-        return (2, [6, -2, -2, -2]) if won[0] == 5 else (-4, [-12, 4, 4, 4])
-
     monkeypatch.setattr(
         strategy,
-        "_rust_core",
-        SimpleNamespace(
-            API_VERSION=6,
+        "require_native",
+        lambda: SimpleNamespace(
             evaluate_candidates_fast=evaluate_candidates_fast,
-            score_game_fast=score_game_fast,
         ),
     )
     hands = {p: strategy.DECK[p * 13 : p * 13 + 2] for p in range(4)}
@@ -265,11 +263,9 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
     monkeypatch.setattr(strategy, "recommend", lambda *a, **k: [])
     monkeypatch.setattr(
         strategy,
-        "_rust_core",
-        SimpleNamespace(
-            API_VERSION=6,
+        "require_native",
+        lambda: SimpleNamespace(
             evaluate_candidates_fast=observe,
-            score_game_fast=core.score_game_fast,
         ),
     )
     plays = [(p, suit + r) for r in strategy.RANKS for p, suit in enumerate("HCDS")]

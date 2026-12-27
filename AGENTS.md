@@ -36,7 +36,7 @@ Report any push failure immediately. Respect later requests to work locally.
   `rules.py` owns auction and public card constraints. `game_history.py`
   owns JSON storage and name-based standings.
 - `strategy.py` is the Python entry point for scoring, simulation, advice
-  and replay. `deal_sampling.py` handles hidden hands. Keep declarations,
+  and replay. `rust/src/sampling.rs` handles hidden hands. Keep declarations,
   forced leads, observed voids and the timing of open hands consistent.
 - `rust/src/lib.rs` and `rust/src/sampling.rs` implement the PyO3/Rayon
   engine with `rust/src/auction.rs`. Keep argument order, optional fields, results and exceptions
@@ -47,7 +47,8 @@ Report any push failure immediately. Respect later requests to work locally.
   private simulations (`rust/src/search.rs`). Keep the outer deal fixed.
   Give each future actor only their hand and public evidence. Keep
   `open_miserie.rs` confined to the previous comparison policy.
-  Use Python simulation only as a controlled test and tournament reference.
+  Keep every simulation in Rust. Python may orchestrate tables, validate
+  public facts, display results and score manually entered games.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
   duplicate rotations together when comparing performance. See
   [evaluation](docs/EVALUATION.md) and [experiments](docs/EXPERIMENTS.md).

@@ -95,13 +95,28 @@ class OpenAICompatibleClient:
 
 
 class DemoLLMClient:
-    """Deterministic stand-in used only by tests/smoke runs, never real results."""
+    """Short native search for local demonstrations and flagged fallback moves."""
 
     def choose(self, observation: dict) -> str:
-        # A legal deterministic baseline. This is deliberately NOT presented as
-        # an LLM and must never be used for the reported 100-game comparison.
-        legal = observation["legal_cards"]
-        return min(legal, key=lambda c: (strategy.CARD_RANK[c], c[0]))
+        trick = observation["current_trick"]
+        played = observation["public_cards_played"]
+        seat = observation["your_seat"]
+        return strategy.recommend(
+            observation["hand"],
+            [c for _, c in played],
+            played,
+            trick,
+            observation["tricks_won_so_far"],
+            seat,
+            trick[0][0] if trick else seat,
+            observation["trump"],
+            {int(p): suits for p, suits in observation["known_void_suits"].items()},
+            contract="Vraag alleen",
+            target=5,
+            declarer=observation["declarer_seat"],
+            samples=1,
+            time_budget_seconds=0.001,
+        )[0]["card"]
 
 
 def _public_observation(
@@ -135,6 +150,7 @@ def play_game(
     mc_budget: float = 0.08,
     opening_leader: int | None = None,
 ):
+    strategy.require_native()
     rng = random.Random(seed + game_index)
     deck = strategy.DECK[:]
     rng.shuffle(deck)
@@ -181,7 +197,7 @@ def play_game(
                 )
                 mc_seconds += time.perf_counter() - started
                 mc_calls += 1
-                card = ranking[0]["card"] if ranking else legal[0]
+                card = ranking[0]["card"]
             else:
                 observation = _public_observation(
                     seat,
@@ -199,9 +215,10 @@ def play_game(
                     if card not in legal:
                         raise ValueError(f"LLM selected illegal card {card!r}")
                 except Exception:
+                    if isinstance(clients[seat], DemoLLMClient):
+                        raise
                     llm_fallbacks += 1
-                    # Fallback is explicit in the results; keep the game legal.
-                    card = min(legal, key=lambda c: strategy.CARD_RANK[c])
+                    card = DemoLLMClient().choose(observation)
             if card not in legal:
                 raise AssertionError(
                     f"Illegal move: seat {seat} played {card}; legal={legal}"
@@ -437,7 +454,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--demo",
         action="store_true",
-        help="Use a deterministic non-LLM baseline for a fast harness smoke test",
+        help="Use short Rust searches locally without contacting a model endpoint",
     )
     args = parser.parse_args(argv)
     if args.games < 1:

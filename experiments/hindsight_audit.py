@@ -10,6 +10,7 @@ import strategy
 
 
 def audit(path):
+    core = strategy.require_native()
     p = Path(path)
     report = json.loads(p.read_text(encoding="utf-8"))
     rows = []
@@ -25,19 +26,22 @@ def audit(path):
             seat = int(pos["seat"])
             legal = strategy.legal_cards(remaining[seat], pos["trick"], pos["trump"])
             values = []
-            for card in sorted(legal):
-                won = strategy._simulate_candidate_to_end(
-                    remaining,
-                    card,
-                    seat,
-                    pos["trick"],
-                    pos["tricks_won"],
-                    pos["leader"],
-                    pos["trump"],
-                    pos["declarer"],
-                    None,
-                    "Vraag alleen",
-                )
+            candidates = sorted(legal)
+            outcomes = core.evaluate_candidates_fast(
+                [{p: sorted(cards) for p, cards in remaining.items()}],
+                candidates,
+                seat,
+                [tuple(play) for play in pos["trick"]],
+                pos["tricks_won"],
+                pos["leader"],
+                pos["trump"],
+                pos["declarer"],
+                None,
+                "Vraag alleen",
+                5,
+                None,
+            )[0]
+            for card, won in zip(candidates, outcomes, strict=True):
                 value = strategy.contract_utility(
                     "Vraag alleen", 5, won[pos["declarer"]], won[pos["declarer"]]
                 )
@@ -51,8 +55,8 @@ def audit(path):
             best = values[0]
             row = {
                 "game": game["game"],
-                "deck_id": game["deck_id"],
-                "permutation_id": game["permutation_id"],
+                "deck_id": game.get("deck_id"),
+                "permutation_id": game.get("permutation_id"),
                 "decision": d["index"],
                 "agent": d["agent"],
                 "seat": seat,
