@@ -430,3 +430,52 @@ v1 at small counts and widens with repeated looks. It has no guaranteed
 confidence coverage. Compare the number of capped and skipped actions,
 restorations, and actual board points on new deals. A high count of
 omitted continuations alone cannot establish an improvement.
+
+### Long-running comparisons
+
+Run the following from the root to keep a local leaderboard at
+`tournament_results/league/index.html`. Use a fresh subdirectory of
+`league` per comparison containing `games.jsonl`, `index.html`, `run.log`
+and a `revision` file from `git rev-parse HEAD`. A directory holds one
+frozen matchup. Do not mix multiple candidates in a league file.
+
+```sh
+rl/.venv/bin/python rl/league.py tournament_results/league --history tournament_results/az-vs-rust100-941025/games.jsonl --watch
+```
+
+The Bradley–Terry fit gives one observation to a whole four-rotation
+board and half credit to a draw. Rust A at 100/2500 ms anchors 1,500.
+Players are identified by engine version, weight digest when relevant,
+and both clocks. Change the mode name when altering a player's policy.
+Old logs without a digest require the original file. Equal model weights
+in different directories are one identity. The fit rejects a repeated
+pair on the same seed, including reversed colors. Use new seeds on
+rematches. Sharing boards across different pairs is useful for diagnostic
+comparisons but correlates results. The approximate 95% ranges use the
+inverse curvature of the fit with a 350 Elo standard deviation prior and
+can understate uncertainty. Groups without an anchor path stay unranked.
+Four-different-player tournaments remain separate from this scale.
+
+Reserve the bulk of compute for training and development. Start a routine
+match after 65,536 new ordinary deals, then leave at least 131,072 more
+between routine matches. Use one or two workers, six-board increments and
+fresh seeds. Keep the neural candidate at 100/2500 ms for the main curve.
+Rotate between the anchor, Rust A at 50/1250 ms via `--reference-clock`,
+and prior frozen neural or hybrid models. Repeat older matchups periodically
+on new deals. Keep overlapping opponents and the strength gate above.
+A six-board screen or a favorable Elo point estimate cannot justify a
+promotion. Check board points and forecast calibration too.
+
+### Repeatable paired-trump check
+
+```sh
+RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/calibration.py tournament_results/az-practice-703279/0049152.safetensors --output /tmp/wz-check-49152.jsonl
+```
+
+This reuses the 256 fixed practice IDs from the diagnostic in RESULTS.md.
+The value is read from the opener's observation before any play, followed
+by Rust self-play on the same deal with two trump choices. A positive
+estimate on a loss and a missed win are counted separately. These are
+realized outcomes from a policy, not labels of optimal play. Keep this
+output outside the training log directory. Check on unseen ordinary hands
+as well, since repeatedly inspecting this set makes it a development set.

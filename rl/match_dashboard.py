@@ -47,6 +47,9 @@ def completed(games, target):
         "reference_mode",
         "candidate_hash",
         "reference_hash",
+        "reference_card_ms",
+        "reference_bid_ms",
+        "simulations",
         "card_ms",
         "bid_ms",
     )
@@ -63,8 +66,11 @@ def completed(games, target):
             or any(g.get(k) != first.get(k) for k in fields)
             or g["reference_mode"] not in LABELS
             or g["candidate_mode"] not in LABELS
-            or g["card_ms"] != g["reference_card_ms"]
-            or g["bid_ms"] != g["reference_bid_ms"]
+            or g.get("simulations", 0) != 0
+            or min(
+                g["card_ms"], g["bid_ms"], g["reference_card_ms"], g["reference_bid_ms"]
+            )
+            <= 0
         ):
             raise ValueError(f"Inconsistent paired match at game {i + 1}")
         if r == 3:
@@ -132,7 +138,7 @@ def render(games, target):
                 body.append(
                     f"""<p>{label} · {work["decisions"]:,} screened decisions · {work["short"]:,} short readings · {work["full"]:,} full evaluations · {work["capped"]:,} capped · {work["skipped"]:,} skipped · {work["rechecks"]:,} rechecks · {work["restored"]:,} restorations</p>"""
                 )
-    body.append(f"""<p>Checkpoint {escape(first["candidate"])} · {first["card_ms"]} ms per card · {first["bid_ms"]:,} ms per bid · Equal clocks</p>
+    body.append(f"""<p>Checkpoint {escape(first["candidate"])} · {first["card_ms"]} ms per card · {first["bid_ms"]:,} ms per bid · {right} {first["reference_card_ms"]} / {first["reference_bid_ms"]:,} ms · {escape(first["reference"])}</p>
     <section><article>{left} points<strong>{signed(total)}</strong>{total / (8 * n):+.2f} per seat</article>
     <article>{right} points<strong>{signed(-total)}</strong>{-total / (8 * n):+.2f} per seat</article>
     <article>{left} W / D / L<strong>{wins} / {ties} / {n - wins - ties}</strong>By complete board</article>

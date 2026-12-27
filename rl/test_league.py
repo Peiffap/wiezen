@@ -1,0 +1,49 @@
+import json
+
+import pytest
+from league import ANCHOR, collect, fit, render
+from test_progress import board
+
+
+def test_fit_uses_paths_to_anchor_and_excludes_disconnected_ratings():
+    a, b, c, d = [("observer_puct_v1", letter, 100, 2500) for letter in "abcd"]
+    matches = [
+        (None, a, ANCHOR, [1, 1, -1, 0] * 8),
+        (None, b, a, [1] * 10),
+        (None, c, d, [1] * 42),
+    ]
+    result = fit(matches)
+    assert set(result) == {a, b, ANCHOR}
+    assert result[b][0] > result[a][0] > result[ANCHOR][0] == 1500
+    assert 0 < result[a][1] < result[b][1]
+    flipped = fit([(None, x, y, [-v for v in z]) for _, x, y, z in matches])
+    assert flipped[a][0] == pytest.approx(3000 - result[a][0])
+
+
+def test_frozen_hash_and_clock_identify_opponent_and_no_duplicate_deals(tmp_path):
+    path = tmp_path / "games.jsonl"
+
+    def write(clock):
+        path.write_text(
+            "".join(
+                json.dumps(json.loads(line) | dict(candidate_hash="abcdef")) + "\n"
+                for line in board(10, clock=clock)
+            )
+        )
+
+    write(100)
+    assert "abcdef" in render([path])
+    with pytest.raises(ValueError, match="Repeated matchup"):
+        collect([path, path])
+    write(50)
+    assert "Unlinked" in render([path])
+    rows = path.read_text().splitlines()
+    path.write_text("\n".join(rows[:3]) + "\n")
+    assert collect([path]) == ([], {})
+
+
+def test_calibration_keeps_missed_wins_and_false_positives_separate():
+    from calibration import summarize
+
+    r = summarize([(-4, 3), (5, -1), (7, 2)])
+    assert r["missed"] == r["false_positive"] == 1 and r["wins"] == 2

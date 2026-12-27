@@ -337,3 +337,21 @@ alternate won none. The network predicted a positive opening value for
 14 of the 148 alternate games, including 6 of 30 Solo hands. Future
 comparisons should repeat both sides. A lower false-positive count is
 unhelpful if the network misses the original winners again.
+
+### Paired search pilot, 100 / 2,500 ms
+
+Version `56334d0` used the practice checkpoint at 4,096 deals for the
+two-trick estimate. On seeds 18000001–18000006 against Rust A at the
+same clock it won two boards, drew two and lost two. It earned −2 points
+over 24 games (+12 on Vraag alone, −14 on Miserie, zero elsewhere).
+The estimated difference was −0.08 points per seat [−2.83, +2.67].
+Across 163 eligible decisions it completed 17,148 full evaluations and
+8,947 intermediate readings, skipped 463 continuations, rechecked 44
+paused cards and restored eight. Work counts exclude incomplete sweeps.
+This verifies the mechanism. It does not resolve relative strength.
+
+Before paired training, the frozen network at 49,152 new practice-line
+deals missed one of nine original Solo wins and gave positive values
+to eight out of 30 alternate Solo losses. The mean estimates were −9.65
+and −23.99 points against realized means of −30 and −75 respectively.
+Re-run the same check following the first paired block.
