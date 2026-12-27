@@ -497,3 +497,20 @@ adopting a wider model.
 ```sh
 RAYON_NUM_THREADS=2 rl/.venv/bin/python rl/train.py --start tournament_results/az-factory/after-397312/0131072.safetensors --output tournament_results/az-width80-528384 --width 80 --rounds 128 --save-every 64 --games 64 --seed 1099512156160 --curriculum --simulations 48 --bid-temperature 0.5 --lr .001
 ```
+
+### Check whether the network can distinguish positions
+
+```sh
+RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/activity.py tournament_results/az-practice-703279/0065536.safetensors tournament_results/az-factory/after-397312/0131072.safetensors --output /tmp/wiezen-activity.jsonl
+```
+
+The first model plays the same 512 ordinary deals for every comparison at
+48 card trials and 192 bid trials. Each model sees the resulting private
+observations. The report groups voluntary decisions by phase, contract and
+role, including every independent declarer. Use `--seed` and `--games` for
+a fresh sample. Each row counts decisions, not independent boards.
+When all hidden units are inactive the value reduces to one constant
+and only the biases and legal mask distinguish policy outputs. Search
+can still distinguish payouts. Compare mean absolute error in seat
+points alongside activity. The first model supplies all target scores.
+Treat this as a representation check, separate from playing strength.
