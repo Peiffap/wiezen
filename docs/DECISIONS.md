@@ -103,10 +103,19 @@ are separate capabilities. Preserve the same root information in both players.
 ## Bid estimation
 
 The live bidder rechecks leading bids against Pass on independent deals
-and uses a soft likelihood for previous opponent actions. The
-[settlement match](SETTLEMENT_AUDIT.md) remains reproducible with
-`--baseline rust_a --bid-multiplier 10`. Its B is now the default A. The
-[new experiment](RARE_CONTRACTS.md) changes only the simulated play
-tie-break for B. Keep the live player at A until independently validated.
-Keep initial-only alternatives separate from rechecked estimates. Do not
-fit contract penalties to the same shuffles used for evaluation.
+and uses a soft likelihood for previous opponent actions. See the
+[settlement match](SETTLEMENT_AUDIT.md) and the [rare contract
+audit](RARE_CONTRACTS.md) for historical results. Keep initial-only
+alternatives separate from rechecked estimates. Do not fit contract
+penalties to the same shuffles used for evaluation.
+
+## One card ranking for real and simulated turns
+
+The earlier defender search kept the last card on an unresolved tie,
+while live play kept the first. With few private draws this could repeatedly
+discard winning cards. Use the same point comparison and deterministic
+order in both places. Preserve the live A rule. Apply B's experimental
+settlement timing only after equal expected points, at both levels.
+Remove the private-only preference for an immediately settled payout.
+A private search still has less effort and uses a tree to finish trials.
+Keep results from before this change separate when evaluating strength.

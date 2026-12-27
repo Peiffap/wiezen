@@ -107,6 +107,46 @@ pub(super) fn payouts_fixed(
     }
 }
 
+/// The same actor utility and ordering apply at the table and inside a
+/// simulation. Keep sums so equal integer payouts stay equal regardless
+/// of the order in which the samples arrived.
+#[derive(Clone, Copy, Default)]
+pub(super) struct CardEstimate {
+    points: f64,
+    timing: f64,
+    weight: f64,
+}
+
+impl CardEstimate {
+    pub(super) fn record(
+        &mut self,
+        pos: Position,
+        won: [u8; 4],
+        weight: f64,
+        use_timing: bool,
+    ) -> Result<f64, String> {
+        let points = score_for_seat(won, pos.spec, pos.next)?;
+        self.points += weight * points;
+        self.weight += weight;
+        if use_timing {
+            self.timing += weight * f64::from(settlement_timing(points, won));
+        }
+        Ok(points)
+    }
+
+    pub(super) fn mean(self) -> f64 {
+        self.points / self.weight
+    }
+
+    /// Best first. Both callers keep the first legal card on an exact tie.
+    pub(super) fn order(self, other: Self) -> std::cmp::Ordering {
+        other
+            .mean()
+            .total_cmp(&self.mean())
+            .then_with(|| (other.timing / other.weight).total_cmp(&(self.timing / self.weight)))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Evidence<'a> {
     pub settlement_tiebreak: bool,
@@ -138,7 +178,7 @@ impl Evidence<'_> {
         }
         let mut known = self.public;
         known[pos.next as usize] = hand;
-        let mut totals = [(0., 0i32); 13];
+        let mut totals = [CardEstimate::default(); 13];
         let mut tree = Tree::default();
         for _ in 0..effort() {
             check_time()?;
@@ -154,30 +194,13 @@ impl Evidence<'_> {
             )?;
             for (i, candidate) in legal.cards().enumerate() {
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
-                let points = score_for_seat(won, pos.spec, pos.next)?;
-                totals[i].0 += points;
-                if self.settlement_tiebreak {
-                    totals[i].1 += settlement_timing(points, won);
-                }
+                totals[i].record(pos, won, 1., self.settlement_tiebreak)?;
             }
         }
-        // Prefer a proved payout to a tied estimate. The order of untried
-        // edges in a search never overrides observed point differences.
         Ok(legal
             .cards()
             .zip(totals)
-            .max_by(|(a, (x, tx)), (b, (y, ty))| {
-                x.total_cmp(y)
-                    .then_with(|| {
-                        let fixed = |card| {
-                            let mut child = pos;
-                            child.play(card);
-                            child.settled()
-                        };
-                        fixed(*a).cmp(&fixed(*b))
-                    })
-                    .then_with(|| tx.cmp(ty))
-            })
+            .min_by(|(_, a), (_, b)| a.order(*b))
             .unwrap()
             .0)
     }
@@ -303,7 +326,7 @@ pub(super) fn exchange_request_fast(
     Ok(select().map_err(PyValueError::new_err)?.map(Card::text))
 }
 
-/// Among otherwise equal private estimates, prefer winning earlier and
+/// Among otherwise equal card estimates, prefer winning earlier and
 /// losing later. Never add this to seat points or to a reported probability.
 fn settlement_timing(points: f64, won: [u8; 4]) -> i32 {
     (points as i32).signum() * (13 - i32::from(won.iter().sum::<u8>()))
@@ -418,7 +441,7 @@ mod tests {
         assert!(position("Abondance 9", 9, [7, 5, 0, 0]).settled());
     }
 
-    fn open_clubs(cards: [[&str; 2]; 4]) -> (Position, Evidence<'static>, [Hand; 4]) {
+    fn open_endgame(cards: [[&str; 2]; 4]) -> (Position, Evidence<'static>, [Hand; 4]) {
         let pos = position("Miserie op tafel", 0, [0, 4, 4, 3]);
         let mut info = Evidence {
             settlement_tiebreak: false,
@@ -446,23 +469,62 @@ mod tests {
     }
 
     #[test]
-    fn private_tiebreak_rewards_earlier_wins_only_after_equal_points() {
+    fn equal_point_estimates_keep_the_first_card_instead_of_discarding_the_ace() {
         // Defenders win either way. Duck now or win the ace and be
         // forced to return a low club to the declarer's ten next trick.
         let (mut pos, mut info, hands) =
-            open_clubs([["CK", "C10"], ["CA", "C4"], ["C5", "C6"], ["C7", "C8"]]);
+            open_endgame([["CK", "C10"], ["CA", "C4"], ["C5", "C6"], ["C7", "C8"]]);
         let king = Card::parse("CK").unwrap();
         info.record(pos, king);
         pos.play(king);
-        for (flag, expected) in [(false, "CA"), (true, "C4")] {
+        for flag in [false, true] {
             info.settlement_tiebreak = flag;
             let chosen = info
                 .choose(pos, hands[1], &mut StdRng::seed_from_u64(7))
                 .unwrap();
-            assert_eq!(chosen.text(), expected);
+            assert_eq!(chosen.text(), "C4");
         }
         assert_eq!(settlement_timing(0., [0, 6, 3, 3]), 0);
         assert!(settlement_timing(-15., [0, 6, 3, 3]) < settlement_timing(-15., [0, 7, 3, 3]));
+    }
+
+    #[test]
+    fn simulated_defender_uses_the_same_tie_rule_as_the_table() {
+        // Seat 3 can force the exposed declarer to take the spade ace
+        // now or after the owner of C5 wins and must return a spade.
+        let (mut pos, mut info, hands) =
+            open_endgame([["C4", "SA"], ["C5", "S3"], ["S4", "S5"], ["C2", "S2"]]);
+        pos.next = 3;
+        for (timing, expected) in [(false, "C2"), (true, "S2")] {
+            info.settlement_tiebreak = timing;
+            for seed in 0..16 {
+                let card = info
+                    .choose(pos, hands[3], &mut StdRng::seed_from_u64(seed))
+                    .unwrap();
+                assert_eq!(card.text(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn timing_never_overrides_points_and_accounts_for_different_draw_counts() {
+        let a = CardEstimate {
+            points: 6.,
+            timing: 0.,
+            weight: 2.,
+        };
+        let b = CardEstimate {
+            points: 8.,
+            timing: 12.,
+            weight: 4.,
+        };
+        assert!(a.order(b).is_lt());
+        let c = CardEstimate {
+            points: 4.,
+            timing: 8.,
+            weight: 2.,
+        };
+        assert!(c.order(b).is_lt());
     }
 
     #[test]
@@ -470,7 +532,7 @@ mod tests {
         // After eleven tricks, four players each have two clubs. Taking
         // the king with the ace would let the declarer shed C2 safely.
         let (mut pos, mut info, hands) =
-            open_clubs([["CK", "C2"], ["C7", "CJ"], ["CQ", "C10"], ["CA", "C4"]]);
+            open_endgame([["CK", "C2"], ["C7", "CJ"], ["CQ", "C10"], ["CA", "C4"]]);
         for text in ["CK", "C7", "CQ"] {
             let card = Card::parse(text).unwrap();
             info.record(pos, card);

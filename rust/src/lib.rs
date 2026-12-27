@@ -13,7 +13,7 @@ mod open_miserie;
 mod search;
 mod tree;
 use auction::{auction_outcomes_fast, auction_tree_advice_fast};
-type CardSample = (usize, f64, f64);
+type CardSample = (usize, [u8; 4], f64);
 use pyo3::types::PyDict;
 use std::convert::TryFrom;
 
@@ -1389,7 +1389,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 9)?;
+    m.add("API_VERSION", 10)?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
@@ -2340,7 +2340,7 @@ fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
 }
 
 /// Complete native card recommendation pipeline: exact constrained deals,
-/// auction-conditioned importance weights, candidate rollouts, weighted
+/// private continuations, candidate ranking, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
 #[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, previous_policy=false, enhanced=false, settlement_tiebreak=false))]
@@ -2677,6 +2677,12 @@ fn recommend_fast(
     }
     let batch_size = rayon::current_num_threads().min(16);
 
+    let multiplier = if !multi && partner.is_none() && seat == declarer {
+        3.
+    } else {
+        1.
+    };
+    let mut estimates = vec![search::CardEstimate::default(); candidates.len()];
     let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
     let mut attempts = 0usize;
@@ -2730,20 +2736,17 @@ fn recommend_fast(
                                 true,
                             )?
                         };
-                        let points = score_for_seat(totals, spec, seat.0)?;
-                        let multiplier = if !multi && partner.is_none() && seat == declarer {
-                            3.
-                        } else {
-                            1.
-                        };
-                        rows.push((i, points / multiplier, weight));
+                        rows.push((i, totals, weight));
                     }
                     Ok(rows)
                 })?;
             attempts += width;
             accepted += evaluated.len() as u64;
             for row in evaluated {
-                for (i, value, weight) in row {
+                for (i, totals, weight) in row {
+                    let value =
+                        estimates[i].record(position, totals, weight, settlement_tiebreak)?
+                            / multiplier;
                     // Independent contracts report personal profit probability.
                     // Ordinary contracts report the declarer's chance of success.
                     let success = (value > 0.0) == (multi || declaring);
@@ -2787,20 +2790,15 @@ fn recommend_fast(
     });
     result.map_err(pyo3::exceptions::PyValueError::new_err)?;
     let elapsed = started.elapsed().as_secs_f64();
-    let mut output = Vec::new();
-    for (i, card) in candidates.iter().enumerate() {
+    let mut order: Vec<_> = (0..candidates.len()).filter(|&i| stats[i].n > 0).collect();
+    order.sort_by(|&a, &b| estimates[a].order(estimates[b]));
+    let mut output = Vec::with_capacity(order.len());
+    for i in order {
         let st = stats[i];
-        if st.n == 0 {
-            continue;
-        }
         output.push((
-            card.text(),
-            st.mean(),
-            if st.sum_w > 0.0 {
-                st.wins_w / st.sum_w
-            } else {
-                0.0
-            },
+            candidates[i].text(),
+            estimates[i].mean() / multiplier,
+            st.wins_w / st.sum_w,
             st.n as usize,
             st.effective_n(),
             elapsed,
@@ -2808,7 +2806,6 @@ fn recommend_fast(
             pruned[i],
         ));
     }
-    output.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     Ok(output)
 }
 

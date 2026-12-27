@@ -14,17 +14,18 @@ uv run python -m experiments.duplicate --boards 60 --workers 6 --seed 20261227 -
 uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen-steps.csv > /tmp/wiezen-match.md
 ```
 
-The default `--baseline current` uses the B player from the
-[settlement audit](SETTLEMENT_AUDIT.md) as A. Both sides use bid evidence,
+The default `--baseline current` uses the live policy as A. Both sides use bid evidence,
 a finalist recheck and score-only auction continuations. Only B uses the
-settlement timing tie-break in simulated card choices during bidding and
-play. Each policy plays at 100 and 250 ms. Version 5 logs identify these
+settlement timing tie-break. Both versions use their own ranking at the table
+and inside simulations. Each policy plays at 100 and 250 ms. Version 5 logs identify these
 settings in `baseline`, `enhanced` and `settlement_tiebreak`. New logs
 also save the explanation of both policies in `comparison`. The console,
 live scoreboard and Markdown report display the same description.
 For older logs the report recognizes known lineups from player settings.
 
-To reproduce the earlier comparison use `--baseline rust_a --bid-multiplier 10`.
+Commit `08cd287` predates the shared ranking. Use that revision and its
+matching extension for the original tie-break experiment. At that revision
+`--baseline rust_a --bid-multiplier 10` selects the preceding comparison.
 For a timing control `--baseline rust` retains the two original A replicas
 at each clock. Player suffixes A and B are local to a match.
 

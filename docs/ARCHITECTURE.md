@@ -94,14 +94,15 @@ public information are the only effects on the outer game.
   private search from the current trick and trick counts. All legal cards
   are tested on each private deal. A forced move needs no search. Exposed
   cards, voids and the public play history follow the actual outer game.
-  The live engine and benchmark A retain the private policy from the
-  [settlement audit](SETTLEMENT_AUDIT.md). For exact ties in simulated
-  play, both versions prefer a card proving the payout immediately.
-  Then benchmark B compares the sum over private trials of tricks unused
-  at settlement times the sign of the acting seat's points. Earlier wins
-  and later losses rank higher. Remaining ties keep the original iteration
-  order. This affects simulated decisions during bidding and play. The rule
-  leaves root ranking, settlement and the scores backed up by UCT unchanged.
+  The table and every privately simulated seat use the same Rust
+  `CardEstimate` ranking for their version. Maximize the acting seat's
+  mean points. The live policy A keeps the first legal card in engine
+  order on a tie (hearts, clubs, diamonds, spades, low to high within
+  each suit). For equal points, experimental B first compares mean
+  tricks unused at settlement multiplied by the sign of that seat's
+  points. This favors earlier wins and later losses. Remaining ties
+  use A's order. Timing never affects reported points or probability.
+  The simulated actor has a smaller search, so its estimates can differ.
 - **Tree.** In `rust/src/tree.rs`, grow a tree of public card sequences
   across private samples for this decision. An edge accumulates its acting
   seat's normalized points. Selection considers only cards in the acting
@@ -137,6 +138,34 @@ The app reuses your own hand if you declare. All simulations expose those
 hands only after the auction closes. `Evidence` removes played public cards
 and records newly revealed voids. A Troel partner is identified only when
 the declaration stands. Closed Miserie and Piccolo never expose hands.
+
+## Where a card decision spends its time
+
+The live slider defaults to nine seconds per turn. The app and tournament
+skip a forced card. A direct recommendation call, including review, can
+still evaluate the forced card for one batch to report an estimate.
+
+1. For a choice, compare all active cards on one common hidden deal. Start
+   each candidate with the same random stream. A worker completes the entire
+   comparison or discards it. Keep the deal fixed as the game unfolds.
+2. On each future turn with a choice, redraw unknown cards from that
+   actor's perspective. Compare every legal reply on each private draw.
+   Use the full-depth tree above to bound recursion. Only the chosen card
+   returns to the fixed game. The smaller trees within auction replies
+   also bound recursion by playing out the standing contract with UCT.
+3. At the table the first batch usually contains one deal. Subsequent
+   batches use up to 16 Rayon workers. The duplicate runner uses one per
+   game. The effort controller targets about twice the square root of the
+   budget in milliseconds in batches, with a minimum target of eight.
+   It doubles or halves private effort when measured batches cost less
+   than half or more than twice the target time. This is a target, not a
+   guaranteed sample count.
+4. After 120 completed deals, the table can drop a card when its upper
+   estimate is below another active card's lower estimate. Bounds use the
+   mean plus or minus 3.25 standard errors. Deep review disables pruning.
+   At expiry rank by mean seat points, keeping estimates for dropped cards.
+   The UI's Deals column counts completed comparisons per card. Tree visits
+   include repeated and interrupted work.
 
 ## Hidden cards
 
@@ -185,7 +214,7 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 9 and its entry points.
+error. `strategy.require_native()` checks API version 10 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 

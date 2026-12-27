@@ -49,7 +49,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 9
+        API_VERSION = 10
 
         def __init__(self):
             self.args = None
@@ -147,7 +147,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 9
+        API_VERSION = 10
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)

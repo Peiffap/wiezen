@@ -296,6 +296,38 @@ def test_overcalled_troel_uses_turned_card_and_anonymous_partner():
 
 
 @native
+@pytest.mark.parametrize("timing, expected", [(False, "C2"), (True, "S2")])
+def test_table_defender_matches_the_private_open_miserie_endgame(timing, expected):
+    # Same position as simulated_defender_uses_the_same_tie_rule_as_the_table.
+    # Seat 3 has won 11 tricks. C5 must win a club lead and return a spade.
+    # Either lead forces seat 0 to take SA, but a spade settles one trick sooner.
+    cards = """H5 H2 H3 H4   H9 H6 H7 H8   HK H10 HJ HQ
+               D5 D2 D3 D4   D9 D6 D7 D8   DK D10 DJ DQ
+               C8 C3 C6 C7   CQ C9 C10 CJ  S9 S6 S7 S8
+               SK S10 SJ SQ  HA DA CA CK""".split()
+    records = [((3 + i) % 4, card) for i, card in enumerate(cards)]
+    rows = strategy.recommend(
+        ["S2", "C2"],
+        cards,
+        records,
+        [],
+        [0, 0, 0, 11],
+        3,
+        3,
+        None,
+        {},
+        contract="Miserie op tafel",
+        declarer=0,
+        open_hands={0: ["C4", "SA"]},
+        settlement_tiebreak=timing,
+        time_budget_seconds=0.1,
+    )
+    assert rows[0]["card"] == expected
+    assert {row["expected_score"] for row in rows} == {14}
+    assert {row["positive_probability"] for row in rows} == {1}
+
+
+@native
 def test_defender_prefers_to_beat_the_declarer_after_showing_void():
     # Seat 1 took trick one with HA and showed out of hearts on trick three.
     # Now SA beats declarer's SK. All possible hidden deals give the same values.

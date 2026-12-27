@@ -52,9 +52,11 @@ separate from validation on held-out deals.
 The [settlement audit](SETTLEMENT_AUDIT.md) bidder with rechecking and
 opponent evidence is now A and remains the live policy. The
 [rare contract investigation](RARE_CONTRACTS.md) found that simulated
-defenders often assign identical payouts to all cards. The new B breaks
-ties using settlement timing. It bid high contracts half as often but
-showed no clear scoring advantage on 60 new boards at 25× bidding time.
+defenders often assign identical payouts to all cards. The experimental B
+broke ties using settlement timing. It bid high contracts half as often
+but showed no clear scoring advantage on 60 boards at 25× bidding time.
+Both versions have since aligned their simulated ranking with their own
+table ranking. The scoring effect of this change remains unmeasured.
 Use the [evaluation guide](EVALUATION.md) for balanced short runs and
 the [backlog](EXPERIMENTS.md) for separate optimization experiments.
 

@@ -12,7 +12,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 9
+_NATIVE_API_VERSION = 10
 # Only duplicate tournaments select the previous Rust player.
 _previous_policy = False
 try:

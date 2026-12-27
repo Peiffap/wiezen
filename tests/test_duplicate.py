@@ -475,7 +475,10 @@ def test_live_results_count_private_positions_and_rotate_scores():
     )
     assert 'http-equiv="refresh"' in page and "3,456" in page
     assert "earlier wins and later losses" in page
-    assert "last card in engine order" in page
+    assert "first legal card in engine order" in page
+    assert "Actual and simulated players use the same ranking" in page
+    older = dict(boards=6, seed=10, players=duplicate.CONFIGS, schema_version=5)
+    assert "last card in engine order" in duplicate.live.render(older, [row])
 
 
 def test_match_notes_distinguish_older_comparisons_and_preserve_recorded_text():

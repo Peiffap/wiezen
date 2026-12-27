@@ -1,5 +1,9 @@
 # Why the search overvalues difficult individual bids
 
+These results predate the [shared ranking for live and simulated
+cards](DECISIONS.md#one-card-ranking-for-real-and-simulated-turns).
+The examples and A/B descriptions below refer to the measured versions.
+
 ## A defender can predict a win and throw it away
 
 In game 165 of the [10× audit](BIDDING_AUDIT.md), seat 2 played Solo
@@ -226,3 +230,50 @@ clocks. Excluding all eight boards gives B +0.28 with an interval of
 −1.01 to +1.46, still inconclusive. The [updated runner](EVALUATION.md)
 preserves prior decisions on retry and measures the discarded search
 separately. No retry savings are included in this match.
+
+## How many hidden deals support a card choice?
+
+In the 240 rotations above, 511 decisions on trick one had multiple legal
+cards. None reached the point where a card was dropped. These are medians
+of the minimum completed sample count across legal cards at each decision.
+A common draw tests all active cards. The attempts counter can also include
+unfinished work.
+
+| Legal cards | Decisions at 100 ms | Median deals per card | Decisions at 250 ms | Median deals per card |
+|---|---:|---:|---:|---:|
+| 2–3 | 114 | 12 | 116 | 31 |
+| 4–7 | 84 | 7.5 | 88 | 20 |
+| 8–13 | 57 | 3 | 52 | 7 |
+
+With eight or more options the highest recorded expected score was exactly
+tied on 44/57 turns at 100 ms and 25/52 at 250 ms. Contract mix, early
+settlement, CPU load and private effort varied. These are descriptive
+numbers from the six-worker match. Deep tree visits also count repeated
+positions on the same deals.
+
+A tie can be real. It can also mean that none of the sampled continuations
+exposed the difference. For example, if one card costs points on 10% of
+independent draws and the cards otherwise give identical payouts,
+four draws miss the difference about 66% of the time (0.9 to the fourth
+power), even if each continuation is evaluated perfectly. More draws
+reduce this sampling error. They cannot correct systematic mistakes made
+by the continuation search.
+
+### Nine-second illustration after sharing the card ranking
+
+Replaying the opening of game 35 with API 10, live A, seed 35, and the
+app's default nine seconds per decision gave the following single run.
+Use the actual recorded club seven as the lead for the response. Give
+each actor only their own cards and the public record.
+
+| Decision | Cards | Completed deals per card | Best estimated points | Private tree visits |
+|---|---:|---|---:|---:|
+| Abondance 9 in diamonds, opening lead | 13 | 785 for three, 1,377 for one, 3,121 for one, 3,486 for eight | ♣7 −14.656 | 612,603,019 |
+| Next defender following clubs | 6 | 2,502 each | ♣8 +4.924 | 415,011,465 |
+
+The club queen scored +4.920 for that defender. This is too close to
+claim a meaningful advantage for the eight. The number of deals depends
+on how quickly each line settles and how much work is spent inside each
+private choice. This example used a different clock, parallelism and
+engine revision from the tournament. It measures neither a speedup nor a
+change in playing strength.
