@@ -61,6 +61,24 @@ rl/.venv/bin/python rl/evaluate.py --reference live --workers 4 --boards 6 --see
   JSONL stores game-level scores, clocks and neural trial counts. A zero
   trial count for live A means its different work unit is omitted.
 
+## Follow the learning curve
+
+After training starts, run `uv run --no-sync python rl/progress.py "$D" --watch`
+in another terminal. Open the printed path in a browser. Stop the watcher
+with Ctrl-C and rerun without `--watch` to save a static `progress.html`.
+The page shows the training contract mix, points, relative Elo, uncertainty,
+redeal rates and the recommendation for the last checkpoint in each table.
+The cost calculator uses an editable example price and local throughput.
+
+Use one directory per training run. Put only its `training.jsonl` and
+`evaluate.py` match logs there as JSONL. The dashboard combines disjoint
+deal seeds across files for identical checkpoint paths, modes and clocks.
+Use consistent paths and fresh blocks of six boards when extending a run.
+It ignores unfinished boards and rejects duplicate rotations. Keep identical
+seed ranges across candidates to compare their curves on the same deals.
+The numbered weights count deals since the start of this run, even when
+initializing from other weights.
+
 ## What learns
 
 The [AlphaZero](https://arxiv.org/abs/1712.01815) ingredients are a masked

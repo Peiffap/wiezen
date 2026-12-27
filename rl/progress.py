@@ -1,0 +1,224 @@
+"""Rebuild a local learning dashboard from a training directory and its match logs."""
+
+import argparse
+import json
+import time
+from collections import Counter, defaultdict
+from html import escape
+from pathlib import Path
+from statistics import fmean
+
+from evaluate import challenge_status, elo_delta, estimate, rotations
+
+
+def rows(path):
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.endswith("\n"):  # A writer may still be flushing the last game.
+                yield json.loads(line)
+
+
+def matches(directory):
+    groups = defaultdict(lambda: defaultdict(dict))
+    for path in sorted(directory.glob("*.jsonl")):
+        if path.name == "training.jsonl":
+            continue
+        for r in rows(path):
+            key = (
+                r["reference"],
+                r["reference_mode"],
+                r["candidate_mode"],
+                r["simulations"],
+                r["card_ms"],
+                r["bid_ms"],
+                r["reference_card_ms"],
+                r["reference_bid_ms"],
+            )
+            board = groups[key, r["candidate"]][r["seed"]]
+            i = r["rotation"]
+            if i not in range(4) or len(r["scores"]) != 4:
+                raise ValueError(f"Invalid rotation or seat count in {path}")
+            if i in board:
+                raise ValueError(f"Duplicate rotation for deal {r['seed']} in {path}")
+            seats = list(rotations(r["board"]))[i][:2]
+            if r["mask"] != sum(1 << p for p in seats) or sum(r["scores"]) != 0:
+                raise ValueError(f"Invalid rotation or settlement in {path}")
+            board[i] = (
+                sum(r["scores"][p] for p in seats),
+                r["contract"],
+                r["board"] % 6,
+            )
+    for (key, candidate), boards in sorted(groups.items()):
+        gaps, contracts, orders = [], Counter(), Counter()
+        for _, board in sorted(boards.items()):
+            if len(board) != 4:
+                continue
+            if len({v[2] for v in board.values()}) != 1:
+                raise ValueError("Seat order changed within a board")
+            orders[board[0][2]] += 1
+            gaps.append(sum(v[0] for v in board.values()) / 4)
+            contracts.update(v[1] for v in board.values())
+        if gaps:
+            balanced = len(orders) == 6 and len(set(orders.values())) == 1
+            yield key, candidate, gaps, contracts, balanced
+
+
+def label(path):
+    name = Path(path).stem
+    return f"{int(name):,} deals" if name.isdecimal() else escape(name)
+
+
+def comparison(key):
+    ref, mode, player, n, card, bid, other_card, other_bid = key
+    name = "Rust A" if ref == "live" else f"frozen network · {label(ref)}"
+    if n:
+        budgets = f"{n} trials per card · {4 * n} per bid"
+    else:
+        budgets = f"{other_card} ms per card · {other_bid} ms per bid"
+    if player == "policy_only":
+        budgets += " · candidate uses one policy pass"
+    elif (card, bid) != (other_card, other_bid):
+        budgets += f" · candidate gets {card} / {bid} ms"
+    else:
+        budgets += " · equal budgets"
+    return f'<h2 title="{escape(ref)}">Against {name}</h2><p>{budgets} · {escape(player)} vs {escape(mode)}</p>'
+
+
+def chart(training):
+    bars = [
+        '<svg viewBox="0 0 1000 100" width="100%" aria-label="Contract mix per training batch">'
+    ]
+    for i, record in enumerate(training):
+        counts = record["contracts"]
+        games = sum(counts.values())
+        redeals = counts.get("Redeal", 0)
+        forced = counts.get("Troel", 0) + counts.get("Troela", 0)
+        other = games - redeals - forced
+        bars.append(
+            f"<g><title>{record['games']:,} deals · {other} voluntary · {forced} compulsory · {redeals} redeals</title>"
+        )
+        y = 0
+        for n, color in [(redeals, "#dce1dc"), (forced, "#d4a348"), (other, "#137663")]:
+            h = 100 * n / games
+            w = 1000 / len(training)
+            bars.append(
+                f'<rect x="{i * w:.3f}" y="{y:.2f}" width="{w + 0.1:.3f}" height="{h:.2f}" fill="{color}"/>'
+            )
+            y += h
+        bars.append("</g>")
+    bars.append(
+        "</svg><small>From first to latest batch · Grey for redeals, gold for Troel or Troela, teal for voluntary contracts</small>"
+    )
+    return "".join(bars)
+
+
+def render(directory, watch=False):
+    settings = json.loads((directory / "settings.json").read_text())
+    if settings.get("search") != "observer_puct_v1":
+        raise ValueError("Expected an observer_puct_v1 run directory")
+    training = list(rows(directory / "training.jsonl"))
+    parts = [
+        """<!doctype html><meta charset="utf-8"><title>Wiezen · Learning curve</title>
+<style>
+body{background:#f5f4ed;color:#17342f;font:16px/1.5 system-ui;max-width:1060px;margin:40px auto;padding:20px}
+h1{font-size:38px;line-height:1.15}h2{font-size:21px;margin:32px 0 0;overflow-wrap:anywhere}
+small,p{color:#48635e}p{margin:6px 0 14px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+input{width:85px;margin:12px 15px 0 0}svg{margin-top:12px}td,th{border-bottom:1px solid #ced8d1;text-align:right;padding:8px}td:first-child,th:first-child{text-align:left}
+tr:last-child{background:#e2eee5}b{color:#13584a}summary{cursor:pointer}details{margin-top:10px}
+</style>"""
+    ]
+    if watch:
+        parts.append('<meta http-equiv="refresh" content="10">')
+    parts.append(
+        "<small>WIEZEN &nbsp; / &nbsp; PYTORCH + RUST</small><h1>Learning curve</h1>"
+    )
+    if training:
+        last = training[-1]
+        games = last["games"]
+        n = settings["simulations"]
+        counts = Counter()
+        for record in training:
+            counts.update(record["contracts"])
+        parts.append(f"""<b>{games:,} self-play deals · {sum(r["decisions"] for r in training):,} training examples ·
+        {last["seconds"]:.1f} seconds · {games / max(last["seconds"], 0.001):.1f} deals/s</b>
+        <p>Only the {settings["parameters"]:,}-parameter PyTorch network trains. Rust runs the games.
+        Self-play shares {n} trials across legal cards and {4 * n} across bids per decision.
+        A trial stops at a new decision for the same seat or a fixed payout.</p>
+        <details><summary>Self-play contracts · {counts["Redeal"] / games:.1%} redeals</summary>
+        {escape(" · ".join(f"{k} {v:,}" for k, v in counts.most_common()))}</details>""")
+        parts.append(chart(training))
+    parts.append("""<h2>Frozen checkpoints</h2><p>Each board is one deal played four ways.
+    Points compare average seat scores per game. Higher favors the candidate.
+    Elo counts ties as half a win and adds one draw. Brackets give 95% intervals from whole boards.
+    Compare checkpoints within one table. Redeals count individual games.</p>""")
+    previous = None
+    status = ""
+    for key, candidate, gaps, counts, balanced in matches(directory):
+        if previous != key:
+            if previous:
+                parts.append(status)
+            parts.append(comparison(key))
+            parts.append("""<table><tr><th>Candidate</th><th>Boards</th><th>Won / tied / lost</th>
+            <th>Redeals</th><th>Points gap</th><th>Δ Elo</th></tr>""")
+            previous = key
+        wins = sum(d > 0 for d in gaps)
+        ties = gaps.count(0)
+        n = len(gaps)
+        parts.append(f"""<tr><td title="{escape(candidate)}">{label(candidate)}</td><td>{n}</td>
+        <td>{wins} / {ties} / {n - wins - ties}</td><td>{counts["Redeal"] / (4 * n):.1%}</td>
+        <td>{estimate(gaps, fmean)}</td><td>{estimate(gaps, elo_delta)}</td></tr>""")
+        call = challenge_status(gaps, key[0] == "live")
+        if n % 6 == 0 and not balanced:
+            call = (
+                "Seat orders are unbalanced. Complete all six layouts before comparing."
+            )
+        status = f"</table><p><b>Last row</b> · {call}</p>"
+    parts.append(status)
+    parts.append("""<h2>When to try a tougher opponent</h2>
+    <p>Use at least 60 balanced boards, at least 30 decisive boards, ≥70% decisive wins,
+    and positive evidence for both wins and points. Keep the old comparison for overlap.
+    Confirm on fresh boards. Only complete four-game boards are shown.</p>""")
+    if training:
+        rate = games / max(last["seconds"], 0.001)
+        parts.append(f"""<details><summary>Estimate CPU training costs</summary>
+        <label>USD per hour <input type=number min=.01 step=.01 id=price value=.25></label>
+        <label>Deals/s <input type=number min=1 id=speed value={rate:.1f}></label>
+        <label>USD budget <input type=number min=1 id=money value=5></label>
+        <p id=result></p><small>Example price and local throughput. Enter measured cloud values.
+        Excludes setup, evaluation, storage and tax. Strength is unknown.</small>
+        <script>
+        function estimate() {{
+          const value = id => document.getElementById(id).valueAsNumber
+          const hours = value("money") / value("price")
+          const deals = Math.round(hours * 3600 * value("speed"))
+          document.getElementById("result").textContent = isFinite(deals) && deals > 0 && hours > 0 ?
+            hours.toFixed(1) + " hours, about " + deals.toLocaleString() + " training deals" : "Enter positive amounts"
+        }}
+        document.addEventListener("input", estimate)
+        estimate()
+        </script></details>""")
+    return "\n".join(parts)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--watch", action="store_true")
+    args = parser.parse_args()
+    output = args.directory / "progress.html"
+    print(output.resolve(), flush=True)
+    previous = None
+    while True:
+        sizes = {p: p.stat().st_size for p in args.directory.glob("*.jsonl")}
+        if previous != sizes:
+            tmp = output.with_suffix(".html.tmp")
+            tmp.write_text(render(args.directory, args.watch), encoding="utf-8")
+            tmp.replace(output)
+            previous = sizes
+        if not args.watch:
+            break
+        time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()
