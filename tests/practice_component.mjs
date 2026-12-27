@@ -1,0 +1,87 @@
+// Exercise the component's rendering and event protocol without a browser.
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const source = readFileSync(new URL("../practice.js", import.meta.url));
+const { default: render } = await import("data:text/javascript;base64," + source.toString("base64"));
+
+function fixture(values) {
+  const root = {},
+    events = [];
+  const data = {
+    token: "table-1",
+    actor: 0,
+    phase: "Auction",
+    number: 1,
+    turned: "H7",
+    dealer: 3,
+    names: ["You", "Left", "Across", "Right"],
+    totals: [0, 0, 0, 0],
+    picks: Array(3).fill(["Rust A", 250, 1500]),
+    hand: ["H3", "HA", "C8", "D10", "S2"],
+    menu: [],
+    records: [],
+    bids: [],
+    refused: [],
+    won: [0, 0, 0, 0],
+    ...values,
+  };
+  render({
+    parentElement: { querySelector: () => root },
+    data,
+    setTriggerValue: (key, value) => events.push([key, value]),
+  });
+  return { root, events, html: root.innerHTML };
+}
+
+test("suit order and actual legal bid options", () => {
+  const { html } = fixture({
+    menu: [
+      [52, "Pass", null],
+      [53, "Vraag", "H"],
+      [56, "Abondance 9", "H"],
+      [57, "Abondance 9", "C"],
+    ],
+  });
+  assert.match(html, /Abondance 9 ▾/);
+  assert.match(html, /data-id="53"/);
+  assert.doesNotMatch(html, /Piccolo|data-id="58"/);
+  assert.match(html, /3 of Hearts.*A of Hearts.*8 of Clubs.*10 of Diamonds.*2 of Spades/);
+});
+
+test("only legal cards produce moves and a double click sends one event", () => {
+  const { root, events, html } = fixture({
+    phase: "Play",
+    contract: "Vraag + meegaan",
+    side: [1, 3],
+    trump: "H",
+    records: [[3, "C7"]],
+    menu: [[19, "C8", null]],
+  });
+  assert.equal((html.match(/<button /g) || []).length, 1);
+  assert.match(html, /<button [^>]*aria-label="8 of Clubs"[^>]*data-id="19"/);
+  const event = { target: { closest: () => ({ dataset: { id: "19" }, classList: { add() {} } }) } };
+  root.onclick(event);
+  root.onclick(event);
+  assert.deepEqual(events, [["move", { token: "table-1", action: "19" }]]);
+});
+
+test("show the final trick and apply the score exactly once", () => {
+  const { html } = fixture({
+    phase: "Done",
+    actor: null,
+    contract: "Solo",
+    records: [
+      [3, "C7"],
+      [0, "C8"],
+      [1, "C9"],
+      [2, "C10"],
+    ],
+    leader: 2,
+    scores: [-60, 20, 20, 20],
+  });
+  assert.match(html, /Final trick.*Across/);
+  assert.match(html, /You scored -60 this deal/);
+  assert.match(html, /Next deal/);
+});

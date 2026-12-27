@@ -40,6 +40,12 @@ jobs:
         run: uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml --release
       - name: Clippy
         run: uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --release --all-targets -- -D warnings
+      - name: Check shared practice and training engine
+        run: |
+          uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml --features rl --release
+          uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --features rl --release --all-targets -- -D warnings
+      - name: Check practice actions
+        run: node --test tests/practice_component.mjs
       - name: Compare native scalar and batch rollouts
         run: uv run --no-sync python -m experiments.bench_engine --deals 256
       - name: Python tests

@@ -7,7 +7,7 @@ name = "wiezen-assistant"
 version = "0.3.0"
 description = "A manual-entry Wiezen game assistant with a Rust simulation core"
 requires-python = ">=3.10,<3.14"
-dependencies = ["streamlit>=1.40,<2"]
+dependencies = ["streamlit>=1.52,<2", "safetensors>=0.5,<1", "numpy>=1.26"]
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff==0.13.2"]
@@ -20,7 +20,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 
 [tool.maturin]
-features = ["pyo3/extension-module"]
+features = ["pyo3/extension-module", "rl"]
 manifest-path = "rust/Cargo.toml"
 python-source = "."
 module-name = "wiezen_core._wiezen_core"

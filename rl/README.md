@@ -1,8 +1,9 @@
 # Experimental PyTorch player
 
-This folder owns learning and evaluation. The optional [Rust module](../rust/src/rl)
+This folder owns learning and evaluation. The [Rust module](../rust/src/rl)
 owns self-play, search and CPU inference alongside the existing rules. The
-Streamlit application continues to use Rust A. It has no PyTorch dependency.
+manual assistant uses Rust A. Practice shares the tournament policies and
+can load frozen networks directly. Streamlit has no PyTorch dependency.
 No language model, remote service, game history or cloud account is used.
 
 ## Install alongside the app

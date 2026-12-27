@@ -1,9 +1,10 @@
-//! Optional PyTorch self-play environment. No registration in the app build.
+//! Shared search, practice table and PyTorch self-play environment.
 mod baseline;
 mod curriculum;
 mod game;
 mod incumbent;
 mod network;
+mod practice;
 mod race;
 mod search;
 
@@ -235,6 +236,95 @@ fn rl_match(
     .map(|d| d.0)
 }
 
+/// Keep the timed tournament and human practice opponents on one policy.
+#[allow(clippy::too_many_arguments)]
+fn choose_action(
+    game: &Game,
+    legal: &[usize],
+    model: Option<&Net>,
+    hybrid: u8,
+    cards: u64,
+    bids: u64,
+    simulations: u32,
+    policy_only: bool,
+    decision_seed: u64,
+    work: &mut race::Work,
+    visits: &mut u64,
+) -> Result<usize, String> {
+    let start = Instant::now();
+    let ms = if game.bidding() { bids } else { cards };
+    let action = match (model, hybrid) {
+        (Some(model), 0) if policy_only => model.greedy(&game.features(), legal),
+        (Some(model), 0) => {
+            let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
+            let n = if game.bidding() {
+                4 * simulations
+            } else {
+                simulations
+            };
+            let choice = search::search(
+                game,
+                legal,
+                model,
+                &mut StdRng::seed_from_u64(decision_seed),
+                n,
+                deadline,
+                Exploration::Off,
+            )?;
+            *visits += u64::from(choice.visits);
+            legal[choice.best]
+        }
+        (model, _) => {
+            let incumbent = hybrid >= 3;
+            work.auction.prune = hybrid == 4;
+            let use_screen = game.phase == game::Phase::Play
+                && (incumbent || (hybrid != 0 && legal.len() >= 4 && game.records.len() < 36));
+            let choice = if use_screen {
+                let mut run = || {
+                    if incumbent {
+                        return incumbent::choose(game, legal, cards, decision_seed, work);
+                    }
+                    race::choose(
+                        game,
+                        model.ok_or("missing screening model")?,
+                        legal,
+                        cards,
+                        decision_seed,
+                        work,
+                        hybrid == 2,
+                    )
+                };
+                match run() {
+                    Err(e) if e == "card budget expired before a complete comparison" => run()?,
+                    result => result?,
+                }
+            } else {
+                baseline::choose(
+                    game,
+                    if game.bidding() { bids } else { cards },
+                    decision_seed,
+                    work,
+                )?
+            };
+            if game.phase != game::Phase::Exchange {
+                let count = crate::budget::last_tree_visits();
+                *visits += count;
+                if game.phase == game::Phase::Play {
+                    work.plays += 1;
+                    work.play_visits += count;
+                    work.play_us += start.elapsed().as_micros() as u64;
+                } else {
+                    work.bids += 1;
+                    work.bid_us += start.elapsed().as_micros() as u64;
+                    work.bid_visits += count;
+                }
+            }
+            choice
+        }
+    };
+    Ok(action)
+}
+
 type Counters = std::collections::BTreeMap<&'static str, u64>;
 #[pyfunction]
 #[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,policy_only,reference_clock,paired,reference_paired))]
@@ -306,7 +396,6 @@ fn rl_duel(
                 continue;
             }
             let start = Instant::now();
-            let ms = if game.bidding() { bid_ms } else { card_ms };
             let decision_seed = streams.gen();
             let candidate_seat = mask & (1 << p) != 0;
             let model = if candidate_seat {
@@ -319,91 +408,24 @@ fn rl_duel(
             } else {
                 reference_paired
             };
-            let action = match (model, hybrid) {
-                (Some(model), 0) if candidate_seat && policy_only => {
-                    model.greedy(&game.features(), &legal)
-                }
-                (Some(model), 0) => {
-                    let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
-                    let n = if game.bidding() {
-                        4 * simulations
-                    } else {
-                        simulations
-                    };
-                    let choice = search::search(
-                        &game,
-                        &legal,
-                        model,
-                        &mut StdRng::seed_from_u64(decision_seed),
-                        n,
-                        deadline,
-                        Exploration::Off,
-                    )?;
-                    visits[p] += u64::from(choice.visits);
-                    legal[choice.best]
-                }
-                (model, _) => {
-                    let (cards, bids) = if candidate_seat {
-                        (card_ms, bid_ms)
-                    } else {
-                        reference_clock.unwrap_or((card_ms, bid_ms))
-                    };
-                    let incumbent = hybrid >= 3;
-                    work[p].auction.prune = hybrid == 4;
-                    let use_screen = game.phase == game::Phase::Play
-                        && (incumbent
-                            || (hybrid != 0 && legal.len() >= 4 && game.records.len() < 36));
-                    let choice = if use_screen {
-                        let mut run = || {
-                            if incumbent {
-                                return incumbent::choose(
-                                    &game,
-                                    &legal,
-                                    cards,
-                                    decision_seed,
-                                    &mut work[p],
-                                );
-                            }
-                            race::choose(
-                                &game,
-                                model.ok_or("missing screening model")?,
-                                &legal,
-                                cards,
-                                decision_seed,
-                                &mut work[p],
-                                hybrid == 2,
-                            )
-                        };
-                        match run() {
-                            Err(e) if e == "card budget expired before a complete comparison" => {
-                                run()?
-                            }
-                            result => result?,
-                        }
-                    } else {
-                        baseline::choose(
-                            &game,
-                            if game.bidding() { bids } else { cards },
-                            decision_seed,
-                            &mut work[p],
-                        )?
-                    };
-                    if game.phase != game::Phase::Exchange {
-                        let count = crate::budget::last_tree_visits();
-                        visits[p] += count;
-                        if game.phase == game::Phase::Play {
-                            work[p].plays += 1;
-                            work[p].play_visits += count;
-                            work[p].play_us += start.elapsed().as_micros() as u64;
-                        } else {
-                            work[p].bids += 1;
-                            work[p].bid_us += start.elapsed().as_micros() as u64;
-                            work[p].bid_visits += count;
-                        }
-                    }
-                    choice
-                }
+            let (cards, bids) = if candidate_seat {
+                (card_ms, bid_ms)
+            } else {
+                reference_clock.unwrap_or((card_ms, bid_ms))
             };
+            let action = choose_action(
+                &game,
+                &legal,
+                model,
+                hybrid,
+                cards,
+                bids,
+                simulations,
+                candidate_seat && policy_only,
+                decision_seed,
+                &mut work[p],
+                &mut visits[p],
+            )?;
             seconds[p] += start.elapsed().as_secs_f64();
             game.step(action)?;
         }
@@ -457,6 +479,7 @@ fn rl_predict(
 }
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<practice::PracticeTable>()?;
     m.add("RL_SEARCH", "observer_puct_v1")?;
     m.add_function(wrap_pyfunction!(curriculum::rl_practice, m)?)?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;

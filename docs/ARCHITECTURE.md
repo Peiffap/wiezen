@@ -215,6 +215,25 @@ with requesting each missing card using private samples. In simulations a
 co-declarer refuses and the dealer keeps the card after refusal. The live
 UI allows further requests and withdrawal.
 
+## Interactive practice
+
+`app.py` selects practice before accessing the manual game log. The
+`practice.py` controller snapshots local checkpoint paths, packs weights
+in the same layout as the trainer and holds a native `PracticeTable` per
+Streamlit session. The table owns the shuffled deal, private bot networks
+and one Rayon worker. The `practice.js` and `practice.css` component
+receives only public facts, seat labels, clocks, scores, the human hand
+and a menu supplied by Rust. Each click carries a table token and turn
+version. Rust checks the actor and action against the current menu.
+
+`rust/src/rl/practice.rs` adapts the same Game and timed action selection
+as duplicate matches. The practice adapter supplies an explicit rotating
+dealer and interactive exchange decisions. Bot co-declarers refuse, a bot
+dealer keeps the turned card after refusal and a human dealer can retry
+or withdraw. Practice scores are session-local. The ordinary app wheel
+includes the Rust `rl` feature. PyTorch training stays in the isolated
+environment. The manual assistant still uses Rust A.
+
 ## Native boundary
 
 Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the

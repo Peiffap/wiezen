@@ -41,7 +41,7 @@ fn auction(
     actor: u8,
     millis: u64,
     seed: u64,
-    work: &mut crate::auction::AuctionWork,
+    work: &mut super::race::Work,
 ) -> Result<usize, String> {
     // The live auction API always advises seat zero. Rotate every public
     // seat, including the original asker and any anonymous declaration.
@@ -82,8 +82,8 @@ fn auction(
             g.declaration.map(|d| d.0),
             g.declaration.map(|d| rotate(d.1)),
             None,
-            false,
-            work,
+            work.contract_ranks,
+            &mut work.auction,
         )
     })?;
     let best = &rows.first().ok_or("Rust A returned no bid")?.0;
@@ -156,7 +156,7 @@ fn play(
                 .map(|x| (x.turned.text(), x.requested.text(), x.owner.0)),
             Some(g.refused.iter().map(|&(c, p)| (c.text(), p)).collect()),
             false,
-            false,
+            work.contract_ranks,
         )
     })?;
     let best = rows.first().ok_or("Rust A returned no card")?;
@@ -178,7 +178,7 @@ pub(super) fn choose(
         return Ok(*only);
     }
     let choice = Python::with_gil(|py| match game.phase {
-        Phase::Auction | Phase::Alone => auction(py, game, actor, millis, seed, &mut work.auction),
+        Phase::Auction | Phase::Alone => auction(py, game, actor, millis, seed, work),
         Phase::Exchange => {
             let spec = game.spec.as_ref().ok_or("exchange requires a contract")?;
             let request = crate::search::exchange_request_fast(
@@ -187,7 +187,7 @@ pub(super) fn choose(
                 &game.auction.turned.text(),
                 declarers(spec),
                 seed,
-                false,
+                work.contract_ranks,
             )
             .map_err(|e| e.to_string())?;
             match request {

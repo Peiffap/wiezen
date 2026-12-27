@@ -12,6 +12,21 @@ from live_advice import SUIT_NAMES, card_name, format_bid
 st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide")
 state = st.session_state
 
+mode = st.segmented_control(
+    "Table mode",
+    ["Assistant", "Play against bots"],
+    default="Play against bots"
+    if st.query_params.get("mode") == "practice"
+    else "Assistant",
+    label_visibility="collapsed",
+    key="table_mode",
+)
+if mode == "Play against bots":
+    import practice
+
+    practice.render()
+    st.stop()
+
 
 def parse_cards(raw):
     raw = raw.upper().replace(",", " ").replace(";", " ")

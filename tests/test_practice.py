@@ -1,0 +1,138 @@
+"""Private table boundary, engine selection and manual-session isolation."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from safetensors.numpy import save_file
+from streamlit.testing.v1 import AppTest
+
+import game_history
+import practice
+import rules
+import strategy
+from wiezen_core import _wiezen_core as native
+
+APP = Path(__file__).resolve().parents[1] / "app.py"
+requires_table = pytest.mark.skipif(native is None, reason="Needs Rust practice table")
+
+
+def checkpoint(root):
+    path = root / "az-example"
+    path.mkdir()
+    (path / "settings.json").write_text(
+        json.dumps(dict(search="observer_puct_v1", previous_deals=128, games=64))
+    )
+    weights = {
+        "hidden.weight": np.arange(2048, dtype=np.float32).reshape(2, 1024) / 10,
+        "hidden.bias": np.zeros(2, dtype=np.float32),
+        "head.weight": np.zeros((84, 2), dtype=np.float32),
+        "head.bias": np.zeros(84, dtype=np.float32),
+    }
+    save_file(weights, path / "0000320.safetensors")
+    (path / "0000384.tmp").touch()
+    return path / "0000320.safetensors"
+
+
+def test_identifies_frozen_training_round_and_exports_rust_layout(tmp_path):
+    path = checkpoint(tmp_path)
+    assert practice.checkpoints(tmp_path) == {
+        "Net · 448 deals · round 5 · az-example": path
+    }
+    w = practice.weights(path)
+    assert w[0][:4] == pytest.approx([0, 102.4, 0.1, 102.5])
+    assert [len(row) for row in w] == [2048, 2, 168, 84]
+
+
+@requires_table
+def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
+    checkpoint(tmp_path)
+    monkeypatch.setattr(practice, "ROOT", tmp_path.parent)
+    monkeypatch.setattr(
+        practice,
+        "checkpoints",
+        lambda _: {"Net example": tmp_path / "az-example" / "0000320.safetensors"},
+    )
+    monkeypatch.setattr(
+        game_history, "load_history", lambda: pytest.fail("Touched manual history")
+    )
+    app = AppTest.from_file(str(APP), default_timeout=15)
+    app.query_params["mode"] = "practice"
+    app.run()
+    assert not app.exception and len(app.selectbox) == 3
+    app.selectbox[0].select("Net example")
+    app.selectbox[1].select("Rust B · rank grouping")
+    app.number_input[0].set_value(0.5)
+    app.number_input[1].set_value(5.0)
+    next(b for b in app.button if b.label == "Deal a new table").click().run()
+    assert not app.exception and not app.error
+    match = app.session_state["practice_match"]
+    assert match["picks"][0] == ("Net example", 500, 5000)
+    assert match["picks"][1][0] == "Rust B · rank grouping"
+    assert len(match["table"].view()["hand"]) == 13
+
+
+@requires_table
+def test_legal_hand_and_choices_no_private_information_leak():
+    seats = [("rust_a", 250, 2000, None)] * 3
+    with pytest.raises(ValueError):
+        native.PracticeTable(0, 3, seats[:2])
+    t = native.PracticeTable(1, 3, seats)
+    v = t.view()
+    assert v["declaration"] == ("Troel", 1)
+    assert not {"side", "open", "trump", "hands"} & v.keys()
+    assert not {"Vraag", "Meegaan", "Piccolo"} & {a[1] for a in v["menu"]}
+    with pytest.raises(ValueError):
+        t.act(0, 53)
+    assert t.view() == v
+    with pytest.raises(ValueError):
+        t.advance(0)
+    t.act(0, 52)
+    assert t.view()["menu"] == []
+    with pytest.raises(ValueError):
+        t.act(0, 52)
+
+
+@requires_table
+def test_deal_play_score_and_rotation(tmp_path):
+    seats = [
+        ("neural", 100, 500, practice.weights(checkpoint(tmp_path))),
+        ("incumbent_v2", 100, 500, None),
+        ("rust_a", 100, 500, None),
+    ]
+    t = native.PracticeTable(0, 3, seats)
+    first = t.view()
+    assert len(first["hand"]) == len(set(first["hand"])) == 13
+    assert first["hand"] == sorted(
+        first["hand"], key=lambda c: (rules.SUITS.index(c[0]), rules.RANKS.index(c[1:]))
+    )
+    assert first["turned"] not in first["hand"]
+    assert len([b for b in first["menu"] if b[1] == "Abondance 9"]) == 4
+    with pytest.raises(ValueError):
+        t.next_deal(0)
+    t.act(0, 79)  # Solo slim, every opponent must pass.
+    for _ in range(56):
+        v = t.view()
+        if v["actor"] is None:
+            break
+        if v["actor"] == 0:
+            assert v["phase"] == "Play"
+            cards = v["records"]
+            n = len(cards) % 4
+            assert [b[1] for b in v["menu"]] == strategy.legal_cards(
+                v["hand"], cards[-n:] if n else [], v["trump"]
+            )
+            t.act(v["version"], v["menu"][0][0])
+        else:
+            assert not v["menu"]
+            t.advance(v["version"])
+    assert v["phase"] == "Done" and sum(v["scores"]) == 0
+    assert (
+        v["scores"]
+        == strategy.score_game("Solo slim", 13, v["won"], 0)["score_changes"]
+    )
+    t.next_deal(v["version"])
+    assert t.view()["dealer"] == 0 and len(t.view()["hand"]) == 13
+    with pytest.raises(ValueError):
+        t.next_deal(v["version"])

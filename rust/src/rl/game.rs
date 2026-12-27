@@ -62,8 +62,12 @@ pub(super) struct Game {
 
 impl Game {
     pub(super) fn deal(seed: u64) -> Self {
+        Self::deal_at(seed, None)
+    }
+
+    pub(super) fn deal_at(seed: u64, dealer: Option<u8>) -> Self {
         let mut rng = StdRng::seed_from_u64(seed);
-        let dealer = rng.gen_range(0..4);
+        let dealer = dealer.unwrap_or_else(|| rng.gen_range(0..4));
         let mut deck = std::array::from_fn::<_, 52, _>(|i| Card::from_index(i as u8));
         deck.shuffle(&mut rng);
         let mut hands = [Hand::default(); 4];
@@ -178,7 +182,7 @@ impl Game {
                 self.phase = Phase::Done;
             }
             Phase::Exchange if action == KEEP => self.phase = Phase::Play,
-            Phase::Exchange if action < 52 => self.request(Card::from_index(action as u8))?,
+            Phase::Exchange if action < 52 => self.request(Card::from_index(action as u8), true)?,
             Phase::Play if action < 52 => self.play(Card::from_index(action as u8))?,
             _ => return Err("illegal action for current phase".into()),
         }
@@ -213,7 +217,7 @@ impl Game {
     }
 
     // Tournament policy: a co-declarer refuses and the dealer keeps the turn.
-    fn request(&mut self, requested: Card) -> Result<(), String> {
+    pub(super) fn request(&mut self, requested: Card, refuse: bool) -> Result<(), String> {
         let d = self.auction.dealer as usize;
         let p = self
             .hands
@@ -224,7 +228,7 @@ impl Game {
             return Err("dealer already holds that card".into());
         }
         let turned = self.auction.turned;
-        if self.spec.expect("closed Miserie").independent[p] {
+        if refuse && self.spec.expect("closed Miserie").independent[p] {
             self.refused.push((requested, p as u8));
             self.public[p].insert(requested)?;
         } else {

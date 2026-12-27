@@ -20,6 +20,28 @@ The sidebar confirms Rust is ready. Without the extension you can record
 and score games and export saved games. The app disables analysis until a
 compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
 
+## Play against three bots
+
+Choose **Play against bots** at the top or open `/?mode=practice`.
+A fresh hand starts with you left of the dealer. In the sidebar, choose
+each seat and its card and bid clocks in seconds, then **Deal a new table**.
+Choose Rust A, Rust B with rank grouping, either incumbent version or a
+frozen network. Defaults are 0.25 seconds per card and 2 seconds per bid
+for interactive play. Tournament minimums apply separately.
+
+The app discovers local numbered safetensors checkpoints in training
+directories under `tournament_results/`. Search by cumulative deals, round
+within the run, or run name. **Refresh checkpoints** includes new files.
+Self-play uses a rolling replay buffer without fixed epochs. The app
+loads frozen weights into the Rust search and needs no PyTorch installation.
+
+Choose a legal bid and, when needed, a suit. During play, click a legal card.
+Cards follow hearts, clubs, diamonds and spades from two through ace.
+Off-suit cards that cannot be played remain visible in **View all cards**.
+The table shows open hands and the last trick. **Next deal** keeps practice
+totals and rotates the dealer. A new table or browser session clears these
+totals. Practice never writes your manual game log.
+
 ## At the table
 
 1. **Enter the deal.** Enter four distinct names clockwise, starting with you.

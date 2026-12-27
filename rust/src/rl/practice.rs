@@ -1,0 +1,376 @@
+//! Human table. The other three hands and their search inputs stay in Rust.
+use super::{
+    choose_action,
+    game::{self, Game, Phase},
+    race, Net, Weights,
+};
+use crate::{Card, ContractKind, Hand, PlayerId};
+use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
+use rand::{rngs::StdRng, Rng, SeedableRng};
+
+type Seat = (String, u64, u64, Option<Weights>);
+type Action = (usize, String, Option<char>);
+const WITHDRAW: usize = 83;
+const ALLOW: usize = 84;
+const REFUSE: usize = 85;
+
+struct Bot {
+    mode: u8,
+    contract_ranks: bool,
+    model: Option<Net>,
+    cards: u64,
+    bids: u64,
+}
+
+#[pyclass(module = "wiezen_core._wiezen_core")]
+pub(super) struct PracticeTable {
+    game: Game,
+    bots: Vec<Bot>,
+    rng: StdRng,
+    pending: Option<Card>,
+    version: u64,
+    pool: rayon::ThreadPool,
+}
+
+fn cards(h: Hand) -> Vec<String> {
+    h.cards().map(Card::text).collect()
+}
+
+impl PracticeTable {
+    fn actor(&self) -> Option<u8> {
+        if self.pending.is_some() {
+            Some(0)
+        } else {
+            self.game.actor()
+        }
+    }
+
+    fn menu(&self) -> Vec<Action> {
+        let g = &self.game;
+        let option = |id, name: &str| (id, name.to_owned(), None);
+        if self.actor() != Some(0) {
+            return vec![];
+        }
+        if self.pending.is_some() {
+            return vec![
+                option(ALLOW, "Accept exchange"),
+                option(REFUSE, "Refuse exchange"),
+            ];
+        }
+        if g.phase == Phase::Auction {
+            return g
+                .auction
+                .legal_bids()
+                .into_iter()
+                .rev()
+                .map(|b| {
+                    (
+                        game::bid_id(b),
+                        b.action.label().to_owned(),
+                        b.trump.map(|t| t.symbol()),
+                    )
+                })
+                .collect();
+        }
+        let mut menu: Vec<_> = g
+            .legal()
+            .into_iter()
+            .filter_map(|id| {
+                Some(match id {
+                    game::ACCEPT => option(id, "Play alone"),
+                    game::DECLINE => option(id, "Pass & redeal"),
+                    game::KEEP => option(id, "Keep turned card"),
+                    _ => {
+                        let card = Card::from_index(id as u8);
+                        if g.phase == Phase::Exchange && g.refused.iter().any(|&(c, _)| c == card) {
+                            return None;
+                        }
+                        option(id, &card.text())
+                    }
+                })
+            })
+            .collect();
+        if g.phase == Phase::Exchange && !g.refused.is_empty() {
+            menu.push(option(WITHDRAW, "Withdraw from Miserie"));
+        }
+        menu
+    }
+
+    fn apply(&mut self, action: usize) -> Result<(), String> {
+        let g = &mut self.game;
+        if let Some(request) = self.pending {
+            g.request(request, action == REFUSE)?;
+            self.pending = None;
+        } else if action == WITHDRAW {
+            let spec = g.spec.as_mut().ok_or("missing contract")?;
+            spec.independent[0] = false;
+            spec.declarer = PlayerId(
+                (1..4)
+                    .find(|&p| spec.independent[p])
+                    .ok_or("missing co-declarer")? as u8,
+            );
+            g.auction.standing[0] = false;
+            g.auction.primary = Some(spec.declarer.0);
+            g.phase = Phase::Play;
+        } else if g.phase == Phase::Exchange && action < 52 {
+            let card = Card::from_index(action as u8);
+            let human_dealer = g.auction.dealer == 0;
+            if !human_dealer
+                && g.hands[0].contains(card)
+                && g.spec.is_some_and(|s| s.independent[0])
+            {
+                self.pending = Some(card);
+            } else {
+                g.step(action)?;
+                // Tournament co-declarers refuse. Only a human dealer
+                // needs another decision after a refusal.
+                if human_dealer && g.exchange.is_none() {
+                    g.phase = Phase::Exchange;
+                }
+            }
+        } else {
+            g.step(action)?;
+        }
+        self.version += 1;
+        Ok(())
+    }
+}
+
+#[pymethods]
+impl PracticeTable {
+    #[new]
+    fn new(seed: u64, dealer: u8, seats: Vec<Seat>) -> PyResult<Self> {
+        if dealer >= 4 || seats.len() != 3 {
+            return Err(PyValueError::new_err(
+                "Choose three opponents and a valid dealer",
+            ));
+        }
+        let mut bots = Vec::new();
+        for (engine, cards, bids, weights) in seats {
+            if !(1..=30000).contains(&cards) || !(1..=120000).contains(&bids) {
+                return Err(PyValueError::new_err("Invalid practice clocks"));
+            }
+            let mode = match (engine.as_str(), weights.is_some()) {
+                ("rust_a" | "contract_ranks", false) | ("neural", true) => 0,
+                ("incumbent_v1", false) => 3,
+                ("incumbent_v2", false) => 4,
+                _ => return Err(PyValueError::new_err("Invalid practice player or weights")),
+            };
+            bots.push(Bot {
+                mode,
+                contract_ranks: engine == "contract_ranks",
+                cards,
+                bids,
+                model: weights
+                    .map(Net::new)
+                    .transpose()
+                    .map_err(PyValueError::new_err)?,
+            });
+        }
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self {
+            game: Game::deal_at(seed, Some(dealer)),
+            bots,
+            rng: StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e),
+            pending: None,
+            version: 0,
+            pool,
+        })
+    }
+
+    fn view<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let g = &self.game;
+        let out = PyDict::new(py);
+        out.set_item("version", self.version)?;
+        out.set_item("phase", format!("{:?}", g.phase))?;
+        out.set_item("actor", self.actor())?;
+        out.set_item("dealer", g.auction.dealer)?;
+        out.set_item("turned", g.auction.turned.text())?;
+        out.set_item("declaration", g.declaration.map(|(kind, p, _)| (kind, p)))?;
+        out.set_item("hand", cards(g.hands[0]))?;
+        out.set_item("menu", self.menu())?;
+        out.set_item(
+            "bids",
+            g.bids
+                .iter()
+                .map(|(p, b)| (*p, b.action.label(), b.trump.map(|s| s.symbol())))
+                .collect::<Vec<_>>(),
+        )?;
+        out.set_item("contract", g.contract())?;
+        out.set_item("pending", self.pending.map(Card::text))?;
+        out.set_item(
+            "exchange",
+            g.exchange.map(|x| (x.requested.text(), x.owner.0)),
+        )?;
+        out.set_item(
+            "refused",
+            g.refused
+                .iter()
+                .map(|(c, p)| (c.text(), *p))
+                .collect::<Vec<_>>(),
+        )?;
+        out.set_item("won", g.won.map(usize::from).to_vec())?;
+        out.set_item("leader", g.leader)?;
+        out.set_item(
+            "records",
+            g.records
+                .iter()
+                .map(|(p, c)| (*p, c.text()))
+                .collect::<Vec<_>>(),
+        )?;
+        if let Some(spec) = g.spec {
+            out.set_item("trump", spec.trump.map(|s| s.symbol()))?;
+            out.set_item("target", spec.target)?;
+            let side: Vec<_> = (0..4)
+                .filter(|&p| {
+                    p == spec.declarer.0
+                        || Some(PlayerId(p)) == spec.partner
+                        || spec.independent[p as usize]
+                })
+                .collect();
+            out.set_item(
+                "side",
+                side.into_iter().map(usize::from).collect::<Vec<_>>(),
+            )?;
+            if spec.kind == ContractKind::MiserieOnTable {
+                let open = PyDict::new(py);
+                for i in 1..4 {
+                    if spec.independent[i] {
+                        open.set_item(i, cards(g.public[i]))?;
+                    }
+                }
+                out.set_item("open", open)?;
+            }
+        }
+        if g.phase == Phase::Done {
+            out.set_item(
+                "scores",
+                g.scores()
+                    .map_err(PyValueError::new_err)?
+                    .map(|s| s as i32)
+                    .to_vec(),
+            )?;
+        }
+        Ok(out)
+    }
+
+    fn act(&mut self, version: u64, action: usize) -> PyResult<()> {
+        if self.version != version || !self.menu().iter().any(|a| a.0 == action) {
+            return Err(PyValueError::new_err("Illegal or stale action"));
+        }
+        self.apply(action).map_err(PyValueError::new_err)
+    }
+
+    fn advance(&mut self, py: Python<'_>, version: u64) -> PyResult<()> {
+        let seat = self
+            .actor()
+            .filter(|&p| p != 0 && version == self.version)
+            .ok_or_else(|| PyValueError::new_err("No opponent to move"))?;
+        let bot = &self.bots[seat as usize - 1];
+        let legal = self.game.legal();
+        let action = if let [only] = legal.as_slice() {
+            *only
+        } else {
+            let seed = self.rng.gen();
+            py.allow_threads(|| {
+                self.pool.install(|| {
+                    choose_action(
+                        &self.game,
+                        &legal,
+                        bot.model.as_ref(),
+                        bot.mode,
+                        bot.cards,
+                        bot.bids,
+                        0,
+                        false,
+                        seed,
+                        &mut race::Work {
+                            contract_ranks: bot.contract_ranks,
+                            ..Default::default()
+                        },
+                        &mut 0,
+                    )
+                })
+            })
+            .map_err(PyValueError::new_err)?
+        };
+        if !legal.contains(&action) {
+            return Err(PyValueError::new_err("Opponent chose an illegal action"));
+        }
+        self.apply(action).map_err(PyValueError::new_err)
+    }
+
+    fn next_deal(&mut self, version: u64) -> PyResult<()> {
+        if self.game.phase != Phase::Done || self.version != version {
+            return Err(PyValueError::new_err(
+                "Finish this hand before dealing again",
+            ));
+        }
+        self.game = Game::deal_at(self.rng.gen(), Some((self.game.auction.dealer + 1) % 4));
+        self.version += 1;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exchange(dealer: u8) -> PracticeTable {
+        let seed = (0..)
+            .find(|&s| Game::deal_at(s, Some(dealer)).declaration.is_none())
+            .unwrap();
+        let mut table =
+            PracticeTable::new(seed, dealer, vec![("rust_a".into(), 250, 2000, None); 3]).unwrap();
+        while let Some(p) = table.game.actor() {
+            if table.game.phase != Phase::Auction {
+                break;
+            }
+            table
+                .apply(if p == 0 || p == dealer || (dealer == 0 && p == 1) {
+                    72
+                } else {
+                    52
+                })
+                .unwrap();
+        }
+        assert_eq!(table.game.phase, Phase::Exchange);
+        table
+    }
+
+    #[test]
+    fn human_dealer_may_retry_or_withdraw_after_refusal() {
+        let mut t = exchange(0);
+        let id = t.game.hands[1].cards().next().unwrap().index() as usize;
+        t.apply(id).unwrap();
+        let menu = t.menu();
+        assert!(menu.iter().any(|a| a.0 == WITHDRAW));
+        assert!(menu.iter().any(|a| a.0 < 52));
+        assert!(!menu.iter().any(|a| a.0 == id));
+        t.apply(WITHDRAW).unwrap();
+        let spec = t.game.spec.unwrap();
+        assert_eq!(spec.independent, [false, true, false, false]);
+        assert_eq!(spec.declarer.0, 1);
+        assert_eq!(t.actor(), Some(1));
+    }
+
+    #[test]
+    fn human_co_declarer_can_accept_or_refuse_a_bot_request() {
+        for action in [ALLOW, REFUSE] {
+            let mut t = exchange(3);
+            let held = t.game.hands[0].cards().next().unwrap();
+            let turned = t.game.auction.turned;
+            t.apply(held.index() as usize).unwrap();
+            assert_eq!(t.actor(), Some(0));
+            assert_eq!(t.menu().len(), 2);
+            t.apply(action).unwrap();
+            assert_eq!(t.game.phase, Phase::Play);
+            assert_eq!(t.game.hands[0].contains(held), action == REFUSE);
+            assert_eq!(t.game.hands[0].contains(turned), action == ALLOW);
+            assert!(t.game.hands.iter().all(|h| h.len() == 13));
+        }
+    }
+}

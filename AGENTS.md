@@ -29,6 +29,10 @@ Report any push failure immediately. Respect later requests to work locally.
 
 ## Implementation
 
+- `practice.py`, `practice.js` and `practice.css` render human versus bot play.
+  Keep hidden cards and action validation in `rust/src/rl/practice.rs`.
+  Reuse tournament Game and policy selection. Keep practice history separate.
+  Test the app build with Cargo feature `rl` as well as the base build.
 - `app.py` drives manual entry. Check legality before mutating session state.
   `live_advice.py` renders live decisions. `game_review.py` replays completed
   deals and exports a single game. Guard every interactive simulation with
