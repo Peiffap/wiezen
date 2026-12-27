@@ -1,0 +1,47 @@
+import json
+
+import overnight as log
+
+
+def test_new_milestones_ignore_ordinary_saves_and_legacy_rules(tmp_path):
+    run = tmp_path / "after-199872"
+    run.mkdir()
+    config = dict(previous_deals=199872, games=64)
+    for n in (0, 64, 128, 4096):
+        (run / f"{n:07d}.safetensors").touch()
+    path = run / "settings.json"
+    path.write_text(json.dumps(config))
+    assert not list(log.milestones(tmp_path))
+    path.write_text(json.dumps(dict(config, auction_rules=log.RULES)))
+    assert list(log.milestones(tmp_path)) == [
+        (200000, run / "0000128.safetensors", False)
+    ]
+
+
+def test_recheck_only_pairs_identical_prefixes_and_orders_candidate_first(monkeypatch):
+    def game(mask, bid, card):
+        return dict(
+            mask=mask,
+            seed=3,
+            scores=[0] * 4,
+            rotation=mask,
+            trace=[[0, bid, 3, 100, 10, 0], [1, card, 2, 100, 10, 1]],
+        )
+
+    board = [game(1, 53, 13), game(2, 52, 14)]
+    assert log.contrast([board], "play") is None
+    assert log.contrast([board], "auction")["actions"] == [53, 52]
+    board[1] = game(2, 53, 14)
+    d = log.contrast([board], "play")
+    assert d["actions"] == [14, 13] and d["prefix"] == [53]
+    monkeypatch.setattr(log.native, "rl_recheck", lambda *args: (1, 13, 1.5))
+    assert log.recheck(d)["clock"] == 10000
+    assert log.name(13) == "2♣" and log.name(61) == "Abondance 10 ♣"
+    assert log.contrast([[game(1, 72, 13), game(2, 72, 14)]], "play") is None
+
+
+def test_no_promotion_from_small_samples_or_conflicting_points_and_wins():
+    assert log.verdict([2] * 101) == "In progress"
+    assert log.verdict([0] * 80 + [1] * 22) == "Too few decisive boards"
+    assert log.verdict([1] * 90 + [-30] * 12) == "Keep reference"
+    assert log.verdict([1] * 90 + [-1] * 12) == "Confirm on fresh boards"

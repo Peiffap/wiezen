@@ -393,3 +393,73 @@ both paths on one position. It cannot establish a speed or points gain.
 Run the ignored `incumbent_auction_smoke` Rust test with feature `rl`,
 `RAYON_NUM_THREADS=1` and `PYTHONHOME` set to the interpreter's
 `sys.base_prefix` when embedding a relocatable Python distribution.
+
+## Clockwise reopening league
+
+Keep pre-reopening matches outside this pool. The comparison unit is a
+new deal seed played with all four seat rotations. Each strategy occupies
+eight seats per board. Subtract the two totals and divide by eight to get
+the paired points gap. Use its sign once for board Elo. Six board layouts
+cycle across the 102 boards. Give both sides 1 second per card and 15 per
+bid, with a single Rayon thread per worker. Run four independent boards
+concurrently. Log CPU contention and preserve the clock and seed ranges
+when interpreting throughput. A match freezes both players, including the
+native binary, until game 408. No new code enters a running match.
+
+The Elo dashboard fits anchored ratings. The morning log gives the direct
+match difference with a paired board bootstrap. A wide interval is a valid
+outcome. For scale, even 102 decisive fair boards give roughly ±68 Elo
+of sampling uncertainty near a tie. Avoid repeated tests on an expanding
+sample. At a predeclared endpoint require at least 30 decisive boards and
+positive lower bounds on both points and Elo to nominate a new reference.
+Confirm on a second independent preset block before promotion. Preserve
+the old reference for overlap. If the results disagree, keep the old
+reference. Do not select candidates using the confirmation deals.
+
+Run these from the root with an RL wheel built from the intended revision.
+Use fresh paths for new comparisons and a fresh seed range for each match.
+
+```sh
+pool=tournament_results/reopen-league
+RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/overnight.py "$pool" --watch
+```
+
+This watcher reads `*/games.jsonl` from timed `rl/evaluate.py --trace`
+matches and the sibling `az-factory` directory. It writes `morning.md`
+atomically, incorporates local `notes.md`, and appends `reviews.jsonl` and
+`diagnostics.jsonl`. Run one watcher per pool. Each set of 12 boards supplies
+at most one private-view recheck per phase. It picks a disagreement at
+identical histories, otherwise a shared decision. The independent recheck
+uses Rust A at 60 seconds per bid or 10 seconds for the player's card.
+It cannot label a decision optimal or measure regret. In particular, two
+consecutive private ranks may have identical trick outcomes. A move
+difference alone provides weak evidence. Separate discovery from testing.
+
+Every 100,000 cumulative deals, use the first completed batch crossing
+that count. Evaluate only the latest missed milestone on restart. The
+256-deal self-play diagnostic measures seat value error and behavior.
+Changing deal difficulty and redeal frequency affect error, so compare
+policies on paired held-out observations before drawing conclusions.
+Keep recovery snapshots independent of rated checkpoints.
+
+### Research directions
+
+- [Policy Based Inference in Trick-Taking Card Games](https://arxiv.org/abs/1905.10911)
+  motivates weighting worlds by observed actions. Test a frozen likelihood
+  model on unseen bids and cards. Compare held-out log loss, posterior
+  calibration and effective sample count before using it for search.
+  Never feed a hidden hand to a policy predicting another seat's choice.
+- [Inner-Learning in Skat](https://arxiv.org/abs/2610.38304) explores
+  cardinality constraints in deal generation. For Wiezen first measure
+  rejection costs with voids, known cards and ace counts. Use hard constraints
+  only for logical impossibilities. Soft beliefs about voluntary bids can
+  be wrong. Check frequencies against enumerable small deals.
+- [Policy Improvement by Planning with Gumbel](https://openreview.net/pdf?id=bERaNdoegnO)
+  motivates comparing sequential halving to the current allocation in
+  auction and card roots. Compare paired common draws, calls saved, and
+  independent seat scores. A biased learned value or sampling hidden deals
+  can defeat the theoretical assumptions.
+- [AIVAT](https://arxiv.org/abs/1612.06915) suggests variance reduction using
+  known strategy probabilities and baseline values. Clocked search does
+  not currently log those probabilities. Keep duplicate-board intervals as
+  the primary analysis until a suitable estimator can be validated.
