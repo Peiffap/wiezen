@@ -296,8 +296,8 @@ def test_overcalled_troel_uses_turned_card_and_anonymous_partner():
 
 
 @native
-@pytest.mark.parametrize("timing, expected", [(False, "C2"), (True, "S2")])
-def test_table_defender_matches_the_private_open_miserie_endgame(timing, expected):
+@pytest.mark.parametrize("group", [False, True])
+def test_table_defender_matches_the_private_open_miserie_endgame(group):
     # Same position as simulated_defender_uses_the_same_tie_rule_as_the_table.
     # Seat 3 has won 11 tricks. C5 must win a club lead and return a spade.
     # Either lead forces seat 0 to take SA, but a spade settles one trick sooner.
@@ -319,12 +319,73 @@ def test_table_defender_matches_the_private_open_miserie_endgame(timing, expecte
         contract="Miserie op tafel",
         declarer=0,
         open_hands={0: ["C4", "SA"]},
-        settlement_tiebreak=timing,
+        contract_ranks=group,
         time_budget_seconds=0.1,
     )
-    assert rows[0]["card"] == expected
+    assert rows[0]["card"] == "C2"
     assert {row["expected_score"] for row in rows} == {14}
     assert {row["positive_probability"] for row in rows} == {1}
+
+
+@native
+@pytest.mark.parametrize("group", [False, True])
+def test_contraction_preserves_all_cards_and_protects_the_turned_card(group):
+    # The turned H6 splits the consecutive run in two. Other ranks share a
+    # search with the lowest private card in their respective run.
+    hand = [f"H{r}" for r in rules.RANKS]
+    rows = strategy.recommend(
+        hand,
+        [],
+        [],
+        [],
+        [0] * 4,
+        0,
+        0,
+        "H",
+        {},
+        dealer=0,
+        turned_card="H6",
+        contract="Abondance 9",
+        target=9,
+        declarer=0,
+        contract_ranks=group,
+        time_budget_seconds=0.25,
+        samples=1,
+    )
+    by_card = {r["card"]: r for r in rows}
+    assert set(by_card) == set(hand)
+    assert sum(r["evaluated_samples"] > 0 for r in rows) == (3 if group else 13)
+    for i, c in enumerate(hand):
+        rep = ("H2" if i < 4 else "H6" if i == 4 else "H7") if group else c
+        assert by_card[c]["representative"] == rep
+        assert by_card[c]["expected_score"] == by_card[rep]["expected_score"]
+        assert by_card[c]["samples"] == by_card[rep]["samples"]
+        assert by_card[c]["evaluated_samples"] == (
+            by_card[c]["samples"] if c == rep else 0
+        )
+
+
+@native
+def test_contraction_preserves_exposed_open_cards():
+    hand = strategy.DECK[:13]
+    rows = strategy.recommend(
+        hand,
+        [],
+        [],
+        [],
+        [0] * 4,
+        0,
+        0,
+        None,
+        {},
+        contract="Miserie op tafel",
+        declarer=0,
+        contract_ranks=True,
+        time_budget_seconds=0.25,
+        samples=1,
+    )
+    assert len(rows) == 13
+    assert all(r["card"] == r["representative"] for r in rows)
 
 
 @native

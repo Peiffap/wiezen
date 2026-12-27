@@ -113,43 +113,30 @@ pub(super) fn payouts_fixed(
 #[derive(Clone, Copy, Default)]
 pub(super) struct CardEstimate {
     points: f64,
-    timing: f64,
-    weight: f64,
+    count: f64,
 }
 
 impl CardEstimate {
-    pub(super) fn record(
-        &mut self,
-        pos: Position,
-        won: [u8; 4],
-        weight: f64,
-        use_timing: bool,
-    ) -> Result<f64, String> {
+    pub(super) fn record(&mut self, pos: Position, won: [u8; 4]) -> Result<f64, String> {
         let points = score_for_seat(won, pos.spec, pos.next)?;
-        self.points += weight * points;
-        self.weight += weight;
-        if use_timing {
-            self.timing += weight * f64::from(settlement_timing(points, won));
-        }
+        self.points += points;
+        self.count += 1.;
         Ok(points)
     }
 
     pub(super) fn mean(self) -> f64 {
-        self.points / self.weight
+        self.points / self.count
     }
 
     /// Best first. Both callers keep the first legal card on an exact tie.
     pub(super) fn order(self, other: Self) -> std::cmp::Ordering {
-        other
-            .mean()
-            .total_cmp(&self.mean())
-            .then_with(|| (other.timing / other.weight).total_cmp(&(self.timing / self.weight)))
+        other.mean().total_cmp(&self.mean())
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Evidence<'a> {
-    pub settlement_tiebreak: bool,
+    pub contract_ranks: bool,
     pub public: [Hand; 4],
     pub played: [Hand; 4],
     pub voids: [u8; 4],
@@ -178,7 +165,7 @@ impl Evidence<'_> {
         tree: &mut Tree,
         rng: &mut StdRng,
     ) -> Result<Card, String> {
-        let legal = pos.legal(hand);
+        let legal = tree.choices(pos.legal(hand));
         if legal.len() == 1 {
             return Ok(legal.cards().next().unwrap());
         }
@@ -200,7 +187,7 @@ impl Evidence<'_> {
             )?;
             for (i, candidate) in legal.cards().enumerate() {
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
-                totals[i].record(pos, won, 1., self.settlement_tiebreak)?;
+                totals[i].record(pos, won)?;
             }
         }
         Ok(legal
@@ -220,7 +207,8 @@ impl Evidence<'_> {
         rng: &mut StdRng,
         scores_only: bool,
     ) -> Result<[u8; 4], String> {
-        let mut tree = Tree::default();
+        let public = self.public.iter().fold(0, |mask, h| mask | h.0);
+        let mut tree = Tree::new(self.contract_ranks, public);
         let mut forced = first;
         while pos.left > 0 {
             check_time()?;
@@ -254,14 +242,17 @@ fn request(
     dealer: u8,
     turned: Card,
     spec: ContractSpec,
+    contract_ranks: bool,
     rng: &mut StdRng,
 ) -> Result<Option<Card>, String> {
     let d = dealer as usize;
     let mut known = [Hand::default(); 4];
     known[d] = hand;
     let mut gains = [0.; 52];
-    let mut baseline = Tree::default();
-    let mut alternatives: [Tree; 52] = std::array::from_fn(|_| Tree::default());
+    let visible = 1u64 << turned.index();
+    let mut baseline = Tree::new(contract_ranks, visible);
+    let mut alternatives: [Tree; 52] =
+        std::array::from_fn(|i| Tree::new(contract_ranks, visible | (1u64 << i)));
     for _ in 0..effort() {
         check_time()?;
         let sample = private_draw(
@@ -300,14 +291,14 @@ fn request(
 
 /// The tournament dealer gets exactly the same choices as a simulated dealer.
 #[pyfunction]
-#[pyo3(signature=(hand,dealer,turned,players,seed,previous_policy=false))]
+#[pyo3(signature=(hand,dealer,turned,players,seed,contract_ranks=false))]
 pub(super) fn exchange_request_fast(
     hand: Vec<String>,
     dealer: u8,
     turned: &str,
     players: Vec<u8>,
     seed: u64,
-    previous_policy: bool,
+    contract_ranks: bool,
 ) -> PyResult<Option<String>> {
     use pyo3::exceptions::PyValueError;
     let select = || -> Result<Option<Card>, String> {
@@ -327,23 +318,16 @@ pub(super) fn exchange_request_fast(
         {
             return Err("invalid closed Miserie dealer hand or seat".into());
         }
-        if previous_policy {
-            return Ok(previous_request(cards, turned));
-        }
-        request(cards, d, turned, spec, &mut StdRng::seed_from_u64(seed))
+        request(
+            cards,
+            d,
+            turned,
+            spec,
+            contract_ranks,
+            &mut StdRng::seed_from_u64(seed),
+        )
     };
     Ok(select().map_err(PyValueError::new_err)?.map(Card::text))
-}
-
-/// Among otherwise equal card estimates, prefer winning earlier and
-/// losing later. Never add this to seat points or to a reported probability.
-fn settlement_timing(points: f64, won: [u8; 4]) -> i32 {
-    (points as i32).signum() * (13 - i32::from(won.iter().sum::<u8>()))
-}
-
-pub(super) struct Continuation {
-    pub scores_only: bool,
-    pub settlement_tiebreak: bool,
 }
 
 pub(super) fn play_contract(
@@ -353,7 +337,7 @@ pub(super) fn play_contract(
     turned: Card,
     declaration: Declaration<'_>,
     rng: &mut StdRng,
-    mode: Continuation,
+    contract_ranks: bool,
 ) -> Result<[u8; 4], String> {
     let d = dealer as usize;
     let mut public = [Hand::default(); 4];
@@ -365,6 +349,7 @@ pub(super) fn play_contract(
             dealer,
             turned,
             spec,
+            contract_ranks,
             &mut StdRng::seed_from_u64(rng.gen()),
         )? {
             let p = hands
@@ -398,7 +383,7 @@ pub(super) fn play_contract(
         }
     }
     let evidence = Evidence {
-        settlement_tiebreak: mode.settlement_tiebreak,
+        contract_ranks,
         public,
         played: [Hand::default(); 4],
         voids: [0; 4],
@@ -416,7 +401,7 @@ pub(super) fn play_contract(
         hands,
         None,
         rng,
-        mode.scores_only,
+        true,
     )
 }
 
@@ -453,7 +438,7 @@ mod tests {
     fn open_endgame(cards: [[&str; 2]; 4]) -> (Position, Evidence<'static>, [Hand; 4]) {
         let pos = position("Miserie op tafel", 0, [0, 4, 4, 3]);
         let mut info = Evidence {
-            settlement_tiebreak: false,
+            contract_ranks: false,
             public: [Hand::default(); 4],
             played: [Hand::default(); 4],
             voids: [0; 4],
@@ -487,19 +472,17 @@ mod tests {
         info.record(pos, king);
         pos.play(king);
         for flag in [false, true] {
-            info.settlement_tiebreak = flag;
+            info.contract_ranks = flag;
             let chosen = info
                 .choose(
                     pos,
                     hands[1],
-                    &mut Tree::default(),
+                    &mut Tree::new(info.contract_ranks, info.public[0].0),
                     &mut StdRng::seed_from_u64(7),
                 )
                 .unwrap();
             assert_eq!(chosen.text(), "C4");
         }
-        assert_eq!(settlement_timing(0., [0, 6, 3, 3]), 0);
-        assert!(settlement_timing(-15., [0, 6, 3, 3]) < settlement_timing(-15., [0, 7, 3, 3]));
     }
 
     #[test]
@@ -509,41 +492,20 @@ mod tests {
         let (mut pos, mut info, hands) =
             open_endgame([["C4", "SA"], ["C5", "S3"], ["S4", "S5"], ["C2", "S2"]]);
         pos.next = 3;
-        for (timing, expected) in [(false, "C2"), (true, "S2")] {
-            info.settlement_tiebreak = timing;
+        for flag in [false, true] {
+            info.contract_ranks = flag;
             for seed in 0..16 {
                 let card = info
                     .choose(
                         pos,
                         hands[3],
-                        &mut Tree::default(),
+                        &mut Tree::new(info.contract_ranks, info.public[0].0),
                         &mut StdRng::seed_from_u64(seed),
                     )
                     .unwrap();
-                assert_eq!(card.text(), expected);
+                assert_eq!(card.text(), "C2");
             }
         }
-    }
-
-    #[test]
-    fn timing_never_overrides_points_and_accounts_for_different_draw_counts() {
-        let a = CardEstimate {
-            points: 6.,
-            timing: 0.,
-            weight: 2.,
-        };
-        let b = CardEstimate {
-            points: 8.,
-            timing: 12.,
-            weight: 4.,
-        };
-        assert!(a.order(b).is_lt());
-        let c = CardEstimate {
-            points: 4.,
-            timing: 8.,
-            weight: 2.,
-        };
-        assert!(c.order(b).is_lt());
     }
 
     #[test]
@@ -559,12 +521,12 @@ mod tests {
         }
         assert_eq!(info.public[0].len(), 1);
         for seed in 0..16 {
-            info.settlement_tiebreak = seed % 2 == 0;
+            info.contract_ranks = seed % 2 == 0;
             let choice = info
                 .choose(
                     pos,
                     hands[3],
-                    &mut Tree::default(),
+                    &mut Tree::new(info.contract_ranks, info.public[0].0),
                     &mut StdRng::seed_from_u64(seed),
                 )
                 .unwrap();

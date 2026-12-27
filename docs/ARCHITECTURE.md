@@ -96,12 +96,14 @@ public information are the only effects on the outer game.
   cards, voids and the public play history follow the actual outer game.
   The table and every privately simulated seat use the same Rust
   `CardEstimate` ranking for their version. Maximize the acting seat's
-  mean points. The live policy A keeps the first legal card in engine
+  mean points. Both versions keep the first legal card in engine
   order on a tie (hearts, clubs, diamonds, spades, low to high within
-  each suit). For equal points, experimental B first compares mean
-  tricks unused at settlement multiplied by the sign of that seat's
-  points. This favors earlier wins and later losses. Remaining ties
-  use A's order. Timing never affects reported points or probability.
+  each suit). A searches each legal card. B tests only the lowest card
+  in each consecutive private run within a suit, also in private trees
+  and auction continuations. Forced leads override grouping. Public cards
+  including exposed hands, the turned card and exchange or refusal evidence
+  interrupt runs. Return every legal card at the root and mark aliases
+  with their representative and zero extra evaluations.
   The simulated actor has a smaller search, so its estimates can differ.
 - **Tree.** In `rust/src/tree.rs`, grow a tree of public card sequences
   across private samples for this decision. An edge accumulates its acting
@@ -194,7 +196,7 @@ on fresh common draws. Initial-only alternatives stay visible separately.
 Without a completed second round, use the initial comparison. The unjoined
 decision compares the weighted solo estimate directly with zero. These
 are experimental methods for reducing selection bias, with no guarantee
-of better calibration. The previous comparison player remains separate.
+of better calibration.
 
 The private three-hidden-hand sampler groups cards by eligible seats and
 counts subsets with a binomial lookup table. Impossible suit allocations get
@@ -214,7 +216,7 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 10 and its entry points.
+error. `strategy.require_native()` checks API version 11 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 
@@ -240,7 +242,7 @@ and use Rayon. Python maps result tuples back to display dictionaries.
 
 The Rust engine handles all interactive simulation, including simultaneous
 declarers and hindsight. Scoring uses `score_game_fast` when compatible.
-The optional previous Rust policy is confined to comparison tools.
+The deterministic rollout APIs remain for batch benchmarks and diagnostics.
 Python orchestrates matches and verifies the recorded plays and payouts.
 Without the native extension, the app still supports manual entry and scoring. Run experiments in their own processes. See [evaluation](EVALUATION.md).
 

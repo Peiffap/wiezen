@@ -11,7 +11,7 @@ type OutcomeRow = (
     usize,
     Audit,
 );
-type AuctionSample = (usize, f64, bool, u8, f64);
+type AuctionSample = (usize, f64, bool, f64);
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
 /// Keep separate play histories for distinct resolved contracts. In particular,
@@ -33,7 +33,14 @@ impl Trials {
             .iter()
             .position(|(s, v, _)| *s == spec && *v == exposed)
             .unwrap_or_else(|| {
-                self.0.push((spec, exposed, search::Tree::default()));
+                let public = exposed
+                    .iter()
+                    .fold(1u64 << state.turned.index(), |mask, h| mask | h.0);
+                self.0.push((
+                    spec,
+                    exposed,
+                    search::Tree::new(state.contract_ranks, public),
+                ));
                 self.0.len() - 1
             });
         let won = self.0[index].2.contract(hands, spec)?;
@@ -329,59 +336,6 @@ impl<'a> Replies<'a> {
     }
 }
 
-/// Attempt contracts in descending order, using only the bidder's own cards.
-/// For each bid compare the available strains once, including no-trump Solo.
-fn previous_response(state: &AuctionState, hand: Hand, rng: &mut StdRng) -> Bid {
-    use BidAction::*;
-    let choices = state.legal_bids();
-    let mut remaining = choices.as_slice();
-    while let Some(first) = remaining.first() {
-        let n = remaining
-            .iter()
-            .take_while(|b| b.action == first.action)
-            .count();
-        let (group, rest) = remaining.split_at(n);
-        remaining = rest;
-        let mut best = group[0];
-        let target = match best.action {
-            Pass => return best,
-            Troel | Troela => unreachable!("declarations are not auction bids"),
-            Piccolo | Miserie | MiserieOpTafel => {
-                if rng.gen_bool(negative_bid_probability(best.action, hand).unwrap()) {
-                    return best;
-                }
-                continue;
-            }
-            Solo | SoloSlim => 13,
-            Abondance(n) => n,
-            Vraag => 5,
-            Meegaan => 3,
-        };
-        let strength = |b: Bid| {
-            hand_strength(
-                hand,
-                if b.action == Meegaan {
-                    Some(state.turned.suit)
-                } else {
-                    b.trump
-                },
-            )
-        };
-        let mut score = strength(best);
-        for &bid in &group[1..] {
-            let alternative = strength(bid);
-            if alternative > score {
-                best = bid;
-                score = alternative;
-            }
-        }
-        if rng.gen_bool(sigmoid_fast((score - f64::from(target)) / 0.8)) {
-            return best;
-        }
-    }
-    unreachable!("pass is always available")
-}
-
 fn pass_on_declaration(state: AuctionState, bid: Bid) -> bool {
     bid.action == BidAction::Pass
         && state.primary == Some(0)
@@ -392,8 +346,7 @@ fn auction_terminal(
     deal: &[Hand; 4],
     mut state: AuctionState,
     root: Bid,
-    rng: &mut StdRng,
-    mut replies: Option<&mut Replies<'_>>,
+    replies: &mut Replies<'_>,
 ) -> Result<(Option<ContractSpec>, bool), String> {
     let declared = pass_on_declaration(state, root);
     state.advance(0, root);
@@ -402,27 +355,21 @@ fn auction_terminal(
     // suit or adds one declarer. Passes are permanent, so this terminates.
     while let Some(p) = state.next_bidder() {
         let hand = deal[p as usize];
-        let bid = if let Some(search) = replies.as_deref_mut() {
-            search::check_time()?;
-            search.bidder(p, hand, state)?.choose(state)?
-        } else {
-            previous_response(&state, hand, rng)
-        };
+        search::check_time()?;
+        let bid = replies.bidder(p, hand, state)?.choose(state)?;
         state.advance(p, bid);
         // Seat zero may bid again after an overcall. Its new contract does
         // not count as having played the original one.
         stands &= state.standing[0];
     }
-    if let Some(search) = replies {
-        if state.bid.action == BidAction::Vraag {
-            let p = state.primary.ok_or("unjoined Vraag has no asker")?;
-            if search
-                .bidder(p, deal[p as usize], state)?
-                .standing_value(state)?
-                <= 0.0
-            {
-                return Ok((None, false));
-            }
+    if state.bid.action == BidAction::Vraag {
+        let p = state.primary.ok_or("unjoined Vraag has no asker")?;
+        if replies
+            .bidder(p, deal[p as usize], state)?
+            .standing_value(state)?
+            <= 0.
+        {
+            return Ok((None, false));
         }
     }
     stands |= declared && pass_on_declaration(state, root);
@@ -463,8 +410,6 @@ pub(super) fn auction_tree_advice_fast(
         base_declarer,
         base_partner,
         false,
-        false,
-        false,
     )?
     .into_iter()
     .map(|row| row.0)
@@ -474,7 +419,7 @@ pub(super) fn auction_tree_advice_fast(
 /// Use shared hidden deals for all legal actions. Track the conditional result
 /// of playing the original bid separately from its whole-auction value.
 #[pyfunction]
-#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, previous_policy=false, enhanced=false, settlement_tiebreak=false))]
+#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, contract_ranks=false))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn auction_outcomes_fast(
     py: Python<'_>,
@@ -490,9 +435,7 @@ pub(super) fn auction_outcomes_fast(
     base_contract: Option<&str>,
     base_declarer: Option<u8>,
     base_partner: Option<u8>,
-    previous_policy: bool,
-    enhanced: bool,
-    settlement_tiebreak: bool,
+    contract_ranks: bool,
 ) -> PyResult<Vec<OutcomeRow>> {
     let started = std::time::Instant::now();
     let dealer = PlayerId::try_from(dealer).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -511,7 +454,6 @@ pub(super) fn auction_outcomes_fast(
         .map(Card::parse)
         .transpose()
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let turned = turned_card.map(|c| c.suit);
     if let Some(card) = turned_card {
         if dealer.0 == 0 {
             if !known[0].contains(card) {
@@ -543,18 +485,16 @@ pub(super) fn auction_outcomes_fast(
     };
     let mut state =
         AuctionState::new(dealer, card, &bid_order, declaration).map_err(PyValueError::new_err)?;
-    let enhanced = enhanced && !previous_policy;
+    state.contract_ranks = contract_ranks;
     let mut history = Vec::new();
-    let mut likelihood_bids = Vec::new();
     for (seat, action, joins, trump) in bids {
         let prefix = state;
         let bid = state
             .replay(seat, &action, joins, trump.as_deref())
             .map_err(PyValueError::new_err)?;
-        if enhanced && seat != 0 {
+        if seat != 0 {
             history.push((prefix, seat, bid));
         }
-        likelihood_bids.push((seat, bid));
     }
     let roots = if alone {
         if state.next_bidder().is_some()
@@ -582,8 +522,7 @@ pub(super) fn auction_outcomes_fast(
     let batch_size = rayon::current_num_threads().min(16);
     let mut confirmation = None;
     while budget.available() {
-        if enhanced
-            && !alone
+        if !alone
             && confirmation.is_none()
             && stats[0].n >= 8
             && started.elapsed().as_millis() * 2 >= u128::from(time_budget_ms)
@@ -607,56 +546,23 @@ pub(super) fn auction_outcomes_fast(
                         // Identical terminal contracts share the full trajectory,
                         // never the private information used to reach the bid.
                         let mut outcomes = Vec::new();
-                        let weight = if previous_policy {
-                            bidding_likelihood_rust(
-                                deal,
-                                &[],
-                                &likelihood_bids,
-                                turned,
-                                troel_overcall,
-                            )
-                        } else {
-                            evidence_weight(&history, deal, declaration, sweep_seed)?
-                        };
+                        let weight = evidence_weight(&history, deal, declaration, sweep_seed)?;
                         let mut streams = StdRng::seed_from_u64(sweep_seed);
-                        let mut replies = (!previous_policy && !alone)
-                            .then(|| Replies::new(declaration, &mut streams));
+                        let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
                         let play_seed = streams.gen();
 
                         for &i in &active {
                             search::check_time()?;
                             // Reset common random numbers for every root, including
                             // the full game after the auction has resolved.
-                            let mut rng = StdRng::seed_from_u64(if previous_policy {
-                                sweep_seed ^ ((i as u64 + 7).wrapping_mul(0xA0761D6478BD642F))
+                            let mut rng = StdRng::seed_from_u64(play_seed);
+                            let (spec, stands) = if let Some(reply) = &mut replies {
+                                auction_terminal(deal, state, roots[i], reply)?
                             } else {
-                                play_seed
-                            });
-                            let (spec, stands) = if alone {
                                 (state.resolve(deal)?, true)
-                            } else {
-                                auction_terminal(deal, state, roots[i], &mut rng, replies.as_mut())?
                             };
                             if let Some(spec) = spec {
-                                let won = if previous_policy {
-                                    let mut hands = *deal;
-                                    simulate_exchange(
-                                        &mut hands,
-                                        state.dealer,
-                                        state.turned,
-                                        spec,
-                                    )?;
-                                    simulate_with_declarers(
-                                        Deal::new(hands)?,
-                                        spec.opening_leader,
-                                        spec.trump,
-                                        spec.declarer,
-                                        spec.partner,
-                                        spec.kind.label(),
-                                        spec.forced_opening,
-                                        spec.independent,
-                                    )?
-                                } else if let Some((_, won)) =
+                                let won = if let Some((_, won)) =
                                     outcomes.iter().find(|(contract, _)| *contract == spec)
                                 {
                                     *won
@@ -668,18 +574,15 @@ pub(super) fn auction_outcomes_fast(
                                         state.turned,
                                         declaration,
                                         &mut rng,
-                                        search::Continuation {
-                                            scores_only: enhanced,
-                                            settlement_tiebreak,
-                                        },
+                                        contract_ranks,
                                     )?;
                                     outcomes.push((spec, won));
                                     won
                                 };
                                 let value = score_for_seat(won, spec, 0)?;
-                                rows.push((i, value, stands, won[0], weight));
+                                rows.push((i, value, stands, weight));
                             } else {
-                                rows.push((i, 0.0, false, 0, weight));
+                                rows.push((i, 0.0, false, weight));
                             }
                         }
                         Ok(rows)
@@ -688,30 +591,20 @@ pub(super) fn auction_outcomes_fast(
             })
             .map_err(PyValueError::new_err)?;
         for result in batch_results {
-            for (i, value, stands, tricks, weight) in result {
+            for (i, value, stands, weight) in result {
                 let (stats, standing) = match &mut confirmation {
                     Some((s, t)) => (s, t),
                     None => (&mut stats, &mut standing),
                 };
-                stats[i].add(value, value > 0.0, tricks, weight);
+                stats[i].add(value, value > 0.0, weight);
                 if stands {
                     // For a standing bid (including an independent declarer),
                     // personal points are positive exactly when it succeeds.
-                    standing[i].add(value, value > 0.0, tricks, weight);
+                    standing[i].add(value, value > 0.0, weight);
                 }
             }
         }
         sample_index += batch_size as u64;
-        // Only the previous policy prunes alternatives in short sessions.
-        if previous_policy && time_budget_ms < 1000 && sample_index >= 120 && active.len() > 1 {
-            let best_lcb = stats
-                .iter()
-                .enumerate()
-                .filter(|(i, s)| s.n > 0 && active.contains(i))
-                .map(|(_, s)| s.mean() - s.radius())
-                .fold(f64::NEG_INFINITY, f64::max);
-            active.retain(|i| stats[*i].mean() + stats[*i].radius() >= best_lcb);
-        }
     }
     if stats.iter().all(|stat| stat.n == 0) {
         return Err(PyValueError::new_err(
@@ -739,7 +632,7 @@ pub(super) fn auction_outcomes_fast(
             root.trump.map(|s| s.symbol().to_string()),
             st.mean(),
             st.wins_w / st.sum_w,
-            (!enhanced).then_some(st.tricks_w / st.sum_w),
+            None,
             st.n as usize,
         );
         output.push((
@@ -764,7 +657,7 @@ pub(super) fn auction_outcomes_fast(
         if !promoted.is_eq() {
             return promoted;
         }
-        if !previous_policy && a.2 == 0.0 && b.2 == 0.0 {
+        if a.2 == 0.0 && b.2 == 0.0 {
             (b.0 == "Pass").cmp(&(a.0 == "Pass"))
         } else {
             b.2.total_cmp(&a.2)
@@ -798,7 +691,6 @@ mod tests {
                     i as f64
                 },
                 false,
-                0,
                 1.,
             );
         }
@@ -871,8 +763,7 @@ mod tests {
             suit(Suit::Diamonds),
             suit(Suit::Spades),
         ];
-        let (spec, stands) =
-            auction_terminal(&deal, state, root, &mut rng, Some(&mut replies)).unwrap();
+        let (spec, stands) = auction_terminal(&deal, state, root, &mut replies).unwrap();
         assert!(stands);
         assert_eq!(spec.unwrap().kind, ContractKind::VraagAlone);
     }

@@ -22,13 +22,12 @@ matches. Keep raw deals in ignored tournament output and commit summary results.
 
 ## Current hypothesis
 
-With sparse private trees, many cards return the same seat points on every
-draw. Check whether a secondary preference for earlier wins and later losses
-removes artificial defensive mistakes. For an exact tie after the existing
-immediate settlement check, compare signed unused tricks. Keep estimates
-in points and reuse the same draws. Measure both versions on the same
-played bids, including those one version rejected. The [fixed-deal
-experiments](RARE_CONTRACTS.md) document the motivation and limitations.
+Grouping consecutive private ranks in B should reduce the number of
+branches per decision and allow more complete deals in the same time.
+Measure this separately from visits, which can fall when work is skipped.
+Check equal-clock points against A. Playing the lowest rank can still
+signal information or change later search, even if the two cards beat
+identical opposing cards. See [measurements](SEARCH_PERFORMANCE.md).
 
 ## Controlled comparison for each change
 
@@ -56,7 +55,7 @@ experiments](RARE_CONTRACTS.md) document the motivation and limitations.
 
 | Experiment | Hypothesis and checks |
 | --- | --- |
-| Consecutive ranks in a suit | H5, H6 and H7 in one hand can share a representative when their ranks are interchangeable. Try strictly adjacent ranks first, then gaps containing only publicly played cards. Preserve all legal cards and their individual UI rows. Count representatives searched and equivalent actions covered. |
+| Wider rank grouping | Consider gaps containing only publicly played cards after validating the adjacent-rank experiment. |
 | Perfect-information continuation | After retiring Python, add a second Rust player that gives simulated actors the sampled deal. Keep root observations identical. Compare at both budgets. Distinguish seeing the deal from solving it exactly. Test small endgames by exhaustive search. |
 | Private search effort | Vary private trials while measuring the cost in complete outer deals. Check whether more time should improve actor decisions, root precision or both. |
 | Statistical stopping | Compare paired score differences on shared draws. Require enough observations and uncertainty bounds valid under repeated inspection. Measure false eliminations against exhaustive candidate runs, including rare large swings. |

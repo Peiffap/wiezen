@@ -155,11 +155,13 @@ def _option(row):
 
 
 def policy(player):
-    """Version 4 logs used enhanced alone to distinguish A and B."""
+    """Use the recorded variant, including pre-contraction logs."""
+    if "contract_ranks" in player:
+        return "ranks", player["contract_ranks"]
     return player.get("enhanced", False), player.get("settlement_tiebreak", False)
 
 
-def comparison_notes(players, *, historical=False):
+def comparison_notes(players):
     """Describe the recorded lineup, including logs from before the A/B switch."""
     engines = [p.get("engine") for p in players]
     if engines == ["rust_previous"] * 2 + ["rust"] * 2:
@@ -172,13 +174,13 @@ def comparison_notes(players, *, historical=False):
     a, second, b, fourth = map(policy, players)
     if a != second or b != fourth:
         return {}
+    if a == ("ranks", False) and b == ("ranks", True):
+        return {
+            "A · P1 and P2": "Optimized live Rust. Search every legal card separately.",
+            "B · P3 and P4": "Same as A, grouping consecutive private ranks in one suit. For example, search the five once for a five, six and seven. Public cards break a run.",
+            "Both": "Identical clocks, scoring and ranking. B groups cards at the table and inside play and bidding simulations. Visit counts include repeated positions.",
+        }
     if a == (True, False) and b == (True, True):
-        if not historical:
-            return {
-                "A · P1 and P2": "Live policy. Maximize expected points for the acting seat. Keep the first legal card in engine order on equal estimates.",
-                "B · P3 and P4": "Same as A, with one extra tie-break. Prefer earlier wins and later losses across trials before falling back to card order.",
-                "Both": "Actual and simulated players use the same ranking within each version. Simulated players use their own hand, public facts and a smaller search under the shared clock.",
-            }
         return {
             "A · P1 and P2": "Previous B. Simulated players compare expected points first, then prefer a card that immediately fixes the payout. Remaining ties go to the last card in engine order.",
             "B · P3 and P4": "Same as A, with one extra tie-break during bidding and play simulations. Prefer earlier wins and later losses across trials, then fall back to card order.",
@@ -199,10 +201,7 @@ def comparison_notes(players, *, historical=False):
 def match_notes(meta):
     if "comparison" in meta:
         return meta["comparison"]
-    return comparison_notes(
-        meta["players"],
-        historical="schema_version" in meta and meta["schema_version"] <= 6,
-    )
+    return comparison_notes(meta["players"])
 
 
 def _played_as(game, seat, bid):

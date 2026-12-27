@@ -49,7 +49,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 10
+        API_VERSION = 11
 
         def __init__(self):
             self.args = None
@@ -71,7 +71,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
 
         def recommend_fast(self, *args):
             self.args = args
-            return [("HA", 1.25, 0.75, 12, 10.5, 0.1, 14, False)]
+            return [("HA", 1.25, 0.75, 12, 10.5, 0.1, 14, False, None)]
 
     fake = FakeRust()
     monkeypatch.setattr(strategy, "require_native", lambda: fake)
@@ -92,7 +92,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
         bids=[{"seat": 0, "action": "Abondance 9", "trump": "H"}],
         samples=1,
         seed=7,
-        settlement_tiebreak=True,
+        contract_ranks=True,
         time_budget_seconds=0.1,
     )
     assert rows[0]["card"] == "HA"
@@ -102,7 +102,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
     assert fake.args is not None
     assert fake.args[15] == [(0, "Abondance 9", "H")]
     assert 0 < fake.args[18] <= 100
-    assert fake.args[-3:] == (False, True, True)
+    assert fake.args[-1] is True
 
 
 def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
@@ -132,7 +132,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
         turned_card="D2",
         time_budget=0.1,
         seed=9,
-        settlement_tiebreak=True,
+        contract_ranks=True,
     )
     assert rows[0]["action"] == "Vraag"
     assert rows[0]["expected_score"] == 1.5
@@ -142,12 +142,12 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     assert rows[0]["contract_samples"] == 16
     assert fake.args is not None
     assert 0 < fake.args[6] <= 100
-    assert fake.args[-3:] == (False, True, True)
+    assert fake.args[-1] is True
 
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 10
+        API_VERSION = 11
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
@@ -179,7 +179,7 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
 
     def recommend_fast(*args):
         calls.append(args)
-        return [("HA", 14.0, 0.75, 12, 10.5, 0.1, 14, False)]
+        return [("HA", 14.0, 0.75, 12, 10.5, 0.1, 14, False, None)]
 
     monkeypatch.setattr(
         strategy,
@@ -213,8 +213,6 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         ("D2", "S2", 2),
         [("C2", 1)],
         False,
-        False,
-        True,
         False,
     )
     assert rows[0]["expected_score"] == 14

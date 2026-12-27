@@ -43,13 +43,13 @@ def test_metrics_distinguish_deals_from_evaluations():
     assert data["evaluations"] == 340
 
 
-@pytest.mark.parametrize("baseline", ["rust_previous", "rust"])
+@pytest.mark.parametrize("baseline", ["current", "control"])
 def test_duplicate_cli_dispatches_the_recorded_lineup(
     tmp_path, monkeypatch, baseline, capsys
 ):
     output = tmp_path / "match.jsonl"
     argv = ["duplicate", "--boards", "1", "--output", str(output)]
-    if baseline != "rust":
+    if baseline != "current":
         argv.extend(["--baseline", baseline, "--bid-multiplier", "1.5"])
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setenv("RAYON_NUM_THREADS", "1")
@@ -108,19 +108,16 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(
     for note in header["comparison"].values():
         assert note in final and note in console and note in report
     assert "4 of 4 games" in final and 'http-equiv="refresh"' not in final
-    assert [c["engine"] for c in header["players"]] == [
-        baseline,
-        baseline,
-        "rust",
-        "rust",
-    ]
+    assert [c["engine"] for c in header["players"]] == ["rust"] * 4
     assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
-    multiplier = 25 if baseline == "rust" else 1.5
-    if baseline == "rust":
-        assert header["baseline"] == "current"
-        assert [ratings.behavior.policy(p) for p in header["players"]] == [
-            (True, False)
-        ] * 2 + [(True, True)] * 2
+    multiplier = 25 if baseline == "current" else 1.5
+    assert header["baseline"] == baseline
+    assert [c["contract_ranks"] for c in header["players"]] == [
+        False,
+        False,
+        baseline == "current",
+        baseline == "current",
+    ]
     assert header["bid_multiplier"] == multiplier
     assert [c["bid_budget"] for c in header["players"]] == pytest.approx(
         [c["budget"] * multiplier for c in header["players"]]
@@ -130,16 +127,15 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(
     assert len({p["name"] for p in header["players"]}) == 4
 
 
-def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
-    configs = duplicate.lineup("rust_previous")
+def test_contraction_is_selected_per_seat_for_bidding_and_play(monkeypatch):
+    configs = duplicate.lineup()
     native = strategy._rust_core
-    monkeypatch.setattr(strategy, "_previous_policy", False)
     monkeypatch.setattr(strategy, "require_native", lambda: native)
 
     def auction(hand, *, bids, time_budget, **kwargs):
         seat = (1 + len(bids)) % 4
         assert strategy._rust_core is native
-        assert strategy._previous_policy == (seat < 2)
+        assert kwargs["contract_ranks"] == (seat >= 2)
         assert time_budget == configs[seat]["bid_budget"]
         return [
             dict(
@@ -148,10 +144,10 @@ def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
         ]
 
     def play(hand, played, records, trick, tricks, seat, *args, **kwargs):
-        assert strategy._previous_policy == (seat < 2)
+        assert kwargs["contract_ranks"] == (seat >= 2)
         assert kwargs["time_budget_seconds"] == configs[seat]["budget"]
         legal = strategy.legal_cards(hand, trick, None)
-        assert seat < 2 or len(legal) > 1
+        assert len(legal) > 1
         return [dict(card=min(legal), samples=1)]
 
     monkeypatch.setattr(strategy, "auction_tree_advice", auction)
@@ -162,21 +158,10 @@ def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
     counts = [len(steps["All plays", p]) for p in range(4)]
     completed = sum(game["tricks"])
     assert 0 < completed < 13
-    assert counts[:2] == [completed, completed]
-    assert all(0 < n <= completed for n in counts[2:])
-    assert strategy._rust_core is native and not strategy._previous_policy
+    assert all(0 <= n <= completed for n in counts)
     game["card_searches"][0] = None
     with pytest.raises(ValueError, match="non-forced"):
         ratings.validate_game(game)
-
-    def fail(*args, **kwargs):
-        assert strategy._previous_policy
-        raise RuntimeError("Unavailable")
-
-    monkeypatch.setattr(strategy, "auction_tree_advice", fail)
-    with pytest.raises(RuntimeError, match="Unavailable"):
-        tournament_four_player.play_game(0, 7, configs)
-    assert strategy._rust_core is native and not strategy._previous_policy
 
 
 def test_ratings_tie_order_and_shuffle_resampling():
@@ -248,7 +233,7 @@ def test_duplicate_report_checks_complete_rotation_and_scores(tmp_path):
     assert "25.0% | 1500.0" in report
     assert "All plays | 52 | 125.0 | 245.0 | 2,450.0" in report
     assert "Both replicas pooled" not in report
-    same = dict(meta, players=duplicate.lineup("rust"))
+    same = dict(meta, players=duplicate.lineup("control"))
     assert "Points per deal +0.00 [+0.00, +0.00]" in ratings.report(same, read()[1])
     csv_path = tmp_path / "steps.csv"
     ratings.export_steps(csv_path, *read())
@@ -474,18 +459,32 @@ def test_live_results_count_private_positions_and_rotate_scores():
         dict(boards=6, seed=10, players=duplicate.CONFIGS), [row]
     )
     assert 'http-equiv="refresh"' in page and "3,456" in page
-    assert "earlier wins and later losses" in page
-    assert "first legal card in engine order" in page
-    assert "Actual and simulated players use the same ranking" in page
-    older = dict(boards=6, seed=10, players=duplicate.CONFIGS, schema_version=5)
+    assert "grouping consecutive private ranks" in page
+    assert "Optimized live Rust" in page
+    older = dict(
+        boards=6,
+        seed=10,
+        players=[
+            dict(
+                engine="rust",
+                name=str(i),
+                budget=0.1,
+                bid_budget=1,
+                enhanced=True,
+                settlement_tiebreak=i >= 2,
+            )
+            for i in range(4)
+        ],
+        schema_version=5,
+    )
     assert "last card in engine order" in duplicate.live.render(older, [row])
 
 
 def test_match_notes_distinguish_older_comparisons_and_preserve_recorded_text():
     notes = ratings.behavior.match_notes
-    meta = dict(players=duplicate.lineup("rust_a"))
+    meta = dict(players=[dict(engine="rust", enhanced=i >= 2) for i in range(4)])
     assert "Adds opponent bid evidence" in notes(meta)["B · P3 and P4"]
-    assert "A/A control" in notes(dict(players=duplicate.lineup("rust")))
+    assert "A/A control" in notes(dict(players=duplicate.lineup("control")))
     assert notes(dict(players=[dict(engine="python")] * 4)) == {}
     meta["comparison"] = {"A": "Description saved when the tournament ran."}
     assert notes(meta) == meta["comparison"]
@@ -645,7 +644,7 @@ def test_matched_estimates_keep_screened_options_and_separate_search_clocks():
 
     a = game(1, [0, 1, 2, 3], [("Piccolo", 4, None), ("Pass", 1, None)])
     b = game(2, [2, 3, 0, 1], [("Pass", 2, True), ("Piccolo", -2, False)])
-    players = duplicate.lineup("rust_a")
+    players = duplicate.lineup()
     rows = list(ratings.behavior.comparisons([[a, b]], players))
     assert [r["option"] for r in rows] == ["Piccolo", "Pass"]
     assert rows[0]["changed"] and rows[0]["ev_a"] == 4 and rows[0]["ev_b"] == -2

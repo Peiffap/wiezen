@@ -19,6 +19,8 @@ struct Edge {
 #[derive(Default, Clone)]
 pub(super) struct Tree {
     edges: Vec<Edge>,
+    // Zero disables grouping. Public cards are never interchangeable.
+    mergeable: u64,
 }
 
 // A root action is evaluated on at most 32 private draws. Larger
@@ -68,7 +70,28 @@ fn utilities(pos: Position) -> Result<[f64; 4], String> {
     Ok(scores)
 }
 
+impl Hand {
+    /// Keep the lowest card of each strictly consecutive, private run.
+    /// Mask the deuces so the previous suit's ace never crosses a boundary.
+    pub(super) fn representatives(self, mergeable: u64) -> Self {
+        const DEUCES: u64 = 1 | (1 << 13) | (1 << 26) | (1 << 39);
+        let private = self.0 & mergeable;
+        Self(self.0 & !(private & (private << 1) & !DEUCES))
+    }
+}
+
 impl Tree {
+    pub(super) fn new(contract_ranks: bool, public: u64) -> Self {
+        Self {
+            edges: Vec::new(),
+            mergeable: if contract_ranks { !public } else { 0 },
+        }
+    }
+
+    pub(super) fn choices(&self, legal: Hand) -> Hand {
+        legal.representatives(self.mergeable)
+    }
+
     /// Retain the allocation, never the observations of another player.
     pub(super) fn reset(&mut self) {
         self.edges.clear();
@@ -168,7 +191,7 @@ impl Tree {
                 debug_assert!(legal.contains(card));
                 Hand(1 << card.index())
             } else {
-                legal
+                self.choices(legal)
             };
             let edge = self.select(parent, choices, iteration + len);
             if len == 0 && first.is_some() {
@@ -196,6 +219,47 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn runs_do_not_cross_suits_gaps_or_public_cards() {
+        let bits = |cards: &str| {
+            cards
+                .split_whitespace()
+                .fold(0u64, |m, c| m | (1 << Card::parse(c).unwrap().index()))
+        };
+        let hand = Hand(bits("H5 H6 H7 H9 HK HA C2 C3 C4 D8 S2"));
+        assert_eq!(Tree::default().choices(hand), hand);
+        assert_eq!(
+            Tree::new(true, 0).choices(hand).0,
+            bits("H5 H9 HK C2 D8 S2")
+        );
+        assert_eq!(
+            Tree::new(true, bits("H6 C2")).choices(hand).0,
+            bits("H5 H6 H7 H9 HK C2 C3 D8 S2")
+        );
+        assert_eq!(Tree::new(true, hand.0).choices(hand), hand);
+    }
+
+    #[test]
+    fn grouped_cards_beat_exactly_the_same_outside_cards() {
+        for mask in 1u64..8192 {
+            let cards = Hand(mask);
+            let kept = cards.representatives(u64::MAX);
+            let mut first = 0;
+            for c in cards.cards() {
+                if kept.contains(c) {
+                    first = c.index();
+                }
+                let rep = Card::from_index(first);
+                for other in Hand(0x1fff & !mask).cards() {
+                    assert_eq!(
+                        beats(c, other, Suit::Hearts, None),
+                        beats(rep, other, Suit::Hearts, None)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn cached_exploration_matches_the_formula() {
         for a in 2..=64 {

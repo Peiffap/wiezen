@@ -83,7 +83,7 @@ def run():
         "--baseline",
         choices=BASELINES,
         default="current",
-        help="Default current compares the previous B with settlement tie-breaking. Use rust_a for the prior A/B match or rust for its A/A control.",
+        help="Compare live Rust with consecutive-card contraction. Use control to repeat the live policy at each clock.",
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -107,7 +107,7 @@ def run():
         ProcessPoolExecutor(max_workers=args.workers) as pool,
     ):
         meta = dict(
-            schema_version=6,
+            schema_version=7,
             baseline=args.baseline,
             bid_multiplier=args.bid_multiplier,
             boards=args.boards,

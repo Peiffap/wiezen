@@ -6,14 +6,24 @@
 use pyo3::prelude::*;
 
 type AuctionRow = (String, Option<String>, f64, f64, Option<f64>, usize);
-type CardRow = (String, f64, f64, usize, f64, f64, usize, bool);
+type CardRow = (
+    String,
+    f64,
+    f64,
+    usize,
+    f64,
+    f64,
+    usize,
+    bool,
+    Option<String>,
+);
 mod auction;
 mod budget;
 mod open_miserie;
 mod search;
 mod tree;
 use auction::{auction_outcomes_fast, auction_tree_advice_fast};
-type CardSample = (usize, [u8; 4], f64);
+type CardSample = (usize, [u8; 4]);
 use pyo3::types::PyDict;
 use std::convert::TryFrom;
 
@@ -1337,7 +1347,7 @@ fn evaluate_candidates_fast(
                         forced_opening: None,
                     };
                     let info = search::Evidence {
-                        settlement_tiebreak: false,
+                        contract_ranks: false,
                         public,
                         played,
                         voids,
@@ -1389,7 +1399,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 10)?;
+    m.add("API_VERSION", 11)?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
@@ -1696,6 +1706,7 @@ struct Bid {
 /// removes a seat. A Troel declaration sets the floor but nobody has bid yet.
 #[derive(Clone, Copy, Debug)]
 struct AuctionState {
+    contract_ranks: bool,
     dealer: u8,
     turned: Card,
     cursor: u8,
@@ -1728,6 +1739,7 @@ impl AuctionState {
             dealer,
             turned,
             cursor: clockwise[0],
+            contract_ranks: false,
             passed: [false; 4],
             standing: [false; 4],
             primary,
@@ -1969,10 +1981,9 @@ struct OnlineStats {
     mean_value: f64,
     m2: f64,
     wins_w: f64,
-    tricks_w: f64,
 }
 impl OnlineStats {
-    fn add(&mut self, value: f64, positive: bool, tricks: u8, weight: f64) {
+    fn add(&mut self, value: f64, positive: bool, weight: f64) {
         if weight <= 0.0 {
             return;
         }
@@ -1987,7 +1998,6 @@ impl OnlineStats {
         if positive {
             self.wins_w += weight;
         }
-        self.tricks_w += weight * tricks as f64;
     }
     fn mean(self) -> f64 {
         self.mean_value
@@ -2005,6 +2015,7 @@ impl OnlineStats {
         }
         ((self.m2 / self.sum_w).max(0.0) / self.effective_n().max(1.0)).sqrt()
     }
+    #[cfg(test)]
     fn radius(self) -> f64 {
         1.96 * self.standard_error()
     }
@@ -2012,46 +2023,6 @@ impl OnlineStats {
         let radius = 3.25 * self.standard_error();
         (self.mean() - radius, self.mean() + radius)
     }
-}
-
-fn sigmoid_fast(x: f64) -> f64 {
-    if x >= 0.0 {
-        let z = (-x).exp();
-        1.0 / (1.0 + z)
-    } else {
-        let z = x.exp();
-        z / (1.0 + z)
-    }
-}
-fn hand_strength(hand: Hand, trump: Option<Suit>) -> f64 {
-    // Keep this model numerically aligned with Python's reference policy:
-    // HCP estimate plus a modest trump-length/honour premium.
-    let mut hcp: f64 = 0.0;
-    let mut trump_count = 0.0;
-    let mut trump_honours = 0.0;
-    for c in hand.cards() {
-        hcp += match c.rank {
-            Rank::Ace => 4.0,
-            Rank::King => 3.0,
-            Rank::Queen => 2.0,
-            Rank::Jack => 1.0,
-            _ => 0.0,
-        };
-        if Some(c.suit) == trump {
-            trump_count += 1.0;
-            if matches!(c.rank, Rank::Ace | Rank::King | Rank::Queen | Rank::Jack) {
-                trump_honours += 1.0;
-            }
-        }
-    }
-    (3.25
-        + (hcp - 10.0) / 4.0
-        + if trump.is_some() {
-            0.35 * (trump_count - 3.25) + 0.12 * trump_honours
-        } else {
-            0.0
-        })
-    .clamp(0.25, 10.5)
 }
 
 /// Each independent contract settles against all three other seats, including
@@ -2100,112 +2071,11 @@ fn score_for_seat(won: [u8; 4], spec: ContractSpec, seat: u8) -> Result<f64, Str
         -utility
     })
 }
-fn negative_bid_probability(action: BidAction, hand: Hand) -> Option<f64> {
-    let target = match action {
-        BidAction::Piccolo => 1.0,
-        BidAction::Miserie => 0.0,
-        BidAction::MiserieOpTafel => -1.0,
-        _ => return None,
-    };
-    Some(sigmoid_fast((target - hand_strength(hand, None)) / 0.65))
-}
-
-fn previous_request(hand: Hand, turned: Card) -> Option<Card> {
-    if turned.rank < Rank::Eight {
-        return None;
-    }
-    (0..turned.rank as u8)
-        .map(|r| Card::new(turned.suit, Rank::from_index(r)))
-        .find(|c| !hand.contains(*c))
-}
-
-/// In a closed Miserie the dealer may ask for a lower card. Choose a request
-/// from the dealer's hand alone. A co-declarer refuses the exchange in this
-/// policy, in which case the dealer keeps the original card.
-fn simulate_exchange(
-    hands: &mut [Hand; 4],
-    dealer: u8,
-    turned: Card,
-    spec: ContractSpec,
-) -> Result<(), String> {
-    let d = dealer as usize;
-    if spec.kind != ContractKind::Miserie || !spec.independent[d] {
-        return Ok(());
-    }
-    let Some(request) = previous_request(hands[d], turned) else {
-        return Ok(());
-    };
-    let owner = hands
-        .iter()
-        .position(|h| h.contains(request))
-        .ok_or("missing requested card")?;
-    if !spec.independent[owner] {
-        if !hands[d].remove(turned) {
-            return Err("dealer does not own turned card".into());
-        }
-        hands[owner].remove(request);
-        hands[d].insert(request)?;
-        hands[owner].insert(turned)?;
-    }
-    Ok(())
-}
 /// Accept the earlier two-field Python input as well as suit-aware bids.
 #[derive(FromPyObject)]
 enum ObservedBid {
     Suited((u8, String, Option<String>)),
     Pair((u8, String)),
-}
-
-fn bidding_likelihood_rust(
-    deal: &[Hand; 4],
-    records: &[(u8, Card)],
-    bids: &[(u8, Bid)],
-    turned: Option<Suit>,
-    declared: bool,
-) -> f64 {
-    use BidAction::*;
-    let mut logp = 0.0;
-    let mut standing = if declared { Troel } else { Pass };
-    for &(seat, bid) in bids {
-        // A pass after losing a contract says nothing about willingness to
-        // ask or join. A pass at the opening level declines only that option.
-        if bid.action == Pass && !matches!(standing, Pass | Vraag) {
-            continue;
-        }
-        let mut original = deal[seat as usize];
-        for &(p, c) in records {
-            if p == seat {
-                let _ = original.insert(c);
-            }
-        }
-        let ask = || sigmoid_fast((hand_strength(original, turned) - 5.0) / 0.8);
-        let join = || sigmoid_fast((hand_strength(original, turned) - 3.0) / 0.7);
-        let probability = match bid.action {
-            Pass if standing == Vraag => 1.0 - join(),
-            Pass => 1.0 - ask(),
-            Vraag => ask(),
-            Meegaan => join(),
-            SoloSlim => sigmoid_fast((hand_strength(original, turned) - 13.0) / 0.8),
-            Solo => sigmoid_fast((hand_strength(original, bid.trump) - 13.0) / 0.8),
-            Abondance(n) => sigmoid_fast((hand_strength(original, bid.trump) - f64::from(n)) / 0.8),
-            Piccolo | Miserie | MiserieOpTafel => {
-                negative_bid_probability(bid.action, original).unwrap()
-            }
-            Troel | Troela => continue,
-        };
-        if bid.action != Pass {
-            standing = bid.action;
-        }
-        // Rare high bids still distinguish a strong trump holding from an
-        // ordinary hand despite the hand-strength model's upper bound.
-        let floor = if matches!(bid.action, Abondance(_) | Solo | SoloSlim) {
-            0.0001
-        } else {
-            0.03
-        };
-        logp += probability.clamp(floor, 1.0 - floor).ln();
-    }
-    logp.exp()
 }
 
 /// Public cards constrain the deal used for play, even when already played.
@@ -2310,6 +2180,7 @@ fn play_evidence(
     Ok(swap)
 }
 
+#[cfg(test)]
 fn original_hands(
     deal: &[Hand; 4],
     records: &[(u8, Card)],
@@ -2343,7 +2214,7 @@ fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
 /// private continuations, candidate ranking, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, previous_policy=false, enhanced=false, settlement_tiebreak=false))]
+#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, contract_ranks=false))]
 #[allow(clippy::too_many_arguments)]
 fn recommend_fast(
     py: Python<'_>,
@@ -2373,9 +2244,7 @@ fn recommend_fast(
     exchange: Option<(String, String, u8)>,
     refused: Option<Vec<(String, u8)>>,
     exhaust_candidates: bool,
-    previous_policy: bool,
-    enhanced: bool,
-    settlement_tiebreak: bool,
+    contract_ranks: bool,
 ) -> PyResult<Vec<CardRow>> {
     let started = std::time::Instant::now();
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2633,7 +2502,7 @@ fn recommend_fast(
     };
     let position = search::Position::new(spec, won, &current);
     let evidence = search::Evidence {
-        settlement_tiebreak,
+        contract_ranks,
         public,
         played: played_by,
         voids: void_mask,
@@ -2643,19 +2512,17 @@ fn recommend_fast(
         swap,
     };
     let declaring = seat == declarer || Some(seat) == partner;
-    let mut bids_owned = Vec::with_capacity(bids.len());
     for record in bids {
         let (p, label, suit) = match record {
             ObservedBid::Suited(bid) => bid,
             ObservedBid::Pair((p, label)) => (p, label, None),
         };
         PlayerId::try_from(p).map_err(PyValueError::new_err)?;
-        let action = BidAction::parse(&label).map_err(PyValueError::new_err)?;
-        let trump = parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
-        bids_owned.push((p, Bid { action, trump }));
+        BidAction::parse(&label).map_err(PyValueError::new_err)?;
+        parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
     }
     let mut budget = budget::Budget::new(started, time_budget_ms.clamp(1, 30_000));
-    if enhanced && position.settled() {
+    if position.settled() {
         // Validate the position and legal cards first. No sampled worlds
         // are needed to report a known settlement, even in a replay.
         let points = score_for_seat(won, spec, seat.0).map_err(PyValueError::new_err)?;
@@ -2672,7 +2539,7 @@ fn recommend_fast(
         let elapsed = started.elapsed().as_secs_f64();
         return Ok(candidates
             .iter()
-            .map(|card| (card.text(), value, success, 0, 0., elapsed, 0, false))
+            .map(|card| (card.text(), value, success, 0, 0., elapsed, 0, false, None))
             .collect());
     }
     let batch_size = rayon::current_num_threads().min(16);
@@ -2682,6 +2549,13 @@ fn recommend_fast(
     } else {
         1.
     };
+    // Search one representative, then expand the original legal cards in
+    // display order. Never merge across a public card or a suit boundary.
+    let all = candidates;
+    let visible = public.iter().fold(0, |mask, h| mask | h.0);
+    let legal_bits = Hand(all.iter().fold(0, |mask, c| mask | (1 << c.index())));
+    let kept = legal_bits.representatives(if contract_ranks { !visible } else { 0 });
+    let candidates: Vec<_> = kept.cards().collect();
     let mut estimates = vec![search::CardEstimate::default(); candidates.len()];
     let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
@@ -2696,61 +2570,32 @@ fn recommend_fast(
             };
             let evaluated: Vec<Vec<CardSample>> =
                 budget.batch(&sampler, seed, attempts as u64, width, |deal, stream| {
-                    let weight = if previous_policy {
-                        let original = original_hands(deal, &records, swap)?;
-                        bidding_likelihood_rust(
-                            &original,
-                            &[],
-                            &bids_owned,
-                            turned_card.map(|c| c.suit).or(trump),
-                            declared.is_some(),
-                        )
-                    } else {
-                        1.0
-                    };
                     let mut rows = Vec::with_capacity(candidates.len());
                     for (i, candidate) in candidates.iter().enumerate() {
                         if pruned[i] {
                             continue;
                         }
                         search::check_time()?;
-                        let totals = if previous_policy {
-                            candidate_to_end(
-                                *deal,
-                                *candidate,
-                                seat,
-                                current.clone(),
-                                won,
-                                trump,
-                                declarer,
-                                partner,
-                                kind,
-                                independent,
-                            )?
-                        } else {
-                            evidence.play(
-                                position,
-                                *deal,
-                                Some(*candidate),
-                                &mut StdRng::seed_from_u64(stream),
-                                true,
-                            )?
-                        };
-                        rows.push((i, totals, weight));
+                        let totals = evidence.play(
+                            position,
+                            *deal,
+                            Some(*candidate),
+                            &mut StdRng::seed_from_u64(stream),
+                            true,
+                        )?;
+                        rows.push((i, totals));
                     }
                     Ok(rows)
                 })?;
             attempts += width;
             accepted += evaluated.len() as u64;
             for row in evaluated {
-                for (i, totals, weight) in row {
-                    let value =
-                        estimates[i].record(position, totals, weight, settlement_tiebreak)?
-                            / multiplier;
+                for (i, totals) in row {
+                    let value = estimates[i].record(position, totals)? / multiplier;
                     // Independent contracts report personal profit probability.
                     // Ordinary contracts report the declarer's chance of success.
                     let success = (value > 0.0) == (multi || declaring);
-                    stats[i].add(value, success, 0, weight);
+                    stats[i].add(value, success, 1.);
                 }
             }
             if !exhaust_candidates && accepted >= 120 && stats.len() > 1 {
@@ -2779,7 +2624,7 @@ fn recommend_fast(
                     pruned[best] = false;
                 }
             }
-            if !previous_policy && (position.settled() || candidates.len() == 1) && accepted > 0 {
+            if candidates.len() == 1 && accepted > 0 {
                 break;
             }
         }
@@ -2792,19 +2637,27 @@ fn recommend_fast(
     let elapsed = started.elapsed().as_secs_f64();
     let mut order: Vec<_> = (0..candidates.len()).filter(|&i| stats[i].n > 0).collect();
     order.sort_by(|&a, &b| estimates[a].order(estimates[b]));
-    let mut output = Vec::with_capacity(order.len());
+    let mut output = Vec::with_capacity(all.len());
     for i in order {
         let st = stats[i];
-        output.push((
-            candidates[i].text(),
-            estimates[i].mean() / multiplier,
-            st.wins_w / st.sum_w,
-            st.n as usize,
-            st.effective_n(),
-            elapsed,
-            attempts,
-            pruned[i],
-        ));
+        let representative = candidates[i];
+        for &card in all
+            .iter()
+            .skip_while(|&&c| c != representative)
+            .take_while(|&&c| c == representative || !kept.contains(c))
+        {
+            output.push((
+                card.text(),
+                estimates[i].mean() / multiplier,
+                st.wins_w / st.sum_w,
+                st.n as usize,
+                st.effective_n(),
+                elapsed,
+                attempts,
+                pruned[i],
+                (card != representative).then(|| representative.text()),
+            ));
+        }
     }
     Ok(output)
 }
@@ -3011,55 +2864,6 @@ mod auction_engine_tests {
     }
 
     #[test]
-    fn likelihood_uses_bid_suit_and_context_of_a_pass() {
-        let mut hands = [Hand::default(); 4];
-        for i in 0..13 {
-            hands[0].insert(Card::from_index(i)).unwrap();
-        }
-        let heart = Some(Suit::Hearts);
-        let pass = (
-            0,
-            Bid {
-                action: BidAction::Pass,
-                trump: None,
-            },
-        );
-        let likelihood = |bids: &[(u8, Bid)], declared| {
-            bidding_likelihood_rust(&hands, &[], bids, heart, declared)
-        };
-        assert_eq!(likelihood(&[pass], true), 1.0);
-        assert!(likelihood(&[pass], false) < 1.0);
-        for action in [BidAction::Solo, BidAction::Abondance(9)] {
-            let best = (
-                0,
-                Bid {
-                    action,
-                    trump: heart,
-                },
-            );
-            let off = (
-                0,
-                Bid {
-                    action,
-                    trump: Some(Suit::Spades),
-                },
-            );
-            assert!(likelihood(&[best], false) > likelihood(&[off], false));
-            let raised = (
-                1,
-                Bid {
-                    action: BidAction::SoloSlim,
-                    trump: heart,
-                },
-            );
-            assert_eq!(
-                likelihood(&[best, raised, pass], false),
-                likelihood(&[best, raised], false)
-            );
-        }
-    }
-
-    #[test]
     fn displaced_bidders_return_while_passes_are_permanent() {
         let mut state = auction();
         state.replay(1, "Vraag", None, None).unwrap();
@@ -3168,27 +2972,6 @@ mod auction_engine_tests {
             assert_eq!(spec.trump, Some(card.suit));
         }
         assert_eq!(partners, HashSet::from([0, 2, 3]));
-    }
-
-    #[test]
-    fn exchange_requires_closed_dealer_and_a_willing_owner() {
-        let turned = Card::parse("H9").unwrap();
-        let request = Card::parse("H2").unwrap();
-        let mut hands = [Hand::default(); 4];
-        hands[0].insert(turned).unwrap();
-        hands[1].insert(request).unwrap();
-        let mut spec = ContractSpec::new(0, None, "Miserie", 0, None, 1).unwrap();
-        spec.independent[1] = true;
-        simulate_exchange(&mut hands, 0, turned, spec).unwrap();
-        assert!(hands[0].contains(turned));
-        spec.independent[1] = false;
-        for kind in [ContractKind::MiserieOnTable, ContractKind::Piccolo] {
-            simulate_exchange(&mut hands, 0, turned, ContractSpec { kind, ..spec }).unwrap();
-            assert!(hands[0].contains(turned));
-        }
-        simulate_exchange(&mut hands, 0, turned, spec).unwrap();
-        assert!(hands[0].contains(request) && !hands[0].contains(turned));
-        assert!(hands[1].contains(turned) && !hands[1].contains(request));
     }
 
     #[test]
@@ -3367,7 +3150,7 @@ mod auction_engine_tests {
     fn constant_weighted_outcomes_keep_exact_ties() {
         let mut stats = OnlineStats::default();
         for i in 1..=128 {
-            stats.add(-14.0, false, 0, 0.07 / f64::from(i));
+            stats.add(-14.0, false, 0.07 / f64::from(i));
         }
         assert_eq!(stats.mean(), -14.0);
         assert_eq!(stats.radius(), 0.0);
@@ -3377,8 +3160,8 @@ mod auction_engine_tests {
     #[test]
     fn weighted_auction_statistics_use_effective_sample_size() {
         let mut stats = OnlineStats::default();
-        stats.add(2.0, true, 6, 1.0);
-        stats.add(-1.0, false, 4, 0.5);
+        stats.add(2.0, true, 1.0);
+        stats.add(-1.0, false, 0.5);
         assert_eq!(stats.n, 2);
         assert!((stats.effective_n() - 1.8).abs() < 1e-9);
         assert!(stats.mean() > 0.0);

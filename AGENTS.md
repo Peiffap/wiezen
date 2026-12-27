@@ -48,7 +48,7 @@ Report any push failure immediately. Respect later requests to work locally.
   Give each future actor only their hand and public evidence. Use the
   full-depth tree in `rust/src/tree.rs` and the shared deadline in
   `rust/src/budget.rs` at all budgets. Keep
-  `open_miserie.rs` confined to the previous comparison policy.
+  `open_miserie.rs` confined to deterministic batch diagnostics.
   Keep every simulation in Rust. Python may orchestrate tables, validate
   public facts, display results and score manually entered games.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep

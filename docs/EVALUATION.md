@@ -1,7 +1,8 @@
 # Comparing Wiezen players
 
-See the [rare contract investigation](RARE_CONTRACTS.md) for the current
-comparison. Earlier results are in the [settlement audit](SETTLEMENT_AUDIT.md)
+See [search performance](SEARCH_PERFORMANCE.md) for the current comparison
+and the [rare contract investigation](RARE_CONTRACTS.md) for the preceding one.
+Earlier results are in the [settlement audit](SETTLEMENT_AUDIT.md)
 and [10× bidding audit](BIDDING_AUDIT.md).
 
 ## Reproduce a duplicate match
@@ -15,19 +16,19 @@ uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen
 ```
 
 The default `--baseline current` uses the live policy as A. Both sides use bid evidence,
-a finalist recheck and score-only auction continuations. Only B uses the
-settlement timing tie-break. Both versions use their own ranking at the table
-and inside simulations. Each policy plays at 100 and 250 ms. Version 5 logs identify these
-settings in `baseline`, `enhanced` and `settlement_tiebreak`. New logs
-also save the explanation of both policies in `comparison`. The console,
-live scoreboard and Markdown report display the same description.
+a finalist recheck and score-only auction continuations. Only B groups consecutive private
+cards of one suit, both at the table and inside simulations. Each policy
+plays at 100 and 250 ms. Use `--baseline control` for two live replicas at
+each clock. Version 7 records `contract_ranks` and the card representatives.
+The log's `comparison` describes the policies on the console, live
+scoreboard and Markdown report.
 For older logs the report recognizes known lineups from player settings.
 
 Commit `08cd287` predates the shared ranking. Use that revision and its
 matching extension for the original tie-break experiment. At that revision
 `--baseline rust_a --bid-multiplier 10` selects the preceding comparison.
-For a timing control `--baseline rust` retains the two original A replicas
-at each clock. Player suffixes A and B are local to a match.
+Use revision `84bee6f` for the shared ranking with the timing experiment.
+Player suffixes A and B are local to a match.
 
 The first command rebuilds the extension. The second runs actual games.
 It automatically validates the rotations and writes `wiezen-match.report.md`

@@ -76,7 +76,9 @@ uv run python -m experiments.duplicate --boards 60 --workers 4 --output /tmp/wie
 
 Open `/tmp/wiezen-match.live.html` in a browser during the match for
 game-by-game results and counts of Rust tree visits. A uses the live
-policy. B adds a tie-break based on when simulated payouts become final.
+policy. B searches one card per run of consecutive private ranks in a
+suit, including inside simulated play and bidding. Public cards break runs.
+See [search performance](docs/SEARCH_PERFORMANCE.md).
 Both use observed bids and independently recheck finalists. The local page
 refreshes every three seconds until the final game. Bidding gets 25
 times the card budget by default (2.5 and 6.25 seconds).
@@ -100,8 +102,8 @@ uv run python -m experiments.hindsight_audit /tmp/wiezen-paired.json
 
 - The benchmark compares scalar and batch Rust results for one fixed contract.
   The four-player runner compares two budgets, including bidding.
-  Use `--baseline rust_previous` with `experiments.duplicate` to include
-  the earlier Rust policy. All simulation requires the extension.
+  Use `--baseline control` with `experiments.duplicate` to repeat
+  the live player at both clocks. All simulation requires the extension.
 - The other tournaments isolate Vraag alleen play. The paired experiment
   runs 24 hand permutations per shuffle. Those games share cards and
   should be analyzed as a group.

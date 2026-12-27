@@ -12,9 +12,8 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 10
+_NATIVE_API_VERSION = 11
 # Only duplicate tournaments select the previous Rust player.
-_previous_policy = False
 try:
     from wiezen_core import _wiezen_core as _rust_core
 except ImportError as exc:
@@ -514,9 +513,10 @@ def _card_rows(estimates, seat, declarer, partner, multi):
             "elapsed_seconds": round(elapsed, 4),
             "attempts": attempts,
             "pruned_early": pruned,
-            "evaluated_samples": n,
+            "evaluated_samples": 0 if representative else n,
+            "representative": representative or card,
         }
-        for card, expected, success, n, effective, elapsed, attempts, pruned in estimates
+        for card, expected, success, n, effective, elapsed, attempts, pruned, representative in estimates
     ]
     return sorted(rows, key=lambda row: row["expected_score"], reverse=True)
 
@@ -552,8 +552,7 @@ def recommend(
     exchange=None,
     refused=None,
     exhaust_candidates=False,
-    enhanced=True,
-    settlement_tiebreak=False,
+    contract_ranks=False,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -564,7 +563,9 @@ def recommend(
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
-    Set exhaust_candidates to evaluate every legal card on every sampled deal.
+    Set exhaust_candidates to disable pruning. The experimental contract_ranks
+    option shares estimates across adjacent private ranks of the same suit.
+    All legal cards are returned. Only representatives count as evaluations.
     """
     started = time.perf_counter()
     if contract is None:
@@ -677,9 +678,7 @@ def recommend(
         tuple(exchange) if exchange else None,
         [tuple(pair) for pair in refused] if refused else None,
         exhaust_candidates,
-        _previous_policy,
-        enhanced and not _previous_policy,
-        settlement_tiebreak and not _previous_policy,
+        contract_ranks,
     )
     return _card_rows(native, seat, declarer, partner, multi)
 
@@ -964,8 +963,7 @@ def auction_tree_advice(
     base_contract=None,
     base_declarer=None,
     base_partner=None,
-    enhanced=True,
-    settlement_tiebreak=False,
+    contract_ranks=False,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine."""
     started = time.perf_counter()
@@ -1001,9 +999,7 @@ def auction_tree_advice(
         int(seed),
         troel_overcall,
         *base,
-        _previous_policy,
-        enhanced and not _previous_policy,
-        settlement_tiebreak and not _previous_policy,
+        contract_ranks,
     )
     elapsed = time.perf_counter() - started
     results = [

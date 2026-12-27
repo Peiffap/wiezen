@@ -20,7 +20,7 @@ import strategy
 from experiments import behavior
 
 DEFAULT_BID_MULTIPLIER = 25.0
-BASELINES = ("current", "rust", "rust_a", "rust_previous")
+BASELINES = ("current", "control")
 
 
 def lineup(baseline="current", bid_multiplier=DEFAULT_BID_MULTIPLIER):
@@ -31,19 +31,14 @@ def lineup(baseline="current", bid_multiplier=DEFAULT_BID_MULTIPLIER):
         raise ValueError("Provide a finite, positive bid multiplier")
     return [
         dict(
-            name=f"{engine}_{ms}ms"
-            + (f"_{replica}" if baseline != "rust_previous" else ""),
-            engine=engine,
-            enhanced=baseline == "current" or (baseline == "rust_a" and replica == "B"),
-            settlement_tiebreak=baseline == "current" and replica == "B",
+            name=f"rust_{ms}ms_{replica}",
+            engine="rust",
+            contract_ranks=baseline == "current" and replica == "B",
             budget=ms / 1000,
             # Keep tournament bids at 50 ms or more and round down to whole milliseconds.
             bid_budget=int(min(120_000, max(50, ms * bid_multiplier))) / 1000,
         )
-        for replica, engine in (
-            ("A", "rust_previous" if baseline == "rust_previous" else "rust"),
-            ("B", "rust"),
-        )
+        for replica in ("A", "B")
         for ms in (100, 250)
     ]
 
@@ -55,18 +50,11 @@ def rot(seat: int, origin: int) -> int:
     return (seat - origin) % 4
 
 
-def _engine(config):
-    engine = config["engine"]
-    if engine not in ("rust", "rust_previous"):
-        raise ValueError(f"Unknown tournament engine {engine!r}")
-    strategy._previous_policy = engine == "rust_previous"
-
-
 def _metrics(rows, elapsed, budget):
     """One draw can be reused for several different action continuations."""
     visits = getattr(strategy._rust_core, "last_tree_visits", None)
     return dict(
-        tree_visits=visits() if visits and not strategy._previous_policy else None,
+        tree_visits=visits() if visits else None,
         seconds=elapsed,
         budget_seconds=budget,
         draws=max(
@@ -120,7 +108,6 @@ def _auction_decision(
     troel=None,
     phase="auction",
 ):
-    _engine(config)
     rbids = []
     for b in bids:
         item = {"seat": rot(b["seat"], seat), "action": b["action"]}
@@ -148,8 +135,7 @@ def _auction_decision(
         bid_order=rorder,
         phase=phase,
         time_budget=budget,
-        enhanced=config.get("enhanced", False),
-        settlement_tiebreak=config.get("settlement_tiebreak", False),
+        contract_ranks=config.get("contract_ranks", False),
         seed=seed,
         **kwargs,
     )
@@ -245,14 +231,6 @@ def _auction(hands, dealer, turned, configs, game_seed):
 
 def play_game(game_index, seed, configs, *, single_deal=False):
     native = strategy.require_native()
-    previous_policy = strategy._previous_policy
-    try:
-        return _play_game(game_index, seed, configs, native, single_deal)
-    finally:
-        strategy._previous_policy = previous_policy
-
-
-def _play_game(game_index, seed, configs, native, single_deal):
     block = game_index // 4
     rng = random.Random(seed + block)
     dealer = block % 4
@@ -304,14 +282,14 @@ def _play_game(game_index, seed, configs, native, single_deal):
     players = miserie_players or [declarer]
     exchange = None
     if contract == "Miserie" and dealer in players:
-        previous = configs[(dealer - game_index) % 4]["engine"] == "rust_previous"
+        dealer_config = configs[(dealer - game_index) % 4]
         requested = native.exchange_request_fast(
             sorted(hands[dealer]),
             dealer,
             turned,
             players,
             seed + block,
-            *((True,) if previous else ()),
+            dealer_config.get("contract_ranks", False),
         )
         if requested:
             hands, exchange = strategy.resolve_request(
@@ -341,10 +319,9 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 continue
             agent = (seat - game_index) % 4
             config = configs[agent]
-            _engine(config)
             legal = strategy.legal_cards(hands[seat], trick, trump)
             compulsory = forced if not records else None
-            if compulsory or (config["engine"] == "rust" and len(legal) == 1):
+            if compulsory or len(legal) == 1:
                 chosen = compulsory or legal[0]
                 elapsed = 0.0
                 samples = 0
@@ -370,8 +347,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
                     seed=seed + block * 100003 + len(records),
                     bids=bids,
                     time_budget_seconds=config["budget"],
-                    enhanced=config.get("enhanced", False),
-                    settlement_tiebreak=config.get("settlement_tiebreak", False),
+                    contract_ranks=config.get("contract_ranks", False),
                     dealer=dealer,
                     turned_card=resolved["turned_card"],
                     declaration=resolved["declaration"],
@@ -381,6 +357,10 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 )
                 elapsed = search["seconds"]
                 chosen = rows[0]["card"]
+                search["representatives"] = sum(
+                    row.get("representative", row["card"]) == row["card"]
+                    for row in rows
+                )
                 search["alternatives"] = rows
                 card_searches.append(search)
                 samples = rows[0]["samples"]
@@ -492,7 +472,7 @@ def run(args):
     out.write_text(
         json.dumps(
             {
-                "schema_version": 4,
+                "schema_version": 5,
                 "players": configs,
                 "comparison": notes,
                 "bid_multiplier": args.bid_multiplier,

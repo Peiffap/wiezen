@@ -94,7 +94,7 @@ Repeated visits can favor better continuations. A single shared deadline
 limits both the number of outer deals and work on simulated decisions.
 Discard incomplete comparisons so root order cannot bias the sample counts.
 This leaves a measurable gap between a simulated decision and a live one.
-Handcrafted tactics remain confined to the previous Rust comparison policy.
+The deterministic batch diagnostics stay separate from timed play.
 
 Use [paired experiments](EXPERIMENTS.md) for time and engine changes. A future experiment can compare a second Rust player with access to the sampled hands
 during continuation play. Knowing all cards and computing an exact solution
@@ -114,8 +114,7 @@ penalties to the same shuffles used for evaluation.
 The earlier defender search kept the last card on an unresolved tie,
 while live play kept the first. With few private draws this could repeatedly
 discard winning cards. Use the same point comparison and deterministic
-order in both places. Preserve the live A rule. Apply B's experimental
-settlement timing only after equal expected points, at both levels.
-Remove the private-only preference for an immediately settled payout.
+order in both places. Keep the live A rule. The settlement timing
+experiment showed no clear advantage and its switch has been removed.
 A private search still has less effort and uses a tree to finish trials.
 Keep results from before this change separate when evaluating strength.

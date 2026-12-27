@@ -55,8 +55,9 @@ opponent evidence is now A and remains the live policy. The
 defenders often assign identical payouts to all cards. The experimental B
 broke ties using settlement timing. It bid high contracts half as often
 but showed no clear scoring advantage on 60 boards at 25× bidding time.
-Both versions have since aligned their simulated ranking with their own
-table ranking. The scoring effect of this change remains unmeasured.
+Live and simulated seats now share the same points ranking. The timing
+experiment has been retired. A includes the [Rust speedups](SEARCH_PERFORMANCE.md)
+and B adds consecutive rank grouping.
 Use the [evaluation guide](EVALUATION.md) for balanced short runs and
 the [backlog](EXPERIMENTS.md) for separate optimization experiments.
 

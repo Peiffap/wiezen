@@ -552,7 +552,8 @@ def report(meta, boards, *, replay=False):
             f"| {names[i]} vs {names[j]} | {estimate(delta)} | {estimate(rate)} | {sum(d > 0 for d in delta)} / {delta.count(0)} / {sum(d < 0 for d in delta)} |"
         )
     if all(
-        p["engine"] == "rust" and not p.get("enhanced") for p in meta["players"]
+        p["engine"] == "rust" and not p.get("enhanced") and not p.get("contract_ranks")
+        for p in meta["players"]
     ) and [p["budget"] for p in meta["players"]] == [0.1, 0.25, 0.1, 0.25]:
         # Each pair has eight observations per shuffle. Keep all eight together.
         def difference(board):
@@ -647,8 +648,26 @@ def report(meta, boards, *, replay=False):
                     f"Retried {bids} bid and {len(retries) - bids} card decisions at the same clock and seed. The incomplete attempts used {sum(s for _, s in retries):.2f} seconds across workers, excluded from completed decision metrics. Earlier decisions were retained.",
                 ]
             )
+        if any(p.get("contract_ranks") for p in meta["players"]):
+            rows.extend(
+                [
+                    "",
+                    "### Consecutive cards",
+                    "",
+                    "Counts cover searched table decisions. A grouped card keeps its representative's estimate and uses zero extra evaluations. Inner searches also group cards.",
+                    "",
+                    "| Player | Legal cards | Representatives | Grouped | All choices in one run |",
+                    "|---|---:|---:|---:|---:|",
+                ]
+            )
+            for i, name in enumerate(names):
+                cards = steps["All plays", i]
+                legal = sum(r["options"] for r in cards)
+                kept = sum(r["representatives"] for r in cards)
+                one = sum(r["representatives"] == 1 for r in cards)
+                rows.append(f"| {name} | {legal} | {kept} | {legal - kept} | {one} |")
         rows.extend(behavior.report(names, boards))
-    if any(p.get("enhanced") for p in meta["players"]):
+    if any(p.get("enhanced") or p.get("contract_ranks") for p in meta["players"]):
 
         def advantage(totals):
             return [(b[2] + b[3] - b[0] - b[1]) / 8 for b in totals]
