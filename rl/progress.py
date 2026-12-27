@@ -175,7 +175,18 @@ def auction_report(training, trials):
     ):
         rate = f"{n / asked:.1%}" if asked else "—"
         parts.append(f"<div>{title}<strong>{n:,}</strong>{rate}</div>")
-    parts.append(f"""</section><h2>Which bids did search favor?</h2>
+    parts.append("</section>")
+    if "bid_visits" in training[-1]:
+        visits = Counter()
+        for row in training:
+            visits.update(row["bid_visits"])
+        means = [
+            f"{name} {visits[name + '_visits'] / visits[name]:.1f} ({visits[name]:,} opportunities)"
+            for name in ("Pass", "Vraag", "Meegaan")
+            if visits[name]
+        ]
+        parts.append(f"<p>Mean visits when legal · {' · '.join(means)}</p>")
+    parts.append(f"""<h2>Which bids did search favor?</h2>
     <p>Self-play samples a bid in proportion to its {trials} search visits.
     A bid with one visit still has a {1 / trials:.2%} chance of being picked.
     The percentages below describe bids actually picked, including bids later overtaken.
@@ -264,6 +275,10 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
             target = settings["rounds"] * settings["games"]
             parts.append(
                 f'<progress value="{games}" max="{target}"></progress><small>{games:,} of {target:,} deals this run · {games / target:.1%}</small>'
+            )
+        if settings.get("active_bids"):
+            parts.append(
+                "<p><b>Experimental auction search</b> · Up to half the exploration budget follows the network’s preferences among bids other than Pass.</p>"
             )
         if "auction" in last:
             parts.append(redeal_trend(training))

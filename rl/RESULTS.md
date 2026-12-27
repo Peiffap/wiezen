@@ -159,3 +159,42 @@ For a future change, separate how widely search explores from how often
 a low-visit action is actually played. Simply choosing the favorite would
 also suppress Vraag. Check that the player still learns from enough
 partnership games before changing exploration across all decisions.
+
+## Exploring alternatives to Pass
+
+The original training run kept its existing policy. Its first 8,192 new
+deals ended in 56.3% redeals. In the 8,192 ending at 114,688 total training
+deals, 39.6% were redealt and the average payout for accepting Vraag alone
+went from −9.62 to +4.33. Only 112 partnerships played in that later block,
+but that was up from 20. This comparison uses different hands, changing
+weights and noisy training moves. A falling redeal rate by itself is
+insufficient evidence that the player is choosing well.
+
+To isolate a change in **search allocation**, use the frozen 114,688-deal
+weights (`az-363311/0065536.safetensors`) with `rl_training_batch` on
+1,024 identical deal seeds starting at 745102. Run once with each value
+of `active_bids`. Each seat used the same frozen weights, 48 trials per
+card and 192 per bid with training noise. No weight updates or tournament
+were involved. The first 841 eligible openings are paired by deal. Later
+auctions can diverge, so the sets of opportunities to join differ.
+
+| Observation | Standard | Active bids |
+|---|---:|---:|
+| Mean visits to Vraag at an eligible opening | 18.35 | 22.89 |
+| Mean visits to Pass at those openings | 156.82 | 152.97 |
+| Mean visits to Meegaan when legal | 11.27 | 14.02 |
+| Opportunities to join | 374 | 527 |
+| Vraag alone played | 170 | 175 |
+| Average declarer points when playing alone | +4.76 | +5.11 |
+| Joined Vraag played | 12 | 36 |
+| Average points per partner when joined | +2.58 | −0.22 |
+| Solo or Solo slim played | 91 | 71 |
+| Four passes | 290 | 266 |
+| Declined after asking | 112 | 148 |
+| All redeals | 402 | 414 |
+
+The experiment gave both common bids more search work. Four-pass redeals
+fell by 24, while declined requests rose by 36. The change did not establish
+a lower overall rate or better playing strength. Keep it opt-in. Track how
+many profitable bids are missed on passed hands before considering any
+stronger intervention. Preserve the real zero-point settlement for a redeal.

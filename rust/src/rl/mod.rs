@@ -9,6 +9,7 @@ use network::{Net, Weights, ACTIONS, SCALE};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use rayon::prelude::*;
+use search::Exploration;
 use std::time::{Duration, Instant};
 
 type Example = (Vec<usize>, Vec<usize>, Vec<f32>, f32);
@@ -19,7 +20,12 @@ type BidTrace = (usize, usize, u32, f32);
 type TrainingGame = (Episode, Vec<BidTrace>);
 type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);
 
-fn episode(net: &Net, seed: u64, trials: u32) -> Result<TrainingGame, String> {
+fn episode(
+    net: &Net,
+    seed: u64,
+    trials: u32,
+    exploration: Exploration,
+) -> Result<TrainingGame, String> {
     let mut game = Game::deal(seed);
     let mut rng = StdRng::seed_from_u64(seed ^ 0xa5adbd25f93);
     let mut records = Vec::new();
@@ -30,7 +36,7 @@ fn episode(net: &Net, seed: u64, trials: u32) -> Result<TrainingGame, String> {
             legal[0]
         } else {
             let n = if game.bidding() { trials * 4 } else { trials };
-            let decision = search::search(&game, &legal, net, &mut rng, n, None, true)?;
+            let decision = search::search(&game, &legal, net, &mut rng, n, None, exploration)?;
             let choice = search::draw(&decision.policy, &mut rng);
             let picked = legal[choice];
             if game.bidding() {
@@ -65,20 +71,29 @@ fn rl_self_play(
     games: usize,
     simulations: u32,
 ) -> PyResult<Vec<Episode>> {
-    Ok(rl_training_batch(py, weights, seed, games, simulations)?
-        .into_iter()
-        .map(|(episode, _)| episode)
-        .collect())
+    Ok(
+        rl_training_batch(py, weights, seed, games, simulations, false)?
+            .into_iter()
+            .map(|(episode, _)| episode)
+            .collect(),
+    )
 }
 
 #[pyfunction]
+#[pyo3(signature=(weights,seed,games,simulations,active_bids=false))]
 fn rl_training_batch(
     py: Python<'_>,
     weights: Weights,
     seed: u64,
     games: usize,
     simulations: u32,
+    active_bids: bool,
 ) -> PyResult<Vec<TrainingGame>> {
+    let exploration = if active_bids {
+        Exploration::ActiveBids
+    } else {
+        Exploration::Standard
+    };
     if !(1..=4096).contains(&games) || !(1..=1_000_000).contains(&simulations) {
         return Err(PyValueError::new_err(
             "invalid training batch or simulation count",
@@ -88,7 +103,7 @@ fn rl_training_batch(
     py.allow_threads(|| {
         (0..games)
             .into_par_iter()
-            .map(|i| episode(&net, seed.wrapping_add(i as u64), simulations))
+            .map(|i| episode(&net, seed.wrapping_add(i as u64), simulations, exploration))
             .collect::<Result<_, String>>()
     })
     .map_err(PyValueError::new_err)
@@ -173,7 +188,7 @@ fn rl_match(
                     &mut StdRng::seed_from_u64(decision_seed),
                     n,
                     deadline,
-                    false,
+                    Exploration::Off,
                 )?;
                 visits[p] += u64::from(choice.visits);
                 legal[choice.best]

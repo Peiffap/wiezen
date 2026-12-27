@@ -59,6 +59,19 @@ def auction_counts(batch):
     return counts
 
 
+def bid_visits(records, trials):
+    """Count search work on all opportunities, including actions never picked."""
+    counts = Counter()
+    for _, legal, pi, _ in records:
+        if 52 not in legal:
+            continue
+        for action, label in ((52, "Pass"), (53, "Vraag"), (JOIN, "Meegaan")):
+            if action in legal:
+                counts[label] += 1
+                counts[label + "_visits"] += round(trials * pi[legal.index(action)])
+    return counts
+
+
 def tensors(records):
     x = torch.zeros(len(records), FEATURES)
     mask = torch.zeros(len(records), ACTIONS, dtype=torch.bool)
@@ -145,7 +158,11 @@ def train(args):
             # Publish the current network to all seats for this batch.
             # Saving to disk is independent of updating self-play weights.
             episodes = native.rl_training_batch(
-                net.export(), args.seed + count, args.games, args.simulations
+                net.export(),
+                args.seed + count,
+                args.games,
+                args.simulations,
+                active_bids=args.active_bids,
             )
             generated = time.monotonic()
             games = [game for game, _ in episodes]
@@ -185,6 +202,7 @@ def train(args):
                 ),
                 contracts=Counter(k for k, _ in games),
                 auction=auction_counts(episodes),
+                bid_visits=bid_visits(records, 4 * args.simulations),
                 policy_loss=sum(p for p, _ in losses) / len(losses),
                 value_loss=sum(v for _, v in losses) / len(losses),
             )
@@ -200,6 +218,11 @@ def main():
         "--start",
         type=Path,
         help="Weights file or run directory (latest checkpoint). Fresh optimizer and replay.",
+    )
+    parser.add_argument(
+        "--active-bids",
+        action="store_true",
+        help="Experiment with splitting auction exploration between noise and learned legal bids besides Pass",
     )
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda", "mps"))
     parser.add_argument("--lr", type=float, default=0.003)
@@ -222,9 +245,7 @@ def main():
     args = parser.parse_args()
     if (
         args.lr <= 0
-        or any(
-            v < 1 for k, v in vars(args).items() if isinstance(v, int) and k != "seed"
-        )
+        or any(v < 1 for k, v in vars(args).items() if type(v) is int and k != "seed")
         or args.width > 512
     ):
         parser.error("Use positive settings and a hidden width at most 512")

@@ -55,6 +55,23 @@ run starts at the next deal seed. Use a fresh seed for an independent branch.
 SafeTensors stores weights only. AdamW and replay start fresh on each new run.
 The in-memory replay buffer stores each encoded example once.
 
+### Optional bid exploration
+
+`--active-bids` changes the training search only at the root of an auction
+decision where Pass is legal. The default uses 25% random Dirichlet noise.
+The experiment uses 12.5% noise and spends up to 12.5% on legal alternatives
+to Pass in proportion to the network's probabilities for that hand. If the
+network gives those alternatives a combined probability below 12.5%, use
+that smaller amount and leave the balance on the full learned policy.
+Only the prior changes. Search compares returns as before.
+
+This gives more work to promising bids without specifying contract
+frequencies. Accepting an unjoined Vraag, playing cards, choosing an
+exchange and evaluating frozen models are unchanged. No bid is forced.
+The [initial diagnostic](RESULTS.md#exploring-alternatives-to-pass)
+found more partnerships but no reduction in total redeals. Rebuild the
+isolated wheel before starting a new run.
+
 ### Evaluate sparingly
 
 Keep evaluation separate from training. After a substantial update, first
@@ -102,6 +119,9 @@ training from the final contracts. Each non-forced bid records the sampled
 action, the search favorite under the same noisy prior, how many visits the
 sampled action received, and the bidder's eventual points. Rust returns this
 trace separately from the training targets. Only batch totals are logged.
+New training logs include the mean search visits shown on the dashboard
+for Pass, Vraag and Meegaan. Each denominator counts all decisions where
+that action was legal, even if it received zero visits.
 `rl_self_play` retains its existing interface. Rebuild the isolated wheel
 for `rl_training_batch` before training.
 

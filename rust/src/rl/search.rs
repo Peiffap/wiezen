@@ -8,6 +8,13 @@ use rand::{rngs::StdRng, Rng};
 use std::collections::HashMap;
 use std::time::Instant;
 
+#[derive(Clone, Copy)]
+pub(super) enum Exploration {
+    Off,
+    Standard,
+    ActiveBids,
+}
+
 struct Node {
     prior: Vec<f32>,
     value: f32,
@@ -25,14 +32,26 @@ impl Node {
         }
     }
 
-    fn explore(&mut self, rng: &mut StdRng) {
+    fn explore(&mut self, rng: &mut StdRng, pass: Option<usize>) {
         // Independent exponential samples normalized to Dirichlet(1,...,1).
         let noise: Vec<_> = (0..self.prior.len())
             .map(|_| -rng.sample::<f32, _>(rand::distributions::Open01).ln())
             .collect();
         let sum: f32 = noise.iter().sum();
-        for (p, x) in self.prior.iter_mut().zip(noise) {
-            *p = 0.75 * *p + 0.25 * x / sum;
+        // In auctions, split exploration between random noise and the
+        // learned relative preference for legal bids besides Pass. Cap
+        // amplification when the network wants to pass almost certainly.
+        let active = pass.map_or(0., |i| 1. - self.prior[i]);
+        let boost = 0.125 / active.max(0.125);
+        let random = if pass.is_some() { 0.125 } else { 0.25 };
+        let base = 1. - random - boost * active;
+        for (i, (p, x)) in self.prior.iter_mut().zip(noise).enumerate() {
+            let extra = if pass.is_some_and(|j| i != j) {
+                boost
+            } else {
+                0.
+            };
+            *p = (base + extra) * *p + random * x / sum;
         }
     }
 
@@ -77,12 +96,14 @@ pub(super) fn search(
     rng: &mut StdRng,
     trials: u32,
     deadline: Option<Instant>,
-    training: bool,
+    exploration: Exploration,
 ) -> Result<Decision, String> {
     let seat = game.actor().ok_or("search after settlement")?;
     let mut root = Node::new(model.predict(&game.features(), legal));
-    if training {
-        root.explore(rng);
+    match exploration {
+        Exploration::Off => {}
+        Exploration::Standard => root.explore(rng, None),
+        Exploration::ActiveBids => root.explore(rng, legal.iter().position(|&a| a == 52)),
     }
     let mut nodes = vec![root];
     let mut index: HashMap<Vec<usize>, usize> = HashMap::new();
@@ -188,7 +209,16 @@ mod tests {
             g.step(a).unwrap();
         }
         let mut rng = StdRng::seed_from_u64(75);
-        let d = search(&g, &g.legal(), &model(0.123), &mut rng, 1, None, false).unwrap();
+        let d = search(
+            &g,
+            &g.legal(),
+            &model(0.123),
+            &mut rng,
+            1,
+            None,
+            Exploration::Off,
+        )
+        .unwrap();
         assert_eq!(d.leaves, 1);
         assert_eq!(d.reward_sum, 0.123);
         assert_eq!(d.policy[d.best], 1.);
@@ -204,9 +234,29 @@ mod tests {
             g.step(a).unwrap();
         }
         let mut rng = StdRng::seed_from_u64(35);
-        let d = search(&g, &[52], &model(0.4), &mut rng, 1, None, false).unwrap();
+        let d = search(&g, &[52], &model(0.4), &mut rng, 1, None, Exploration::Off).unwrap();
         assert_eq!(d.leaves, 0);
         assert_eq!(d.reward_sum, 0.);
+    }
+
+    #[test]
+    fn auction_exploration_splits_mass_and_bounds_the_boost() {
+        for pass in [0.0, 0.55, 0.99, 1.0] {
+            let other = 1. - pass;
+            let prior = vec![other * 0.8, pass, other * 0.2];
+            let mut active = Node::new((prior.clone(), 0.));
+            let mut flat = Node::new((prior.clone(), 0.));
+            active.explore(&mut StdRng::seed_from_u64(42), Some(1));
+            flat.explore(&mut StdRng::seed_from_u64(42), None);
+            assert!((active.prior.iter().sum::<f32>() - 1.).abs() < 1e-6);
+            assert!(active.prior.iter().all(|p| *p > 0.));
+            let share = other.min(0.125);
+            for (i, p) in prior.iter().enumerate() {
+                let half_noise = (flat.prior[i] - 0.75 * p) / 2.;
+                let expected = (0.875 - share) * p + half_noise + [0.8, 0., 0.2][i] * share;
+                assert!((expected - active.prior[i]).abs() < 1e-6);
+            }
+        }
     }
 
     #[test]
@@ -214,7 +264,7 @@ mod tests {
         let mut a = Node::new((vec![1., 0., 0.], 0.));
         let mut b = Node::new((a.prior.clone(), 0.));
         for node in [&mut a, &mut b] {
-            node.explore(&mut StdRng::seed_from_u64(402));
+            node.explore(&mut StdRng::seed_from_u64(402), None);
         }
         assert_eq!(a.prior, b.prior);
         assert!(a.prior.iter().all(|p| *p > 0.));

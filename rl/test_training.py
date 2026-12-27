@@ -109,7 +109,8 @@ def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monke
     (original / "0000009.tmp").touch()
     batches = []
 
-    def self_play(weights, seed, games, simulations):
+    def self_play(weights, seed, games, simulations, *, active_bids):
+        assert not active_bids
         batches.append((seed, weights))
         return [(("Redeal", [([0], [52, 53], [1.0, 0.0], 0.0)]), [])] * games
 
@@ -187,3 +188,28 @@ def test_opening_join_and_final_contract_are_distinct():
     assert counts["Meegaan_played"] == counts["Vraag alleen_played"] == 1
     assert counts["Solo"] == counts["Solo_one"] == counts["Solo_pass_top"] == 2
     assert counts["Solo_played"] == 1 and counts["Solo_points"] == -75
+
+
+def test_bid_visits_include_unpicked_options_and_ignore_cards():
+    from train import bid_visits
+
+    records = [
+        ([], [53, 52], [0.25, 0.75], 0.0),
+        ([], [52, 54], [1.0, 0.0], 0.0),
+        ([], [80, 81], [0.25, 0.75], 0.0),
+        ([], [0, 51], [0.5, 0.5], 0.0),
+    ]
+    counts = bid_visits(records, 192)
+    assert counts["Pass"] == 2 and counts["Pass_visits"] == 336
+    assert counts["Vraag"] == 1 and counts["Vraag_visits"] == 48
+    assert counts["Meegaan"] == 1 and counts["Meegaan_visits"] == 0
+
+
+def test_active_bid_search_is_opt_in_and_repeatable():
+    torch.manual_seed(48)
+    args = (Net(12).export(), 678, 4, 24)
+    regular = native.rl_training_batch(*args)
+    assert regular == native.rl_training_batch(*args, active_bids=False)
+    variant = native.rl_training_batch(*args, active_bids=True)
+    assert variant == native.rl_training_batch(*args, active_bids=True)
+    assert regular != variant
