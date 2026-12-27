@@ -289,3 +289,31 @@ The second look changed the shortlist in about 61% of comparisons.
 The mean gain was small and recovery often threw away work. A forced
 50% cut also treats a near tie like a decisive lead. Test a direct
 comparison of the current leader and each remaining challenger instead.
+
+### Incumbent v1 allocation audit
+
+Apply the paired elimination rule from `3dea9bd` to the same recorded
+Rust score matrices above. This checks allocation on existing data.
+It cannot measure playing strength or elapsed time. The local script
+`tournament_results/replay-1011712/incumbent-audit.py` uses NumPy
+default_rng seed 116812. For each of the 90 positions in file order,
+sort 256 rows of 128 random uniforms into draw orders. Reserve the last
+64 scores per card for assessment and use prefixes of the first 64 to
+compare against evaluating every card. Stop paying for draws when only
+one card remains. Give no credit for cuts inside a draw or reinvestment
+of saved work. Average over orders, then positions within each of the
+17 original boards. Bootstrap complete boards 10,000 times.
+
+| Common draws | Continuations omitted | At least one elimination | Lost every leader on same draws | Lost every leader on reserved draws | Extra loss in points on reserved draws, 95% interval |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 3.8% | 47.1% | 0.16% | 4.1% | −0.0003 [−0.0011, +0.0003] |
+| 32 | 8.8% | 60.5% | 0.65% | 5.5% | −0.0004 [−0.0013, +0.0005] |
+| 64 | 14.0% | 70.3% | 1.44% | 6.7% | +0.0005 [−0.0006, +0.0016] |
+
+A leader is any card tied for highest sample mean. Losing all leaders
+on the reserved draws does not imply the exhaustive search would have
+picked one. The two samples also disagree without pruning. At 64 draws
+the estimated fraction of continuations omitted is 14.0% [11.3%, 17.0%].
+The observed change in selected-card value is small, with intervals
+spanning zero. These were Vraag positions with at least four choices.
+The experiment says little about rare contracts or actual time saved.
