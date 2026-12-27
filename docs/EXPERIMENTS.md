@@ -85,3 +85,61 @@ study search over information sets. [Goodman](https://arxiv.org/abs/1902.06075)
 examines leakage into simulated players and re-sampling from their perspective.
 The bounded nested search here is a separate implementation choice. Neither
 paper establishes which player will score better in Wiezen at these budgets.
+
+### Short lookahead and paired pruning pilot
+
+A replay at `fd5ccc6` tested 96 actual Vraag leads on 32 different
+deals, 20 joined and 12 alone. Each deal contributed trick 1, 4 and 7,
+with 13, 10 and 7 legal cards. The first 5 deals came from the clock
+comparison (150427), 12 from 615029 and 15 from 412803. These results
+apply to leading in Vraag. Following suit, auctions and rare contracts
+need separate evidence.
+
+For each position, the Rust harness redrew compatible opponents from
+the actor's information. All cards shared the same deal and random stream.
+The normal private search used eight inner draws throughout. Each card
+received 96 full results. On the first 16 deals we also stopped after one
+or two completed tricks, returning to the root player's next decision.
+The frozen practice network at 4,096 new deals evaluated that player's
+observation in seat points. No future opponent hand entered the network.
+The reference for screening was the mean of the other 80 full results.
+It has sampling error and shares the search engine's biases.
+
+The screen keeps at least the top half by estimated points. For every
+other card it compares the leading card's signed point advantage on each
+shared deal. It drops a card only with at least four nonzero differences
+and a mean gap greater than two estimated standard errors. This is a
+one-time diagnostic inspired by [sequential halving](https://proceedings.mlr.press/v28/karnin13.pdf).
+Selecting the leader from these same draws means the threshold has no
+formal confidence guarantee. A miss means the entire reference-best set
+was removed. Loss measures the gap to the best surviving reference value.
+
+| Evidence per card | Removed / 960 | Misses / 96 | Misses costing ≥1 point | Mean loss |
+|---|---:|---:|---:|---:|
+| Eight full results, always drop lower half | 448 | 25 | 0 | 0.072 |
+| Eight full results, guarded | 151 | 10 | 0 | 0.024 |
+| Sixteen full results, guarded | 174 | 6 | 0 | 0.025 |
+| Sixteen one-trick values, guarded | 411 | 34 | 3 | 0.121 |
+| Sixteen two-trick values, guarded | 348 | 19 | 2 | 0.082 |
+| Both eight full and eight two-trick guards agree | 68 | 1 | 0 | 0.001 |
+
+Median elapsed cost per draw was 27% of a full comparison for one trick
+and 43% for two. The two-trick fraction rose from 35% on trick one to 54%
+on trick seven. In a separate allocation estimate we charged measured
+screen time and allocated remaining work uniformly to finalists, assuming
+equal average cost per card within each position. The last 48 full draws
+were reserved to assess the final selection. At a budget equivalent to
+32 full comparisons, the two-trick screen allowed 39 full comparisons
+per finalist on average. Mean gap to the reference choice was 0.522
+points versus 0.564 for uniform allocation. The paired 95% board
+bootstrap interval for the difference was −0.122 to +0.038. At 16
+comparisons the gap changed by −0.110 [−0.241, +0.006]. Both intervals
+include zero. This model cannot establish a playing-strength gain.
+
+**Next test.** Collect a two-trick prediction during each of the first
+eight complete trajectories. Retain the trajectory to settlement to
+avoid repeating its expensive opening. Use agreement for a one-time
+shortlist. Keep a small share of subsequent draws for rechecking
+discarded cards, and rank finalists by full settlements. Measure any
+feature construction, inference and rescheduling cost in a timed
+duplicate match on fresh boards. The baseline and app remain unchanged.
