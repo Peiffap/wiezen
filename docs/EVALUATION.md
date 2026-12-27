@@ -424,3 +424,20 @@ bids and 318 searched plays. **All 390 calls** across both follow-up runs
 finished within budget. The card means were 88.9 and 233.6 ms. These are
 timing checks with one worker. The entire six-worker match has not been
 repeated with the revised margin, and elapsed-time limits remain best effort.
+
+## Compare A and B on identical decisions
+
+For a version 4 A/B log add `--comparisons /tmp/wiezen-options.csv` to the
+ratings command. This writes one row per option on decisions with matching
+boards, seats, public prefixes and clock. The turn is one-based within bid
+or play. Seats are zero-based. Unjoined decisions are in the raw log and
+the Vraag analysis. Card matches also require the same contract, exchange,
+refusals and previous plays. A pair stops matching once its histories diverge.
+The wider the disagreement in the auction, the fewer comparable card turns.
+
+The `ev_a` and `ev_b` columns are personal points for the named option.
+`made_a` and `made_b` are conditional contract probabilities. `initial_b`
+is the initial estimate before the independent recheck. With `confirmed_b`
+false, B evaluated that option only in the initial round. The two score
+columns always describe the actual choices in the named games. They give
+no direct observation of what a different choice would have earned.

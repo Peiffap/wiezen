@@ -541,3 +541,46 @@ def test_timeout_restarts_one_whole_rotation_at_same_budget(monkeypatch):
         )
     assert len(attempts) == 5 and len(results) == 4
     assert [g["game"] for g in results if g.get("timeout_retry")] == [2]
+
+
+def test_matched_estimates_keep_screened_options_and_separate_search_clocks():
+    def game(number, order, options):
+        return dict(
+            game=number,
+            shuffle_block=0,
+            agent_by_seat=order,
+            contract="Redeal",
+            score_changes=[0] * 4,
+            bids=[
+                dict(
+                    seat=0,
+                    action=options[0][0],
+                    analysis=dict(options=len(options)),
+                    alternatives=[
+                        dict(
+                            action=name,
+                            expected_score=ev,
+                            confirmed=confirmed,
+                            initial_score=ev,
+                            samples=6,
+                            effective_samples=6,
+                        )
+                        for name, ev, confirmed in options
+                    ],
+                )
+            ],
+        )
+
+    a = game(1, [0, 1, 2, 3], [("Piccolo", 4, None), ("Pass", 1, None)])
+    b = game(2, [2, 3, 0, 1], [("Pass", 2, True), ("Piccolo", -2, False)])
+    players = duplicate.lineup("rust_a")
+    rows = list(ratings.behavior.comparisons([[a, b]], players))
+    assert [r["option"] for r in rows] == ["Piccolo", "Pass"]
+    assert rows[0]["changed"] and rows[0]["ev_a"] == 4 and rows[0]["ev_b"] == -2
+    assert rows[0]["confirmed_b"] is False
+    assert (
+        "| 100 ms | 1 | +1.00 | +2.00 | +4.00 | -2.00 | +1.00 | +2.00 | +0.00 | +0.00 |"
+        in ratings.behavior.comparison_report([[a, b]], players)
+    )
+    b["agent_by_seat"] = [3, 2, 0, 1]
+    assert not list(ratings.behavior.comparisons([[a, b]], players))

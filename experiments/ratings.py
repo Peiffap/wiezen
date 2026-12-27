@@ -276,7 +276,7 @@ def _mean_forecast(rows, key, fmt):
     return format(fmean(values), fmt) + coverage
 
 
-def contract_forecasts(boards):
+def contract_forecasts(boards, players=None):
     outcomes = defaultdict(list)
     for board in boards:
         for game in board:
@@ -292,14 +292,18 @@ def contract_forecasts(boards):
                     if name in rules.MULTI
                     else tricks >= game["target"]
                 )
-                outcomes[name].append(
+                label = name
+                if players:
+                    actor = game["partner"] if name == "Vraag + meegaan" else seat
+                    label += " · " + players[game["agent_by_seat"][actor]]["name"]
+                outcomes[label].append(
                     (_contract_bid(game, seat), made, game["score_changes"][seat])
                 )
     if not outcomes:
         return []
     lines = [
         "",
-        "### Played contracts",
+        "### Played contracts by bidder" if players else "### Played contracts",
         "",
         "Count each partnership once and independent declarers separately. Forecasts are conditional on the contract standing, using the joiner for a partnership Vraag, the final acceptance for Vraag alone and the caller’s pass for Troel or Troela. Points are per declaring seat. Actuals cover all attempts. Partial forecast coverage appears in parentheses. A dash means no estimate.",
         "",
@@ -625,6 +629,47 @@ def report(meta, boards, *, replay=False):
                 ]
             )
         rows.extend(behavior.report(names, boards))
+    if any(p.get("enhanced") for p in meta["players"]):
+
+        def advantage(totals):
+            return [(b[2] + b[3] - b[0] - b[1]) / 8 for b in totals]
+
+        rows.extend(
+            [
+                "",
+                "## Paired A/B audit",
+                "",
+                f"Both clocks pooled, B minus A in points per seat per game {estimate(advantage(points))}. Positive rate difference in percentage points {estimate([100 * x for x in advantage(wins)])}. Intervals resample whole boards.",
+            ]
+        )
+        rows.extend(behavior.comparison_report(boards, meta["players"]))
+        rows.extend(contract_forecasts(boards, meta["players"]))
+    if meta.get("schema_version", 1) >= 4:
+        played = [g for board in boards for g in board if g["contract"] != "Redeal"]
+        lengths = [sum(g["tricks"]) for g in played]
+        saved = sum(13 - n for n in lengths)
+        rows.extend(
+            [
+                "",
+                "### Settlement and work",
+                "",
+                f"{sum(n < 13 for n in lengths)} of {len(played)} played games ended early, skipping {saved} tricks ({saved * 4} card entries). Redeals are excluded. Both players share this stopping rule. Visits include repeated positions and incomplete sweeps. Rates divide total visits by measured search time.",
+                "",
+                "| Player | Stage | Searches | Total visits | Visits per search | Visits per second |",
+                "|---|---|---:|---:|---:|---:|",
+            ]
+        )
+        for i, name in enumerate(names):
+            for phase in ("All bids", "All plays"):
+                data = steps[phase, i]
+                if not data or any(s.get("tree_visits") is None for s in data):
+                    continue
+                count = sum(s["tree_visits"] for s in data)
+                seconds = sum(s["seconds"] for s in data)
+                if seconds:
+                    rows.append(
+                        f"| {name} | {phase} | {len(data)} | {count:,} | {count / len(data):,.0f} | {count / seconds:,.0f} |"
+                    )
     rows.extend(timing_report(meta, steps))
     if replay:
         rows.extend(replay_report(boards))
@@ -732,6 +777,11 @@ if __name__ == "__main__":
         "--steps", type=Path, help="Fresh CSV path for every bid and card position"
     )
     parser.add_argument(
+        "--comparisons",
+        type=Path,
+        help="Fresh CSV of shared A/B decisions and estimates by option",
+    )
+    parser.add_argument(
         "--replay",
         action="store_true",
         help="Compare the previous Rust quick policy with actual play on independent contracts",
@@ -740,4 +790,14 @@ if __name__ == "__main__":
     metadata, boards = load_boards(args.results)
     if args.steps:
         export_steps(args.steps, metadata, boards)
+    if args.comparisons:
+        records = iter(behavior.comparisons(boards, metadata["players"]))
+        first = next(records, None)
+        if first is None:
+            parser.error("No matched A/B options in this log")
+        with args.comparisons.open("x", newline="", encoding="utf-8") as out:
+            writer = csv.DictWriter(out, fieldnames=first.keys())
+            writer.writeheader()
+            writer.writerow(first)
+            writer.writerows(records)
     print(report(metadata, boards, replay=args.replay), end="")
