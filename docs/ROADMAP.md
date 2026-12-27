@@ -49,21 +49,20 @@ separate from validation on held-out deals.
 
 ## Recommended next work
 
-The Rust engine searches private continuations for all seats. The
-[settlement audit](SETTLEMENT_AUDIT.md) found that stopping at fixed
-payouts saved 18.9% of recorded cards. B's rechecks and opponent evidence
-reduced the number of high bids. Its estimated win rates on selected
-contracts remain optimistic. See also [the previous audit](BIDDING_AUDIT.md).
-Longer clocks helped on the repeated boards, yet the selected Piccolo,
-Miserie and Abondance bids substantially overpredicted success. Keep
-previous Rust as a controlled opponent. Evaluate extra time and optimizations
-separately using [the backlog](EXPERIMENTS.md).
+The [settlement audit](SETTLEMENT_AUDIT.md) bidder with rechecking and
+opponent evidence is now A and remains the live policy. The
+[rare contract investigation](RARE_CONTRACTS.md) found that simulated
+defenders often assign identical payouts to all cards. The new B breaks
+ties using settlement timing. It bid high contracts half as often but
+showed no clear scoring advantage on 60 new boards at 25× bidding time.
+Use the [evaluation guide](EVALUATION.md) for balanced short runs and
+the [backlog](EXPERIMENTS.md) for separate optimization experiments.
 
-1. **Isolate the forecast error.** Freeze candidate bids and compare
-   defensive effort on identical deals before changing the ranking.
-   Track conditional win rates, point estimates, effective draws and
-   changes in leader. Test weighting and rechecking separately on
-   held-out boards. Preserve unjoined Vraag and overcall diagnostics.
+1. **Measure missed bids and defensive errors.** On fresh deals, compare
+   the same bids with equal effort even if either bidder would pass.
+   Vary private search effort for declarers and defenders separately.
+   Prioritize Miserie and Abondance. Check whether B declines profitable
+   Piccolos. Preserve unjoined Vraag and overcall diagnostics.
 2. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
    contracts, seat rotations and public PyO3 batch functions. Retain the

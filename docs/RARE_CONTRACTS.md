@@ -137,3 +137,92 @@ including the decision to play an unjoined Vraag. A and B therefore
 share both clock changes. Cross-match differences from the previous
 10× sample mix policies, deals, load and time. Only within-match A/B
 differences compare the same starting hands at the same clock.
+
+## Results on 60 fresh boards at 25× bidding time
+
+Seed 615029 produced 240 rotations, 152 played contracts and 88 declined
+Vraag redeals. Every player saw every hand. There were 35 early settlements
+and 1,552 forced plays without a card search. Visits are private tree
+positions, including repeats, per searched decision. Positive scores use
+all 240 rotations as the denominator.
+
+| Player | Points | Positive | Provisional rating | Visits per bid | Visits per card |
+|---|---:|---:|---:|---:|---:|
+| A 100 ms | −122 | 28.3% | 1459.7 | 13.95M | 491k |
+| A 250 ms | +104 | 33.3% | 1531.6 | 34.70M | 1,300k |
+| B 100 ms | −32 | 29.2% | 1495.7 | 14.12M | 477k |
+| B 250 ms | +50 | 31.2% | 1512.9 | 34.35M | 1,281k |
+
+B gained 0.38 points per game at 100 ms and lost 0.23 at 250 ms relative
+to A. Averaging the two clocks gives +0.075 per player per game, with a
+95% bootstrap interval of −1.02 to +1.14 across complete boards. The
+direction is uncertain. **Keep A in the app.** Both longer-clock players
+scored more than their shorter-clock counterparts. Neither within-policy
+difference excluded zero.
+
+### What the bidders got right
+
+These are conditional forecasts for bids that stood, pooled across players.
+Count each Piccolo or Miserie declarer separately and each partnership once.
+A bid's expected value during the auction also includes possible overcalls.
+
+| Contract | Boards | Made / attempts | Forecast | Actual | Forecast points | Actual points |
+|---|---:|---:|---:|---:|---:|---:|
+| Abondance 10 | 1 | 0/1 | 89.8% | 0% | +14.34 | −18.00 |
+| Abondance 9 | 4 | 1/7 | 69.9% | 14.3% | +5.96 | −10.71 |
+| Miserie | 14 | 11/30 | 64.4% | 36.7% | +6.27 | −5.13 |
+| Piccolo | 17 | 17/30 | 57.9% | 56.7% | +2.53 | +2.00 |
+| Troel | 12 | 34/48 | 67.4% | 70.8% | +2.58 | +3.21 |
+| Troela | 1 | 0/4 | 34.1% | 0% | −3.69 | −7.50 |
+| Joined Vraag | 6 | 8/14 | 83.1% | 57.1% | +1.68 | −1.43 |
+| Vraag alone | 7 | 19/20 | 89.5% | 95.0% | +7.64 | +10.05 |
+
+No higher Abondance, open Miserie or Solo was played. Several apparently
+large samples contain just a handful of distinct deals. On board 55 all
+four rotations had the same six spades headed by A K Q and five diamonds
+headed by A K J. The four Abondance forecasts ranged from 88.6% to 97.8%.
+Only one made nine. In game 219 the declarer lost the opening heart ten,
+discarded a club on the heart return and later led the spade six into the
+eight. The fourth defensive trick came when the diamond nine beat the
+eight. Both policies struggled on this particular deal.
+
+### What changed between players
+
+- At 100 ms the players chose different bids on 27 of 205 matching
+  decisions and different cards on 9 of 86. At 250 ms these counts were
+  16 of 194 and 16 of 91. Comparisons stop when public histories diverge.
+- A bid Abondance 9 or higher 46 times. B did so 23 times.
+  A valued those bids at +4.98 on average and passing at +0.30. B valued
+  its selections at +4.04 and passing at −0.18. Only three of A's choices
+  and none of B's had negative estimated value. The apparent attraction
+  was mostly the estimated upside. Actual scores on those turns averaged
+  −3.39 and −1.65 respectively, including subsequent auction changes.
+- On 12 matched single-declarer Miseries played by A, A predicted 69.9%,
+  B 50.8% and 41.7% succeeded. On ten played by B, both still overestimated
+  success at 63.9% and 60.6% against 30%. An alternative can have fewer
+  samples when it misses the finalist recheck.
+- Piccolo's aggregate masks opposite errors. A expected 58.2% and made
+  9/20. B expected 57.3% and made 8/10. On 14 matched individual Piccolos
+  played by A, B predicted only 43.3% against A's 58.6% and 57.1% made.
+  B may be declining good opportunities. A stronger defense alone cannot
+  explain all bid errors.
+
+The next comparison should freeze identical candidate bids on independent
+boards, give both forecasts equal search effort, and vary declarer and
+defender effort separately. Include declined bids to measure missed
+opportunities. Keep the 25× clock fixed across those tests.
+
+### Timing and retries
+
+The six-worker run took 17 min 17 s from log creation to its last record.
+Of completed search time, 4,904 seconds went to 1,124 bid decisions
+(including 108 unjoined decisions) and 920 to 5,680 card decisions.
+Bids used 84.2%. Search seconds overlap across workers.
+
+This run used the version 5 runner. Under load 15 rotations on eight
+boards restarted after a card search ran out of time. Repeating just
+their four initial bid budgets costs 262.5 worker-seconds at nominal
+clocks. Excluding all eight boards gives B +0.28 with an interval of
+−1.01 to +1.46, still inconclusive. The [updated runner](EVALUATION.md)
+preserves prior decisions on retry and measures the discarded search
+separately. No retry savings are included in this match.
