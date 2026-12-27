@@ -336,7 +336,7 @@ def replay_report(boards):
         "",
         "## Replay on the actual hands",
         "",
-        "Keep each final contract and the hands used in play. Start with the current Rust auction policy for every card. Substitute the recorded plays in order, completing the rest with the quick policy after each substitution. The last three columns count net changes in successful declarations when the indicated player acted. They sum to recorded successes minus replay successes. These changes depend on order and include interactions between moves.",
+        "Keep each final contract and the hands used in play. Start with the previous Rust quick policy for every card. Substitute the recorded plays in order, completing the rest with the quick policy after each substitution. The last three columns count net changes in successful declarations when the indicated player acted. They sum to recorded successes minus replay successes. These changes depend on order and include interactions between moves.",
         "",
         "| Contract | Attempts | Quick policy | Recorded | Own plays | Other declarers | Defenders |",
         "|---|---:|---:|---:|---:|---:|---:|",
@@ -372,7 +372,7 @@ def report(meta, boards, *, replay=False):
         "",
         f"{len(boards)} shuffles × four rotations = {games} auctions. Each player held each hand once per shuffle, with the same dealer and turned card. Opponent order cycles across six blocks. All 24 seat assignments occur once per six shuffles. Unplayed deals score zero.",
         "",
-        f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. The decision budget applies independently to each bid and card. Both engines simulate through trick 13. Times can exceed the nominal budget to finish a batch.",
+        f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. The decision budget applies independently to each bid and card. Search evaluates settlements through trick 13 or stops once all payouts are fixed. Times can exceed the nominal budget to finish a batch.",
         "",
         "## Results",
         "",
@@ -415,6 +415,24 @@ def report(meta, boards, *, replay=False):
         rate = [25 * (x[i] - x[j]) for x in wins]
         rows.append(
             f"| {names[i]} vs {names[j]} | {estimate(delta)} | {estimate(rate)} | {sum(d > 0 for d in delta)} / {delta.count(0)} / {sum(d < 0 for d in delta)} |"
+        )
+    if all(p["engine"] == "rust" for p in meta["players"]) and [
+        p["budget"] for p in meta["players"]
+    ] == [0.1, 0.25, 0.1, 0.25]:
+        # Each pair has eight observations per shuffle. Keep all eight together.
+        def difference(board):
+            return board[1] + board[3] - board[0] - board[2]
+
+        rows.extend(
+            [
+                "",
+                "### Same engine at both time budgets",
+                "",
+                "Both replicas pooled, 250 ms minus 100 ms, resampling whole shuffles.",
+                "",
+                f"Points per deal {estimate([difference(b) / 8 for b in points])}. "
+                f"Positive rate in percentage points {estimate([100 * difference(b) / 8 for b in wins])}.",
+            ]
         )
     rows.extend(
         [
@@ -485,6 +503,29 @@ def report(meta, boards, *, replay=False):
                 f"The {skipped} agents skip the search when only one card is legal. Skipped plays remain in the game log and are excluded from search averages.",
             ]
         )
+    rows.extend(
+        [
+            "",
+            "### Decisions with multiple options",
+            "",
+            "Rates divide total work by measured decision time. Evaluations count root action and deal pairs. Inner trials, distinct positions and cache hits are unmeasured.",
+            "",
+            "| Player | Stage | Decisions | Deals per decision | Root evaluations per decision | Root evaluations per second |",
+            "|---|---|---:|---:|---:|---:|",
+        ]
+    )
+    for i, name in enumerate(names):
+        for phase in ("All bids", "All plays"):
+            searches = [s for s in steps[phase, i] if s["options"] > 1]
+            seconds = sum(s["seconds"] for s in searches)
+            if seconds:
+                n = len(searches)
+                draws = sum(s["draws"] for s in searches)
+                count = sum(s["evaluations"] for s in searches)
+                rows.append(
+                    f"| {name} | {phase} | {n} | {draws / n:,.1f} | {count / n:,.1f} | {count / seconds:,.1f} |"
+                )
+
     for key, label in (
         ("draws", "Mean hidden deals sampled"),
         ("evaluations", "Mean candidate evaluations"),
@@ -534,7 +575,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--replay",
         action="store_true",
-        help="Compare the current Rust rollout policy with actual play on independent contracts",
+        help="Compare the previous Rust quick policy with actual play on independent contracts",
     )
     args = parser.parse_args()
     metadata, boards = load_boards(args.results)

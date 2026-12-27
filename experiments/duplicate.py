@@ -45,9 +45,9 @@ def run():
     parser.add_argument("--seed", type=int, default=20261227)
     parser.add_argument(
         "--baseline",
-        choices=("python", "rust_previous"),
+        choices=("python", "rust_previous", "rust"),
         default="python",
-        help="Compare this baseline against current Rust at both 100 and 250 ms.",
+        help="Compare a baseline with current Rust. Select rust to test only the time budgets.",
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -56,6 +56,9 @@ def run():
     os.environ["RAYON_NUM_THREADS"] = "1"
     strategy.require_native()
     configs = lineup(args.baseline)
+    if args.baseline == "rust":
+        for i, config in enumerate(configs):
+            config["name"] += "_A" if i < 2 else "_B"
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with (
         args.output.open("x") as stream,

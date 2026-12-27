@@ -43,7 +43,7 @@ def test_metrics_distinguish_deals_from_evaluations():
     assert data["evaluations"] == 340
 
 
-@pytest.mark.parametrize("baseline", ["python", "rust_previous"])
+@pytest.mark.parametrize("baseline", ["python", "rust_previous", "rust"])
 def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, baseline):
     output = tmp_path / "match.jsonl"
     argv = ["duplicate", "--boards", "1", "--output", str(output)]
@@ -75,6 +75,7 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
     assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
     assert all(g["configs"] == header["players"] for g in games)
     assert header["skip_single_card"] == ["rust"]
+    assert len({p["name"] for p in header["players"]}) == 4
 
 
 def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
@@ -188,6 +189,10 @@ def test_duplicate_report_checks_complete_rotation_and_scores(tmp_path):
     assert "Trick 13 | 125.0 | 125.0" in report
     assert "Trick 1 | 245.0 | 245.0" in report
     assert "25.0% | 1500.0" in report
+    assert "All plays | 52 | 125.0 | 245.0 | 2,450.0" in report
+    assert "Both replicas pooled" not in report
+    same = dict(meta, players=duplicate.lineup("rust"))
+    assert "Points per deal +0.00 [+0.00, +0.00]" in ratings.report(same, read()[1])
     csv_path = tmp_path / "steps.csv"
     ratings.export_steps(csv_path, *read())
     assert "Card,52,13,4,python_100ms,1,100.0,125.0,245.0,2.0" in csv_path.read_text()
