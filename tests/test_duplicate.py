@@ -535,25 +535,62 @@ def test_pass_and_negative_bid_values_are_separate():
     assert "| Vraag | 1 | 1 | 1 | -1.00 | -0.20 | +0.00 |" in lines
 
 
-def test_timeout_restarts_one_whole_rotation_at_same_budget(monkeypatch):
+@pytest.mark.parametrize("stage", ["card", "bid"])
+def test_empty_search_retries_identical_decision_once(stage):
     attempts = []
 
-    def rotation(job, configs):
-        assert configs == duplicate.CONFIGS
-        attempts.append(job)
-        if job == (1, 33) and attempts.count(job) == 1:
+    def decide(*args, **kwargs):
+        attempts.append((args, kwargs))
+        if len(attempts) == 1:
+            raise ValueError(f"{stage} budget expired before a complete comparison")
+        return [dict(samples=7)]
+
+    kwargs = {"time_budget" if stage == "bid" else "time_budget_seconds": 0.25}
+    rows, stats = tournament_four_player._timed_search(
+        decide, ["HA"], seed=33, **kwargs
+    )
+    assert rows == [dict(samples=7)]
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert stats["failed_attempt_seconds"] >= 0 and stats["budget_seconds"] == 0.25
+    assert stats["draws"] == 7
+
+
+@pytest.mark.parametrize(
+    "message,n",
+    [("bad hand", 1), ("bid budget expired before a complete comparison", 2)],
+)
+def test_retry_cannot_hide_bad_input_or_a_second_timeout(message, n):
+    calls = []
+
+    def fail(**kwargs):
+        calls.append(kwargs)
+        raise ValueError(message)
+
+    with pytest.raises(ValueError, match=message):
+        tournament_four_player._timed_search(fail, time_budget=2.5)
+    assert len(calls) == n
+
+
+def test_failed_rotation_is_not_silently_replayed(monkeypatch):
+    calls = []
+
+    def fail(job, configs):
+        calls.append(job)
+        if job == (1, 33):
             raise ValueError("card budget expired before a complete comparison")
         return {"game": job[0] + 1}
 
-    monkeypatch.setattr(duplicate, "rotation", rotation)
-    with ThreadPoolExecutor(2) as pool:
-        results = list(
+    monkeypatch.setattr(duplicate, "rotation", fail)
+    with (
+        ThreadPoolExecutor(2) as pool,
+        pytest.raises(RuntimeError, match="Failed games"),
+    ):
+        list(
             duplicate.completed_games(
                 pool, dict(boards=1, seed=33, players=duplicate.CONFIGS)
             )
         )
-    assert len(attempts) == 5 and len(results) == 4
-    assert [g["game"] for g in results if g.get("timeout_retry")] == [2]
+    assert len(calls) == 4
 
 
 def test_matched_estimates_keep_screened_options_and_separate_search_clocks():

@@ -628,6 +628,21 @@ def report(meta, boards, *, replay=False):
                     f"After a timeout these games restarted at the original clocks, with only the completed attempt counted in scores and timings. Game numbers {sorted(retried)}.",
                 ]
             )
+        retries = [
+            (stage, r["failed_attempt_seconds"])
+            for stage in ("All bids", "All plays")
+            for i in range(4)
+            for r in steps[stage, i]
+            if "failed_attempt_seconds" in r
+        ]
+        if retries:
+            bids = sum(stage == "All bids" for stage, _ in retries)
+            rows.extend(
+                [
+                    "",
+                    f"Retried {bids} bid and {len(retries) - bids} card decisions at the same clock and seed. The incomplete attempts used {sum(s for _, s in retries):.2f} seconds across workers, excluded from completed decision metrics. Earlier decisions were retained.",
+                ]
+            )
         rows.extend(behavior.report(names, boards))
     if any(p.get("enhanced") for p in meta["players"]):
 

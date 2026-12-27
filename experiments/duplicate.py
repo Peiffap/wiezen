@@ -45,50 +45,33 @@ def rotation(job, configs=CONFIGS):
 
 
 def completed_games(pool, meta):
-    """Report errors as they happen. Replay a timed-out rotation once at the same clock."""
-    pending = range(4 * meta["boards"])
+    """Dispatch independent rotations once. Empty searches retry in the worker."""
+    jobs = {
+        pool.submit(rotation, (i, meta["seed"]), meta["players"]): i + 1
+        for i in range(4 * meta["boards"])
+    }
     failed = []
-    for attempt in range(2):
-        jobs = {
-            pool.submit(rotation, (i, meta["seed"]), meta["players"]): i
-            for i in pending
-        }
-        pending = []
-        for future in as_completed(jobs):
-            index = jobs[future]
-            try:
-                game = future.result()
-            except Exception as exc:
-                retry = (
-                    attempt == 0
-                    and isinstance(exc, ValueError)
-                    and str(exc)
-                    in {
-                        "card budget expired before a complete comparison",
-                        "bid budget expired before a complete comparison",
-                    }
-                )
-                print(
-                    f"Game {index + 1} · {exc} · {'retry queued' if retry else 'failed'}",
-                    flush=True,
-                )
-                (pending if retry else failed).append(index)
-                continue
-            if attempt:
-                game["timeout_retry"] = True
-            yield game
-        if not pending:
-            break
+    for future in as_completed(jobs):
+        try:
+            game = future.result()
+        except Exception as exc:
+            failed.append(jobs[future])
+            print(f"Game {jobs[future]} · {exc} · failed", flush=True)
+            continue
+        yield game
     if failed:
-        raise RuntimeError(
-            f"Incomplete tournament. Failed games {sorted(i + 1 for i in failed)}"
-        )
+        raise RuntimeError(f"Incomplete tournament. Failed games {sorted(failed)}")
 
 
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boards", type=int, default=60)
-    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=min(4, max(1, (os.cpu_count() or 1) // 2)),
+        help="Parallel games (default half the logical CPUs, capped at four). Use 1 for serial play.",
+    )
     parser.add_argument("--seed", type=int, default=20261227)
     parser.add_argument(
         "--bid-multiplier",
@@ -124,7 +107,7 @@ def run():
         ProcessPoolExecutor(max_workers=args.workers) as pool,
     ):
         meta = dict(
-            schema_version=5,
+            schema_version=6,
             baseline=args.baseline,
             bid_multiplier=args.bid_multiplier,
             boards=args.boards,

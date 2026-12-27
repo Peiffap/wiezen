@@ -80,7 +80,10 @@ policy. B adds a tie-break based on when simulated payouts become final.
 Both use observed bids and independently recheck finalists. The local page
 refreshes every three seconds until the final game. Bidding gets 25
 times the card budget by default (2.5 and 6.25 seconds).
-Set `--bid-multiplier` to change it. Each shuffle is replayed four times. Every player gets every hand once.
+Set `--bid-multiplier` to change it. Each shuffle is replayed four times.
+Every player gets every hand once. Use `--boards 12` for a shorter,
+balanced screening run at the same clocks. The runner defaults to up
+to four concurrent games. Set `--workers 1` for serial execution.
 The command also writes `wiezen-match.report.md` and `wiezen-match.steps.csv`
 beside the log. The report checks legality, compares shared bid and card
 choices, audits Pass, shows per-trick counts and estimates paired ratings. See [evaluation](docs/EVALUATION.md).

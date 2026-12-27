@@ -81,6 +81,32 @@ def _metrics(rows, elapsed, budget):
     )
 
 
+def _timed_search(search, *args, **kwargs):
+    """Retry only an empty comparison. Keep the same seed and all public facts."""
+    started = time.perf_counter()
+    failed = None
+    try:
+        rows = search(*args, **kwargs)
+    except ValueError as exc:
+        if str(exc) not in {
+            "card budget expired before a complete comparison",
+            "bid budget expired before a complete comparison",
+        }:
+            raise
+        restart = time.perf_counter()
+        failed = restart - started
+        started = restart
+        rows = search(*args, **kwargs)
+    elapsed = time.perf_counter() - started
+    if not rows:
+        raise RuntimeError("Search returned no choice")
+    budget = kwargs.get("time_budget") or kwargs["time_budget_seconds"]
+    metrics = _metrics(rows, elapsed, budget)
+    if failed is not None:
+        metrics["failed_attempt_seconds"] = failed
+    return rows, metrics
+
+
 def _auction_decision(
     config,
     hand,
@@ -112,8 +138,8 @@ def _auction_decision(
             "base_declarer": rot(troel["declarer"], seat),
         }
     budget = config["bid_budget"]
-    started = time.perf_counter()
-    rows = strategy.auction_tree_advice(
+    rows, analysis = _timed_search(
+        strategy.auction_tree_advice,
         hand,
         dealer=rdealer,
         turned_card=turned,
@@ -126,12 +152,11 @@ def _auction_decision(
         seed=seed,
         **kwargs,
     )
-    elapsed = time.perf_counter() - started
     chosen = rows[0]
     result = {
         "seat": seat,
         "action": chosen["action"],
-        "analysis": _metrics(rows, elapsed, budget),
+        "analysis": analysis,
     }
     for key in (
         "contract_probability",
@@ -147,7 +172,7 @@ def _auction_decision(
         asker = next((b["seat"] for b in bids if b["action"] == "Vraag"), None)
         if asker is not None:
             result["joins"] = asker
-    return result, elapsed, result["analysis"]["draws"]
+    return result, analysis["seconds"], analysis["draws"]
 
 
 def _troel_declaration(hands, dealer):
@@ -324,8 +349,8 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 samples = 0
                 card_searches.append(None)
             else:
-                started = time.perf_counter()
-                rows = strategy.recommend(
+                rows, search = _timed_search(
+                    strategy.recommend,
                     hands[seat],
                     played,
                     records,
@@ -353,11 +378,8 @@ def _play_game(game_index, seed, configs, native, single_deal):
                     exchange=exchange,
                     refused=refused,
                 )
-                elapsed = time.perf_counter() - started
-                if not rows:
-                    raise RuntimeError(f"No advice for seat {seat}")
+                elapsed = search["seconds"]
                 chosen = rows[0]["card"]
-                search = _metrics(rows, elapsed, config["budget"])
                 search["alternatives"] = rows
                 card_searches.append(search)
                 samples = rows[0]["samples"]

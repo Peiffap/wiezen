@@ -29,10 +29,13 @@ The first command rebuilds the extension. The second runs actual games.
 It automatically validates the rotations and writes `wiezen-match.report.md`
 and `wiezen-match.steps.csv` beside the log. The optional third command
 regenerates the analysis elsewhere without rerunning simulations.
-If a comparison times out before a single sample completes, the runner
-reports the game number and retries that full rotation once at the original
-clocks. The report identifies retried games. Other failures leave an
-incomplete log and suppress the final report. Raw JSON lines contain a run header followed by one record
+Version 6 retries only a decision that exhausted its clock before a
+complete comparison. It discards the empty search, restarts once from
+the same position, seed and clock, and preserves every earlier choice.
+`failed_attempt_seconds` records wasted time separately in that decision.
+The report splits retries into bids and plays. Older logs marked full-game
+retries with `timeout_retry`. A second empty search or other error leaves an
+incomplete log and suppresses the final report. Raw JSON lines contain a run header followed by one record
 per rotation. Open `/tmp/wiezen-match.live.html` while the second command runs. The
 report updates in completion order and uses the same player order for
 every game's scores. Each player cell includes that game's bidding and
@@ -63,6 +66,22 @@ The CSV separates every auction turn, unjoined Vraag and all
 - Large differences or surprising failures warrant an inspection of the
   recorded tricks and, when useful, fresh samples with the public prefix
   held fixed. Keep these checks separate from the primary tournament.
+
+## Faster iteration with unchanged clocks
+
+Use `--boards 12` for a screening run. That plays 48 auctions covering
+all 24 seating permutations twice. The default 60 boards covers them ten
+times. Use fresh boards for confirmation. Keep all four rotations and
+redeals, even for short comparisons. A screening run has wide uncertainty
+and can easily miss rare bids.
+
+The duplicate runner processes independent games concurrently. With no
+`--workers` setting it uses half the logical CPUs, capped at four and
+with a minimum of one. Use `--workers 1` for a serial control. Each game
+still gets one Rust thread. On a busy or thermally limited host, running
+more games concurrently can reduce the work completed inside every clock.
+Avoid other CPU-heavy tasks, compare visits per second and inspect retries.
+For fresh reports from existing logs use `experiments.ratings` alone.
 
 ## Schedule and fairness
 
@@ -432,7 +451,7 @@ repeated with the revised margin, and elapsed-time limits remain best effort.
 
 ## Compare A and B on identical decisions
 
-For a version 4 or 5 A/B log add `--comparisons /tmp/wiezen-options.csv` to the
+For an A/B log from version 4 onwards add `--comparisons /tmp/wiezen-options.csv` to the
 ratings command. This writes one row per option on decisions with matching
 boards, seats, public prefixes and clock. The turn is one-based within bid
 or play. Seats are zero-based. Unjoined decisions are in the raw log and
