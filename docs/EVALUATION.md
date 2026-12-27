@@ -216,3 +216,65 @@ Forecast calibration remains open. On the all-Rust table, 19 standing
 Piccolo bids averaged 56.0% predicted success and made 6 (31.6%). Only
 two open Miserie bids stood. These small, selected samples cannot establish
 reliable probabilities. See the [experiment backlog](EXPERIMENTS.md).
+
+## Forecast audit before replacing the random leaves
+
+The 60-shuffle Rust-only log (seed 221178, engine before the tree change)
+has 111 played deals and 129 redeals. The archived logs store bid-level
+points including overcalls, and conditional win probability only. We
+reconstructed conditional points in an isolated checkout of `37adca5`.
+For each recorded decision, rotate the bidder to seat zero, replay the
+prefix with the original seed `shuffle_block * 10007 + bid_index`, and
+stop after the recorded number of draws on one worker. All 111 overall
+expected scores matched within 0.0000001. All stored conditional win
+probabilities matched exactly. No future cards entered these bid estimates.
+
+Each row uses the deciding seat's own points, conditional on playing the
+contract. Use the joiner's decision for joined Vraag, the final accept
+decision for Vraag alone and the caller's pass conditional on Troel
+surviving. For Troel we added that conditional counter to the replay.
+All independent declarations here were single. The number of distinct
+shuffles shows how often observations repeat the same cards.
+
+| Contract | Deals | Shuffles | Predicted made | Made | Predicted points | Actual points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vraag alone | 13 | 6 | 81.6% | 11/13 (84.6%) | +5.69 | +5.54 |
+| Vraag + meegaan | 39 | 11 | 89.2% | 32/39 (82.1%) | +2.11 | +1.21 |
+| Abondance 9 | 4 | 1 | 60.7% | 3/4 (75.0%) | +3.22 | +7.50 |
+| Piccolo | 19 | 11 | 56.0% | 6/19 (31.6%) | +1.77 | −5.53 |
+| Miserie | 6 | 3 | 76.1% | 4/6 (66.7%) | +10.98 | +7.00 |
+| Open Miserie | 2 | 1 | 66.7% | 2/2 (100%) | +14.00 | +42.00 |
+| Troel | 28 | 7 | 71.7% | 23/28 (82.1%) | +3.02 | +7.86 |
+
+Abondance 10–12, Troela, Solo and Solo slim had no played observations.
+These are selected bids on repeated hands. Treat them as diagnostics.
+
+### Piccolo
+
+- The selected bids averaged 23.8 standing samples. On the same public
+  prefixes, 256 fresh outer draws per bid (seed offset 87514049) produced
+  41.3% and −2.62 points. Picking the highest of many noisy estimates can
+  select favorable errors. More draws with an independent seed reversed
+  the sign of the estimate on this set.
+- Fix the contract and replay each actual deal 256 times with the old
+  private policy, seeds 0–255. Success averaged 45.9%. Even with the actual
+  cards, the simulated continuations beat the observed 31.6%. This comparison
+  changes both opponents' and declarers' choices. The two gaps are not additive.
+- Two failures took zero tricks. Eleven took at least two. Defenders ducked
+  14 of 17 opportunities to leave a one-trick declarer winning when they
+  could also have overtaken. In game 233, trick four, the declarer led C10.
+  Two defenders could take it and instead played C7 and C9. A random
+  finish can incorrectly rescue the declarer. Four private draws frequently
+  tie on the same flat payout. The small sample cannot establish a true rate.
+
+### Vraag
+
+Of 207 asks, 26 were overcalled, 39 joined and 142 left alone. Of the 142,
+only 13 accepted. The other 129 account for every redeal. In 174 asks
+there were no simulated standing outcomes, including 35 of the 39 real
+joins. The old reply search valued passing as though the asker must play
+alone. A weak asker then looked profitable to defend against. The outer
+auction let that asker decline, so the simulated gain could never occur.
+The correction must value the option to redeal from the asker's own
+information and preserve the chance that a strong asker accepts. Giving
+Pass a constant zero would miss strong hands.
