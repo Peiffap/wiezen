@@ -11,7 +11,20 @@ struct Limit {
     effort: usize,
 }
 thread_local! {
+    // Visits count repeated tree positions, including work in comparisons
+    // interrupted by the deadline. Account once per trajectory, not per ply.
+    static VISITS: Cell<u64> = const { Cell::new(0) };
     static LIMIT: Cell<Limit> = const {Cell::new(Limit {end:None,effort:8})};
+}
+
+pub(super) fn record_visits(count: u64) {
+    VISITS.with(|n| n.set(n.get() + count));
+}
+
+/// Read from the same Python thread immediately after a timed decision.
+#[pyo3::pyfunction]
+pub(super) fn last_tree_visits() -> u64 {
+    VISITS.with(Cell::get)
 }
 
 pub(super) fn effort() -> usize {
@@ -35,6 +48,7 @@ pub(super) struct Budget {
 
 impl Budget {
     pub(super) fn new(start: Instant, millis: u64) -> Self {
+        VISITS.with(|n| n.set(0));
         let span = Duration::from_millis(millis);
         // Include scheduling jitter and the return to Python in the margin.
         let reserve = (span / 10).min(Duration::from_millis(15));
@@ -113,13 +127,27 @@ impl Budget {
                 evaluate(&deal, stream)
             })
         };
-        let rows: Vec<Option<T>> = if width == 1 {
+        let rows = if width == 1 {
             vec![worker(0)?]
         } else {
-            (0..width)
+            // Rayon tasks can run on any worker. Transfer their visit counts
+            // to the calling thread without shared atomics in the search.
+            let parts = (0..width)
                 .into_par_iter()
-                .map(worker)
-                .collect::<Result<_, _>>()?
+                .map(|j| {
+                    let before = VISITS.with(|n| n.replace(0));
+                    let row = worker(j);
+                    let visits = VISITS.with(|n| n.replace(before));
+                    row.map(|r| (r, visits))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            parts
+                .into_iter()
+                .map(|(row, n)| {
+                    record_visits(n);
+                    row
+                })
+                .collect()
         };
         self.observe(tick.elapsed());
         Ok(rows.into_iter().flatten().collect())
@@ -129,6 +157,24 @@ impl Budget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sums_parallel_visits_and_resets_each_decision() {
+        let sampler =
+            DealSampler::new([Hand::default(); 4], &[], [0; 4], None, None, false).unwrap();
+        for width in [4, 1] {
+            let mut budget = Budget::new(Instant::now(), 1000);
+            assert_eq!(last_tree_visits(), 0);
+            let rows = budget
+                .batch(&sampler, 4, 0, width, |_, _| {
+                    record_visits(52);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(rows.len(), width);
+            assert_eq!(last_tree_visits(), 52 * width as u64);
+        }
+    }
+
     #[test]
     fn expired_work_is_discarded_and_the_worker_is_reusable() {
         let expired = Budget::new(Instant::now() - Duration::from_secs(1), 5);

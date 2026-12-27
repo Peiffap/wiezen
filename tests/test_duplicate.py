@@ -60,12 +60,18 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
             shuffle_block=0,
             agent_by_seat=list(range(4)),
             configs=configs,
+            contract="Redeal",
+            bids=[],
+            card_searches=[],
+            score_changes=[0] * 4,
         )
 
     monkeypatch.setattr(duplicate, "play_game", play)
     duplicate.run()
     header, *games = map(json.loads, output.read_text().splitlines())
     assert len(games) == 4
+    final = output.with_suffix(".live.html").read_text()
+    assert "4 of 4 games" in final and 'http-equiv="refresh"' not in final
     assert [c["engine"] for c in header["players"]] == [
         baseline,
         baseline,
@@ -73,7 +79,7 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
         "rust",
     ]
     assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
-    multiplier = 3 if baseline == "rust" else 1.5
+    multiplier = 10 if baseline == "rust" else 1.5
     assert header["bid_multiplier"] == multiplier
     assert [c["bid_budget"] for c in header["players"]] == pytest.approx(
         [c["budget"] * multiplier for c in header["players"]]
@@ -339,7 +345,7 @@ def test_unjoined_search_budget_and_alternatives(monkeypatch):
     ]
 
     def analyse(*args, **kwargs):
-        assert kwargs["time_budget"] == 0.3 and kwargs["phase"] == "ask_alone"
+        assert kwargs["time_budget"] == 1.0 and kwargs["phase"] == "ask_alone"
         return alternatives
 
     monkeypatch.setattr(strategy, "auction_tree_advice", analyse)
@@ -349,7 +355,7 @@ def test_unjoined_search_budget_and_alternatives(monkeypatch):
     assert bid["alternatives"] == alternatives
     assert (
         bid["analysis"]["seconds"] == elapsed
-        and bid["analysis"]["budget_seconds"] == 0.3
+        and bid["analysis"]["budget_seconds"] == 1.0
     )
     for key in (
         "contract_expected_score",
@@ -395,3 +401,55 @@ def test_replay_tracks_each_declarer_on_recorded_hands():
     count, start, finish, changes = ratings.replay_changes(game)
     assert (count, start, finish) == (2, 1, 1)
     assert sum(changes.values()) == finish - start
+
+
+def test_live_results_count_private_positions_and_rotate_scores():
+    game = dict(
+        game=13,
+        contract="Vraag + meegaan",
+        declarer=0,
+        partner=3,
+        tricks=[4, 3, 2, 4],
+        agent_by_seat=[2, 3, 1, 0],
+        score_changes=[2, -2, -2, 2],
+        bids=[
+            dict(
+                analysis=dict(tree_visits=30),
+                unjoined=dict(analysis=dict(tree_visits=12)),
+            )
+        ],
+        card_searches=[None, dict(tree_visits=3456)],
+    )
+    row = duplicate.live.summary(game)
+    assert row == (13, "Vraag + meegaan · P3+P1 8 tricks", [2, -2, 2, -2], 42, 3456)
+    page = duplicate.live.render(
+        dict(boards=6, seed=10, players=duplicate.CONFIGS), [row]
+    )
+    assert 'http-equiv="refresh"' in page and "3,456" in page
+
+
+def test_out_of_order_completion_keeps_duplicate_groups(tmp_path, monkeypatch):
+    games = [
+        dict(
+            game=i + 1,
+            shuffle_block=i // 4,
+            agent_by_seat=[(p + i) % 4 for p in range(4)],
+            dealer=3,
+            turned_card="H2",
+            original_hands=[],
+        )
+        for i in [3, 0, 2, 5, 4, 6, 7, 1]
+    ]
+    monkeypatch.setattr(ratings, "validate_game", lambda g: None)
+
+    def load():
+        path = tmp_path / "run.jsonl"
+        path.write_text(
+            "\n".join(map(json.dumps, [dict(schema_version=3, boards=2), *games]))
+        )
+        return ratings.load_boards(path)[1]
+
+    assert [[g["game"] for g in b] for b in load()] == [[1, 2, 3, 4], [5, 6, 7, 8]]
+    games[0]["game"] = 1
+    with pytest.raises(ValueError, match="repeated"):
+        load()

@@ -183,6 +183,7 @@ and use Rayon. Python maps result tuples back to display dictionaries.
 | `contract_utility_fast`, `score_game_fast` | Contract units and individual seat settlements |
 | `auction_outcomes_fast`, `auction_tree_advice_fast` | Conditional and overall bid results from `auction.rs`, with a six-field compatibility wrapper |
 | `exchange_request_fast` | Tournament dealer search using the dealer hand and public declarations |
+| `last_tree_visits` | Inner card positions visited by the most recent timed call on this thread, summed across Rayon workers |
 | `recommend_fast` | Card rankings including independent declarers, exposed hands, swaps and refusals |
 
 The Rust engine handles all interactive simulation, including simultaneous

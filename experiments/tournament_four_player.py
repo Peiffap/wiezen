@@ -18,8 +18,10 @@ from pathlib import Path
 import rules
 import strategy
 
+DEFAULT_BID_MULTIPLIER = 10.0
 
-def lineup(baseline="rust", bid_multiplier=3.0):
+
+def lineup(baseline="rust", bid_multiplier=DEFAULT_BID_MULTIPLIER):
     """Keep agent IDs and time budgets paired across both comparisons."""
     if baseline not in ("rust", "rust_previous"):
         raise ValueError(f"Unknown tournament engine {baseline!r}")
@@ -54,7 +56,9 @@ def _engine(config):
 
 def _metrics(rows, elapsed, budget):
     """One draw can be reused for several different action continuations."""
+    visits = getattr(strategy._rust_core, "last_tree_visits", None)
     return dict(
+        tree_visits=visits() if visits and not strategy._previous_policy else None,
         seconds=elapsed,
         budget_seconds=budget,
         draws=max(r.get("attempts", r["samples"]) for r in rows),
@@ -124,8 +128,7 @@ def _auction_decision(
         "stands_probability",
     ):
         result["analysis"][key] = chosen.get(key)
-    if phase == "ask_alone":
-        result["alternatives"] = rows
+    result["alternatives"] = rows
     if chosen.get("trump"):
         result["trump"] = chosen["trump"]
     if result["action"] == "Meegaan":
@@ -468,5 +471,5 @@ if __name__ == "__main__":
     ap.add_argument("--output", default="tournament_four_player_results.json")
     ap.add_argument("--progress-every", type=int, default=1)
     ap.add_argument("--baseline", choices=("rust", "rust_previous"), default="rust")
-    ap.add_argument("--bid-multiplier", type=float, default=3.0)
+    ap.add_argument("--bid-multiplier", type=float, default=DEFAULT_BID_MULTIPLIER)
     run(ap.parse_args())

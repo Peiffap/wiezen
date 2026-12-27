@@ -4,11 +4,17 @@ import argparse
 import itertools
 import json
 import os
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import strategy
-from experiments.tournament_four_player import CONFIGS, lineup, play_game
+from experiments import live
+from experiments.tournament_four_player import (
+    CONFIGS,
+    DEFAULT_BID_MULTIPLIER,
+    lineup,
+    play_game,
+)
 
 # Rotate the three other opponents across successive blocks as well.
 ORDERS = [(0, *others) for others in itertools.permutations([1, 2, 3])]
@@ -45,7 +51,7 @@ def run():
     parser.add_argument(
         "--bid-multiplier",
         type=float,
-        default=3.0,
+        default=DEFAULT_BID_MULTIPLIER,
         help="Auction time relative to each card budget, including the unjoined Vraag decision (50–120000 ms).",
     )
     parser.add_argument(
@@ -65,12 +71,15 @@ def run():
     os.environ["RAYON_NUM_THREADS"] = "1"
     strategy.require_native()
     args.output.parent.mkdir(exist_ok=True, parents=True)
+    dashboard = args.output.with_suffix(".live.html")
+    if dashboard.exists() or dashboard == args.output:
+        parser.error(f"Choose a fresh output and dashboard path ({dashboard})")
     with (
         args.output.open("x") as stream,
         ProcessPoolExecutor(max_workers=args.workers) as pool,
     ):
         meta = dict(
-            schema_version=2,
+            schema_version=3,
             bid_multiplier=args.bid_multiplier,
             boards=args.boards,
             seed=args.seed,
@@ -80,14 +89,24 @@ def run():
             rayon_threads=1,
         )
         print(json.dumps(meta), file=stream, flush=True)
-        jobs = [(i, args.seed) for i in range(4 * args.boards)]
-        for game in pool.map(rotation, jobs, itertools.repeat(configs)):
+        finished = []
+        live.publish(dashboard, meta, finished)
+        print(f"Live results · {dashboard.resolve()}", flush=True)
+        jobs = [
+            pool.submit(rotation, (i, args.seed), configs)
+            for i in range(4 * args.boards)
+        ]
+        for future in as_completed(jobs):
+            game = future.result()
             print(json.dumps(game), file=stream, flush=True)
-            if game["game"] % 4 == 0:
-                print(
-                    f"Completed board {game['shuffle_block'] + 1}/{args.boards}",
-                    flush=True,
-                )
+            row = live.summary(game)
+            finished.append(row)
+            live.publish(dashboard, meta, finished)
+            index, name, points, bids, plays = row
+            print(
+                f"{len(finished)}/{len(jobs)} · game {index} · {name} · {points} · visits {bids} bid / {plays} play",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

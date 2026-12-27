@@ -13,7 +13,15 @@ uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen
 The first command rebuilds the extension. The second runs actual games.
 The third checks the recorded games and builds the report without rerunning
 any simulations. Raw JSON lines contain a run header followed by one record
-per rotation. The CSV separates every auction turn, unjoined Vraag and all
+per rotation. Open `/tmp/wiezen-match.live.html` while the second command runs. The
+report updates in completion order and uses the same player order for
+every game's scores. Version 3 logs include every bid alternative and
+write completed games immediately. The ratings tool restores rotation
+order before validation. Tree visits count card positions traversed inside
+private trials, including repeats, forced moves and work in discarded
+comparisons. They exclude the outer game loop and the separate dealer
+exchange decision. The previous Rust policy has no such counter.
+The CSV separates every auction turn, unjoined Vraag and all
 52 play positions. Output paths for raw data and CSV must be unused.
 
 ## Schedule and fairness
@@ -26,9 +34,9 @@ per rotation. The CSV separates every auction turn, unjoined Vraag and all
 - A redeal gives everyone zero for this board. Keep it in the denominator
   to avoid selecting a different set of cards per agent. A swap or different
   auction is allowed to change what happens after the initial deal.
-- Compare Rust players at 100 and 250 ms per play. Bidding gets 300 and
-  750 ms respectively, including the unjoined decision. Change this with
-  `--bid-multiplier` (default 3, tournament bids limited to 50–120000 ms).
+- Compare Rust players at 100 and 250 ms per play. Bidding gets 1 and
+  2.5 seconds respectively, including the unjoined decision. Change this with
+  `--bid-multiplier` (default 10, tournament bids limited to 50–120000 ms).
   Each game runs
   sequentially in one process with one Rayon worker. Use fewer concurrent
   games than physical cores. The app normally allows Rayon to use more cores.

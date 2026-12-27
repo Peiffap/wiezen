@@ -146,6 +146,7 @@ impl Tree {
             };
             *value = points / scale;
         }
+        budget::record_visits(len as u64);
         self.edges[0].visits += 1;
         for &(edge, seat) in &path[..len] {
             self.edges[edge].visits += 1;

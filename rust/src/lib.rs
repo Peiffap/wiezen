@@ -1389,6 +1389,7 @@ fn evaluate_candidates_fast(
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 7)?;
+    m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollout_fast, m)?)?;

@@ -20,6 +20,10 @@ def load_boards(path):
         games = [json.loads(line) for line in stream]
     if len(games) != 4 * meta["boards"] or not games:
         raise ValueError("Incomplete tournament")
+    if meta.get("schema_version", 1) >= 3:
+        games.sort(key=lambda g: g["game"])
+        if [g["game"] for g in games] != list(range(1, len(games) + 1)):
+            raise ValueError("Missing or repeated game number")
     boards = []
     for i in range(meta["boards"]):
         games4 = games[4 * i : 4 * i + 4]
