@@ -18,7 +18,7 @@ from pathlib import Path
 import rules
 import strategy
 
-DEFAULT_BID_MULTIPLIER = 10.0
+DEFAULT_BID_MULTIPLIER = 25.0
 
 
 def lineup(baseline="rust", bid_multiplier=DEFAULT_BID_MULTIPLIER):

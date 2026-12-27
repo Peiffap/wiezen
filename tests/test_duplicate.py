@@ -100,7 +100,7 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
         "rust",
     ]
     assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
-    multiplier = 10 if baseline == "rust" else 1.5
+    multiplier = 25 if baseline == "rust" else 1.5
     assert header["bid_multiplier"] == multiplier
     assert [c["bid_budget"] for c in header["players"]] == pytest.approx(
         [c["budget"] * multiplier for c in header["players"]]
@@ -368,7 +368,7 @@ def test_unjoined_search_budget_and_alternatives(monkeypatch):
     ]
 
     def analyse(*args, **kwargs):
-        assert kwargs["time_budget"] == 1.0 and kwargs["phase"] == "ask_alone"
+        assert kwargs["time_budget"] == 2.5 and kwargs["phase"] == "ask_alone"
         return alternatives
 
     monkeypatch.setattr(strategy, "auction_tree_advice", analyse)
@@ -378,7 +378,7 @@ def test_unjoined_search_budget_and_alternatives(monkeypatch):
     assert bid["alternatives"] == alternatives
     assert (
         bid["analysis"]["seconds"] == elapsed
-        and bid["analysis"]["budget_seconds"] == 1.0
+        and bid["analysis"]["budget_seconds"] == 2.5
     )
     for key in (
         "contract_expected_score",

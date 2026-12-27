@@ -70,9 +70,9 @@ The CSV separates every auction turn, unjoined Vraag and all
 - A redeal gives everyone zero for this board. Keep it in the denominator
   to avoid selecting a different set of cards per agent. A swap or different
   auction is allowed to change what happens after the initial deal.
-- Compare Rust players at 100 and 250 ms per play. Bidding gets 1 and
-  2.5 seconds respectively, including the unjoined decision. Change this with
-  `--bid-multiplier` (default 10, tournament bids limited to 50–120000 ms).
+- Compare Rust players at 100 and 250 ms per play. Bidding gets 2.5 and
+  6.25 seconds respectively, including the unjoined decision. Change this with
+  `--bid-multiplier` (default 25, tournament bids limited to 50–120000 ms).
   Each game runs
   sequentially in one process with one Rayon worker. Use fewer concurrent
   games than physical cores. The app normally allows Rayon to use more cores.
