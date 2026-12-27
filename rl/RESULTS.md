@@ -198,3 +198,82 @@ fell by 24, while declined requests rose by 36. The change did not establish
 a lower overall rate or better playing strength. Keep it opt-in. Track how
 many profitable bids are missed on passed hands before considering any
 stronger intervention. Preserve the real zero-point settlement for a redeal.
+
+## Half-temperature auction and rare contracts
+
+The run beginning at seed 625455 continued from
+`az-363311/0204800.safetensors` (253,952 cumulative deals). The first 32,768
+new training deals used 48 trials per play and 192 per bid. The search
+ranked no Abondance or Solo action first. Self-play nevertheless selected
+43, 33, 12 and 14 final Abondances at levels 9 through 12, 16 Solos and
+one Solo slim. All lost. Searches gave Abondance 9 an average of 3.56
+visits per legal decision over the first 8,192 deals and 3.49 over the
+fourth block of 8,192. The low coverage was already present at the start.
+
+### Strong-hand diagnostic
+
+To separate value error from action sampling, query the value head just
+before the first lead. Make the player left of the dealer the bidder.
+Use no Troel declaration, then the contract followed by three passes.
+Give the declarer the highest N trumps for target N and fill the remaining
+hand with the lowest ranks of the next suit in H, C, D, S cyclic order.
+Use all four trump suits and each off-suit turned card outside this hand.
+These are constructed observations, with repeated hands across exposed
+cards. Values are in seat points after undoing the factor of 30.
+
+| Contract | Positions | Available payout | Mean value at 253,952 deals | Mean value at 274,432 deals |
+|---|---:|---:|---:|---:|
+| Abondance 9 | 140 | +15 | −10.81 | −10.88 |
+| Abondance 10 | 144 | +18 | −16.53 | −15.71 |
+| Abondance 11 | 148 | +24 | −21.03 | −22.05 |
+| Abondance 12 | 152 | +27 | −22.68 | −22.89 |
+| Solo | 156 | +75 | −62.57 | −61.24 |
+
+The declarer can cash every top trump in succession. With all 13 trumps
+any play wins. Every estimate was negative at both checkpoints. This checks
+the network before search. It cannot establish how the timed search would
+bid, or whether the earlier training losses caused the error.
+
+For a follow-up experiment, keep ordinary deals as the main training
+stream. Add a small separate stream of contract starts with both strong and
+borderline hands. Train on actual seat payouts and card search targets.
+Keep forced bids out of the auction policy labels. Revisit the corresponding
+auctions with fresh hidden hands and compare all legal options including
+Pass. Measure missed opportunities and false positives on held-out hands,
+then compare points on untouched random boards.
+
+### Duplicate match against Rust A at 100 ms
+
+The [match dashboard procedure](README.md#separate-match-dashboard)
+used frozen weights `az-625455/0020480.safetensors` (274,432 cumulative
+deals), seeds 941025–941049 and four concurrent workers. Both policies
+had 100 ms per card and 2.5 seconds per bid. Training continued on the
+same machine. Timing and search throughput can vary. Every player saw
+every hand once per board. The 25th board starts an extra layout cycle.
+
+| Final contract | Games | Neural points | Rust A points |
+|---|---:|---:|---:|
+| Vraag + meegaan | 56 | −16 | +16 |
+| Vraag alone | 2 | 0 | 0 |
+| Troel | 12 | −12 | +12 |
+| Piccolo | 8 | −10 | +10 |
+| Miserie | 4 | −28 | +28 |
+| Miserie op tafel | 1 | −28 | +28 |
+| Abondance 9 | 2 | 0 | 0 |
+| Redeal | 15 | 0 | 0 |
+| Total | 100 | −94 | +94 |
+
+The network won 4 boards, tied 13 and lost 8. Its average seat result
+was −0.47 against +0.47. The estimated gap was −0.94 points per seat
+(95% board bootstrap interval −2.16 to +0.20). Relative Elo was −54
+(−141 to +40). A mixed partnership can cancel exactly within a game.
+
+All final Piccolo, Miserie and Abondance declarers were Rust A seats,
+as inferred from individual settlements. These 15 games accounted for
+66 of Rust A's 94 net points. Board 1 alone gave Rust A 42 points from
+winning closed and open Miserie on the same hand in different rotations.
+Excluding that board leaves a 52-point Rust lead. Board 21 added 24 points
+from winning both Miserie and Piccolo. Board 6 cost Rust A 20 points
+from Piccolo. The match logs record the final contract and scores.
+They cannot identify displaced bids or prove which missed bids would
+have paid off against different defenders.
