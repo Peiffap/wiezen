@@ -130,6 +130,8 @@ After training starts, run
 terminal. Open the printed path in a browser. The page refreshes every ten
 seconds and becomes static after the final batch. Use `--watch` instead to
 keep watching for match logs, or omit both flags to write a snapshot.
+Use `--related PATH` to link to a second run directory. Each page shows
+its own temperature and counts, with a link to the other run if supplied.
 The page shows the training contract mix, points, relative Elo, uncertainty,
 redeal rates and the recommendation for the last checkpoint in each table.
 The cost calculator uses an editable example price and local throughput.
@@ -144,7 +146,7 @@ for Pass, Vraag and Meegaan. Each denominator counts all decisions where
 that action was legal, even if it received zero visits.
 
 The Abondance table reports 9, 10, 11 and 12 separately. Each level counts
-once per legal decision. Visits sum across suits. Expected picks sum the
+once per legal decision. Visits sum across suits. Predicted bid counts sum the
 individual suit probabilities after applying temperature, including actions
 never picked. First choice includes searches where training picked something
 else. Compare levels using these columns alongside actual bids and final

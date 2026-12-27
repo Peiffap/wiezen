@@ -205,7 +205,7 @@ def abondance_report(visits, counts):
     Mean visits add all legal suits. First choice counts every search that ranked a suit at this level first,
     even if training picked a different bid.</p>
     <div class="scroll"><table><tr><th>Level</th><th>Legal</th><th>Mean visits</th>
-    <th>First choice</th><th>Expected picks</th><th>Picked</th><th>Played</th></tr>"""
+    <th>First choice</th><th>Predicted bid count</th><th>Picked</th><th>Played</th></tr>"""
     ]
     for name in ABONDANCES:
         n = visits[name]
@@ -213,8 +213,8 @@ def abondance_report(visits, counts):
         parts.append(f"""<tr><td>{name}</td><td>{n:,}</td><td>{mean}</td>
         <td>{counts[name + "_favored"]:,}</td><td>{visits[name + "_expected"]:,.2f}</td>
         <td>{counts[name]:,}</td><td>{counts[name + "_played"]:,}</td></tr>""")
-    parts.append("""</table></div><small>Expected picks sum the sampling probabilities on observed turns,
-    after temperature is applied to each suit. Raises can displace earlier picks. Small counts can fluctuate.</small>""")
+    parts.append("""</table></div><small>Predicted bid count adds up each suit’s chance of being selected on the observed turns.
+    This measures how often training would bid each level. It says nothing about winning the contract or its payout. Raises can displace earlier picks. Small counts can fluctuate.</small>""")
     return "".join(parts)
 
 
@@ -303,7 +303,7 @@ def auction_report(training, trials, verified=None, bid_temperature=1.0):
         else f"Bids are sampled in proportion to visits. A bid with one visit still has a {1 / trials:.2%} chance of being picked."
     )
     parts.append(f"""<h2>Which bids did search favor?</h2>
-    <p><b>Bid temperature {bid_temperature:g} · Card temperature 1</b> · {sampling}
+    <p>{sampling}
     The percentages below describe bids actually picked, including bids later overtaken.
     Training adds exploration noise. These rankings can differ from live recommendations.</p>
     <div class="scroll"><table><tr><th>Action</th><th>Picked</th>
@@ -356,7 +356,7 @@ def auction_report(training, trials, verified=None, bid_temperature=1.0):
     return "".join(parts)
 
 
-def render(directory, watch=False):
+def render(directory, watch=False, related=None):
     settings = json.loads((directory / "settings.json").read_text())
     if settings.get("search") != "observer_puct_v1":
         raise ValueError("Expected an observer_puct_v1 run directory")
@@ -378,6 +378,16 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
     parts.append(
         "<small>WIEZEN &nbsp; / &nbsp; PYTORCH + RUST</small><h1>Learning curve</h1>"
     )
+    temperature = settings.get("bid_temperature", 1.0)
+    parts.append(
+        f"<p><b>Bid temperature {temperature:g} · Card temperature 1</b> · {escape(directory.name)}</p>"
+    )
+    if related:
+        other = json.loads((related / "settings.json").read_text())
+        link = escape((related / "progress.html").resolve().as_uri())
+        parts.append(
+            f'<p><a href="{link}">View {escape(related.name)} · bid temperature {other.get("bid_temperature", 1.0):g}</a> · Separate training run</p>'
+        )
     if training:
         last = training[-1]
         games = last["games"]
@@ -410,11 +420,7 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
             parts.append(redeal_trend(training))
             source = directory / "verified-outcomes.json"
             verified = json.loads(source.read_text()) if source.exists() else None
-            parts.append(
-                auction_report(
-                    training, 4 * n, verified, settings.get("bid_temperature", 1.0)
-                )
-            )
+            parts.append(auction_report(training, 4 * n, verified, temperature))
         parts.append(chart(training))
     results = list(matches(directory))
     if results:
@@ -477,6 +483,9 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--watch", action="store_true")
     parser.add_argument(
+        "--related", type=Path, help="Link to another local run dashboard"
+    )
+    parser.add_argument(
         "--until-trained",
         action="store_true",
         help="Refresh until the configured training run finishes",
@@ -497,7 +506,9 @@ def main():
                     not last or last["games"] < settings["games"] * settings["rounds"]
                 )
             tmp = output.with_suffix(".html.tmp")
-            tmp.write_text(render(args.directory, args.watch), encoding="utf-8")
+            tmp.write_text(
+                render(args.directory, args.watch, args.related), encoding="utf-8"
+            )
             tmp.replace(output)
             previous = sizes
         if not args.watch:

@@ -105,6 +105,12 @@ def test_dashboard_reads_bid_temperature_from_settings(tmp_path):
     page = progress.render(tmp_path)
     assert "Bid temperature 0.5" in page and "squared visits" in page
     assert "0.52%" not in page
+    old = tmp_path / "earlier run"
+    old.mkdir()
+    (old / "settings.json").write_text("{}")
+    linked = progress.render(tmp_path, related=old)
+    assert "View earlier run · bid temperature 1" in linked
+    assert (old / "progress.html").resolve().as_uri() in linked
 
 
 def test_training_watcher_stops_refreshing_after_last_batch(tmp_path, monkeypatch):
@@ -222,4 +228,4 @@ def test_abondance_levels_and_preference_tables_include_unpicked_bids():
     row["auction"] = {"Abondance": 2}
     legacy = progress.auction_report([row], 192)
     assert "Abondance (all levels)" in legacy
-    assert "Expected picks" not in legacy and "Exploratory pick" not in legacy
+    assert "Predicted bid count" not in legacy and "Exploratory pick" not in legacy
