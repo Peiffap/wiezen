@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "wiezen-assistant"
+version = "0.3.0"
+description = "A manual-entry Wiezen game assistant with a Rust simulation core"
+requires-python = ">=3.10"
+dependencies = ["streamlit>=1.40,<2"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.maturin]
+manifest-path = "rust/Cargo.toml"
+python-source = "."
+module-name = "wiezen_core._wiezen_core"

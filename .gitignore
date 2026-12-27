@@ -1,0 +1,14 @@
+__pycache__/
+.pytest_cache/
+.venv/
+wiezen_game_history.json
+tournament_results/
+
+target/
+*.so
+*.dylib
+*.dll
+
+.mypy_cache/
+.env
+.DS_Store
