@@ -131,11 +131,64 @@ def update(net, optimizer, batch):
     return policy_loss.item(), value_loss.item()
 
 
+class Curriculum:
+    """Uniform restarts from a rolling archive, independent of replay sampling."""
+
+    def __init__(self, seed):
+        self.rng = random.Random(seed ^ 0xC011EC7)
+        self.archive = []
+
+    def starts(self, games):
+        # Approximately 85/10/5 ordinary, post-bid and open-auction starts.
+        new = [self.rng.getrandbits(64) for _ in range(max(1, round(2 * games / 17)))]
+        old = self.rng.sample(
+            self.archive, min(len(self.archive), max(1, round(games / 17)))
+        )
+        self.archive.extend(new)
+        del self.archive[:-2048]
+        return [(s, False) for s in new] + [(s, True) for s in old]
+
+    def practice(self, weights, args):
+        starts = self.starts(args.games)
+        results = native.rl_practice(
+            weights,
+            self.rng.getrandbits(64),
+            starts,
+            args.simulations,
+            args.bid_temperature,
+            args.active_bids,
+        )
+        records = []
+        counts = Counter()
+        for (_, revisit), (name, _, points, examples) in zip(
+            starts, results, strict=True
+        ):
+            records.extend(examples)
+            if revisit:
+                counts["revisits"] += 1
+                counts[name + "_revisits"] += 1
+                _, legal, pi, _ = examples[0]
+                counts[name + "_visits"] += sum(
+                    round(8 * args.simulations * p)
+                    for a, p in zip(legal, pi, strict=True)
+                    if BID_NAMES[a] == name
+                )
+            else:
+                counts["starts"] += 1
+                counts[name + "_played"] += 1
+                counts[name + "_won"] += points > 0
+                counts[name + "_points"] += round(points)
+        counts["examples"] = len(records)
+        return records, counts
+
+
 def train(args):
     if getattr(native, "RL_SEARCH", None) != "observer_puct_v1" or not hasattr(
         native, "rl_training_outcomes"
     ):
         raise SystemExit("Rebuild the RL wheel for self-play auction diagnostics")
+    if args.curriculum and not hasattr(native, "rl_practice"):
+        raise SystemExit("Rebuild the RL wheel for curriculum starts")
     previous = 0
     if args.start:
         args.start = checkpoint(args.start)
@@ -154,6 +207,7 @@ def train(args):
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
     rng = random.Random(args.seed)
+    curriculum = Curriculum(args.seed) if args.curriculum else None
     net = load(args.start) if args.start else Net(args.width)
     net.train().to(args.device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr)
@@ -188,13 +242,17 @@ def train(args):
             tick = time.monotonic()
             # Publish the current network to all seats for this batch.
             # Saving to disk is independent of updating self-play weights.
+            weights = net.export()
             episodes = native.rl_training_outcomes(
-                net.export(),
+                weights,
                 args.seed + count,
                 args.games,
                 args.simulations,
                 active_bids=args.active_bids,
                 bid_temperature=args.bid_temperature,
+            )
+            practice, stats = (
+                curriculum.practice(weights, args) if curriculum else ([], None)
             )
             generated = time.monotonic()
             games = [game for game, _, _ in episodes]
@@ -203,7 +261,11 @@ def train(args):
             if not records:
                 raise RuntimeError("No trainable decisions")
             # Encode each example once. Store only recent rows in a CPU ring.
-            fresh = tensors(records[-args.replay :])
+            if practice and len(practice) >= args.replay:
+                raise ValueError(
+                    "Increase replay capacity to keep ordinary examples alongside practice"
+                )
+            fresh = tensors((records + practice)[-args.replay :])
             if memory is None:
                 memory = [t.new_empty((args.replay, *t.shape[1:])) for t in fresh]
             indices = (torch.arange(len(fresh[0])) + cursor) % args.replay
@@ -240,6 +302,8 @@ def train(args):
                 policy_loss=sum(p for p, _ in losses) / len(losses),
                 value_loss=sum(v for _, v in losses) / len(losses),
             )
+            if stats is not None:
+                report["practice"] = stats
             line = json.dumps(report)
             print(line, file=stream, flush=True)
             print(line, flush=True)
@@ -264,6 +328,11 @@ def main():
         choices=(0.5, 1.0),
         default=0.5,
         help="Sample auction choices by squared visits (0.5) or raw visits (1).",
+    )
+    parser.add_argument(
+        "--curriculum",
+        action="store_true",
+        help="Add contract starts and revisit their auctions from a rolling archive",
     )
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda", "mps"))
     parser.add_argument("--lr", type=float, default=0.003)

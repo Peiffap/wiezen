@@ -75,6 +75,35 @@ runs that lack this setting, pass `bid_temperature=1` to the Rust function.
 All four Abondance levels have their own policy outputs for each trump suit
 (ids 56–71), plus separate targets and settlements. Frequencies are learned.
 
+### Rare-contract practice
+
+Add `--curriculum` to a training command. At 64 normal deals per batch,
+Rust adds eight practice deals after a preset auction. From the second
+batch onwards, four additional deals start at a freely chosen auction
+on earlier hands. This adapts the archive and restart idea in
+[Go-Exploit](https://arxiv.org/abs/2302.12359). The choice of archive
+entries, practice mix and double opening budget are Wiezen experiments.
+
+- Generate an opening hand with high trumps for Abondance or Solo, or low
+  cards for trick avoidance. Vary how many anchors are retained. For
+  Solo slim the turned trump stays with the dealer. Reject compulsory calls.
+  Use the regular auction transitions and exact settlement rules. The
+  initial scripted bids produce no training records.
+- Store up to 2,048 recent opening observation seeds. Sample uniformly,
+  independent of success. Resample hidden opponents with the opener's
+  cards and revealed turn fixed. Give the first free choice twice the
+  usual auction trials, then use ordinary self-play. Passing, overcalls
+  and even a redeal remain possible. No payout or bid preference is set.
+- Only the opener contributes examples on these extra deals. This avoids
+  training opponents on a skewed hidden-hand distribution. The same
+  replay, optimizer, score scale and loss apply to all examples. The
+  archive starts fresh on a continuation, like the replay buffer.
+- Checkpoint numbering and the normal contract tables count random deals
+  only. The dashboard reports extra starts, wins, auction revisits and
+  search allocation separately. Evaluate on fresh ordinary deals.
+  Improvement on a hand that resembles a practice start measures acquisition,
+  not generalization.
+
 ### Optional bid exploration
 
 `--active-bids` changes the training search only at the root of an auction

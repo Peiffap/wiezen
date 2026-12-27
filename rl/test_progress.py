@@ -252,3 +252,37 @@ def test_match_page_counts_only_complete_boards_and_checks_pairing():
     ):
         with pytest.raises(ValueError, match="Inconsistent"):
             match_page([*games[:3], games[3] | change], 1)
+
+
+def test_practice_results_stay_out_of_ordinary_contract_statistics(tmp_path):
+    settings = dict(
+        search="observer_puct_v1", parameters=71060, simulations=48, bid_temperature=0.5
+    )
+    (tmp_path / "settings.json").write_text(json.dumps(settings))
+    row = dict(
+        games=1,
+        decisions=4,
+        seconds=0.5,
+        contracts={"Redeal": 1},
+        auction={},
+        join_available=0,
+        practice={
+            "starts": 2,
+            "revisits": 1,
+            "examples": 19,
+            "Abondance 9_played": 2,
+            "Abondance 9_points": 0,
+            "Abondance 9_won": 1,
+            "Abondance 9_revisits": 1,
+            "Abondance 9_visits": 47,
+        },
+    )
+    (tmp_path / "training.jsonl").write_text(json.dumps(row) + "\n")
+    page = progress.render(tmp_path)
+    assert "100.0% redeals" in page and "2 contract starts" in page
+    assert (
+        "1 (50.0%)" in page
+        and "47.0</td>" in page
+        and "384 opening search trials" in page
+    )
+    assert "Abondance 9" not in page.split("<h2>Contracts played</h2>")[1]

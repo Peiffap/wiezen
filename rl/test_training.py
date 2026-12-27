@@ -370,3 +370,66 @@ def test_practice_replays_only_the_opener_and_never_labels_a_scripted_bid():
                 assert sum(pi) == pytest.approx(1)
                 assert value * 30 == pytest.approx(score, abs=1e-5)
     assert min(p for _, _, p, _ in batch[:24]) < 0 < max(p for _, _, p, _ in batch[:24])
+
+
+def test_curriculum_archive_is_bounded_and_only_revisits_past_observations():
+    from train import Curriculum
+
+    stream = Curriculum(32)
+    replica = Curriculum(32)
+    for _ in range(260):
+        before = set(stream.archive)
+        starts = stream.starts(64)
+        assert starts == replica.starts(64)
+        assert len(starts) == (12 if before else 8)
+        assert all((s in before) == revisit for s, revisit in starts)
+    assert len(stream.archive) == 2048
+
+
+def test_curriculum_changes_learning_without_contaminating_deal_counts(
+    tmp_path, monkeypatch
+):
+    import json
+    import sys
+
+    import train
+
+    results = []
+    for option in ([], ["--curriculum"]):
+        out = tmp_path / ("curriculum" if option else "normal")
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "train.py",
+                "--output",
+                str(out),
+                "--games",
+                "8",
+                "--rounds",
+                "2",
+                "--save-every",
+                "1",
+                "--steps",
+                "1",
+                "--simulations",
+                "4",
+                "--width",
+                "8",
+                *option,
+            ],
+        )
+        train.main()
+        rows = [
+            json.loads(row) for row in (out / "training.jsonl").read_text().splitlines()
+        ]
+        assert rows[-1]["games"] == rows[-1]["trained_deals"] == 16
+        assert all(sum(row["contracts"].values()) == 8 for row in rows)
+        results.append((rows, load(out / "0000008.safetensors").export()))
+    (base, w1), (curr, w2) = results
+    assert "practice" not in base[0]
+    assert curr[0]["practice"]["starts"] == 1 and curr[1]["practice"]["revisits"] == 1
+    assert curr[1]["practice"]["examples"] > 0
+    for field in ("contracts", "auction", "bid_visits", "decisions"):
+        assert base[0][field] == curr[0][field]
+    assert w1 != w2

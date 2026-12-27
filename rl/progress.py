@@ -198,6 +198,43 @@ def voluntary_bids(split=True):
     )
 
 
+def practice_report(training, trials):
+    counts = Counter()
+    for row in training:
+        counts.update(row["practice"])
+    parts = [
+        f"""<h2>Rare contract practice</h2>
+    <p><b>{counts["starts"]:,} contract starts · {counts["revisits"]:,} auction revisits ·
+    {counts["examples"]:,} extra training examples</b></p>
+    <p>The practice table is separate from the random deals. Starts use selected hands and a preset contract.
+    Only the opener’s real choices and settlement enter training. Practice win rates describe these selected hands.</p>
+    <div class="scroll"><table><tr><th>Contract</th><th>Starts</th><th>Wins</th>
+    <th>Mean points</th><th>Revisits</th><th>Mean visits on return</th></tr>"""
+    ]
+    for name in (
+        *ABONDANCES,
+        "Solo",
+        "Solo slim",
+        "Piccolo",
+        "Miserie",
+        "Miserie op tafel",
+    ):
+        n = counts[name + "_played"]
+        r = counts[name + "_revisits"]
+        wins = (
+            f"{counts[name + '_won']:,} ({counts[name + '_won'] / n:.1%})" if n else "—"
+        )
+        points = f"{counts[name + '_points'] / n:+.2f}" if n else "—"
+        visits = f"{counts[name + '_visits'] / r:.1f}" if r else "—"
+        parts.append(
+            f"<tr><td>{name}</td><td>{n:,}</td><td>{wins}</td><td>{points}</td><td>{r:,}</td><td>{visits}</td></tr>"
+        )
+    parts.append(f"""</table></div><small>Revisits start before bidding with fresh opposing hands.
+    The final column shows how many of {trials} opening search trials went to that contract, summed across suits.
+    Every legal bid remains available. All other tables cover ordinary deals only.</small>""")
+    return "".join(parts)
+
+
 def abondance_report(visits, counts):
     parts = [
         """<h2>Abondance by level</h2>
@@ -412,6 +449,8 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
             parts.append(
                 f'<progress value="{games}" max="{target}"></progress><small>{games:,} of {target:,} deals this run · {games / target:.1%}</small>'
             )
+        if "practice" in last:
+            parts.append(practice_report(training, 8 * n))
         if settings.get("active_bids"):
             parts.append(
                 "<p><b>Experimental auction search</b> · Up to half the exploration budget follows the network’s preferences among bids other than Pass.</p>"
