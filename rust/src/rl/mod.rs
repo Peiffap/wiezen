@@ -13,12 +13,17 @@ use std::time::{Duration, Instant};
 
 type Example = (Vec<usize>, Vec<usize>, Vec<f32>, f32);
 type Episode = (&'static str, Vec<Example>);
+// Chosen action, most visited action, chosen visits and actor settlement.
+// Keep bid diagnostics outside replay and the network's input.
+type BidTrace = (usize, usize, u32, f32);
+type TrainingGame = (Episode, Vec<BidTrace>);
 type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);
 
-fn episode(net: &Net, seed: u64, trials: u32) -> Result<Episode, String> {
+fn episode(net: &Net, seed: u64, trials: u32) -> Result<TrainingGame, String> {
     let mut game = Game::deal(seed);
     let mut rng = StdRng::seed_from_u64(seed ^ 0xa5adbd25f93);
     let mut records = Vec::new();
+    let mut bids = Vec::new();
     while let Some(p) = game.actor() {
         let legal = game.legal();
         let action = if legal.len() == 1 {
@@ -26,20 +31,30 @@ fn episode(net: &Net, seed: u64, trials: u32) -> Result<Episode, String> {
         } else {
             let n = if game.bidding() { trials * 4 } else { trials };
             let decision = search::search(&game, &legal, net, &mut rng, n, None, true)?;
-            let picked = legal[search::draw(&decision.policy, &mut rng)];
+            let choice = search::draw(&decision.policy, &mut rng);
+            let picked = legal[choice];
+            if game.bidding() {
+                let visits = (decision.policy[choice] * n as f32).round() as u32;
+                bids.push((picked, legal[decision.best], visits, p));
+            }
             records.push((game.features(), legal, decision.policy, p));
             picked
         };
         game.step(action)?;
     }
     let scores = game.scores()?;
-    Ok((
+    let examples = (
         game.contract(),
         records
             .into_iter()
             .map(|(x, legal, pi, p)| (x, legal, pi, scores[p as usize] / SCALE))
             .collect(),
-    ))
+    );
+    let trace = bids
+        .into_iter()
+        .map(|(a, b, n, p)| (a, b, n, scores[p as usize]))
+        .collect();
+    Ok((examples, trace))
 }
 
 #[pyfunction]
@@ -50,6 +65,20 @@ fn rl_self_play(
     games: usize,
     simulations: u32,
 ) -> PyResult<Vec<Episode>> {
+    Ok(rl_training_batch(py, weights, seed, games, simulations)?
+        .into_iter()
+        .map(|(episode, _)| episode)
+        .collect())
+}
+
+#[pyfunction]
+fn rl_training_batch(
+    py: Python<'_>,
+    weights: Weights,
+    seed: u64,
+    games: usize,
+    simulations: u32,
+) -> PyResult<Vec<TrainingGame>> {
     if !(1..=4096).contains(&games) || !(1..=1_000_000).contains(&simulations) {
         return Err(PyValueError::new_err(
             "invalid training batch or simulation count",
@@ -185,6 +214,7 @@ fn rl_predict(
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RL_SEARCH", "observer_puct_v1")?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
+    m.add_function(wrap_pyfunction!(rl_training_batch, m)?)?;
     m.add_function(wrap_pyfunction!(rl_match, m)?)?;
     m.add_function(wrap_pyfunction!(rl_predict, m)?)?;
     Ok(())

@@ -111,9 +111,9 @@ def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monke
 
     def self_play(weights, seed, games, simulations):
         batches.append((seed, weights))
-        return [("Redeal", [([0], [52, 53], [1.0, 0.0], 0.0)])] * games
+        return [(("Redeal", [([0], [52, 53], [1.0, 0.0], 0.0)]), [])] * games
 
-    monkeypatch.setattr(native, "rl_self_play", self_play)
+    monkeypatch.setattr(native, "rl_training_batch", self_play)
     output = tmp_path / "new"
     monkeypatch.setattr(
         sys,
@@ -148,3 +148,42 @@ def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monke
     ]
     assert [e["self_play_step"] for e in history] == [0, 1, 2]
     assert history[-1]["trained_deals"] == 14
+
+
+def test_auction_logging_preserves_examples_and_matches_actor_returns():
+    torch.manual_seed(45)
+    weights = Net(12).export()
+    batch = native.rl_training_batch(weights, 3119, 8, 12)
+    assert [game for game, _ in batch] == native.rl_self_play(weights, 3119, 8, 12)
+    for (_, rows), bids in batch:
+        decisions = [row for row in rows if 52 in row[1] or 80 in row[1]]
+        assert bids
+        for (_, legal, pi, value), (picked, best, visits, points) in zip(
+            decisions, bids, strict=True
+        ):
+            assert pi[legal.index(best)] == max(pi)
+            assert 0 < visits == round(48 * pi[legal.index(picked)])
+            assert points == pytest.approx(value * 30)
+
+
+def test_opening_join_and_final_contract_are_distinct():
+    from train import auction_counts
+
+    def hand(contract, *actions):
+        return ((contract, []), [(a, 52, 1, -75) for a in actions])
+
+    counts = auction_counts(
+        [
+            hand("Redeal", 53, 81),
+            hand("Vraag alleen", 53, 80),
+            hand("Vraag + meegaan", 53, 54),
+            hand("Solo", 53, 54, 74),
+            hand("Solo slim", 53, 78, 79),
+        ]
+    )
+    assert counts["asked"] == 5
+    assert counts["joined"] == 2
+    assert counts["joined_overbid"] == counts["overbid"] == counts["declined"] == 1
+    assert counts["Meegaan_played"] == counts["Vraag alleen_played"] == 1
+    assert counts["Solo"] == counts["Solo_one"] == counts["Solo_pass_top"] == 2
+    assert counts["Solo_played"] == 1 and counts["Solo_points"] == -75

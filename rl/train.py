@@ -18,6 +18,47 @@ from wiezen_core import _wiezen_core as native
 JOIN = 54  # Stable Meegaan id in rust/src/rl/game.rs
 
 
+def auction_counts(batch):
+    """Count sampled bids before overcalls and final declarers separately."""
+    counts = Counter()
+    for (contract, _), bids in batch:
+        actions = {a for a, *_ in bids}
+        if 53 in actions:
+            counts["asked"] += 1
+            if JOIN in actions:
+                counts["joined"] += 1
+                if contract != "Vraag + meegaan":
+                    counts["joined_overbid"] += 1
+            elif 81 in actions:
+                counts["declined"] += 1
+            elif 80 not in actions:
+                counts["overbid"] += 1
+        for action, best, visits, points in bids:
+            if action == 52:
+                continue
+            group = {
+                53: "Vraag",
+                JOIN: "Meegaan",
+                55: "Piccolo",
+                72: "Miserie",
+                73: "Miserie op tafel",
+                79: "Solo slim",
+                80: "Vraag alleen",
+                81: "Decline",
+            }.get(action, "Solo" if 74 <= action <= 78 else "Abondance")
+            counts[group] += 1
+            counts[group + "_top"] += action == best
+            counts[group + "_one"] += visits == 1
+            counts[group + "_pass_top"] += best == 52
+            if group == contract or (
+                group == "Meegaan" and contract == "Vraag + meegaan"
+            ):
+                counts[group + "_played"] += 1
+                counts[group + "_won"] += points > 0
+                counts[group + "_points"] += int(points)
+    return counts
+
+
 def tensors(records):
     x = torch.zeros(len(records), FEATURES)
     mask = torch.zeros(len(records), ACTIONS, dtype=torch.bool)
@@ -47,8 +88,10 @@ def update(net, optimizer, batch):
 
 
 def train(args):
-    if getattr(native, "RL_SEARCH", None) != "observer_puct_v1":
-        raise SystemExit("Rebuild the RL wheel for neural leaf evaluation")
+    if getattr(native, "RL_SEARCH", None) != "observer_puct_v1" or not hasattr(
+        native, "rl_training_batch"
+    ):
+        raise SystemExit("Rebuild the RL wheel for self-play auction diagnostics")
     previous = 0
     if args.start:
         args.start = checkpoint(args.start)
@@ -101,10 +144,11 @@ def train(args):
             tick = time.monotonic()
             # Publish the current network to all seats for this batch.
             # Saving to disk is independent of updating self-play weights.
-            games = native.rl_self_play(
+            episodes = native.rl_training_batch(
                 net.export(), args.seed + count, args.games, args.simulations
             )
             generated = time.monotonic()
+            games = [game for game, _ in episodes]
             records = [row for _, rows in games for row in rows]
             count += len(games)
             if not records:
@@ -140,6 +184,7 @@ def train(args):
                     for _, legal, pi, _ in records
                 ),
                 contracts=Counter(k for k, _ in games),
+                auction=auction_counts(episodes),
                 policy_loss=sum(p for p, _ in losses) / len(losses),
                 value_loss=sum(v for _, v in losses) / len(losses),
             )
