@@ -74,3 +74,6 @@ to compare bidding models. Use fresh shuffle blocks for confirmation.
    would need explicit identity and storage decisions.
 
 Keep performance tuning and new gameplay variants separate from this baseline.
+
+Track proposed search optimizations and the paired benchmark protocol in
+[Search experiments](EXPERIMENTS.md).
