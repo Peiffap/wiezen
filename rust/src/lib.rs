@@ -9,6 +9,7 @@ type AuctionRow = (String, Option<String>, f64, f64, f64, usize);
 type CardRow = (String, f64, f64, usize, f64, f64, usize, bool);
 mod auction;
 mod open_miserie;
+mod search;
 use auction::{auction_outcomes_fast, auction_tree_advice_fast};
 type CardSample = (usize, f64, f64);
 use pyo3::types::PyDict;
@@ -364,9 +365,14 @@ impl Hand {
         self.0.count_ones()
     }
     fn cards(self) -> impl Iterator<Item = Card> {
-        (0..52).filter_map(move |i| {
-            let c = Card::from_index(i);
-            self.contains(c).then_some(c)
+        let mut bits = self.0;
+        std::iter::from_fn(move || {
+            if bits == 0 {
+                return None;
+            }
+            let i = bits.trailing_zeros();
+            bits &= bits - 1;
+            Some(Card::from_index(i as u8))
         })
     }
 }
@@ -1242,7 +1248,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 5)?;
+    m.add("API_VERSION", 6)?;
     m.add_function(wrap_pyfunction!(legal_cards_fast, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollout_fast, m)?)?;
@@ -1930,9 +1936,9 @@ fn independent_settlement(
     Ok(changes)
 }
 
-fn score_for_seat_zero(won: [u8; 4], spec: ContractSpec) -> Result<f64, String> {
+fn score_for_seat(won: [u8; 4], spec: ContractSpec, seat: u8) -> Result<f64, String> {
     if spec.kind.independent() {
-        return Ok(independent_changes(won, spec)?[0] as f64);
+        return Ok(independent_changes(won, spec)?[seat as usize] as f64);
     }
     let declarer = spec.declarer.0;
     let partner = spec.partner.map(|p| p.0);
@@ -1940,12 +1946,12 @@ fn score_for_seat_zero(won: [u8; 4], spec: ContractSpec) -> Result<f64, String> 
     let utility =
         contract_utility_value(spec.kind, spec.target, side, won[declarer as usize])? as f64;
     Ok(if let Some(p) = partner {
-        if declarer == 0 || p == 0 {
+        if declarer == seat || p == seat {
             utility
         } else {
             -utility
         }
-    } else if declarer == 0 {
+    } else if declarer == seat {
         3.0 * utility
     } else {
         -utility
@@ -2174,7 +2180,7 @@ fn original_hands(
 /// auction-conditioned importance weights, candidate rollouts, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false))]
+#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, open_hand=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, previous_policy=false))]
 #[allow(clippy::too_many_arguments)]
 fn recommend_fast(
     py: Python<'_>,
@@ -2204,6 +2210,7 @@ fn recommend_fast(
     exchange: Option<(String, String, u8)>,
     refused: Option<Vec<(String, u8)>>,
     exhaust_candidates: bool,
+    previous_policy: bool,
 ) -> PyResult<Vec<CardRow>> {
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
     let leader = PlayerId::try_from(leader).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2370,6 +2377,12 @@ fn recommend_fast(
             return Err(PyValueError::new_err("duplicate exposed hand"));
         }
     }
+    // Build the public evidence without seeding it with the root's private hand.
+    let actor = seat.0 as usize;
+    let private = known[actor];
+    if kind != ContractKind::MiserieOnTable || !independent[actor] {
+        known[actor] = Hand::default();
+    }
     let swap = play_evidence(
         &mut known,
         &records,
@@ -2383,6 +2396,21 @@ fn recommend_fast(
         refused.unwrap_or_default(),
     )
     .map_err(PyValueError::new_err)?;
+    if known[actor].0 & !private.0 != 0 {
+        return Err(PyValueError::new_err("actor is missing a public card"));
+    }
+    let public = known;
+    known[actor] = private;
+    let mut played_by = [Hand::default(); 4];
+    for trick in records.chunks(4) {
+        let lead = trick[0].1.suit;
+        for &(p, card) in trick {
+            played_by[p as usize].0 |= 1 << card.index();
+            if lead != card.suit {
+                void_mask[p as usize] |= 1 << lead as u8;
+            }
+        }
+    }
     let mut declared = declaration.as_ref().map(|(c, d, p)| (c.as_str(), *d, *p));
     let mut candidates = legal(known[seat.0 as usize], &current);
     let mut opening = None;
@@ -2436,6 +2464,26 @@ fn recommend_fast(
     if candidates.is_empty() {
         return Ok(Vec::new());
     }
+    let spec = ContractSpec {
+        kind,
+        target,
+        declarer,
+        partner,
+        trump,
+        independent,
+        opening_leader: leader,
+        forced_opening: None,
+    };
+    let position = search::Position::new(spec, won, &current);
+    let evidence = search::Evidence {
+        public,
+        played: played_by,
+        voids: void_mask,
+        declaration: declared,
+        opening,
+        complete: turned_card.is_some(),
+        swap,
+    };
     let declaring = seat == declarer || Some(seat) == partner;
     let mut bids_owned = Vec::with_capacity(bids.len());
     for record in bids {
@@ -2451,7 +2499,9 @@ fn recommend_fast(
     let deadline = std::time::Duration::from_millis(time_budget_ms.clamp(1, 30_000));
     let started = std::time::Instant::now();
     let minimum = min_samples.max(1) as u64;
-    let batch_size = if time_budget_ms <= 125 {
+    let batch_size = if !previous_policy {
+        rayon::current_num_threads().min(16)
+    } else if time_budget_ms <= 125 {
         2usize
     } else if time_budget_ms <= 300 {
         4usize
@@ -2479,48 +2529,56 @@ fn recommend_fast(
             attempts += deals.len();
             let evaluated: Vec<Result<Vec<CardSample>, String>> = deals
                 .par_iter()
-                .map(|deal| {
-                    let original = original_hands(deal, &records, swap)?;
-                    let weight = bidding_likelihood_rust(
-                        &original,
-                        &[],
-                        &bids_owned,
-                        turned_card.map(|c| c.suit).or(trump),
-                        declared.is_some(),
-                    );
+                .enumerate()
+                .map(|(j, deal)| {
+                    let weight = if previous_policy {
+                        let original = original_hands(deal, &records, swap)?;
+                        bidding_likelihood_rust(
+                            &original,
+                            &[],
+                            &bids_owned,
+                            turned_card.map(|c| c.suit).or(trump),
+                            declared.is_some(),
+                        )
+                    } else {
+                        1.0
+                    };
+                    let stream =
+                        seed ^ (sample_index + j as u64 + 1).wrapping_mul(0xD6E8FEB86659FD93);
                     let mut rows = Vec::with_capacity(candidates.len());
                     for (i, candidate) in candidates.iter().enumerate() {
                         if pruned[i] {
                             continue;
                         }
-                        let totals = candidate_to_end(
-                            *deal,
-                            *candidate,
-                            seat,
-                            current.clone(),
-                            won,
-                            trump,
-                            declarer,
-                            partner,
-                            kind,
-                            independent,
-                        )?;
-                        if multi {
-                            let changes =
-                                independent_settlement(totals, kind, target, independent)?;
-                            rows.push((i, changes[seat.0 as usize] as f64, weight));
-                            continue;
-                        }
-                        let side = totals[declarer.0 as usize]
-                            + partner.map_or(0, |p| totals[p.0 as usize]);
-                        let utility = contract_utility_value(
-                            kind,
-                            target,
-                            side,
-                            totals[declarer.0 as usize],
-                        )? as f64;
-                        let value = if declaring { utility } else { -utility };
-                        rows.push((i, value, weight));
+                        let totals = if previous_policy {
+                            candidate_to_end(
+                                *deal,
+                                *candidate,
+                                seat,
+                                current.clone(),
+                                won,
+                                trump,
+                                declarer,
+                                partner,
+                                kind,
+                                independent,
+                            )?
+                        } else {
+                            evidence.play(
+                                position,
+                                *deal,
+                                Some(*candidate),
+                                &mut StdRng::seed_from_u64(stream),
+                                true,
+                            )?
+                        };
+                        let points = score_for_seat(totals, spec, seat.0)?;
+                        let multiplier = if !multi && partner.is_none() && seat == declarer {
+                            3.
+                        } else {
+                            1.
+                        };
+                        rows.push((i, points / multiplier, weight));
                     }
                     Ok(rows)
                 })
@@ -2561,7 +2619,10 @@ fn recommend_fast(
                     pruned[best] = false;
                 }
             }
-            if started.elapsed() >= deadline && accepted >= minimum {
+            if (started.elapsed() >= deadline
+                || (!previous_policy && (position.settled() || candidates.len() == 1)))
+                && accepted >= minimum
+            {
                 break;
             }
         }
@@ -2994,11 +3055,11 @@ mod auction_engine_tests {
     #[test]
     fn partnership_utility_applies_once_per_seat() {
         let troel = ContractSpec::new(0, Some(2), "Troel", 8, Some(Suit::Hearts), 2).unwrap();
-        assert_eq!(score_for_seat_zero([4, 3, 4, 2], troel).unwrap(), 4.0);
+        assert_eq!(score_for_seat([4, 3, 4, 2], troel, 0).unwrap(), 4.0);
         let troela = ContractSpec::new(1, Some(3), "Troela", 9, Some(Suit::Hearts), 3).unwrap();
         for (total, amount) in [(0, -22), (7, -8), (8, -6), (9, 4), (10, 6), (13, 24)] {
             assert_eq!(
-                score_for_seat_zero([13 - total, total, 0, 0], troela).unwrap(),
+                score_for_seat([13 - total, total, 0, 0], troela, 0).unwrap(),
                 -f64::from(amount)
             );
         }

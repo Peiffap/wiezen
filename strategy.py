@@ -23,7 +23,10 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 5
+_NATIVE_API_VERSION = 6
+_previous_policy = (
+    False  # Only the duplicate tournament selects the previous Rust player.
+)
 try:
     from wiezen_core import _wiezen_core as _rust_core
 except ImportError as exc:
@@ -1020,6 +1023,7 @@ def recommend(
             tuple(exchange) if exchange else None,
             [tuple(pair) for pair in refused] if refused else None,
             exhaust_candidates,
+            _previous_policy,
         )
         return _card_rows(native, seat, declarer, partner, multi)
     rng = random.Random(seed)
@@ -1441,6 +1445,7 @@ def auction_tree_advice(
             int(seed),
             troel_overcall,
             *base,
+            _previous_policy,
         )
         elapsed = time.perf_counter() - started
         results = [

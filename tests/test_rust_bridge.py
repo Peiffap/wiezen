@@ -48,7 +48,7 @@ def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 5
+        API_VERSION = 6
 
         def __init__(self):
             self.args = None
@@ -129,7 +129,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 5
+        API_VERSION = 6
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
@@ -193,6 +193,7 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         ("D2", "S2", 2),
         [("C2", 1)],
         False,
+        False,
     )
     assert rows[0]["expected_score"] == 14
     assert rows[0]["positive_probability"] == 0.75
@@ -212,7 +213,7 @@ def test_native_hindsight_batches_all_candidates_in_one_deal(monkeypatch):
         strategy,
         "_rust_core",
         SimpleNamespace(
-            API_VERSION=5,
+            API_VERSION=6,
             evaluate_candidates_fast=evaluate_candidates_fast,
             score_game_fast=score_game_fast,
         ),
