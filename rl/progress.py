@@ -490,6 +490,8 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
         <td>{wins} / {ties} / {n - wins - ties}</td><td>{counts["Redeal"] / (4 * n):.1%}</td>
         <td>{estimate(gaps, fmean)}</td><td>{estimate(gaps, elo_delta)}</td></tr>""")
         call = challenge_status(gaps, key[0] == "live")
+        if min(key[4], key[6]) < 1000 or min(key[5], key[7]) < 15000:
+            call = "Historical or fixed-work comparison. Use at least 1 s per card and 15 s per bid for strength tests."
         if n % 6 == 0 and not balanced:
             call = (
                 "Seat orders are unbalanced. Complete all six layouts before comparing."
@@ -498,7 +500,7 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
     parts.append(status)
     if results:
         parts.append("""<h2>When to try a tougher opponent</h2>
-    <p>Use at least 60 balanced boards, at least 30 decisive boards, ≥70% decisive wins,
+    <p>Use at least 100 balanced boards, at least 30 decisive boards, ≥70% decisive wins,
     and positive evidence for both wins and points. Keep the old comparison for overlap.
     Confirm on fresh boards. Only complete four-game boards are shown.</p>""")
     if training:

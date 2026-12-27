@@ -45,9 +45,14 @@ def options(*args):
 
 
 def test_budgets():
-    args = options("live", "--card-ms", "12")
-    assert (args.card_ms, args.bid_ms, args.simulations) == (12, 300, 0)
-    assert options("live", "--bid-ms", "123").bid_ms == 123
+    args = options("live")
+    assert (args.card_ms, args.bid_ms, args.simulations) == (1000, 15000, 0)
+    assert args.boards == 102
+    for flag, v in [("--card-ms", "999"), ("--bid-ms", "14999"), ("--boards", "99")]:
+        with pytest.raises(SystemExit):
+            options("live", flag, v)
+    with pytest.raises(SystemExit):
+        options("live", "--reference-clock", "1000", "14000")
     args = options("fixed.safetensors", "--simulations", "8")
     assert (args.card_ms, args.bid_ms, args.simulations) == (0, 0, 8)
     with pytest.raises(SystemExit):
@@ -62,16 +67,15 @@ def test_budgets():
 def test_candidate_games_share_deal_and_record_raw_results(workers):
     args = options(
         "live",
-        "--boards",
-        "2",
         "--seed",
         "14",
         "--workers",
         workers,
         "--reference-clock",
-        "250",
-        "6250",
+        "1250",
+        "18750",
     )
+    args.boards = 2  # Stubbed scheduler test.
     log = io.StringIO()
 
     def match(
@@ -85,9 +89,9 @@ def test_candidate_games_share_deal_and_record_raw_results(workers):
         policy_only,
         reference_clock,
     ):
-        assert reference_clock == (250, 6250)
+        assert reference_clock == (1250, 18750)
         assert not policy_only
-        assert reference is None and (card_ms, bid_ms, simulations) == (10, 250, 0)
+        assert reference is None and (card_ms, bid_ms, simulations) == (1000, 15000, 0)
         return "Solo", [75, -25, -25, -25], [0] * 4, [0.1] * 4
 
     for name in ("early", "late"):
@@ -98,8 +102,8 @@ def test_candidate_games_share_deal_and_record_raw_results(workers):
     assert games[:8] == games[8:]
     assert [s for s, _ in games[:8]] == [14] * 4 + [15] * 4
     assert records[-1]["candidate"] == "late"
-    assert records[-1]["reference_card_ms"] == 250
-    assert records[-1]["reference_bid_ms"] == 6250
+    assert records[-1]["reference_card_ms"] == 1250
+    assert records[-1]["reference_bid_ms"] == 18750
     assert records[-1]["scores"] == [75, -25, -25, -25]
 
 
@@ -171,11 +175,11 @@ def test_benchmark_gate_requires_board_coverage_and_real_points():
     assert "More data" in status([1] * 54)
     assert "More data" in status([1] * 20 + [0] * 40)
     assert "More data" in status([1] * 61)
-    assert "Keep" in status([1] * 41 + [-1] * 19)
-    assert "Keep" in status([1] * 49 + [-8] * 11)
-    assert "Add" in status([1] * 45 + [-1] * 15)
-    assert "Add" in status([1] * 60)
-    assert "frozen MCTS" in status([1] * 60, live=False)
+    assert "Keep" in status([1] * 69 + [-1] * 33)
+    assert "Keep" in status([1] * 82 + [-8] * 20)
+    assert "Add" in status([1] * 80 + [-1] * 22)
+    assert "Add" in status([1] * 102)
+    assert "frozen MCTS" in status([1] * 102, live=False)
     with pytest.raises(SystemExit):
         options("frozen", "--reference-clock", "250", "6250")
     with pytest.raises(SystemExit):
@@ -185,7 +189,8 @@ def test_benchmark_gate_requires_board_coverage_and_real_points():
 def test_screened_match_logs_both_modes_and_work():
     from match_dashboard import render
 
-    args = options("live", "--engine", "paired", "--boards", "1")
+    args = options("live", "--engine", "paired")
+    args.boards = 1  # Stubbed scheduler test.
     out = io.StringIO()
 
     def match(*params):
@@ -208,7 +213,8 @@ def test_screened_match_logs_both_modes_and_work():
 def test_adaptive_work_is_separated_from_full_settlements():
     from match_dashboard import render
 
-    args = options("live", "--engine", "adaptive", "--boards", "1")
+    args = options("live", "--engine", "adaptive")
+    args.boards = 1  # Stubbed scheduler test.
     out = io.StringIO()
 
     def match(*params):
@@ -223,4 +229,55 @@ def test_adaptive_work_is_separated_from_full_settlements():
         "Rust adaptive v2" in result
         and "24 capped" in result
         and "40 full evaluations" in result
+    )
+
+
+def test_incumbent_is_weightless_and_uses_its_own_long_clock_league():
+    from league import LONG_ANCHOR, fit, player
+    from match_dashboard import render
+
+    args = evaluate.parse_args(
+        ["--engine", "incumbent", "--reference", "live", "--output", "ignored.jsonl"]
+    )
+    assert not args.candidates and (args.boards, args.card_ms, args.bid_ms) == (
+        102,
+        1000,
+        15000,
+    )
+    with pytest.raises(SystemExit):
+        options("live", "--engine", "incumbent")
+    args.boards = 1
+    out = io.StringIO()
+
+    def match(*params):
+        assert params[:2] == (None, None) and params[-2:] == (3, 0)
+        return ("Redeal", [0] * 4, [15] * 4, [1.0] * 4), [
+            dict(
+                decisions=3,
+                eliminated=2,
+                capped=1,
+                skipped=4,
+                plays=3,
+                play_us=1500000,
+                play_visits=12,
+                draws=15,
+            )
+        ] * 4
+
+    evaluate.evaluate(args, "live", None, None, match, out)
+    games = list(map(json.loads, out.getvalue().splitlines()))
+    left, right = [player(games[0], side) for side in ("candidate", "reference")]
+    assert left == ("incumbent_v1", "", 1000, 15000) and right == LONG_ANCHOR
+    partial = render(games[:1], 1)
+    assert "Board 1 in progress" in partial and "60 visits" in partial
+    assert "4 cards eliminated" in partial and "per seat" not in partial
+    ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)
+    assert ratings[left][0] > ratings[right][0] == 1500
+    page = render(games, 1)
+    assert (
+        "16 cards eliminated" in page
+        and "8 cut mid-play" in page
+        and "120 visits" in page
+        and "5.0 hidden hands per choice" in page
+        and "8 tree visits/s" in page
     )

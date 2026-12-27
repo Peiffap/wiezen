@@ -2,6 +2,7 @@
 mod baseline;
 mod curriculum;
 mod game;
+mod incumbent;
 mod network;
 mod race;
 mod search;
@@ -219,7 +220,7 @@ fn rl_match(
 ) -> PyResult<Match> {
     rl_duel(
         py,
-        candidate,
+        Some(candidate),
         reference,
         seed,
         mask,
@@ -240,7 +241,7 @@ type Counters = std::collections::BTreeMap<&'static str, u64>;
 #[allow(clippy::too_many_arguments)]
 fn rl_duel(
     py: Python<'_>,
-    candidate: Weights,
+    candidate: Option<Weights>,
     reference: Option<Weights>,
     seed: u64,
     mask: u8,
@@ -252,7 +253,8 @@ fn rl_duel(
     paired: u8,
     reference_paired: u8,
 ) -> PyResult<(Match, [Counters; 4])> {
-    if paired > 2
+    if paired > 3
+        || (paired == 3) != candidate.is_none()
         || reference_paired > 2
         || ((paired != 0 || reference_paired != 0) && simulations != 0)
         || (paired != 0 && policy_only)
@@ -282,7 +284,10 @@ fn rl_duel(
     {
         return Err(PyValueError::new_err("invalid seats or clocks for match"));
     }
-    let net = Net::new(candidate).map_err(PyValueError::new_err)?;
+    let net = candidate
+        .map(Net::new)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
     let other = reference
         .map(Net::new)
         .transpose()
@@ -305,7 +310,7 @@ fn rl_duel(
             let decision_seed = streams.gen();
             let candidate_seat = mask & (1 << p) != 0;
             let model = if candidate_seat {
-                Some(&net)
+                net.as_ref()
             } else {
                 other.as_ref()
             };
@@ -347,11 +352,20 @@ fn rl_duel(
                         && game.phase == game::Phase::Play
                         && legal.len() >= 4
                         && game.records.len() < 36;
-                    let choice = if let Some(value) = model.filter(|_| use_screen) {
+                    let choice = if use_screen || (hybrid == 3 && game.phase == game::Phase::Play) {
                         let mut run = || {
+                            if hybrid == 3 {
+                                return incumbent::choose(
+                                    &game,
+                                    &legal,
+                                    cards,
+                                    decision_seed,
+                                    &mut work[p],
+                                );
+                            }
                             race::choose(
                                 &game,
-                                value,
+                                model.ok_or("missing screening model")?,
                                 &legal,
                                 cards,
                                 decision_seed,
@@ -370,10 +384,17 @@ fn rl_duel(
                             &game,
                             if game.bidding() { bids } else { cards },
                             decision_seed,
+                            &mut work[p],
                         )?
                     };
                     if game.phase != game::Phase::Exchange {
-                        visits[p] += crate::budget::last_tree_visits();
+                        let count = crate::budget::last_tree_visits();
+                        visits[p] += count;
+                        if game.phase == game::Phase::Play {
+                            work[p].plays += 1;
+                            work[p].play_visits += count;
+                            work[p].play_us += start.elapsed().as_micros() as u64;
+                        }
                     }
                     choice
                 }
@@ -385,10 +406,15 @@ fn rl_duel(
             (game.contract(), game.scores()?, visits, seconds),
             work.map(|w| {
                 Counters::from([
+                    ("plays", w.plays),
+                    ("play_visits", w.play_visits),
+                    ("play_us", w.play_us),
+                    ("draws", w.draws),
                     ("decisions", w.decisions),
                     ("full", w.full),
                     ("short", w.short),
                     ("capped", w.capped),
+                    ("eliminated", w.eliminated),
                     ("skipped", w.skipped),
                     ("rechecks", w.rechecks),
                     ("restored", w.restored),

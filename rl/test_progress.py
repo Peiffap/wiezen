@@ -7,7 +7,7 @@ import pytest
 from evaluate import rotations
 
 
-def board(seed, order=0, clock=100):
+def board(seed, order=0, clock=100, card=100):
     for i, seats in enumerate(rotations(order)):
         yield (
             json.dumps(
@@ -17,8 +17,8 @@ def board(seed, order=0, clock=100):
                     candidate_mode="observer_puct_v1",
                     candidate="0016384.safetensors",
                     simulations=0,
-                    card_ms=100,
-                    bid_ms=2500,
+                    card_ms=card,
+                    bid_ms=card * 25,
                     reference_card_ms=clock,
                     reference_bid_ms=25 * clock,
                     board=order,
@@ -60,7 +60,9 @@ def test_only_balanced_seating_can_recommend_a_challenger(tmp_path):
     path.write_text("".join(line for i in range(60) for line in board(i)))
     page = progress.render(tmp_path)
     assert "unbalanced" in page and "Add a longer" not in page
-    path.write_text("".join(line for i in range(60) for line in board(i, i)))
+    path.write_text(
+        "".join(line for i in range(102) for line in board(i, i, 1000, 1000))
+    )
     assert "Add a longer" in progress.render(tmp_path)
 
 

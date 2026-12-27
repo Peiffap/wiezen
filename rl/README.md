@@ -139,7 +139,10 @@ every saved file. When an external comparison is warranted, use Rust A.
 
 - `--device cuda` or `mps` moves gradient updates. Self-play and inference
   still run on CPU. Measure end-to-end speed before paying for accelerators.
-- `--card-ms 250` gives 6.25 s per bid. For the app clocks use
+- Timed matches require at least 100 boards, 1,000 ms per card and
+  15,000 ms per bid on each side. Defaults are 102 boards and those
+  clocks. By default bidding gets 15 times the card clock, capped at
+  120 seconds. For the app clocks use
   `--card-ms 9000 --bid-ms 30000`. Timed evaluations use the same nominal
   clocks on each side by default. Forced actions skip search. Rust A retains its
   normal scheduling reserve, single retry on an empty search and fixed
@@ -155,8 +158,8 @@ every saved file. When an external comparison is warranted, use Rust A.
   boards in order. Board scores compare the two candidate seats with two
   reference seats, four rotations per deal. These are comparison groups,
   and partnerships still follow the auction. Six boards balance seat orders.
-  JSONL stores game-level scores, clocks and neural trial counts. A zero
-  trial count for live A means its different work unit is omitted.
+  JSONL stores game scores, clocks and visits. Neural trials and Rust
+  tree visits represent different units of work.
 
 ## Separate match dashboard
 
@@ -166,11 +169,12 @@ same directory and board count. Training can continue during the match.
 Concurrent training can change the work completed under a fixed clock.
 
 ```sh
-D=tournament_results/paired-100
-mkdir "$D"
-RAYON_NUM_THREADS=1 rl/.venv/bin/python -u rl/evaluate.py --reference live --card-ms 100 --boards 25 --workers 4 --seed 941025 --output "$D/games.jsonl" tournament_results/az-625455/0020480.safetensors > "$D/run.log" 2>&1
+D=tournament_results/league-1000/neural-19100001
+mkdir -p "$D"
+git rev-parse HEAD > "$D/revision"
+RAYON_NUM_THREADS=1 rl/.venv/bin/python -u rl/evaluate.py --reference live --boards 102 --workers 1 --seed 19100001 --output "$D/games.jsonl" tournament_results/az-625455/0020480.safetensors > "$D/run.log" 2>&1
 # In another terminal
-uv run --no-sync python rl/match_dashboard.py tournament_results/paired-100 --boards 25
+rl/.venv/bin/python rl/match_dashboard.py tournament_results/league-1000/neural-19100001 --boards 102
 ```
 
 Open the printed `index.html`. Complete boards appear in seed order.
@@ -179,8 +183,8 @@ neural seats together score the points shown for a game. Partnerships
 follow bidding, so the two seats can be on opposite sides and cancel.
 Dividing a board's neural total by eight gives mean points per neural
 seat. The difference between policies is twice that mean. All intervals
-resample entire boards. Twenty-five boards cover four complete cycles
-of six layouts and one extra layout.
+resample entire boards. 102 boards cover 17 complete cycles
+of six layouts. The dashboard shows unfinished rotations outside the totals.
 
 ## Follow the learning curve
 
@@ -317,7 +321,7 @@ screening thresholds are engineering choices. A board counts as a win if the
 candidate pair outscores the reference pair over all four rotations.
 A high positive-settlement rate alone can reflect easy defense.
 
-1. Complete at least 60 boards in blocks of six, including at least 30
+1. Complete at least 100 boards in blocks of six, including at least 30
    decisive boards. Ties still count in points and Elo.
 2. Require at least 70% wins among decisive boards and a lower endpoint
    above 50% for the two-sided 95% Wilson interval.
@@ -334,8 +338,8 @@ run both commands with the same seed and fresh output paths.
 
 ```sh
 M="$D"
-rl/.venv/bin/python rl/evaluate.py --reference live --card-ms 100 --boards 60 --workers 4 --seed 920001 --output "$D/a100.jsonl" "$M"
-rl/.venv/bin/python rl/evaluate.py --reference live --card-ms 100 --reference-clock 250 6250 --boards 60 --workers 4 --seed 920001 --output "$D/a250.jsonl" "$M"
+rl/.venv/bin/python rl/evaluate.py --reference live --boards 102 --seed 19101001 --output "$D/a1000.jsonl" "$M"
+rl/.venv/bin/python rl/evaluate.py --reference live --reference-clock 2000 30000 --boards 102 --seed 19101001 --output "$D/a2000.jsonl" "$M"
 ```
 
 The program recommends a comparison and never silently increases runtime.
@@ -401,15 +405,15 @@ A decision with fewer than eight completed draws has no exclusions.
 ```sh
 D=tournament_results/paired-pilot
 mkdir "$D"
-RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/evaluate.py --engine paired --reference live --card-ms 100 --boards 6 --workers 2 --seed 18000001 --output "$D/games.jsonl" tournament_results/az-practice-703279/0004096.safetensors > "$D/run.log"
+RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/evaluate.py --engine paired --reference live --boards 102 --workers 1 --seed 19102001 --output "$D/games.jsonl" tournament_results/az-practice-703279/0004096.safetensors > "$D/run.log"
 ```
 
-Use `rl/match_dashboard.py "$D" --boards 6` with the RL Python to follow
+Use `rl/match_dashboard.py "$D" --boards 102` with the RL Python to follow
 the run. Each row includes weight fingerprints and counts per seat.
 Short readings reuse the full trajectory. Skips count evaluations omitted
 on accepted deals. A restoration is a formerly paused card admitted again.
 Use `--reference-engine paired --reference PATH` for a frozen paired
-opponent. A six-board run checks operation and has little rating precision.
+opponent.
 
 ### Rust adaptive v2
 
@@ -433,18 +437,26 @@ omitted continuations alone cannot establish an improvement.
 
 ### Long-running comparisons
 
-Run the following from the root to keep a local leaderboard at
-`tournament_results/league/index.html`. Use a fresh subdirectory of
-`league` per comparison containing `games.jsonl`, `index.html`, `run.log`
-and a `revision` file from `git rev-parse HEAD`. A directory holds one
-frozen matchup. Do not mix multiple candidates in a league file.
+Use the separate RL wheel for all experiments, including Rust-only
+challengers. For [incumbent v1](../docs/EXPERIMENTS.md#incumbent-v1)
+use `--engine incumbent` without weights. Both sides use Rust A bidding.
+Use a fresh seed range and a new subdirectory for each matchup. Each
+directory holds one frozen pair. Run the two watchers in separate
+terminals, with the same D for the match dashboard.
 
 ```sh
-rl/.venv/bin/python rl/league.py tournament_results/league --history tournament_results/az-vs-rust100-941025/games.jsonl --watch
+D=tournament_results/league-1000/incumbent-v1-18000401
+mkdir -p "$D"
+git rev-parse HEAD > "$D/revision"
+RAYON_NUM_THREADS=1 rl/.venv/bin/python -u rl/evaluate.py --engine incumbent --reference live --boards 102 --card-ms 1000 --bid-ms 15000 --workers 1 --seed 18000401 --output "$D/games.jsonl" > "$D/run.log" 2>&1
+rl/.venv/bin/python rl/match_dashboard.py "$D" --boards 102
+rl/.venv/bin/python rl/league.py tournament_results/league-1000 --long --watch
 ```
 
 The Bradley–Terry fit gives one observation to a whole four-rotation
-board and half credit to a draw. Rust A at 100/2500 ms anchors 1,500.
+board and half credit to a draw. Rust A at 1000/15000 ms anchors 1,500.
+The older `tournament_results/league` without `--long` uses Rust A at
+100/2500 ms. Its ratings are on a separate scale.
 Players are identified by engine version, weight digest when relevant,
 and both clocks. Change the mode name when altering a player's policy.
 Old logs without a digest require the original file. Equal model weights
@@ -456,15 +468,13 @@ inverse curvature of the fit with a 350 Elo standard deviation prior and
 can understate uncertainty. Groups without an anchor path stay unranked.
 Four-different-player tournaments remain separate from this scale.
 
-Reserve the bulk of compute for training and development. Start a routine
-match after 65,536 new ordinary deals, then leave at least 131,072 more
-between routine matches. Use one or two workers, six-board increments and
-fresh seeds. Keep the neural candidate at 100/2500 ms for the main curve.
-Rotate between the anchor, Rust A at 50/1250 ms via `--reference-clock`,
-and prior frozen neural or hybrid models. Repeat older matchups periodically
-on new deals. Keep overlapping opponents and the strength gate above.
-A six-board screen or a favorable Elo point estimate cannot justify a
-promotion. Check board points and forecast calibration too.
+Reserve most compute for training and development. Leave at least
+131,072 ordinary training deals between routine matches and target
+less than 15% benchmark CPU time over the long run. Use one worker,
+one matchup at a time and fresh boards. Rotate frozen neural and Rust
+challengers against the anchor and replay older versions periodically.
+Check board points, uncertainty, throughput and forecast calibration
+before promoting a player.
 
 ### Repeatable paired-trump check
 

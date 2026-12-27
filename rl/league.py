@@ -12,6 +12,7 @@ from match_dashboard import LABELS, STYLE, completed, net
 from progress import rows
 
 ANCHOR = ("rust_a", "", 100, 2500)
+LONG_ANCHOR = ("rust_a", "", 1000, 15000)
 SCALE = 400 / np.log(10)
 
 
@@ -20,7 +21,7 @@ def player(g, side):
     prefix = "reference_" if side == "reference" else ""
     path = g[side]
     digest = g.get(side + "_hash") or fingerprint(path)
-    if mode == "rust_a":
+    if mode in ("rust_a", "incumbent_v1"):
         if path != "live" or digest:
             raise ValueError("Invalid live opponent")
         digest = ""
@@ -59,10 +60,10 @@ def collect(paths):
     return matches, players
 
 
-def fit(matches):
+def fit(matches, anchor=ANCHOR):
     # A draw contributes half a win per side. One observation per board.
     # Fix the reference and exclude disconnected opponents.
-    pool = {ANCHOR}
+    pool = {anchor}
     while True:
         before = len(pool)
         for _, a, b, _ in matches:
@@ -70,8 +71,8 @@ def fit(matches):
                 pool.update((a, b))
         if before == len(pool):
             break
-    ids = sorted(pool - {ANCHOR})
-    result = {ANCHOR: (1500.0, 0.0)}
+    ids = sorted(pool - {anchor})
+    result = {anchor: (1500.0, 0.0)}
     if not ids:
         return result
     design = []
@@ -102,9 +103,9 @@ def fit(matches):
     return result
 
 
-def render(paths, watch=False):
+def render(paths, watch=False, anchor=ANCHOR):
     matches, players = collect(paths)
-    ratings = fit(matches)
+    ratings = fit(matches, anchor)
 
     def name(p):
         mode, digest, card, bid = p
@@ -115,7 +116,7 @@ def render(paths, watch=False):
     page = [
         f"""<!doctype html><meta charset="utf-8">{refresh}<title>Wiezen league</title><style>{STYLE}</style>
     <header>WIEZEN / FROZEN PLAYERS <span>{sum(len(m[3]) for m in matches)} paired boards</span></header>
-    <h1>Search league</h1><p>Rust A at 100 / 2,500 ms is fixed at 1,500. Each four-game board counts once. Ties count half. Higher is better.</p>
+    <h1>Search league</h1><p>Rust A at {anchor[2]:,} / {anchor[3]:,} ms is fixed at 1,500. Each four-game board counts once. Ties count half. Higher is better.</p>
     <div><table><tr><th>Player · card/bid</th><th>Boards</th><th>W / D / L</th><th>Elo</th><th>Approx. 95% range</th></tr>"""
     ]
     for p in sorted(players, key=lambda p: -ratings.get(p, (0,))[0]):
@@ -153,6 +154,9 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--history", type=Path, nargs="*", default=[])
     parser.add_argument("--watch", action="store_true")
+    parser.add_argument(
+        "--long", action="store_true", help="Anchor a separate 1000/15000 ms league"
+    )
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
     target = args.directory / "index.html"
@@ -164,7 +168,9 @@ def main():
         sizes = [(p, p.stat().st_size) for p in paths]
         if sizes != last:
             tmp = target.with_suffix(".tmp")
-            tmp.write_text(render(paths, args.watch))
+            tmp.write_text(
+                render(paths, args.watch, LONG_ANCHOR if args.long else ANCHOR)
+            )
             tmp.replace(target)
             last = sizes
         if not args.watch:

@@ -12,16 +12,21 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub(super) struct Work {
+    pub plays: u64,
+    pub play_us: u64,
+    pub play_visits: u64,
+    pub draws: u64,
     pub decisions: u64,
     pub full: u64,
     pub short: u64,
     pub capped: u64,
+    pub eliminated: u64,
     pub skipped: u64,
     pub rechecks: u64,
     pub restored: u64,
 }
 
-fn evidence(g: &Game) -> Evidence<'_> {
+pub(super) fn evidence(g: &Game) -> Evidence<'_> {
     Evidence {
         contract_ranks: false,
         public: g.public,

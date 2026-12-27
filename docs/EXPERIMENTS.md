@@ -34,7 +34,8 @@ experiments over time. Compare versions by revision and method.
 | [Consecutive private ranks](SEARCH_PERFORMANCE.md#consecutive-ranks-at-equal-clocks) | Experimental B | B sampled 8.6% more deals per matched bid and 17.7% more per matched play, with only 13 matched card choices. No clear strength gain on 12 boards. |
 | [Late card elimination](ARCHITECTURE.md#where-a-card-decision-spends-its-time) | Live outside deep review | At least 120 common deals are required. No eliminations in 980 decisions with seven or more legal moves in the four-clock study. |
 | [Paired v1 and adaptive v2](../rl/RESULTS.md#paired-search-pilot-100--2500-ms) | Experimental | Both use frozen neural estimates to schedule work and full scores to choose. The six-board pilots against A were inconclusive. |
-| Full-settlement shortlist | Fixed-work study | Compare a common initial sample followed by more draws for the top half. Verify on fresh deals before spending a tournament budget. |
+| Full-settlement shortlist | Fixed-work study | Rechecking discarded cards changed the shortlist in about 61% of the fresh Vraag replay decisions. |
+| Incumbent v1 | Experimental Rust challenger | Compare each card with the current leader and stop when paired evidence rules it out. Strength under evaluation. |
 
 The [four-clock study](EVALUATION.md#four-clock-rust-a-comparison-seed-150427)
 found the highest total score at the longest clock on its sample.
@@ -42,20 +43,45 @@ The [forecast audit](FORECAST_AUDIT.md) shows that the same action's
 estimated success probability becomes more repeatable with extra time.
 Systematic forecast gaps on rare bids remain a separate problem.
 
+## Incumbent v1
+
+The live 120-deal minimum counts legal hidden deals sampled during a
+single card decision. It delays checks until after 120 complete sweeps,
+even with many legal moves. It is unrelated to tournament size.
+
+The experimental Rust player uses A's auction and private actor search.
+For each hidden deal, play the current leader first and reuse the deal
+and random stream for the remaining cards. Rank active cards by the
+acting seat's mean points. Compare paired differences against the
+previous and new leader after each complete sweep. Only start eliminating
+after eight common deals and six unequal outcomes. The positive mean
+gap must exceed `sqrt(2.75² + ln(n/8))` paired standard errors. These
+are trial settings. Selecting the leader and testing repeatedly make this
+an empirical stopping rule without a guaranteed error rate.
+
+After a completed trick, bound the challenger's remaining settlement
+by giving the declaring side all or none of the remaining tricks. For
+monotone settlements, check both endpoints against the current leader's
+known score on this deal. If both would warrant elimination, abandon the
+line. The signed sum is linear and the squared test margin is concave in
+the final gap. Keep Piccolo and both Miseries on complete settlements
+because trick extremes alone are insufficient in general. Never credit
+a hypothetical score. Discard deadline-interrupted sweeps. Stop when one
+card survives. Log the number cut mid-play separately from later skipped
+continuations. Audit false eliminations on held-out positions before
+considering promotion.
+
 ## Controlled comparison for each change
 
-- Freeze a reference revision. Toggle one change. Seat baseline 100 ms,
-  baseline 250 ms, changed 100 ms and changed 250 ms together. Use the same
-  budget per bid and per play. Rotate all four through the same four hands.
-  Balance opponent order in blocks of six independent shuffles. Retain redeals.
-- Treat short clocks as screening tools. Repeat the same decisions with
-  more time and independent seeds. Check stability separately from accuracy.
-  Before changing live strategy, confirm on new deals with longer clocks
-  for everyone. A longer replay against archived results still measures
-  outcomes produced by the original short-clock players.
-- Compare changed minus baseline **within each budget**. Report the two
-  within-version time comparisons separately. Use the shuffle as the
-  resampling unit for paired 95% intervals. Do not select the best seed.
+- Freeze a reference revision. Toggle one change, either an algorithmic
+  change or an implementation speedup. Use two seats per version at equal
+  clocks of at least 1,000 ms per card and 15,000 ms per bid for both.
+  Use at least 100 fresh boards, normally 102 for 17 complete seating cycles.
+  Rotate all four players through every hand once per board. Retain redeals.
+- Run the [timed evaluator](../rl/README.md#long-running-comparisons)
+  with one worker. Keep historical short-clock results separate. Compare
+  challenger minus baseline with the board as the unit for paired 95%
+  intervals. Do not select the best seed.
 - Hold compiler, release settings, machine, worker count and Rayon threads
   fixed. Record seed, revisions, flags, actual latency and budget overshoots.
   Use fixed-work runs for correctness and wall-clock runs for playing strength.

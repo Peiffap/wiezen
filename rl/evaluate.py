@@ -17,6 +17,7 @@ ENGINES = {
     "neural": "observer_puct_v1",
     "paired": "paired_v1",
     "adaptive": "adaptive_v2",
+    "incumbent": "incumbent_v1",
 }
 ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
 
@@ -61,8 +62,8 @@ def estimate(values, statistic):
 def challenge_status(points, live=True):
     """Decide when to add an opponent. Never infer strength from its clock."""
     decisive = [d for d in points if d]
-    if len(points) < 60 or len(points) % 6 or len(decisive) < 30:
-        return f"More data needed ({len(points)} boards, {len(decisive)} decisive). Use complete blocks of six, ≥60 boards and ≥30 decisive."
+    if len(points) < 100 or len(points) % 6 or len(decisive) < 30:
+        return f"More data needed ({len(points)} boards, {len(decisive)} decisive). Use complete blocks of six, ≥100 boards and ≥30 decisive."
     wins = sum(d > 0 for d in decisive)
     # Wilson lower bound avoids declaring a tiny or perfect sample conclusive.
     n = len(decisive)
@@ -215,11 +216,11 @@ def parse_args(argv=None):
     for flag in ("--engine", "--reference-engine"):
         parser.add_argument(
             flag,
-            choices=ENGINES,
+            choices=ENGINES if flag == "--engine" else tuple(ENGINES)[:-1],
             default="neural",
-            help="Use a frozen model for neural PUCT or Rust card screening",
+            help="Incumbent uses Rust only. Other search modes use frozen weights.",
         )
-    parser.add_argument("candidates", type=Path, nargs="+")
+    parser.add_argument("candidates", type=Path, nargs="*")
     parser.add_argument(
         "--reference",
         required=True,
@@ -228,7 +229,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--boards",
         type=int,
-        default=6,
+        default=102,
         help="Use multiples of six for balanced seating",
     )
     parser.add_argument("--seed", type=int, default=20261228)
@@ -239,12 +240,12 @@ def parse_args(argv=None):
         help="Concurrent independent boards (default 1)",
     )
     parser.add_argument(
-        "--card-ms", type=int, help="Per card for each player (default 10)"
+        "--card-ms", type=int, help="Per card for each player (default 1000)"
     )
     parser.add_argument(
         "--bid-ms",
         type=int,
-        help="Per bid for each player (default 25 times card clock)",
+        help="Per bid for each player (default 15 times card clock)",
     )
     parser.add_argument(
         "--reference-clock",
@@ -268,15 +269,17 @@ def parse_args(argv=None):
         "--output", type=Path, required=True, help="New per-game JSONL file"
     )
     args = parser.parse_args(argv)
+    if (args.engine == "incumbent") == bool(args.candidates):
+        parser.error(
+            "Provide model paths except for --engine incumbent, which takes none"
+        )
     if args.engine != "neural" or args.reference_engine != "neural":
         if (
             args.simulations
             or args.policy_only
             or (args.reference_engine != "neural" and args.reference == "live")
         ):
-            parser.error(
-                "Screening requires clocks and a frozen model on the screening side"
-            )
+            parser.error("Screening requires clocks and a compatible reference")
     if args.workers < 1:
         parser.error("Provide at least one worker")
     if args.boards <= 0 or args.seed < 0 or args.seed + args.boards > 2**64:
@@ -285,8 +288,8 @@ def parse_args(argv=None):
         cards, bids = args.reference_clock
         if (
             args.reference != "live"
-            or not 1 <= cards <= 30000
-            or not 1 <= bids <= 120000
+            or not 1000 <= cards <= 30000
+            or not 15000 <= bids <= 120000
         ):
             parser.error(
                 "Use --reference-clock with live and valid card and bid milliseconds"
@@ -302,11 +305,17 @@ def parse_args(argv=None):
         args.card_ms = args.bid_ms = 0
     else:
         if args.card_ms is None:
-            args.card_ms = 10
+            args.card_ms = 1000
         if args.bid_ms is None:
-            args.bid_ms = args.card_ms * 25
-        if not 1 <= args.card_ms <= 30000 or not 1 <= args.bid_ms <= 120000:
-            parser.error("Use 1–30000 ms per card and 1–120000 ms per bid")
+            args.bid_ms = min(120000, args.card_ms * 15)
+        if (
+            args.boards < 100
+            or not 1000 <= args.card_ms <= 30000
+            or not 15000 <= args.bid_ms <= 120000
+        ):
+            parser.error(
+                "Use at least 100 boards, 1000–30000 ms per card and 15000–120000 ms per bid"
+            )
     return args
 
 
@@ -322,7 +331,7 @@ def main(argv=None):
     # Freeze paths once, even if a separate trainer publishes more weights.
     if args.reference != "live":
         args.reference = str(checkpoint(args.reference))
-    args.candidates = [checkpoint(path) for path in args.candidates]
+    args.candidates = [checkpoint(path) for path in args.candidates] or ["live"]
     reference = (
         None if args.reference == "live" else load(Path(args.reference)).export()
     )
@@ -355,7 +364,7 @@ def main(argv=None):
                 evaluate(
                     args,
                     candidate,
-                    load(candidate).export(),
+                    None if args.engine == "incumbent" else load(candidate).export(),
                     reference,
                     native.rl_duel
                     if args.engine != "neural" or args.reference_engine != "neural"

@@ -1,4 +1,4 @@
-"""Live dashboard for one timed neural checkpoint against Rust A."""
+"""Live dashboard for one timed duplicate matchup."""
 
 import argparse
 import time
@@ -30,6 +30,7 @@ LABELS = {
     "rust_a": "Rust A",
     "paired_v1": "Rust paired v1",
     "adaptive_v2": "Rust adaptive v2",
+    "incumbent_v1": "Rust incumbent v1",
 }
 
 
@@ -114,6 +115,25 @@ def render(games, target):
     <h1>{left} vs {right}</h1>
     <progress max="{target}" value="{n}"></progress>"""
     ]
+    if games and games[0]["candidate_mode"] == "incumbent_v1":
+        body.append(
+            "<p>Rust incumbent v1 uses Rust A bidding. During play it evaluates the leading card first and drops trailing cards using paired seat scores. Both Rust players use full settlements to choose cards.</p>"
+        )
+    if len(games) % 4:
+        body.append(
+            f"<h2>Board {n + 1} in progress</h2><p>These games enter the standings after all four rotations finish.</p>"
+        )
+        for g in games[4 * n :]:
+            detail = f" · {sum(g['visits']):,} visits" if "visits" in g else ""
+            if g.get("screen") and g["candidate_mode"] == "incumbent_v1":
+                work = Counter()
+                for seat, record in enumerate(g["screen"]):
+                    if g["mask"] & (1 << seat):
+                        work.update(record)
+                detail += f" · {work['eliminated']:,} cards eliminated · {work['capped']:,} cut mid-play"
+            body.append(
+                f"<p>Game {g['rotation'] + 1} · {escape(g['contract'])} · {left} {signed(net(g))}{detail}</p>"
+            )
     if not boards:
         return (
             "".join(body)
@@ -134,10 +154,44 @@ def render(games, target):
                     for p, r in enumerate(g["screen"]):
                         if bool(g["mask"] & (1 << p)) == inside:
                             work.update(r)
-            if work["decisions"]:
+            mode = first["candidate_mode" if inside else "reference_mode"]
+            if mode in ("incumbent_v1", "rust_a") and (
+                work["plays"] or mode == "incumbent_v1"
+            ):
+                body.append(f"""<h2>{label} · card search</h2>
+                <p>{work["plays"]:,} choices · {work["full"]:,} completed continuations · {work["eliminated"]:,} cards eliminated</p>""")
+                if mode == "incumbent_v1":
+                    body.append(
+                        f"<p>{work['capped']:,} cut mid-play · {work['skipped']:,} later continuations skipped</p>"
+                    )
+                if work["plays"] and work["play_us"]:
+                    body.append(
+                        f"""<p>{work["draws"] / work["plays"]:,.1f} hidden hands per choice · {work["play_us"] / work["plays"] / 1000:,.1f} ms per choice · {work["play_visits"] * 1e6 / work["play_us"]:,.0f} tree visits/s</p>"""
+                    )
+            elif work["decisions"]:
                 body.append(
                     f"""<p>{label} · {work["decisions"]:,} screened decisions · {work["short"]:,} short readings · {work["full"]:,} full evaluations · {work["capped"]:,} capped · {work["skipped"]:,} skipped · {work["rechecks"]:,} rechecks · {work["restored"]:,} restorations</p>"""
                 )
+    body.append("<h2>All decisions including bids</h2>")
+    for inside, label in [(True, left), (False, right)]:
+        visits = sum(
+            g["visits"][i]
+            for b in boards
+            for g in b
+            for i in range(4)
+            if bool(g["mask"] & (1 << i)) == inside and "visits" in g
+        )
+        seconds = sum(
+            g["seconds"][i]
+            for b in boards
+            for g in b
+            for i in range(4)
+            if bool(g["mask"] & (1 << i)) == inside and "seconds" in g
+        )
+        if seconds:
+            body.append(
+                f"<p>{label} · {visits:,} visits · {visits / seconds:,.0f}/s · {seconds:,.1f} search seconds</p>"
+            )
     body.append(f"""<p>Checkpoint {escape(first["candidate"])} · {first["card_ms"]} ms per card · {first["bid_ms"]:,} ms per bid · {right} {first["reference_card_ms"]} / {first["reference_bid_ms"]:,} ms · {escape(first["reference"])}</p>
     <section><article>{left} points<strong>{signed(total)}</strong>{total / (8 * n):+.2f} per seat</article>
     <article>{right} points<strong>{signed(-total)}</strong>{-total / (8 * n):+.2f} per seat</article>

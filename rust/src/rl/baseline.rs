@@ -92,7 +92,14 @@ fn auction(py: Python<'_>, g: &Game, actor: u8, millis: u64, seed: u64) -> Resul
     }))
 }
 
-fn play(py: Python<'_>, g: &Game, actor: u8, millis: u64, seed: u64) -> Result<usize, String> {
+fn play(
+    py: Python<'_>,
+    g: &Game,
+    actor: u8,
+    millis: u64,
+    seed: u64,
+    work: &mut super::race::Work,
+) -> Result<usize, String> {
     let spec = g.spec.as_ref().ok_or("play requires a resolved contract")?;
     let players = declarers(spec);
     let rows = timed(py, || {
@@ -144,10 +151,18 @@ fn play(py: Python<'_>, g: &Game, actor: u8, millis: u64, seed: u64) -> Result<u
         )
     })?;
     let best = rows.first().ok_or("Rust A returned no card")?;
+    work.draws += rows.iter().map(|r| r.3 as u64).max().unwrap_or(0);
+    work.full += rows.iter().map(|r| r.3 as u64).sum::<u64>();
+    work.eliminated += rows.iter().filter(|r| r.7).count() as u64;
     Ok(Card::parse(&best.0)?.index() as usize)
 }
 
-pub(super) fn choose(game: &Game, millis: u64, seed: u64) -> Result<usize, String> {
+pub(super) fn choose(
+    game: &Game,
+    millis: u64,
+    seed: u64,
+    work: &mut super::race::Work,
+) -> Result<usize, String> {
     let actor = game.actor().ok_or("cannot advise a finished deal")?;
     let legal = game.legal();
     if let [only] = legal.as_slice() {
@@ -171,7 +186,7 @@ pub(super) fn choose(game: &Game, millis: u64, seed: u64) -> Result<usize, Strin
                 None => Ok(game::KEEP),
             }
         }
-        Phase::Play => play(py, game, actor, millis, seed),
+        Phase::Play => play(py, game, actor, millis, seed, work),
         Phase::Done => Err("cannot advise a finished deal".into()),
     })?;
     if !legal.contains(&choice) {

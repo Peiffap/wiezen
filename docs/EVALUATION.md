@@ -6,7 +6,15 @@ and the [rare contract investigation](RARE_CONTRACTS.md) for the preceding one.
 Earlier results are in the [settlement audit](SETTLEMENT_AUDIT.md)
 and [10× bidding audit](BIDDING_AUDIT.md).
 
-## Reproduce a duplicate match
+## New candidate comparisons
+
+Use the [long-clock match runner](../rl/README.md#long-running-comparisons)
+for new Rust and neural strength tests. Each player gets at least one
+second per card and 15 seconds per bid. Play at least 100 independent
+boards, normally 102 with four seat rotations each. Keep this league
+separate from the older studies below.
+
+## Reproduce a historical duplicate match
 
 From the repository root, use a current native extension and fresh output paths.
 

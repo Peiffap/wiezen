@@ -9,6 +9,13 @@ from train import tensors, update
 from wiezen_core import _wiezen_core as native
 
 
+def test_weightless_duel_is_reserved_for_rust_incumbent():
+    with pytest.raises(ValueError, match="invalid seats"):
+        native.rl_duel(None, None, 123, 0, 1000, 15000, 0, False, None, 3, 0)
+    with pytest.raises(ValueError, match="frozen model"):
+        native.rl_duel(None, None, 123, 3, 1000, 15000, 0, False, None, 0, 0)
+
+
 def test_torch_and_rust_agree_on_masked_policy_and_value(tmp_path):
     torch.manual_seed(435)
     net = Net(37)

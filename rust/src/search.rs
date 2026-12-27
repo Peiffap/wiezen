@@ -200,24 +200,42 @@ impl Evidence<'_> {
 
     /// Only the selected card crosses from private trials to the fixed deal.
     pub(super) fn play(
+        self,
+        pos: Position,
+        hands: [Hand; 4],
+        first: Option<Card>,
+        rng: &mut StdRng,
+        scores_only: bool,
+    ) -> Result<[u8; 4], String> {
+        self.play_until(pos, hands, first, rng, scores_only, |_| Ok(false))?
+            .ok_or_else(|| "unexpected cutoff in exhaustive play".into())
+    }
+
+    /// The caller can abandon a losing challenger after a completed trick.
+    /// No partial settlement is returned for an abandoned continuation.
+    pub(super) fn play_until(
         mut self,
         mut pos: Position,
         mut hands: [Hand; 4],
         first: Option<Card>,
         rng: &mut StdRng,
         scores_only: bool,
-    ) -> Result<[u8; 4], String> {
+        stop: impl Fn(Position) -> Result<bool, String>,
+    ) -> Result<Option<[u8; 4]>, String> {
         let public = self.public.iter().fold(0, |mask, h| mask | h.0);
         let mut tree = Tree::new(self.contract_ranks, public);
         let mut forced = first;
         while pos.left > 0 {
             check_time()?;
             if forced.is_none() && pos.settled() {
-                return Ok(if scores_only {
+                return Ok(Some(if scores_only {
                     pos.won
                 } else {
                     Tree::default().trial(pos, hands, None, false)?
-                });
+                }));
+            }
+            if forced.is_none() && pos.left % 4 == 0 && stop(pos)? {
+                return Ok(None);
             }
             let hand = &mut hands[pos.next as usize];
             let card = match forced.take() {
@@ -231,7 +249,7 @@ impl Evidence<'_> {
             self.record(pos, card);
             pos.play(card);
         }
-        Ok(pos.won)
+        Ok(Some(pos.won))
     }
 }
 
