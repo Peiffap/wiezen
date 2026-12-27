@@ -264,6 +264,38 @@ fn request(
         .map(|i| Card::from_index(i as u8)))
 }
 
+/// The tournament dealer gets exactly the same choices as a simulated dealer.
+#[pyfunction]
+pub(super) fn exchange_request_fast(
+    hand: Vec<String>,
+    dealer: u8,
+    turned: &str,
+    players: Vec<u8>,
+    seed: u64,
+) -> PyResult<Option<String>> {
+    use pyo3::exceptions::PyValueError;
+    let select = || -> Result<Option<Card>, String> {
+        let d = PlayerId::try_from(dealer)?.0;
+        let turned = Card::parse(turned)?;
+        let mut cards = Hand::default();
+        for text in hand {
+            cards.insert(Card::parse(&text)?)?;
+        }
+        let primary = *players.first().ok_or("missing declarers")?;
+        let mut spec = ContractSpec::new(primary, None, "Miserie", 0, None, (d + 1) % 4)?;
+        spec.independent = declarer_mask(spec.kind, spec.declarer, Some(&players))?;
+        if cards.len() != 13
+            || !cards.contains(turned)
+            || !spec.independent[d as usize]
+            || cards.cards().filter(|c| c.rank == Rank::Ace).count() > 2
+        {
+            return Err("invalid closed Miserie dealer hand or seat".into());
+        }
+        request(cards, d, turned, spec, &mut StdRng::seed_from_u64(seed))
+    };
+    Ok(select().map_err(PyValueError::new_err)?.map(Card::text))
+}
+
 pub(super) fn play_contract(
     mut hands: [Hand; 4],
     spec: ContractSpec,

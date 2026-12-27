@@ -247,7 +247,27 @@ def _play_game(game_index, seed, configs, native, single_deal):
     partner = resolved["partner"]
     miserie_players = resolved.get("miserie_players")
     original_hands = [sorted(hands[i]) for i in range(4)]
-    hands, exchange = strategy.simulate_exchange(hands, dealer, turned, resolved)
+    refused = []
+    players = miserie_players or [declarer]
+    if (
+        contract == "Miserie"
+        and dealer in players
+        and configs[(dealer - game_index) % 4]["engine"] == "rust"
+    ):
+        requested = native.exchange_request_fast(
+            sorted(hands[dealer]), dealer, turned, players, seed + block
+        )
+        exchange = None
+        if requested:
+            hands, exchange = strategy.resolve_request(
+                hands, dealer, turned, players, requested
+            )
+            if not exchange:
+                refused.append(
+                    (requested, next(p for p in hands if requested in hands[p]))
+                )
+    else:
+        hands, exchange = strategy.simulate_exchange(hands, dealer, turned, resolved)
     exposed = (miserie_players or [declarer]) if contract == "Miserie op tafel" else []
     trump = resolved["trump"]
     leader = resolved["leader"]
@@ -302,6 +322,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
                     declaration=resolved["declaration"],
                     open_hands={p: hands[p] for p in exposed} or None,
                     exchange=exchange,
+                    refused=refused,
                 )
                 elapsed = time.perf_counter() - started
                 if not rows:
@@ -336,6 +357,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
         "declaration": resolved["declaration"],
         "miserie_players": miserie_players,
         "exchange": exchange,
+        "refused": refused,
         "played_records": records,
         "agent_by_seat": [(seat - game_index) % 4 for seat in range(4)],
         "contract": contract,

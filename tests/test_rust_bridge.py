@@ -286,3 +286,18 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
     )
     assert seen == list(range(0, 52, 4))
     assert all(row["chosen_hindsight_score"] == 75 for row in rows)
+
+
+def test_private_dealer_exchange_uses_only_dealer_hand():
+    core = strategy._rust_core
+    if core is None:
+        pytest.skip("Needs native dealer simulation")
+    hand = list(strategy.DECK[:13])
+    for seed in range(10):
+        request = core.exchange_request_fast(hand, 0, "HQ", [0, 2], seed)
+        assert request is None or request in set(strategy.DECK) - set(hand)
+        assert request == core.exchange_request_fast(hand[::-1], 0, "HQ", [0, 2], seed)
+    with pytest.raises(ValueError):
+        core.exchange_request_fast(hand, 0, "HQ", [1], 1)
+    with pytest.raises(ValueError):
+        core.exchange_request_fast(hand, 0, "S2", [0], 1)

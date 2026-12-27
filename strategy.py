@@ -830,16 +830,21 @@ def simulate_exchange(hands, dealer, turned_card, spec):
         requested = turned_card[0] + rank
         if requested in hands[dealer]:
             continue
-        owner = next(p for p in hands if requested in hands[p])
-        if owner in players:
-            return hands, None
-        updated = {p: set(cards) for p, cards in hands.items()}
-        updated[dealer].remove(turned_card)
-        updated[dealer].add(requested)
-        updated[owner].remove(requested)
-        updated[owner].add(turned_card)
-        return updated, (turned_card, requested, owner)
+        return resolve_request(hands, dealer, turned_card, players, requested)
     return hands, None
+
+
+def resolve_request(hands, dealer, turned_card, players, requested):
+    """Tournament convention: a co-declarer refuses, then the dealer keeps."""
+    owner = next(p for p in hands if requested in hands[p])
+    if owner in players:
+        return hands, None
+    updated = {p: set(cards) for p, cards in hands.items()}
+    updated[dealer].remove(turned_card)
+    updated[dealer].add(requested)
+    updated[owner].remove(requested)
+    updated[owner].add(turned_card)
+    return updated, (turned_card, requested, owner)
 
 
 def _actor_multiplier(seat, declarer, partner, multi):

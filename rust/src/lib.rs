@@ -1396,6 +1396,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(auction_tree_advice_fast, m)?)?;
     m.add_function(wrap_pyfunction!(auction_outcomes_fast, m)?)?;
     m.add_function(wrap_pyfunction!(recommend_fast, m)?)?;
+    m.add_function(wrap_pyfunction!(search::exchange_request_fast, m)?)?;
     m.add_function(wrap_pyfunction!(score_game_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollouts_for_deal_fast, m)?)?;
     m.add_function(wrap_pyfunction!(rollouts_batch_fast, m)?)?;
