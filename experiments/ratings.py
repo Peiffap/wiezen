@@ -12,6 +12,7 @@ from statistics import fmean
 
 import rules
 import strategy
+from experiments import behavior
 
 
 def load_boards(path):
@@ -197,6 +198,7 @@ def export_steps(path, meta, boards):
                 "mean_draws",
                 "mean_evaluations",
                 "mean_options",
+                "mean_tree_visits",
             ]
         )
         last_bid = max(len(g["bids"]) for b in boards for g in b)
@@ -218,6 +220,12 @@ def export_steps(path, meta, boards):
                             ("options", 1),
                         ]
                     ]
+                    if data and all(row.get("tree_visits") is not None for row in data):
+                        summary.append(
+                            round(fmean(row["tree_visits"] for row in data), 3)
+                        )
+                    else:
+                        summary.append(None)
                     writer.writerow(
                         [
                             stage,
@@ -594,6 +602,18 @@ def report(meta, boards, *, replay=False):
     append_forecasts(opening)
     rows.extend(contract_forecasts(boards))
     rows.extend(vraag_funnel(boards))
+    if meta.get("schema_version", 1) >= 3:
+        retried = [
+            g["game"] for board in boards for g in board if g.get("timeout_retry")
+        ]
+        if retried:
+            rows.extend(
+                [
+                    "",
+                    f"After a timeout these games restarted at the original clocks, with only the completed attempt counted in scores and timings. Game numbers {sorted(retried)}.",
+                ]
+            )
+        rows.extend(behavior.report(names, boards))
     rows.extend(timing_report(meta, steps))
     if replay:
         rows.extend(replay_report(boards))
@@ -626,7 +646,7 @@ def report(meta, boards, *, replay=False):
             "",
             "### Decisions with multiple options",
             "",
-            "Rates divide total work by measured decision time. Evaluations count root action and deal pairs. Inner trials, distinct positions and cache hits are unmeasured.",
+            "Rates divide total work by measured decision time. Evaluations count root action and deal pairs. Tree visits count every card position traversed in private trials, including repeats. Distinct states and cache hits are unmeasured.",
             "",
             "| Player | Stage | Decisions | Deals per decision | Root evaluations per decision | Root evaluations per second |",
             "|---|---|---:|---:|---:|---:|",
@@ -647,6 +667,7 @@ def report(meta, boards, *, replay=False):
     for key, label in (
         ("draws", "Mean hidden deals sampled"),
         ("evaluations", "Mean candidate evaluations"),
+        ("tree_visits", "Mean private tree visits"),
         ("seconds", "Mean milliseconds"),
         (None, "Decisions counted"),
     ):
@@ -665,7 +686,7 @@ def report(meta, boards, *, replay=False):
                 data = steps[phase, i]
                 if key is None:
                     cells.append(str(len(data)))
-                elif data:
+                elif data and all(r.get(key) is not None for r in data):
                     value = fmean(r[key] for r in data) * (
                         1000 if key == "seconds" else 1
                     )
@@ -682,6 +703,15 @@ def report(meta, boards, *, replay=False):
         ]
     )
     return "\n".join(rows) + "\n"
+
+
+def summarize(path):
+    """Validate all rotations before publishing a post-match analysis."""
+    meta, boards = load_boards(path)
+    text = report(meta, boards)
+    with path.with_suffix(".report.md").open("x", encoding="utf-8") as out:
+        out.write(text)
+    export_steps(path.with_suffix(".steps.csv"), meta, boards)
 
 
 if __name__ == "__main__":

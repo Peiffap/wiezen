@@ -8,7 +8,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import strategy
-from experiments import live
+from experiments import live, ratings
 from experiments.tournament_four_player import (
     CONFIGS,
     DEFAULT_BID_MULTIPLIER,
@@ -43,6 +43,47 @@ def rotation(job, configs=CONFIGS):
     return game
 
 
+def completed_games(pool, meta):
+    """Report errors as they happen. Replay a timed-out rotation once at the same clock."""
+    pending = range(4 * meta["boards"])
+    failed = []
+    for attempt in range(2):
+        jobs = {
+            pool.submit(rotation, (i, meta["seed"]), meta["players"]): i
+            for i in pending
+        }
+        pending = []
+        for future in as_completed(jobs):
+            index = jobs[future]
+            try:
+                game = future.result()
+            except Exception as exc:
+                retry = (
+                    attempt == 0
+                    and isinstance(exc, ValueError)
+                    and str(exc)
+                    in {
+                        "card budget expired before a complete comparison",
+                        "bid budget expired before a complete comparison",
+                    }
+                )
+                print(
+                    f"Game {index + 1} · {exc} · {'retry queued' if retry else 'failed'}",
+                    flush=True,
+                )
+                (pending if retry else failed).append(index)
+                continue
+            if attempt:
+                game["timeout_retry"] = True
+            yield game
+        if not pending:
+            break
+    if failed:
+        raise RuntimeError(
+            f"Incomplete tournament. Failed games {sorted(i + 1 for i in failed)}"
+        )
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boards", type=int, default=60)
@@ -72,8 +113,11 @@ def run():
     strategy.require_native()
     args.output.parent.mkdir(exist_ok=True, parents=True)
     dashboard = args.output.with_suffix(".live.html")
-    if dashboard.exists() or dashboard == args.output:
-        parser.error(f"Choose a fresh output and dashboard path ({dashboard})")
+    overview = args.output.with_suffix(".report.md")
+    steps = args.output.with_suffix(".steps.csv")
+    for path in (dashboard, overview, steps):
+        if path.exists() or path == args.output:
+            parser.error(f"Choose fresh result paths ({path})")
     with (
         args.output.open("x") as stream,
         ProcessPoolExecutor(max_workers=args.workers) as pool,
@@ -92,21 +136,19 @@ def run():
         finished = []
         live.publish(dashboard, meta, finished)
         print(f"Live results · {dashboard.resolve()}", flush=True)
-        jobs = [
-            pool.submit(rotation, (i, args.seed), configs)
-            for i in range(4 * args.boards)
-        ]
-        for future in as_completed(jobs):
-            game = future.result()
+        for game in completed_games(pool, meta):
             print(json.dumps(game), file=stream, flush=True)
             row = live.summary(game)
             finished.append(row)
             live.publish(dashboard, meta, finished)
             index, name, points, bids, plays = row
             print(
-                f"{len(finished)}/{len(jobs)} · game {index} · {name} · {points} · visits {bids} bid / {plays} play",
+                f"{len(finished)}/{4 * args.boards} · game {index} · {name} · {points} · visits {bids} bid / {plays} play",
                 flush=True,
             )
+
+    ratings.summarize(args.output)
+    print(f"Overview · {overview.resolve()}\nDecision counts · {steps.resolve()}")
 
 
 if __name__ == "__main__":

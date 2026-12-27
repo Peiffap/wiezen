@@ -58,10 +58,29 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
         return dict(
             game=index + 1,
             shuffle_block=0,
-            agent_by_seat=list(range(4)),
+            agent_by_seat=[(p - index) % 4 for p in range(4)],
             configs=configs,
             contract="Redeal",
-            bids=[],
+            dealer=3,
+            turned_card="S2",
+            original_hands=[[s + r for r in rules.RANKS] for s in "HCDS"],
+            played_records=[],
+            bids=[
+                dict(
+                    seat=p,
+                    action="Pass",
+                    analysis=dict(
+                        draws=2,
+                        evaluations=4,
+                        seconds=0.1,
+                        options=2,
+                        expected_score=0,
+                        positive_probability=0,
+                        tree_visits=17,
+                    ),
+                )
+                for p in range(4)
+            ],
             card_searches=[],
             score_changes=[0] * 4,
         )
@@ -70,6 +89,8 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
     duplicate.run()
     header, *games = map(json.loads, output.read_text().splitlines())
     assert len(games) == 4
+    assert "Passing and alternatives" in output.with_suffix(".report.md").read_text()
+    assert "mean_tree_visits" in output.with_suffix(".steps.csv").read_text()
     final = output.with_suffix(".live.html").read_text()
     assert "4 of 4 games" in final and 'http-equiv="refresh"' not in final
     assert [c["engine"] for c in header["players"]] == [
@@ -453,3 +474,63 @@ def test_out_of_order_completion_keeps_duplicate_groups(tmp_path, monkeypatch):
     games[0]["game"] = 1
     with pytest.raises(ValueError, match="repeated"):
         load()
+
+
+def test_comparison_stops_at_diverging_public_histories():
+    def game(seats, card):
+        return dict(
+            contract="Piccolo",
+            agent_by_seat=seats,
+            exchange=None,
+            refused=[],
+            bids=[dict(seat=1, action="Piccolo", analysis=dict(options=2))],
+            played_records=[(1, card), (2, "H4")],
+            card_searches=[dict(options=2)] * 2,
+        )
+
+    pairs = ratings.behavior.differences(
+        [[game([0, 1, 2, 3], "H2"), game([1, 2, 3, 0], "H3")]]
+    )
+    assert pairs[1, 2] == dict(Bid=1, Card=1, **{"Bid changed": 0, "Card changed": 1})
+    assert (2, 3) not in pairs
+
+
+def test_pass_and_negative_bid_values_are_separate():
+    game = dict(
+        agent_by_seat=[0, 1, 2, 3],
+        contract="Redeal",
+        score_changes=[0] * 4,
+        bids=[
+            dict(
+                action="Vraag",
+                seat=0,
+                analysis=dict(options=2, expected_score=-0.2),
+                alternatives=[dict(action="Pass", expected_score=-1)],
+            ),
+            dict(action="Pass", seat=1, analysis=dict(options=2, expected_score=0.3)),
+        ],
+    )
+    lines = ratings.behavior.report(["A", "B", "C", "D"], [[game]])
+    assert "| Vraag | 1 | +0.30 | +0.00 |" in lines
+    assert "| Vraag | 1 | 1 | 1 | -1.00 | -0.20 | +0.00 |" in lines
+
+
+def test_timeout_restarts_one_whole_rotation_at_same_budget(monkeypatch):
+    attempts = []
+
+    def rotation(job, configs):
+        assert configs == duplicate.CONFIGS
+        attempts.append(job)
+        if job == (1, 33) and attempts.count(job) == 1:
+            raise ValueError("card budget expired before a complete comparison")
+        return {"game": job[0] + 1}
+
+    monkeypatch.setattr(duplicate, "rotation", rotation)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(
+            duplicate.completed_games(
+                pool, dict(boards=1, seed=33, players=duplicate.CONFIGS)
+            )
+        )
+    assert len(attempts) == 5 and len(results) == 4
+    assert [g["game"] for g in results if g.get("timeout_retry")] == [2]

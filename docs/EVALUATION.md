@@ -11,8 +11,13 @@ uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen
 ```
 
 The first command rebuilds the extension. The second runs actual games.
-The third checks the recorded games and builds the report without rerunning
-any simulations. Raw JSON lines contain a run header followed by one record
+It automatically validates the rotations and writes `wiezen-match.report.md`
+and `wiezen-match.steps.csv` beside the log. The optional third command
+regenerates the analysis elsewhere without rerunning simulations.
+If a comparison times out before a single sample completes, the runner
+reports the game number and retries that full rotation once at the original
+clocks. The report identifies retried games. Other failures leave an
+incomplete log and suppress the final report. Raw JSON lines contain a run header followed by one record
 per rotation. Open `/tmp/wiezen-match.live.html` while the second command runs. The
 report updates in completion order and uses the same player order for
 every game's scores. Version 3 logs include every bid alternative and
@@ -23,6 +28,21 @@ comparisons. They exclude the outer game loop and the separate dealer
 exchange decision. The previous Rust policy has no such counter.
 The CSV separates every auction turn, unjoined Vraag and all
 52 play positions. Output paths for raw data and CSV must be unused.
+
+## Reading the post-match review
+
+- Compare total points earned while declaring and defending alongside
+  how often each player took those roles. Count both partners as declarers.
+- The disagreement table compares decisions by different players on the
+  same board in the same seat. It stops matching once a public bid or
+  played card differs. Some positions occur more often than others.
+- The Pass table uses actions actually taken. The alternatives table uses
+  all chosen bids, even those later displaced. It includes the Pass forecast
+  available to that player. The final score under an unchosen Pass remains
+  unknown. Use `contract_forecasts` for success conditional on standing.
+- Large differences or surprising failures warrant an inspection of the
+  recorded tricks and, when useful, fresh samples with the public prefix
+  held fixed. Keep these checks separate from the primary tournament.
 
 ## Schedule and fairness
 

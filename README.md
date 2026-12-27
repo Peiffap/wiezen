@@ -72,7 +72,6 @@ at 100 and 250 ms, use a multiple of six shuffles and run
 
 ```sh
 uv run python -m experiments.duplicate --boards 60 --workers 4 --output /tmp/wiezen-match.jsonl
-uv run python -m experiments.ratings /tmp/wiezen-match.jsonl > /tmp/wiezen-match.md
 ```
 
 Open `/tmp/wiezen-match.live.html` in a browser during the match for
@@ -80,8 +79,9 @@ game-by-game results and counts of Rust tree visits. The local page
 refreshes every three seconds until the final game. Bidding gets ten
 times the card budget by default (1 and 2.5 seconds).
 Set `--bid-multiplier` to change it. Each shuffle is replayed four times. Every player gets every hand once.
-The report checks legality, shows per-trick search counts and estimates
-ratings from the paired results. See [evaluation](docs/EVALUATION.md).
+The command also writes `wiezen-match.report.md` and `wiezen-match.steps.csv`
+beside the log. The report checks legality, compares shared bid and card
+choices, audits Pass, shows per-trick counts and estimates paired ratings. See [evaluation](docs/EVALUATION.md).
 
 Other local checks include
 

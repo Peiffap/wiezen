@@ -52,7 +52,10 @@ Report any push failure immediately. Respect later requests to work locally.
   Keep every simulation in Rust. Python may orchestrate tables, validate
   public facts, display results and score manually entered games.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
-  duplicate rotations together when comparing performance. See
+  duplicate rotations together when comparing performance. Share the
+  live scoreboard during a run. After each benchmark give a short review
+  of how players differed, the uncertainty and any surprising decisions
+  worth checking against the recorded hands. See
   [evaluation](docs/EVALUATION.md) and [experiments](docs/EXPERIMENTS.md).
 - Distinguish actor value, contract success and actual seat settlement.
   Monte Carlo estimates depend on bounded inner searches. Keep revealed-deal

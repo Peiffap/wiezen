@@ -261,3 +261,25 @@ def test_unjoined_asker_can_compare_playing_to_redeal():
     assert decline["action"] == "Redeal"
     assert decline["expected_score"] == 0
     assert decline["contract_probability"] is None
+
+
+@native
+def test_pass_scores_defense_when_it_closes_the_auction():
+    # Dealer holds all hearts and is last to speak. A Solo in hearts
+    # by seat one must fail because our trump takes the first trick.
+    rows = strategy.auction_tree_advice(
+        _hand(),
+        dealer=0,
+        turned_card="H2",
+        time_budget=0.15,
+        bids=[
+            dict(seat=1, action="Solo", trump="H"),
+            dict(seat=2, action="Pass"),
+            dict(seat=3, action="Pass"),
+        ],
+    )
+    passed = next(r for r in rows if r["action"] == "Pass")
+    assert passed["expected_score"] == pytest.approx(25)
+    assert passed["success_probability"] == 1
+    assert passed["contract_probability"] is None
+    assert _wiezen_core.last_tree_visits() > 0
