@@ -32,9 +32,11 @@ the [current table](RULES.md#scoring) to complete unscored results.
 
 Python derives the standing group from ordered bids in `rules._standing`.
 Rust's `AuctionState` stores the cursor, passed seats, standing seats, primary
-bidder and winning bid. Both skip passed seats permanently. A raise frees all
+bidder and winning bid. During an open Vraag, both follow the cursor until
+it reaches the asker. An earlier passer at that cursor has only Pass and
+Meegaan. Outside this invitation both skip passed seats. A raise frees all
 displaced seats. A match adds one standing seat. An equal Abondance can only
-improve to the turned suit once per level. Because passes are final, ranks
+improve to the turned suit once per level. Because the invitation lasts at most three turns, ranks
 are bounded and groups have a fixed maximum size, the simulation terminates
 without a fixed number of rounds. Troel sets a floor before ordinary bids.
 Each compatible sampled deal provides its own partner if Troel survives.

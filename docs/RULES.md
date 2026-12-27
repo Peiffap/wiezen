@@ -28,27 +28,30 @@ each additional trick can affect the settlement. Record actual tricks only.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Reveal
-    Reveal --> Declarations
-    Declarations --> SelectSeat : Pass or compulsory Troel round complete
-    SelectSeat --> Bid : Eligible clockwise seat
-    Bid --> SelectSeat : Pass, match, join or raise
-    SelectSeat --> Resolve : No eligible seat
-    Resolve --> Redeal : Everyone passed without Troel
-    Resolve --> AskAlone : Unjoined Vraag
-    AskAlone --> Redeal : Decline
-    AskAlone --> Play : Accept
-    Resolve --> IdentifyPartner : Troel or Troela stands
-    IdentifyPartner --> Play : Partner leads identifying card
-    Resolve --> Expose : Open Miserie
-    Expose --> Play : All declarers visible
-    Resolve --> Exchange : Dealer plays closed Miserie
-    Exchange --> Exchange : Co-declarer refuses a request
-    Exchange --> Play : Keep, swap or withdraw after refusal
-    Resolve --> Play : Other contract
-    Play --> Score : All payouts fixed
-    Score --> Reveal : Next dealer
-    Redeal --> Reveal : Next dealer
+    [*] --> Declarations : Reveal dealer's card
+    Declarations --> Opening : No Troel
+    Declarations --> Contest : Troel or Troela floor
+    Opening --> Opening : Pass before fourth seat
+    Opening --> Redeal : Four passes
+    Opening --> Invitation : Vraag
+    Opening --> Contest : Higher bid
+    Invitation --> Invitation : Pass and another seat remains
+    Invitation --> Alone : Third refusal
+    Invitation --> Contest : Meegaan or higher bid
+    Alone --> Redeal : Decline
+    Alone --> Play : Accept
+    Contest --> Contest : Eligible seat passes, matches or raises
+    Contest --> Prepare : No eligible seat remains
+    Prepare --> Play : Resolve partner, exposure or exchange as needed
+    Redeal --> [*]
+    Play --> [*]
+
+    note right of Invitation
+        One clockwise lap from the asker.
+        First turn — join, pass or raise.
+        Earlier passer — join or pass only.
+        Stop on a join or raise.
+    end note
 ```
 
 ### Declarations
@@ -69,26 +72,32 @@ The priority from low to high is
 Abondance 11 → Abondance 12 → Troel / Troela → Miserie op tafel → Solo →
 Solo slim.**
 
-- A pass removes that seat permanently from this auction. After each action,
-  advance clockwise past those who passed and those holding the leading bid.
-  If nobody remains eligible, resolve the contract.
-- The first Vraag may be joined once. No one can ask or join over a higher bid.
-  A higher bid replaces the entire standing group. Displaced players may act
-  again in turn, including the original asker and a previous joiner.
+- **Opening.** With no standing contract, a pass gives up bidding but
+  preserves one chance to join a later Vraag. Four passes end the deal.
+- **Invitation.** A Vraag invites the other three seats clockwise, starting
+  on the asker's left. A player on their first turn can pass, join or
+  raise. An earlier passer can only pass or join. A pass in response to
+  the invitation is final. After three refusals, only the asker can
+  choose Vraag alleen or decline and redeal.
+- **Contest.** Joining or raising closes the invitation immediately.
+  No second partner or new Vraag is possible. Continue clockwise, skipping
+  passed seats and the standing group. A raise frees displaced bidders to
+  respond, including both partners of a joined Vraag. A match adds a
+  standing bidder. When no eligible seat remains, settle the auction.
+  A compulsory declaration starts here with all four seats eligible.
 - An equal Abondance may replace the first only by choosing the turned suit
   when the standing bid chose another suit. A higher number beats a lower
   one regardless of suit. The first Solo has priority over another Solo.
 - Piccolo, closed Miserie and open Miserie each allow **one to three**
   independent declarers of the same kind. The fourth seat may pass or raise.
   Open Miserie supersedes all closed bids. It can itself be matched or raised.
-- Vraag is a request. Each remaining eligible bidder gets a turn to join,
-  pass or raise while the request is open. Only after all three other seats
-  have passed does the original asker choose to play alone or pass. Earlier
-  passes count. A joined Vraag skips this decision. A raise cancels it.
-  Four passes without a declaration or a declined Vraag trigger an
-  unscored redeal. Rotate the
-  dealer one seat left after scoring or redealing. Manually abandoning entry
-  retains the dealer.
+
+Rotate the dealer one seat left after scoring or redealing. Manually
+abandoning entry retains the dealer.
+
+Example with dealer 3. Seat 0 passes, seat 1 asks, seats 2 and 3 pass.
+Seat 0 now chooses Meegaan or Pass. Joining forms a partnership with
+seat 1. Passing gives seat 1 the choice to play alone or redeal.
 
 Example with dealer 0. Seat 1 asks, seat 2 joins, seat 3 passes and seat 0
 bids Piccolo. Seats 1 and 2 can now match Piccolo, raise or pass. Seat 3 is

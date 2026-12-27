@@ -71,7 +71,8 @@ passing in every game.
 
 ## Pass mechanics and accuracy
 
-At the root, `auction_terminal` permanently removes a passer, resolves the
+In this historical run (before the [Vraag return rule](RULES.md#bidding)),
+`auction_terminal` permanently removed a passer. The root resolves the
 remaining auction and scores seat zero on the resulting hand. A redeal
 pays zero. The tests cover closing an all-pass auction for zero and
 defeating a Solo for +25. Overcalls and the unjoined asker's opt-out
