@@ -359,8 +359,14 @@ impl Game {
         }
         f.push(624 + self.auction.turned.index() as usize);
 
-        // A seat can bid each exact action at most once.
+        // An opening passer can decline a subsequent Vraag. Keep the
+        // history feature binary in both sparse inference and dense training.
+        let mut seen_pass = [false; 4];
         for &(p, bid) in &self.bids {
+            if bid.action == BidAction::Pass && std::mem::replace(&mut seen_pass[p as usize], true)
+            {
+                continue;
+            }
             f.push(748 + 28 * rel(p) + bid_id(bid) - 52);
         }
         if !matches!(
@@ -507,11 +513,17 @@ mod tests {
                 assert_eq!(g.actor(), Some(asker));
                 assert!(!g.legal().contains(&54));
                 g.step(53).unwrap();
-                for offset in 1..(4 - earlier_passes) {
+                for offset in 1..4 {
                     let partner = (asker + offset) % 4;
                     assert_eq!(g.actor(), Some(partner));
                     assert_eq!(g.phase, Phase::Auction);
                     assert!(g.legal().contains(&54));
+                    if offset + earlier_passes >= 4 {
+                        assert_eq!(g.legal(), [52, 54]);
+                        assert!(g.step(55).is_err());
+                    } else {
+                        assert!(g.legal().contains(&55));
+                    }
                     assert!(g.step(ACCEPT).is_err());
                     assert!(g.step(DECLINE).is_err());
 
@@ -533,6 +545,11 @@ mod tests {
                 }
                 assert_eq!(g.actor(), Some(asker));
                 assert_eq!(g.legal(), [ACCEPT, DECLINE]);
+                let features = g.features();
+                assert_eq!(
+                    features.iter().collect::<HashSet<_>>().len(),
+                    features.len()
+                );
                 let mut declined = g.clone();
                 declined.step(DECLINE).unwrap();
                 assert_eq!(declined.scores().unwrap(), [0.; 4]);

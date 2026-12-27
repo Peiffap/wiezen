@@ -91,7 +91,7 @@ def test_special_bid_beats_vraag(bid, suit, target, contract, trump, leader):
     )
 
 
-def test_pass_is_final_and_raise_reopens_both_members():
+def test_pass_after_vraag_is_final_and_raise_reopens_both_members():
     bids = [dict(seat=1, action="Vraag"), dict(seat=2, action="Meegaan", joins=1)]
     assert rules.resolve(bids, 0, "C2") == dict(
         contract="Vraag + meegaan", target=8, declarer=1, partner=2, trump="C", leader=1
@@ -115,6 +115,9 @@ def test_all_pass_and_unjoined_asker():
     assert rules.next_bidder(0, bids) is None
     assert rules.resolve(bids, 0, "H9") is None
     bids[1]["action"] = "Vraag"
+    assert rules.next_bidder(0, bids) == 1
+    assert rules.legal_actions(bids, "H9") == ["Pass", "Meegaan"]
+    bids.append(dict(seat=1, action="Pass"))
     assert rules.next_bidder(0, bids) is None
     assert rules.resolve(bids, 0, "H9")["contract"] == "Vraag alleen"
 
@@ -232,4 +235,44 @@ def test_ask_alone_advice_requires_every_other_seat_to_have_passed():
     with pytest.raises(ValueError, match="unjoined"):
         rules.validate_auction(2, "H9", joined, "ask_alone", order)
     passed = [*prefix, dict(seat=2, action="Pass")]
+    with pytest.raises(ValueError, match="unjoined"):
+        rules.validate_auction(2, "H9", passed, "ask_alone", order)
+    passed.append(dict(seat=3, action="Pass"))
     rules.validate_auction(2, "H9", passed, "ask_alone", order)
+    assert rules.legal_actions(passed, "H9") == []
+
+
+@pytest.mark.parametrize("dealer", range(4))
+@pytest.mark.parametrize("earlier", range(4))
+def test_vraag_invites_each_other_seat_once(dealer, earlier):
+    order = [(dealer + i) % 4 for i in range(1, 5)]
+    bids = [dict(seat=p, action="Pass") for p in order[:earlier]]
+    asker = order[earlier]
+    bids.append(dict(seat=asker, action="Vraag"))
+    for offset in range(1, 4):
+        p = (asker + offset) % 4
+        assert rules.next_bidder(dealer, bids) == p
+        actions = rules.legal_actions(bids, "H9")
+        assert "Meegaan" in actions
+        if p in order[:earlier]:
+            assert actions == ["Pass", "Meegaan"]
+        else:
+            assert "Piccolo" in actions
+        joined = [*bids, dict(seat=p, action="Meegaan", joins=asker)]
+        assert rules.resolve(joined, dealer, "H9")["partner"] == p
+        assert rules.next_bidder(dealer, joined) == (
+            order[earlier + offset + 1] if earlier + offset < 3 else None
+        )
+        bids.append(dict(seat=p, action="Pass"))
+    assert rules.next_bidder(dealer, bids) is None
+
+
+def test_overcall_closes_invitation_and_skips_opening_passers():
+    bids = [
+        dict(seat=0, action="Pass"),
+        dict(seat=1, action="Vraag"),
+        dict(seat=2, action="Pass"),
+        dict(seat=3, action="Piccolo"),
+    ]
+    assert rules.next_bidder(3, bids) == 1
+    assert "Meegaan" not in rules.legal_actions(bids, "H9")

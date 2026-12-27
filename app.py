@@ -397,7 +397,6 @@ with game_tab:
             st.caption(
                 f"{pname(state.troel_leader)} announced {state.base_contract}. The partner stays anonymous until bidding ends."
             )
-        st.caption("Pass is final. A player whose bid is overcalled can bid again.")
         seat = rules.next_bidder(state.dealer, state.bids)
         if seat is None:
             state.phase = "resolve"
@@ -407,6 +406,12 @@ with game_tab:
         options = rules.legal_actions(
             state.bids, state.turned_card, state.base_contract
         )
+        if "Vraag" in options:
+            st.caption("Passing now still lets you join a later Vraag.")
+        elif options == ["Pass", "Meegaan"]:
+            st.caption(
+                "This player passed earlier and can still join this Vraag or pass."
+            )
         st.write("**Your hand**  " + " ".join(map(card_name, state.your_hand)))
         if seat == 0 and analysis_enabled:
             live_advice.auction_adviser(state)

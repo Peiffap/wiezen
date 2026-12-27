@@ -1706,8 +1706,8 @@ struct Bid {
     trump: Option<Suit>,
 }
 
-/// The standing bidders sit out until displaced. Only a pass permanently
-/// removes a seat. A Troel declaration sets the floor but nobody has bid yet.
+/// Standing bidders sit out until displaced. A pass ends bidding rights
+/// but preserves the chance to join a subsequent Vraag.
 #[derive(Clone, Copy, Debug)]
 struct AuctionState {
     contract_ranks: bool,
@@ -1755,6 +1755,10 @@ impl AuctionState {
     }
 
     fn next_bidder(&self) -> Option<u8> {
+        // An open Vraag visits each other seat exactly once, with no skips.
+        if self.bid.action == BidAction::Vraag {
+            return (Some(self.cursor) != self.primary).then_some(self.cursor);
+        }
         (0..4)
             .map(|i| (self.cursor + i) % 4)
             .find(|p| !self.passed[*p as usize] && !self.standing[*p as usize])
@@ -1763,6 +1767,17 @@ impl AuctionState {
     fn legal_bids(&self) -> Vec<Bid> {
         use BidAction::*;
         let current = self.bid.action;
+        if current == Vraag && self.next_bidder().is_none() {
+            return Vec::new();
+        }
+        if current == Vraag && self.passed[self.cursor as usize] {
+            return [Pass, Meegaan]
+                .map(|action| Bid {
+                    action,
+                    trump: None,
+                })
+                .to_vec();
+        }
         let level = current.priority();
         let mut bids = Vec::new();
         for (action, _) in BidAction::ACTIONS {
@@ -2868,7 +2883,7 @@ mod auction_engine_tests {
     }
 
     #[test]
-    fn displaced_bidders_return_while_passes_are_permanent() {
+    fn displaced_bidders_return_while_responses_to_vraag_are_final() {
         let mut state = auction();
         state.replay(1, "Vraag", None, None).unwrap();
         assert!(has(&state, "Meegaan"));

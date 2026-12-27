@@ -252,9 +252,10 @@ def test_unjoined_asker_can_compare_playing_to_redeal():
     args = dict(dealer=0, turned_card="H2", phase="ask_alone", time_budget=0.15)
     with pytest.raises(ValueError, match="unjoined"):
         strategy.auction_tree_advice(_hand(), bids=bids, **args)
-    play, decline = strategy.auction_tree_advice(
-        _hand(), bids=[*bids, {"seat": 0, "action": "Vraag"}], **args
-    )
+    asked = [*bids, {"seat": 0, "action": "Vraag"}]
+    with pytest.raises(ValueError, match="unjoined"):
+        strategy.auction_tree_advice(_hand(), bids=asked, **args)
+    play, decline = strategy.auction_tree_advice(_hand(), bids=asked + bids, **args)
     assert play["action"] == "Vraag alleen"
     assert play["contract_probability"] == pytest.approx(1)
     assert play["expected_score"] == pytest.approx(60)
@@ -283,3 +284,18 @@ def test_pass_scores_defense_when_it_closes_the_auction():
     assert passed["success_probability"] == 1
     assert passed["contract_probability"] is None
     assert _wiezen_core.last_tree_visits() > 0
+
+
+@native
+def test_earlier_passer_gets_only_meegaan_or_pass_in_native_advice():
+    bids = [
+        dict(seat=0, action="Pass"),
+        dict(seat=1, action="Vraag"),
+        dict(seat=2, action="Pass"),
+        dict(seat=3, action="Pass"),
+    ]
+    rows = strategy.auction_tree_advice(
+        _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.25
+    )
+    assert {row["action"] for row in rows} == {"Meegaan", "Pass"}
+    assert all(row["samples"] > 0 for row in rows)

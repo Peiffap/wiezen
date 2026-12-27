@@ -188,6 +188,9 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
       Exchange: "Keep the turned card or request a replacement",
       Play: trick ? "Play a card" : "Lead a card",
     }[g.phase];
+    if (g.phase === "Auction" && g.menu.length === 2 && g.menu.some(([, name]) => name === "Meegaan")) {
+      prompt = "Join this Vraag or pass";
+    }
     if (g.pending) prompt = g.names[g.dealer] + " offers " + mini(g.turned) + " for your " + mini(g.pending);
     out +=
       '<div class="status" aria-live="polite">' +

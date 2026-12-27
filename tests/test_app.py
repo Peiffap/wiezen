@@ -396,6 +396,9 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch):
     assert results[0]["contract_probability"] == pytest.approx(1)
     assert len(results) > 12
     bid(app, "Vraag")
+    for _ in range(3):
+        assert app.selectbox[0].options == ["Pass", "Meegaan"]
+        bid(app, "Pass")
     click(app, "Analyse Vraag alone vs redeal (1s)")
     assert [r["action"] for r in app.session_state["bid_advice"]] == [
         "Vraag alleen",
@@ -471,3 +474,14 @@ def test_last_eligible_seat_can_join_before_asker_gets_any_alone_choice():
     assert app.session_state["declarer"] == 2
     assert app.session_state["partner"] == 0
     assert app.session_state["lead"] == 1
+
+
+def test_opening_passer_can_join_after_the_other_two_refuse():
+    app = ordinary_auction()
+    for action in ("Pass", "Vraag", "Pass", "Pass"):
+        bid(app, action)
+    assert app.selectbox[0].options == ["Pass", "Meegaan"]
+    bid(app, "Meegaan")
+    assert app.session_state["phase"] == "play"
+    assert app.session_state["contract"] == "Vraag + meegaan"
+    assert app.session_state["partner"] == 1

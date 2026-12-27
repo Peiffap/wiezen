@@ -146,13 +146,21 @@ def _standing(bids):
     return active
 
 
+def _open_vraag(standing):
+    return len(standing) == 1 and standing[0]["action"] == "Vraag"
+
+
 def next_bidder(dealer, bids):
-    """Pass is final. A displaced group re-enters clockwise after a raise."""
+    """An open Vraag makes one uninterrupted lap. Otherwise skip passers."""
     _seats(dealer)
     # Troel itself is a declaration, not a bid. Its caller may also overcall.
-    waiting = {b["seat"] for b in _standing(bids)}
-    passed = {b["seat"] for b in bids if b["action"] == "Pass"}
+    standing = _standing(bids)
     last = bids[-1]["seat"] if bids else dealer
+    if _open_vraag(standing):
+        seat = (last + 1) % 4
+        return None if seat == standing[0]["seat"] else seat
+    waiting = {b["seat"] for b in standing}
+    passed = {b["seat"] for b in bids if b["action"] == "Pass"}
     for offset in range(1, 5):
         seat = (last + offset) % 4
         if seat not in passed and seat not in waiting:
@@ -166,8 +174,13 @@ def legal_actions(bids, turned_card, base_contract=None):
     actions = ["Pass"]
     if top == "Pass":
         actions.append("Vraag")
-    if top == "Vraag" and len(standing) == 1:
+    if _open_vraag(standing):
+        seat = (bids[-1]["seat"] + 1) % 4
+        if seat == standing[0]["seat"]:
+            return []
         actions.append("Meegaan")
+        if any(b["seat"] == seat and b["action"] == "Pass" for b in bids):
+            return actions
     if top in MULTI and len(standing) < 3:
         actions.append(top)
     if top.startswith("Abondance") and standing[0]["trump"] != turned_card[0]:

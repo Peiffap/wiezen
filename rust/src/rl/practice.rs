@@ -319,6 +319,26 @@ impl PracticeTable {
 mod tests {
     use super::*;
 
+    #[test]
+    fn opening_passer_can_join_the_left_players_vraag() {
+        let mut table =
+            PracticeTable::new(0, 3, vec![("rust_a".into(), 250, 2000, None); 3]).unwrap();
+        for action in [52, 53, 52, 52] {
+            table.apply(action).unwrap();
+        }
+        assert_eq!(table.actor(), Some(0));
+        assert_eq!(
+            table.menu().iter().map(|a| a.0).collect::<Vec<_>>(),
+            [54, 52]
+        );
+        assert!(table.act(table.version, 55).is_err());
+        table.act(table.version, 54).unwrap();
+        let spec = table.game.spec.unwrap();
+        assert_eq!(spec.declarer, PlayerId(1));
+        assert_eq!(spec.partner, Some(PlayerId(0)));
+        assert_eq!(table.game.phase, Phase::Play);
+    }
+
     fn exchange(dealer: u8) -> PracticeTable {
         let seed = (0..)
             .find(|&s| Game::deal_at(s, Some(dealer)).declaration.is_none())

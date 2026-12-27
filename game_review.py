@@ -41,8 +41,10 @@ four Troela. Only if the contract stands does the partner reveal themselves.
 They must lead the fourth ace for Troel or the highest heart outside the
 caller's hand for Troela. That lead establishes trump.
 
-Bids start left of the dealer. Pass is final. Skip standing bidders until
-overcalled. One player may join Vraag. Without a partner, the asker can
+Bids start left of the dealer. Vraag invites the three others clockwise
+until someone joins or raises. Earlier passers can only join or pass.
+Otherwise skip passers and standing bidders until the latter are overcalled.
+After three refusals, the asker can
 accept Vraag alone or redeal. A passed-out deal scores zero. Abondance can
 match the current level only by switching to the turned suit. Up to three
 players may share Piccolo, closed Miserie or open Miserie of the same kind.

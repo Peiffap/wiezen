@@ -404,7 +404,7 @@ fn auction_terminal(
     state.advance(0, root);
     let mut stands = state.standing[0];
     // Each non-pass raises the bid, improves an Abondance to the turned
-    // suit or adds one declarer. Passes are permanent, so this terminates.
+    // suit or adds one declarer. Only Vraag can invite earlier passers once.
     while let Some(p) = state.next_bidder() {
         let hand = deal[p as usize];
         search::check_time()?;
@@ -953,6 +953,11 @@ mod tests {
         state.replay(1, "Vraag", None, None).unwrap();
         state.replay(2, "Pass", None, None).unwrap();
         state.replay(3, "Pass", None, None).unwrap();
+        // The opening pass did not decline the still-open invitation.
+        assert_eq!(state.next_bidder(), Some(0));
+        assert!(state.replay(0, "Piccolo", None, None).is_err());
+        state.replay(0, "Pass", None, None).unwrap();
+        assert_eq!(state.next_bidder(), None);
         let hands = [
             suit(Suit::Clubs),
             suit(Suit::Hearts),
