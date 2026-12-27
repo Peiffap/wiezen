@@ -1,7 +1,8 @@
 # Comparing Wiezen players
 
-Read the [10× bidding audit](BIDDING_AUDIT.md) for the latest results,
-Pass estimates and individual hand reviews.
+Read the [early settlement A/B audit](SETTLEMENT_AUDIT.md) for the latest
+results, matched estimates and hand reviews. The previous [10× bidding
+audit](BIDDING_AUDIT.md) describes the baseline.
 
 ## Reproduce a duplicate match
 

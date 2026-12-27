@@ -49,18 +49,21 @@ separate from validation on held-out deals.
 
 ## Recommended next work
 
-The current Rust engine searches private continuations for all seats. See
-[the 10× bidding audit](BIDDING_AUDIT.md).
+The Rust engine searches private continuations for all seats. The
+[settlement audit](SETTLEMENT_AUDIT.md) found that stopping at fixed
+payouts saved 18.9% of recorded cards. B's rechecks and opponent evidence
+reduced the number of high bids. Its estimated win rates on selected
+contracts remain optimistic. See also [the previous audit](BIDDING_AUDIT.md).
 Longer clocks helped on the repeated boards, yet the selected Piccolo,
 Miserie and Abondance bids substantially overpredicted success. Keep
 previous Rust as a controlled opponent. Evaluate extra time and optimizations
 separately using [the backlog](EXPERIMENTS.md).
 
-1. **Validate the revised search.** The reply model now considers subsequent
-   invitations and the unjoined asker's choice to decline. Verify join,
-   overcall, redeal and settlement rates on held-out shuffles. Track how
-   often a real join had no simulated standing outcomes. Check selected
-   Piccolo bids again using independent draws.
+1. **Isolate the forecast error.** Freeze candidate bids and compare
+   defensive effort on identical deals before changing the ranking.
+   Track conditional win rates, point estimates, effective draws and
+   changes in leader. Test weighting and rechecking separately on
+   held-out boards. Preserve unjoined Vraag and overcall diagnostics.
 2. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
    contracts, seat rotations and public PyO3 batch functions. Retain the

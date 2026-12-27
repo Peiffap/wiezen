@@ -9,6 +9,10 @@ Extend the published shortfall progression to zero tricks. Piccolo sits
 between Abondance 9 and 10 and pays five points per opponent for exactly one
 trick. It shares the three-declarer limit and settlement mechanics of Miserie.
 
+End live games and duplicate games after the first complete trick that
+fixes every seat's payout. Preserve the observed prefix. A partial record
+supports public-information review. Require the complete deal for hindsight.
+
 ## Auction and public information
 
 An auction ends when every seat has either passed or holds the leading bid.
@@ -95,3 +99,12 @@ Handcrafted tactics remain confined to the previous Rust comparison policy.
 Use [paired experiments](EXPERIMENTS.md) for time and engine changes. A future experiment can compare a second Rust player with access to the sampled hands
 during continuation play. Knowing all cards and computing an exact solution
 are separate capabilities. Preserve the same root information in both players.
+
+## Bid estimation
+
+The live bidder rechecks leading bids against Pass on independent deals
+and uses a soft likelihood for previous opponent actions. Keep the
+[baseline A and experimental B](SETTLEMENT_AUDIT.md) reproducible in
+duplicate tournaments. The observed points advantage remains uncertain.
+Keep initial-only alternatives separate from rechecked estimates. Do not
+fit contract penalties to the same shuffles used for evaluation.
