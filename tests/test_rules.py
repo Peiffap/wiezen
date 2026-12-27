@@ -1,0 +1,217 @@
+"""Table invariants independent of Streamlit and the simulation policies."""
+
+import pytest
+
+import rules
+
+HAND = set(rules.HEARTS)
+
+
+def test_mandatory_declarations():
+    three = (HAND - {"H2", "H3"}) | {"CA", "SA"}
+    rules.validate_declarations(three, {0: "Troel (3 aces)"})
+    with pytest.raises(ValueError):
+        rules.validate_declarations(three, {0: "No Troel"})
+    with pytest.raises(ValueError):
+        rules.validate_declarations(three, {2: "Troel (3 aces)"})
+    with pytest.raises(ValueError):
+        rules.validate_declarations(HAND, {1: "Troel (3 aces)", 2: "Troel (3 aces)"})
+
+
+def test_forced_heart_and_subsequent_ownership():
+    hand = (HAND - {"HA", "HK"}) | {"C2", "C3"}
+
+    def play(records, p, c):
+        rules.validate_play(hand, records, p, c, 3, "S2", "Troela", 1, 0)
+
+    play([], 0, "HQ")
+    with pytest.raises(ValueError):
+        rules.validate_play(hand, [], 0, "HQ", 3, "HK", "Troela", 1, 0)
+    with pytest.raises(ValueError):
+        play([], 0, "HJ")
+    with pytest.raises(ValueError):
+        play([(0, "HQ"), (1, "HA")], 2, "HK")
+
+
+def test_time_ordered_voids():
+    hand = set("S" + r for r in rules.RANKS)
+    first = [(1, "HA"), (2, "H2"), (3, "H3"), (0, "S2")]
+    second = [(1, "HK"), (2, "C2"), (3, "H4"), (0, "S3")]
+
+    def play(records, p, c):
+        rules.validate_play(hand, records, p, c, 3, "H4", "Vraag alleen", 1, None)
+
+    play(first + second[:1], 2, "C2")
+    with pytest.raises(ValueError, match="showed out"):
+        play(first + second + [(1, "H5")], 2, "H6")
+    with pytest.raises(ValueError):
+        play(first + second[:2], 3, "D4")
+    with pytest.raises(ValueError):
+        play(first, 1, "S10")
+    with pytest.raises(ValueError):
+        play(first, 1, "H4")
+
+
+def test_unseen_ace_cannot_force_undeclared_troel():
+    # Both opponents discard on hearts. Only seat 1 could have the ace,
+    # but two other aces already belong to that seat.
+    hand = {"S" + r for r in rules.RANKS} - {"SA"} | {"H2"}
+    records = [(1, "CA"), (2, "C2"), (3, "C3"), (0, "S2"), (1, "H3"), (2, "D2")]
+    with pytest.raises(ValueError, match="legal deal"):
+        rules.validate_play(hand, records, 3, "D3", 1, "DA", "Miserie", 1, None)
+
+
+@pytest.mark.parametrize(
+    "bid,suit,target,contract,trump,leader",
+    [
+        ("Solo", "H", 13, "Solo", "H", 2),
+        ("Solo slim", None, 13, "Solo slim", "H", 2),
+        ("Solo", None, 13, "Solo", None, 2),
+        ("Abondance 11", "S", 11, "Abondance 11", "S", 2),
+        ("Piccolo", None, 1, "Piccolo", None, 1),
+        ("Miserie", None, 0, "Miserie", None, 1),
+        ("Miserie op tafel", None, 0, "Miserie op tafel", None, 1),
+    ],
+)
+def test_special_bid_beats_vraag(bid, suit, target, contract, trump, leader):
+    bids = [
+        dict(seat=1, action="Vraag"),
+        dict(seat=2, action=bid, trump=suit),
+        dict(seat=3, action="Pass"),
+        dict(seat=0, action="Pass"),
+    ]
+    assert rules.next_bidder(0, bids) == 1
+    assert rules.resolve(bids, 0, "H9") == dict(
+        contract=contract,
+        target=target,
+        declarer=2,
+        partner=None,
+        trump=trump,
+        leader=leader,
+    )
+
+
+def test_pass_is_final_and_raise_reopens_both_members():
+    bids = [dict(seat=1, action="Vraag"), dict(seat=2, action="Meegaan", joins=1)]
+    assert rules.resolve(bids, 0, "C2") == dict(
+        contract="Vraag + meegaan", target=8, declarer=1, partner=2, trump="C", leader=1
+    )
+    bids.extend([dict(seat=3, action="Pass"), dict(seat=0, action="Piccolo")])
+    assert rules.next_bidder(0, bids) == 1
+    assert {"Vraag", "Meegaan", "Abondance 9"}.isdisjoint(
+        rules.legal_actions(bids, "C2")
+    )
+    bids.append(dict(seat=1, action="Abondance 10", trump="S"))
+    assert rules.next_bidder(0, bids) == 2
+    bids.append(dict(seat=2, action="Pass"))
+    assert rules.next_bidder(0, bids) == 0
+    bids.append(dict(seat=0, action="Pass"))
+    assert rules.next_bidder(0, bids) is None
+    assert rules.resolve(bids, 0, "C2")["declarer"] == 1
+
+
+def test_all_pass_and_unjoined_asker():
+    bids = [dict(seat=p, action="Pass") for p in (1, 2, 3, 0)]
+    assert rules.next_bidder(0, bids) is None
+    assert rules.resolve(bids, 0, "H9") is None
+    bids[1]["action"] = "Vraag"
+    assert rules.next_bidder(0, bids) is None
+    assert rules.resolve(bids, 0, "H9")["contract"] == "Vraag alleen"
+
+
+@pytest.mark.parametrize("name", ["Miserie", "Piccolo", "Miserie op tafel"])
+def test_three_independent_declarers_leave_one_defender(name):
+    bids = [dict(seat=p, action=name) for p in (1, 2, 3)]
+    assert name in rules.legal_actions(bids[:2], "D2")
+    assert name not in rules.legal_actions(bids, "D2")
+    assert rules.next_bidder(0, bids) == 0
+    assert "Solo" in rules.legal_actions(bids, "D2")
+    assert rules.resolve(bids, 0, "D2")["miserie_players"] == [1, 2, 3]
+
+
+def test_open_replaces_closed_and_can_be_matched():
+    bids = [dict(seat=1, action="Miserie"), dict(seat=2, action="Miserie op tafel")]
+    assert set(rules.legal_actions(bids, "D2")) == {
+        "Pass",
+        "Solo",
+        "Solo slim",
+        "Miserie op tafel",
+    }
+    bids.append(dict(seat=3, action="Miserie op tafel"))
+    result = rules.resolve(bids, 0, "D2")
+    assert result["miserie_players"] == [2, 3]
+    assert rules.next_bidder(0, bids + [dict(seat=0, action="Pass")]) == 1
+
+
+def test_abondance_same_level_only_for_turned_suit():
+    bids = [dict(seat=2, action="Abondance 9", trump="H")]
+    assert rules.bid_suits("Abondance 9", bids, "D2") == ["D"]
+    assert "Piccolo" in rules.legal_actions(bids, "D2")
+    bids.append(dict(seat=3, action="Abondance 9", trump="D"))
+    rules.validate_auction(1, "D2", bids, "auction", [2, 3, 0, 1])
+    assert "Abondance 9" not in rules.legal_actions(bids, "D2")
+    assert rules.resolve(bids, 1, "D2")["declarer"] == 3
+    bids[-1]["trump"] = "S"
+    with pytest.raises(ValueError):
+        rules.validate_auction(1, "D2", bids, "auction", [2, 3, 0, 1])
+
+
+def test_exchanges_and_declining_miserie():
+    denied = [("C4", 2)]
+    rules.validate_refusal(HAND, 0, "HA", "C4", 2, [0, 2], [])
+    with pytest.raises(ValueError):
+        rules.validate_refusal(HAND, 0, "HA", "C4", 1, [0, 2], [])
+    with pytest.raises(ValueError):
+        rules.validate_exchange(HAND, 0, "HA", ("HA", "C4", 2), denied)
+    ex = ("HA", "C2", 1)
+    swapped = rules.validate_exchange(HAND, 0, "HA", ex, denied)
+    assert swapped == HAND - {"HA"} | {"C2"}
+
+    def play(p, card):
+        rules.validate_play(
+            swapped,
+            [],
+            p,
+            card,
+            0,
+            "HA",
+            "Miserie",
+            0,
+            None,
+            exchange=ex,
+            refused=denied,
+        )
+
+    play(1, "HA")
+    for p, card in [(1, "C2"), (1, "C4"), (2, "HA")]:
+        with pytest.raises(ValueError):
+            play(p, card)
+    spec = rules.resolve([dict(seat=p, action="Miserie") for p in (0, 1)], 0, "HA")
+    remaining = rules.withdraw_dealer(spec, 0)
+    assert remaining["declarer"] == 1 and "miserie_players" not in remaining
+    assert rules.withdraw_dealer(remaining, 1) is None
+
+
+def test_exposure_respects_turned_card_before_any_play():
+    clubs = {"C" + r for r in rules.RANKS}
+    rules.validate_open_hands(HAND, 1, "CA", {0: HAND, 1: clubs})
+    for invalid in [clubs - {"CA"}, clubs - {"CA"} | {"S3"}, HAND]:
+        with pytest.raises(ValueError):
+            rules.validate_open_hands(HAND, 1, "CA", {1: invalid})
+
+
+def test_turned_card_and_anonymous_troel():
+    rules.validate_declarations(HAND, {1: "Troel (3 aces)"}, 1, "CA")
+    with pytest.raises(ValueError):
+        rules.validate_declarations(HAND, {1: "Troel (3 aces)"}, 2, "CA")
+    rules.validate_partner(HAND, "Troel", 1, 0, 1, "CA")
+    with pytest.raises(ValueError):
+        rules.validate_partner(HAND, "Troel", 1, 0, 2, "CA")
+    spec = rules.resolve([], 2, "D2", "Troel", 1)
+    assert spec["leader"] is spec["partner"] is None
+    assert set(rules.legal_actions([], "D2", "Troel")) == {
+        "Pass",
+        "Miserie op tafel",
+        "Solo",
+        "Solo slim",
+    }

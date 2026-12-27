@@ -1,0 +1,159 @@
+# Wiezen table rules
+
+The baseline is the [IWWA Wiezen regulations, version 4, 25 August 2026](https://5e98ae37-8a25-4c17-82c2-ca757ae9a98e.usrfiles.com/ugd/4e31c3_8d5426e08a674e40900934dcf95d494b.pdf)
+and the [federation scoring table](https://5e98ae37-8a25-4c17-82c2-ca757ae9a98e.usrfiles.com/ugd/4e31c3_7f39426b22b94faa85efe8f53ec3611d.pdf).
+This project adds Piccolo and makes the auction and zero-trick conventions
+below explicit. Physical tournament procedures are outside the assistant's scope.
+
+## Deal and play
+
+Players sit clockwise in seats 0–3, starting with the user. Deal 13 cards each.
+Each card is a suit prefix (`H C D S`) and a rank in ascending order
+(`2 3 4 5 6 7 8 9 10 J Q K A`). Reveal the dealer's last card on **every**
+deal and keep it visible through bidding. It belongs to the dealer until a
+permitted exchange.
+
+Follow the led suit whenever possible. Otherwise discard any card or play
+trump. The highest trump wins, or the highest card of the led suit if no
+trump was played. The winner leads next. Complete all 13 tricks.
+
+## Auction state diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reveal
+    Reveal --> Declarations
+    Declarations --> SelectSeat : Pass or compulsory Troel round complete
+    SelectSeat --> Bid : Eligible clockwise seat
+    Bid --> SelectSeat : Pass, match, join or raise
+    SelectSeat --> Resolve : No eligible seat
+    Resolve --> Redeal : Everyone passed without Troel
+    Resolve --> AskAlone : Unjoined Vraag
+    AskAlone --> Redeal : Decline
+    AskAlone --> Play : Accept
+    Resolve --> IdentifyPartner : Troel or Troela stands
+    IdentifyPartner --> Play : Partner leads identifying card
+    Resolve --> Expose : Open Miserie
+    Expose --> Play : All declarers visible
+    Resolve --> Exchange : Dealer plays closed Miserie
+    Exchange --> Exchange : Co-declarer refuses a request
+    Exchange --> Play : Keep, swap or withdraw after refusal
+    Resolve --> Play : Other contract
+    Play --> Score : Thirteen tricks
+    Score --> Reveal : Next dealer
+    Redeal --> Reveal : Next dealer
+```
+
+### Declarations
+
+Start with the seat left of the dealer. Three aces require Troel and four
+require Troela. Everyone else says no Troel. This preliminary round does
+not remove anyone from bidding. A declaration sets the minimum contract.
+Keep the partner anonymous until the auction ends, including in advice.
+A player may deduce the identity from known cards. An overcall leaves the
+declaration as evidence of ownership and cancels the compulsory lead.
+
+### Bidding
+
+The first ordinary bidder sits left of the dealer, even after a declaration.
+The priority from low to high is
+
+**Vraag / Meegaan → Abondance 9 → Piccolo → Abondance 10 → Miserie →
+Abondance 11 → Abondance 12 → Troel / Troela → Miserie op tafel → Solo →
+Solo slim.**
+
+- A pass removes that seat permanently from this auction. After each action,
+  advance clockwise past those who passed and those holding the leading bid.
+  If nobody remains eligible, resolve the contract.
+- The first Vraag may be joined once. No one can ask or join over a higher bid.
+  A higher bid replaces the entire standing group. Displaced players may act
+  again in turn, including the original asker and a previous joiner.
+- An equal Abondance may replace the first only by choosing the turned suit
+  when the standing bid chose another suit. A higher number beats a lower
+  one regardless of suit. The first Solo has priority over another Solo.
+- Piccolo, closed Miserie and open Miserie each allow **one to three**
+  independent declarers of the same kind. The fourth seat may pass or raise.
+  Open Miserie supersedes all closed bids. It can itself be matched or raised.
+- An unjoined asker can accept Vraag alleen or decline. Four passes without
+  a declaration or a declined Vraag trigger an unscored redeal. Rotate the
+  dealer one seat left after scoring or redealing. Manually abandoning entry
+  retains the dealer.
+
+Example with dealer 0. Seat 1 asks, seat 2 joins, seat 3 passes and seat 0
+bids Piccolo. Seats 1 and 2 can now match Piccolo, raise or pass. Seat 3 is
+out. If seat 1 raises to Abondance 10 and seat 2 passes, seat 0 can respond.
+
+## Contracts and opening leads
+
+| Contract | Goal | Trump | Leader |
+| --- | --- | --- | --- |
+| Vraag alleen | At least 5 | Turned suit | Dealer's left |
+| Vraag + meegaan | At least 8 combined | Turned suit | Dealer's left |
+| Abondance 9–12 | At least the bid | Declarer's choice | Declarer |
+| Piccolo | Exactly 1 each | None | Dealer's left |
+| Miserie, closed or open | Zero each | None | Dealer's left |
+| Troel | At least 8 combined | Fourth ace's suit | Partner with that ace |
+| Troela | At least 9 combined | Hearts | Partner with the identifying heart |
+| Solo | All 13 | Any suit or no trump | Solo bidder plays first |
+| Solo slim | All 13 | Turned suit | Solo slim bidder plays first |
+
+The Troel partner must lead the fourth ace. For Troela descend from the king
+of hearts until reaching the highest heart outside the caller's hand. Its
+holder must lead it. The ace of hearts remains high. For Abondance the
+declarer names trump but may lead any card.
+
+### Miserie preparations
+
+For **open Miserie**, reveal every declarer's 13 cards before the first
+card and leave all remaining cards visible. No exchange is allowed.
+
+Only a dealer playing **closed Miserie** may offer the turned card for a
+specific card in any suit. The dealer may keep the card instead. A holder
+also playing Miserie can refuse. After refusal the dealer may ask for a
+different card, keep the turned card or withdraw from Miserie. Other
+declarers continue. Public refusals establish ownership. An accepted swap
+moves both cards between hands. Evaluate compulsory declarations using the
+original deal. An exchange that creates a three-ace holding cannot trigger
+a new Troel.
+
+## Scoring
+
+Every result sums to zero. For partnerships the table shows **each partner's**
+change. Each defender receives the opposite. For a single declarer the table
+shows **the declarer's total**. Each opponent receives the opposite divided
+by three. Here `t` denotes tricks taken by the declaring side.
+
+| Contract | Below target | From target through 12 | All 13 |
+| --- | --- | --- | --- |
+| Vraag alleen | 6t − 36 | 3(t − 3) | +60 |
+| Vraag + meegaan | 2t − 20 | t − 6 | +14 |
+| Troel | 2t − 20 | 2(t − 6) | +28 |
+| Troela | 2t − 22 | 2(t − 7) | +24 |
+
+The published table starts at one trick. Extending its progression to zero
+gives −36 for Vraag alleen, −20 each for joined Vraag and Troel, and −22 each
+for Troela. Abondance 9, 10, 11 and 12 pay ±15, ±18, ±24 and ±27 to the
+declarer. Solo pays ±75 and Solo slim ±90.
+
+### Independent declarers
+
+Each Piccolo, Miserie or open Miserie declarer wins or loses respectively
+**5, 7 or 14 points against every other seat**, including other declarers.
+Add all these settlements. For a single declarer that gives ±15, ±21 or ±42.
+A successful Piccolo requires exactly one trick. Taking zero also fails.
+
+The closed Miserie outcomes below list successful declarers first, then failed
+declarers, then defenders. Double these amounts for open Miserie. Multiply by
+5/7 for Piccolo using the Piccolo success condition.
+
+| Declarers | Successful | Four changes |
+| --- | --- | --- |
+| 2 | 0 | −14, −14, +14, +14 |
+| 2 | 1 | +28, −28, 0, 0 |
+| 2 | 2 | +14, +14, −14, −14 |
+| 3 | 0 | −7, −7, −7, +21 |
+| 3 | 1 | +35, −21, −21, +7 |
+| 3 | 2 | +21, +21, −35, −7 |
+| 3 | 3 | +7, +7, +7, −21 |
+
+The [roadmap](ROADMAP.md) tracks evaluation of the local Piccolo stake.

@@ -1,0 +1,355 @@
+"""Exercise the actual Streamlit transitions with an isolated game log."""
+
+import json
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import game_history
+import rules
+import strategy
+
+APP = Path(__file__).resolve().parents[1] / "app.py"
+HEARTS = " ".join(rules.HEARTS)
+
+
+@pytest.fixture(autouse=True)
+def isolated_history(monkeypatch, tmp_path):
+    monkeypatch.setattr(game_history, "HISTORY_FILE", tmp_path / "log.json")
+    monkeypatch.setattr(strategy, "recommend", lambda *args, **kwargs: [])
+
+
+def click(app, label):
+    next(b for b in app.button if b.label == label).click().run()
+    assert not app.exception
+
+
+def deal(hand=HEARTS):
+    app = AppTest.from_file(str(APP)).run()
+    click(app, "Save players and continue")
+    app.text_input[0].input(hand)
+    click(app, "Save hand and turn up dealer's card")
+    assert app.session_state["phase"] == "trump"
+    app.text_input[0].input("C2")
+    click(app, "Reveal trump and continue")
+    assert app.error and app.session_state["phase"] == "trump"
+    assert app.session_state["turned_card"] is None
+    app.text_input[0].input("H2")
+    click(app, "Reveal trump and continue")
+    assert app.session_state["phase"] == "troel"
+    return app
+
+
+def declare(app, declaration="No Troel"):
+    app.radio[0].set_value(declaration)
+    click(app, next(b.label for b in app.button if b.label.endswith("declaration")))
+
+
+def bid(app, action):
+    app.selectbox[0].select(action).run()
+    click(app, next(b.label for b in app.button if b.label.endswith("action")))
+
+
+def play(app, card):
+    app.text_input[0].input(card)
+    click(app, "Record card")
+
+
+def ordinary_auction():
+    app = deal()
+    for _ in range(4):
+        declare(app)
+    assert app.session_state["phase"] == "auction"
+    return app
+
+
+def test_troel_declaration_partner_and_forced_opening():
+    app = deal()
+    declare(app, "Troela (4 aces)")
+    assert app.error and app.session_state["declarations"] == {}
+    declare(app, "Troel (3 aces)")
+    for _ in range(3):
+        declare(app)
+    assert app.session_state["phase"] == "auction"
+    assert app.session_state["troel_partner"] is None
+    for _ in range(4):
+        assert "Solo slim" in app.selectbox[0].options
+        bid(app, "Pass")
+    app.selectbox[0].select(2)
+    click(app, "Confirm partner")
+    assert app.error and app.session_state["phase"] == "troel_partner"
+    app.selectbox[0].select(0)
+    click(app, "Confirm partner")
+    play(app, "H2")
+    assert app.error and not app.session_state["played"]
+    assert app.session_state["trump"] is None
+    play(app, "HA")
+    assert app.session_state["played"] == ["HA"]
+    assert app.session_state["trump"] == "H"
+
+
+def test_bid_again_after_overcall_only_until_pass():
+    app = ordinary_auction()
+    assert "Abondance 13" not in app.selectbox[0].options
+    bid(app, "Vraag")
+    assert "Meegaan" in app.selectbox[0].options
+    bid(app, "Pass")
+    bid(app, "Piccolo")
+    assert any(b.label.startswith("Analyse auction") for b in app.button)
+    assert {"Vraag", "Meegaan", "Abondance 9"}.isdisjoint(app.selectbox[0].options)
+    bid(app, "Pass")
+    assert not any(b.label.startswith("Analyse auction") for b in app.button)
+    bid(app, "Piccolo")
+    assert app.session_state["miserie_players"] == [3, 1]
+    assert app.session_state["target"] == 1
+    assert app.session_state["phase"] == "play"
+
+
+@pytest.mark.parametrize("solo", ["Solo", "Solo slim"])
+def test_overcalled_troel_partner_stays_hidden_and_solo_leads(solo):
+    app = deal()
+    declare(app, "Troel (3 aces)")
+    for _ in range(3):
+        declare(app)
+    bid(app, "Pass")
+    app.selectbox[0].select(solo).run()
+    if solo == "Solo":
+        app.selectbox[1].select("No trump")
+    click(app, "Record Across's action")
+    bid(app, "Pass")
+    bid(app, "Pass")
+    assert app.session_state["phase"] == "play"
+    assert app.session_state["declaration"] == ("Troel", 1, None)
+    assert app.session_state["lead"] == 2
+    assert app.session_state["trump"] == ("H" if solo == "Solo slim" else None)
+
+
+@pytest.mark.parametrize("decision", ["withdraw", "swap", "keep"])
+def test_exchange_after_refusal_preserves_public_ownership(decision, monkeypatch):
+    observed = []
+
+    def observe(hand, *args, **kwargs):
+        observed.append((hand, kwargs["exchange"], kwargs["refused"]))
+        return []
+
+    monkeypatch.setattr(strategy, "recommend", observe)
+    app = ordinary_auction()
+    for action in ("Miserie", "Pass", "Pass", "Miserie"):
+        bid(app, action)
+    assert app.session_state["phase"] == "exchange"
+    app.text_input[0].input("C2")
+    app.checkbox[0].check()
+    click(app, "Record request")
+    assert app.session_state["refused"] == [("C2", 1)]
+    assert set(app.session_state["your_hand"]) == set(rules.HEARTS)
+    if decision == "withdraw":
+        click(app, "Dealer withdraws from Miserie")
+        assert app.session_state["declarer"] == 1
+        assert not app.session_state["miserie_players"]
+    elif decision == "keep":
+        click(app, "Keep the turned-up card")
+        assert app.session_state["miserie_players"] == [1, 0]
+        assert not app.session_state["exchange"]
+    else:
+        app.checkbox[0].uncheck()
+        app.text_input[0].input("C3")
+        click(app, "Record request")
+        assert app.session_state["exchange"] == ("H2", "C3", 1)
+        assert set(app.session_state["pre_exchange_hand"]) == set(rules.HEARTS)
+        assert set(app.session_state["your_hand"]) == set(rules.HEARTS) - {"H2"} | {
+            "C3"
+        }
+    assert app.session_state["phase"] == "play"
+    play(app, "D2")
+    play(app, "C2")
+    assert app.error and app.session_state["played"] == ["D2"]
+    play(app, "D3")
+    play(app, "D4")
+    assert observed == [
+        (app.session_state["your_hand"], app.session_state["exchange"], [("C2", 1)])
+    ]
+
+
+@pytest.mark.parametrize("decision", ["all pass", "decline", "alone"])
+def test_unjoined_vraag_and_all_pass(decision):
+    app = ordinary_auction()
+    bid(app, "Pass" if decision == "all pass" else "Vraag")
+    for _ in range(3):
+        bid(app, "Pass")
+    if decision == "all pass":
+        click(app, "Redeal with the next dealer")
+    else:
+        if decision == "alone":
+            click(app, "Confirm Left plays Vraag alone")
+            assert app.session_state["contract"] == "Vraag alleen"
+            assert app.session_state["target"] == 5
+            assert app.session_state["dealer"] == 0
+            return
+        click(app, "Decline Vraag and redeal with the next dealer")
+    assert app.session_state["phase"] == "hand"
+    assert app.session_state["dealer"] == 1
+    assert app.session_state["game_no"] == 1
+    assert not app.session_state["game_history"]
+    assert not app.session_state["bids"]
+
+
+def test_three_miseries_preserve_defender_and_individual_scores(monkeypatch):
+    observed = []
+
+    def observe(*args, **kwargs):
+        observed.append(kwargs["miserie_players"])
+        return []
+
+    monkeypatch.setattr(strategy, "recommend", observe)
+    app = ordinary_auction()
+    for _ in range(3):
+        bid(app, "Miserie")
+    assert "Miserie" not in app.selectbox[0].options
+    bid(app, "Pass")
+    assert set(app.session_state["miserie_players"]) == {1, 2, 3}
+    for rank in rules.RANKS:
+        for suit in "CDSH":
+            play(app, suit + rank)
+            assert not app.error
+    assert len(observed) == 13
+    assert all(set(declarers) == {1, 2, 3} for declarers in observed)
+    click(app, "Apply calculated score and start next game")
+    (game,) = game_history.load_history()
+    assert set(game["miserie_players"]) == {1, 2, 3}
+    assert game["tricks_won"] == [0, 13, 0, 0]
+    assert game["utility_per_opponent"] is None
+    assert game["score_changes"] == [-7, -35, 21, 21]
+    assert app.session_state["scores"] == game["score_changes"]
+
+
+def test_complete_deal_restart_and_preserve_turn_on_rejection():
+    app = ordinary_auction()
+    for action in ("Vraag", "Meegaan", "Pass", "Pass"):
+        bid(app, action)
+    play(app, "H2")
+    assert app.error and not app.session_state["played_records"]
+    for rank in rules.RANKS:
+        for suit in "CDSH" if rank == "2" else "HCDS":
+            play(app, suit + rank)
+            assert not app.error
+    assert app.session_state["phase"] == "score"
+    click(app, "Apply calculated score and start next game")
+    (game,) = game_history.load_history()
+    assert game["tricks_won"] == [13, 0, 0, 0]
+    assert game["turned_card"] == "H2"
+    assert game["score_changes"] == [20, -20, -20, 20]
+    restarted = AppTest.from_file(str(APP)).run()
+    assert restarted.session_state["game_no"] == 2
+    assert restarted.session_state["dealer"] == 1
+    assert restarted.session_state["scores"] == game["score_changes"]
+
+
+def test_open_miserie_reveal_and_public_ownership(monkeypatch):
+    observed = []
+
+    def observe(*args, **kwargs):
+        observed.append(kwargs["open_hands"])
+        return []
+
+    monkeypatch.setattr(strategy, "recommend", observe)
+    app = ordinary_auction()
+    for action in ("Pass", "Miserie op tafel", "Pass", "Pass"):
+        bid(app, action)
+    assert app.session_state["phase"] == "expose"
+    assert app.session_state["target"] == 0
+    assert observed == []
+    assert not any(b.label.startswith("Continue without") for b in app.button)
+    app.text_input[0].input("H3")
+    click(app, "Record exposed hands")
+    assert app.error and not app.session_state["open_hands"]
+    diamonds = ["D" + rank for rank in rules.RANKS]
+    app.text_input[0].input(" ".join(diamonds))
+    click(app, "Record exposed hands")
+    play(app, "D3")
+    assert app.error and len(app.session_state["played"]) == 0
+    for card in ("C3", "D3", "S3"):
+        play(app, card)
+    assert observed == [{2: sorted(set(diamonds) - {"D3"})}]
+
+
+def test_open_miserie_replaces_closed_and_exposes_every_declarer():
+    app = ordinary_auction()
+    for action in (
+        "Miserie",
+        "Miserie op tafel",
+        "Miserie op tafel",
+        "Miserie op tafel",
+    ):
+        bid(app, action)
+    assert "Miserie" not in app.selectbox[0].options
+    assert "Miserie op tafel" not in app.selectbox[0].options
+    bid(app, "Pass")
+    assert app.session_state["phase"] == "expose"
+    assert app.session_state["miserie_players"] == [2, 3, 0]
+    diamonds = ["D" + rank for rank in rules.RANKS]
+    spades = ["S" + rank for rank in rules.RANKS]
+    for entry in app.text_input:
+        entry.input(" ".join(diamonds))
+    click(app, "Record exposed hands")
+    assert app.error and app.session_state["phase"] == "expose"
+    app.text_input[1].input(" ".join(spades))
+    click(app, "Record exposed hands")
+    assert app.session_state["phase"] == "play"
+    assert app.session_state["open_hands"] == {
+        0: app.session_state["your_hand"],
+        2: diamonds,
+        3: spades,
+    }
+
+
+def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(monkeypatch):
+    game = dict(
+        game_no=1,
+        dealer=3,
+        players=["A", "B", "C", "D"],
+        contract="Vraag alleen",
+        declarer=0,
+        score_changes=[6, -2, -2, -2],
+        hand=rules.HEARTS,
+        played_records=[(i % 4, card) for i, card in enumerate(sorted(rules.DECK))],
+    )
+    stats = dict(success_probability=0.25, expected_tricks=4)
+    legacy = dict(game, bid_advice=[dict(stats, contract="Solo", expected_value=-20)])
+    current = dict(
+        game,
+        auction_log=[
+            dict(bid_index=3, advice=[dict(stats, action="Pass", expected_score=2.5)])
+        ],
+    )
+    game_history.save_history([], [legacy, current, None])
+    app = AppTest.from_file(str(APP)).run()
+    assert not app.exception
+    assert any("-20.00" in row.value for row in app.markdown)
+    assert any("+2.50" in row.value for row in app.markdown)
+    assert len(app.warning) == 1
+    monkeypatch.setattr(strategy, "analyse_recorded_game", lambda *args, **kwargs: [])
+    app.button(key="posthoc_1").click().run()
+    assert not app.exception
+    first, second, _ = game_history.load_history()
+    assert "posthoc_analysis" not in first
+    assert second["posthoc_analysis"] == []
+    assert game_history.leaderboard([legacy, current], ["D", "a", "B", "C"]) == [
+        -4,
+        12,
+        -4,
+        -4,
+    ]
+
+
+def test_unreadable_or_stale_log_is_never_overwritten():
+    game_history.HISTORY_FILE.write_text("{", encoding="utf-8")
+    app = AppTest.from_file(str(APP)).run()
+    assert app.error and not app.exception
+    with pytest.raises(json.JSONDecodeError):
+        game_history.save_history([], [{}])
+    assert game_history.HISTORY_FILE.read_text(encoding="utf-8") == "{"
+    game_history.HISTORY_FILE.write_text("[{}]", encoding="utf-8")
+    with pytest.raises(ValueError, match="another session"):
+        game_history.save_history([], [{"game_no": 1}])
+    assert game_history.load_history() == [{}]

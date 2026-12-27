@@ -1,0 +1,51 @@
+# Current state and priorities
+
+## Baseline
+
+- The root project is active. The old ZIP archives, nested project and stale
+  Git metadata backup were removed. Local history, tournament output and the
+  active virtual environment remain outside Git.
+- The extension builds with maturin. Python-only and native CI jobs are
+  independent. Ruff and rustfmt check formatting, and Clippy treats warnings
+  as errors. Use the [validation commands](ARCHITECTURE.md).
+- Public auction and play checks now run before recording actions. They cover
+  ownership, remaining capacities, anonymous declarations, repeated bidding,
+  forced leads, exchanges, refusals, exposure and redeals. Simulations retain
+  public declaration facts even after an overcall.
+- Games use [IWWA scoring plus Piccolo](RULES.md).
+  Advice distinguishes the actor's value from the declarer's chance of success.
+  Review and hindsight are separate. Tournament reports carry a schema version.
+
+## What the tests establish
+
+| Area | Evidence | Limit |
+| --- | --- | --- |
+| Rules and UI | `test_rules.py` and `test_app.py` cover invalid entries, forced leads, exposure, redeals, completed hands, restart and stale writes using temporary logs. | Streamlit AppTest does not exercise browser layout or multi-process file locking. |
+| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and both engine paths. | Multi-declarer live play runs in Python. Native auction settlement has separate Rust tests. |
+| Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Estimated future opponent actions remain heuristic. |
+| Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
+| Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. The benchmark compares 256 fixed-seed Vraag partnership rollouts. | One deterministic scenario does not establish parity across all contracts or stochastic rankings. |
+| Experiments | Tournament tests check observations, schedules, legality, score conservation, redeals and audit mechanics. A four-agent smoke run exercises auction and play. | Small runs cannot rank engines. No live model service is required. |
+
+## Recommended next work
+
+1. **Broaden independent checks.** Enumerate small endgames to verify sampling
+   weights and candidate values exactly. Add shared deal fixtures for all
+   contracts, seat rotations and public PyO3 batch functions. Retain the
+   current score vectors as an independent oracle.
+2. **Reduce drift.** Separate remaining auction, contract and policy code from
+   PyO3 exports. Introduce validated record types at the Python boundary.
+   Decide on native multi-declarer and exchange-aware play after profiling.
+   Until then, disclose the fallback when interpreting engine timings.
+3. **Review Piccolo's reward.** Compare opportunities, bid frequencies and
+   points per deal with Abondance 9 and 10. Revisit the five-point stake
+   only if sustained results suggest it rewards or penalizes Piccolo too much.
+4. **Evaluate advice before tuning it.** Measure bidder behavior and calibration
+   on independent deals. The simulated unjoined asker currently accepts
+   Vraag alone, while the app also offers a redeal. Compare opponent policies
+   and report uncertainty by shuffle before making strategy claims.
+5. **Consider storage changes only if needed.** The app is for one local
+   server. Concurrent processes, persistent in-progress deals or name changes
+   would need explicit identity and storage decisions.
+
+Keep performance tuning and new gameplay variants separate from this baseline.

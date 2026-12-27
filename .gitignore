@@ -13,3 +13,8 @@ target/
 .env
 .DS_Store
 .git-backup/
+.ruff_cache/
+*.pyd
+/wiezen_*.zip
+/wiezen_latest/
+/tournament_four_player_results.json

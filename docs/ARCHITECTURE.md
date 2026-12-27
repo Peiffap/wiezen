@@ -1,0 +1,140 @@
+# Wiezen architecture
+
+## Manual entry and persistence
+
+The Streamlit entry point is `app.py`. Session state holds the active deal.
+The [auction diagram](RULES.md#auction-state-diagram) follows the live
+phases. Reveal the dealer's last card before declarations. Before play,
+resolve the surviving contract's partner, exchange or exposed hands.
+After trick 13 the user reviews and applies the settlement.
+
+`rules.py` supplies priorities, targets, legal actions, speaker order, contract
+resolution and validation against public information. Before recording a
+play the app selects the expected seat and checks ownership, duplicate cards,
+forced openings and follow-suit evidence. The validator checks remaining
+capacities against every subset of seats, accounting for possible ace owners.
+A feasible hidden deal means the available evidence permits that play.
+An opponent's revoke may become detectable only after a later play.
+
+`game_history.py` reads a JSON list beside the app. It checks the prior
+contents before saving, serializes writes within a process and replaces the
+file from a temporary sibling. This is local single-process storage. In-flight
+deals and unscored redeals live in session state. On restart the app uses the
+last saved table and the next dealer. Totals follow trimmed, case-folded names.
+`strategy.cumulative_scores` uses recorded deltas where present and applies
+the [current table](RULES.md#scoring) to complete unscored results.
+
+## Auction state
+
+Python derives the standing group from ordered bids in `rules._standing`.
+Rust's `AuctionState` stores the cursor, passed seats, standing seats, primary
+bidder and winning bid. Both skip passed seats permanently. A raise frees all
+displaced seats. A match adds one standing seat. An equal Abondance can only
+improve to the turned suit once per level. Because passes are final, ranks
+are bounded and groups have a fixed maximum size, the simulation terminates
+without a fixed number of rounds. Troel sets a floor before ordinary bids.
+Each compatible sampled deal provides its own partner if Troel survives.
+
+## Decision flow
+
+- `strategy.auction_tree_advice` analyzes seat 0. Callers rotate seats for a
+  different actor. It validates a legal bid prefix, samples hidden deals and
+  compares legal root actions through heuristic responses and complete play.
+  `expected_score` estimates actual seat points. Positive settlement counts
+  as success. All-pass has value zero. Simulations play unjoined Vraag alone.
+- `strategy.recommend` accepts the acting seat, complete remaining hand, all
+  public plays, current trick, trick counts, voids, contract and public facts.
+  All active candidates share each sampled deal. The policy finishes the
+  current trick and plays out the hand. Advice reports actor-signed contract
+  units and declaring-side success probability. Simultaneous contracts use
+  personal points and probability of positive settlement. Candidates removed
+  early retain their measured statistics. Wall-clock budgets and minimum
+  sample counts mean timing and results can vary.
+- `strategy.score_game` returns four seat deltas. For simultaneous Piccolo
+  or either Miserie, `miserie_players` contains the two or three declarers,
+  first bidder first, and `utility_per_opponent` is null.
+- `strategy.analyse_recorded_game` verifies a complete record and rebuilds
+  the public position at each user decision. Open hands are public from the
+  opening lead. The separately labelled hindsight ranking uses actual
+  remaining hands.
+
+## Hidden cards
+
+`deal_sampling.py` and `rust/src/sampling.rs` partition possible deals by
+forced opening or by ace locations when the table denied Troel. Already played
+cards count towards original ownership. A suit shown void constrains remaining
+cards and later plays. Earlier cards of that suit are legal. A declaration
+continues to constrain ownership after an overcall.
+
+Python counts assignments of restricted cards with memoization. Rust counts
+per-suit allocations with multinomial weights. Each branch is chosen in
+proportion to its number of completions. The unconstrained sampling helpers
+also support synthetic positions where no declaration phase took place.
+Suit-aware bids supply soft weights for advice. The policy estimates tricks
+using high-card points, trump length and honours, and evaluates no-trump
+holdings for Piccolo and Miserie. Passing after an overcall does not mark
+an earlier bidder as too weak to ask.
+
+For an exchange, `hand` is the hand used during play. The tuple
+`(turned card, requested card, original holder)` fixes both destinations.
+Refusals fix the requested card's owner. Ace-count checks and bid likelihoods
+use pre-exchange ownership. Auction simulations request a lower missing card
+in the same suit for a high turned card. They assume a co-declarer refuses,
+then keep the original card. The UI supports further requests in any suit.
+
+## Native boundary
+
+Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
+extension build enables PyO3's extension-module feature, allowing standalone
+Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
+`None` if no extension is present. A broken installed binary raises its import
+error. `strategy.py` dispatches supported operations to Rust when available.
+
+The interface uses zero-based seats, cards such as `H10`, optional suit
+letters, ordered `(seat, card)` plays, seat-keyed hands and voids, and four
+integer trick counts. A declaration is `(contract, declarer, partner)`.
+During bidding and after an overcall the declaration partner is null.
+Auction bids cross as `(seat, action, joins, trump)`. Live advice uses
+`(seat, action, trump)` for bidding evidence. Rust checks and converts
+inputs to typed cards, hands and contracts. Bulk operations release the GIL
+and use Rayon. Python maps result tuples back to display dictionaries.
+
+| Rust exports in `rust/src/lib.rs` | Purpose |
+| --- | --- |
+| `legal_cards_fast`, `trick_winner_fast` | Trick primitives |
+| `sample_deals_fast`, `evaluate_candidates_fast` | Standalone constrained draws and continuation batches |
+| `rollout_fast`, `rollouts_for_deal_fast`, `rollouts_batch_fast` | Complete deals and benchmark batches |
+| `contract_utility_fast`, `score_game_fast` | Contract units and seat changes for one declaring side |
+| `auction_tree_advice_fast` | Root actions and estimated outcomes, including simultaneous contracts and dealer swaps |
+| `recommend_fast` | Card rankings, optional declaration and exposed hand |
+
+Multi-declarer live play, scoring and review use Python. Positions with
+exchange or refusal evidence also use Python card advice. The native auction
+evaluates its own simultaneous settlements internally. The four-player runner
+switches the module's engine pointer for each agent and restores it on exit.
+Run that experiment in a separate process.
+
+## Build and verification
+
+Run from the root with a supported Python, uv and stable Rust with rustfmt
+and Clippy. Use the project interpreter for PyO3.
+
+```sh
+uv sync --locked --reinstall-package wiezen-assistant
+uv run --no-sync ruff format --check .
+uv run --no-sync ruff check .
+cargo fmt --manifest-path rust/Cargo.toml -- --check
+uv run --no-sync cargo check --locked --manifest-path rust/Cargo.toml --release --all-targets
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml --release
+uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --release --all-targets -- -D warnings
+uv run --no-sync python bench_engine.py --deals 256
+uv run pytest -q
+uv run --no-sync python tournament_four_player.py --games 4 --output /tmp/wiezen-four-smoke.json
+```
+
+The [CI workflow](../.github/workflows/native-engine.yml) also runs a fresh
+checkout without the binary. Use `uv sync --locked --no-install-project`
+followed by `uv run --no-sync python -m pytest -q` there. A binary already
+present in the source directory remains importable even without installing the
+project. See [coverage and limitations](ROADMAP.md) and the [experiment
+commands](../README.md).

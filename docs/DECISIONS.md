@@ -1,0 +1,71 @@
+# Decisions
+
+## Table rules and settlement
+
+Follow the [IWWA rules and scoring table with the agreed extensions](RULES.md).
+Use one scoring implementation per engine. Recorded seat changes are data.
+Compute missing results from complete contract and trick information.
+Extend the published shortfall progression to zero tricks. Piccolo sits
+between Abondance 9 and 10 and pays five points per opponent for exactly one
+trick. It shares the three-declarer limit and settlement mechanics of Miserie.
+
+## Auction and public information
+
+An auction ends when every seat has either passed or holds the leading bid.
+A permanent pass and a temporarily standing bid are distinct states. This
+lets displaced groups respond without allowing lower bids. See the
+[state diagram](RULES.md#auction-state-diagram).
+
+Always show the dealer's card. Only identify the Troel partner if the contract
+survives. Each simulated world must derive the partner from the actual cards
+in that world. Before the opening lead, expose all open declarers or complete
+the dealer's optional closed Miserie exchange. Store refusals and swaps to
+reconstruct the information available to players.
+
+## Manual entry and storage
+
+Keep UI, public-state validation, player names and local JSON in Python.
+Reject impossible transitions before updating the session. A hidden hand
+can only be checked for consistency with public facts. Mandatory declarations,
+including a negative round, constrain the deal before any card exchange.
+
+Match standings by trimmed, case-insensitive name so changing seats preserves
+totals. Four distinct names are required. A rename is a different identity.
+Use atomic replacement and reject stale session writes. Keep history and
+experiment output outside source control.
+
+## Python and native execution
+
+Maintain Python as a runnable reference and fallback. Use compiled PyO3/Rayon
+operations for bulk work. Missing extensions allow fallback. Surface broken
+installed extensions so an import failure cannot silently skew benchmarks.
+Keep extension linking enabled in maturin and ordinary interpreter linking
+for Cargo tests. Use Python 3.10–3.13 with the pinned PyO3 release.
+
+A single declarer and optional partner cannot represent simultaneous
+Piccolo or Miserie. Carry an ordered list of declarers through resolution, play, scoring,
+logs and replay. Native auction simulations settle these contracts directly.
+Use the Python path for multi-declarer live evaluation until a native interface
+can represent the full list and has equivalent tests.
+
+## Monte Carlo interpretation
+
+Treat card ownership, capacities and observed voids as hard constraints.
+Count legal completions before sampling. Treat observed bidding behavior as
+soft evidence. Evaluate candidates on shared deals through the final trick.
+Keep estimates for candidates eliminated early. Sign card values for the
+actor so defenders benefit from defeating the contract. Compare auction bids
+in actual seat points since partnership and single-declarer stakes differ.
+
+Separate decisions made with the evidence then available from diagnostics
+using revealed hands. Timed runs can draw different numbers of deals with
+the same seed. A rollout match checks a policy implementation. It does not
+show that the policy is optimal or that a reported probability is calibrated.
+
+## Experiments
+
+Keep diagnostic scripts independent of Streamlit. Rotate roles as well as
+hands and budgets. The paired schedule uses 24 permutations per shuffled
+partition. Treat a shuffle as the independent unit for future strength
+comparisons. Record the tournament schema separately from the scoring
+version. Prefer fresh output paths to keep earlier measurements reproducible.

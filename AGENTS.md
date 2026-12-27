@@ -1,0 +1,48 @@
+# Wiezen development guide
+
+This is a manual-entry Streamlit assistant for four-player Wiezen. Work from
+the repository root. Read [architecture](docs/ARCHITECTURE.md),
+[table rules](docs/RULES.md) and [roadmap](docs/ROADMAP.md) before changing
+game logic. The agreed table rules take precedence over other variants.
+Record product decisions in [decisions](docs/DECISIONS.md).
+
+## Protect the table
+
+- Check `git status --short` before and after work. Preserve unrelated edits.
+  Keep obsolete ZIPs and the nested `wiezen_latest` copy out of the project.
+- Treat `wiezen_game_history.json` as personal data. Never modify, delete or
+  commit it unless the user specifically requests it. Tests must use temporary
+  history paths. Preserve existing `tournament_results/` and the active
+  `.venv`. Give experiments fresh output paths.
+- Use one scoring system, the IWWA table plus Piccolo as specified in
+  `docs/RULES.md`. Persist explicit seat changes. A scoring change needs a
+  rules update and independent expected results for every boundary.
+- Run the external agent tournament only with explicit authorization for
+  network calls and costs. `tournament.py --demo` is local.
+
+## Implementation
+
+- `app.py` drives manual entry. Check legality before mutating session state.
+  `rules.py` owns auction and public card constraints. `game_history.py`
+  owns JSON storage and name-based standings.
+- `strategy.py` is the Python entry point for scoring, simulation, advice
+  and replay. `deal_sampling.py` handles hidden hands. Keep declarations,
+  forced leads, observed voids and the timing of open hands consistent.
+- `rust/src/lib.rs` and `rust/src/sampling.rs` implement the PyO3/Rayon
+  engine. Keep argument order, optional fields, results and exceptions
+  compatible across the extension, dispatch, tests and consumers. Test both
+  engines for repeated bidding and anonymous Troel. Multi-declarer play
+  and card exchange positions use the Python recommendation path.
+- Distinguish actor value, contract success and actual seat settlement.
+  Monte Carlo estimates depend on heuristic policies. Keep revealed-deal
+  hindsight separate from advice based on information available at the time.
+
+## Verification
+
+Use the project Python via uv. Run focused tests, Ruff, then `uv run pytest -q`.
+After native edits run `uv sync --locked --reinstall-package wiezen-assistant`
+to rebuild the extension. Run rustfmt in check mode, release check and tests,
+strict Clippy, and the real-extension benchmark. Follow the exact commands
+in [architecture](docs/ARCHITECTURE.md). Also exercise a clean Python-only
+checkout. Fake bridge tests alone cannot establish PyO3 compatibility.
+Do not commit build products or generated logs.
