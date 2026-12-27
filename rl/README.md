@@ -27,19 +27,42 @@ Rebuild and reinstall the wheel after native changes.
 
 ## Train and evaluate
 
-Each run needs a fresh output directory and each evaluation a fresh log.
-Training reports one line per update round. For the larger pilot set
-`--rounds 256 --save-every 32`. The commands below run the short pilot.
+### Train from the latest weights
+
+Use a fresh output directory for each run. To continue from a run directory,
+`--start` selects its highest numbered, fully written checkpoint. Pass an
+exact file to branch from a different model. Omit `--start` only to initialize
+a new network. The following example continues the first neural search pilot.
 
 ```sh
-D=tournament_results/rl-example
-RAYON_NUM_THREADS=5 rl/.venv/bin/python rl/train.py --rounds 32 --games 64 --simulations 24 --save-every 4 --output "$D"
-rl/.venv/bin/python rl/evaluate.py --reference "$D/0000000.safetensors" --boards 60 --seed 800101 --simulations 48 --output "$D/curve.jsonl" "$D/0000256.safetensors" "$D/0000512.safetensors" "$D/0001024.safetensors" "$D/0002048.safetensors"
-rl/.venv/bin/python rl/evaluate.py --reference live --workers 4 --boards 6 --seed 807925 --card-ms 100 --output "$D/live.jsonl" "$D/0002048.safetensors"
+D=tournament_results/az-continuation
+RAYON_NUM_THREADS=6 rl/.venv/bin/python rl/train.py --start tournament_results/az-314159 --rounds 512 --games 64 --simulations 48 --save-every 64 --lr 0.001 --output "$D"
 ```
 
-- `--start PATH` initializes from weights. Use fresh seeds. AdamW state
-  and replay start empty. SafeTensors stores weights only.
+[MuZero Appendix D](https://arxiv.org/pdf/1911.08265#page=13) uses the latest
+checkpoint for self-play. We follow that choice here, keeping the known Wiezen
+rules and AlphaZero-style search. All four seats share one frozen copy at the
+start of each batch. Refresh after each batch of optimizer updates (16 steps
+here, compared with 1,000 in the paper). Saving weights to disk is less frequent.
+There is no tournament or promotion step in training. The latest network
+is a training choice and may be weaker than an earlier version.
+
+The trainer records the parent checkpoint, number of previous deals and
+optimizer step used by each batch. By default a continuation of a numbered
+run starts at the next deal seed. Use a fresh seed for an independent branch.
+SafeTensors stores weights only. AdamW and replay start fresh on each new run.
+The in-memory replay buffer stores each encoded example once.
+
+### Evaluate sparingly
+
+Keep evaluation separate from training. After a substantial update, first
+compare with the strongest credible previous run at the same budget. Use
+`--reference` with that directory to select its latest published weights,
+or name an exact checkpoint if a stronger one is known. The evaluator freezes
+the weights once for the entire match and logs the resolved filename.
+Use fresh output paths. Skip untrained opponents and repeated checks on
+every saved file. When an external comparison is warranted, use Rust A.
+
 - `--device cuda` or `mps` moves gradient updates. Self-play and inference
   still run on CPU. Measure end-to-end speed before paying for accelerators.
 - `--card-ms 250` gives 6.25 s per bid. For the app clocks use
@@ -153,7 +176,7 @@ For example, to compare the same neural candidate against two Rust clocks,
 run both commands with the same seed and fresh output paths.
 
 ```sh
-M="$D/0002048.safetensors"
+M="$D"
 rl/.venv/bin/python rl/evaluate.py --reference live --card-ms 100 --boards 60 --workers 4 --seed 920001 --output "$D/a100.jsonl" "$M"
 rl/.venv/bin/python rl/evaluate.py --reference live --card-ms 100 --reference-clock 250 6250 --boards 60 --workers 4 --seed 920001 --output "$D/a250.jsonl" "$M"
 ```

@@ -118,3 +118,27 @@ order in both places. Keep the live A rule. The settlement timing
 experiment showed no clear advantage and its switch has been removed.
 A private search still has less effort and uses a tree to finish trials.
 Keep results from before this change separate when evaluating strength.
+
+## Learned player and benchmark progression
+
+Keep the [experimental player](../rl/README.md) isolated from live advice.
+PyTorch fits a policy and a value for the acting seat. Rust runs self-play,
+search, inference and matches. Each search trial samples one compatible
+deal. Opponents act from their own observations using the learned policy.
+Use the observer's value at its next new decision or its exact settlement
+if play ends first. In a four-seat auction an opponent's value cannot be
+converted into ours by flipping the sign.
+
+Use the latest batch weights for all four self-play seats, following the
+checkpoint choice in [MuZero Appendix D](https://arxiv.org/pdf/1911.08265#page=13).
+The disk save interval and evaluation schedule are independent of this
+refresh. Continue training without a promotion tournament. Reserve scarce
+evaluation time for substantial new versions against a strong predecessor
+or live Rust A. Skip untrained opponents.
+
+During evaluation, keep a frozen opponent until the paired comparison shows a sustained
+advantage in decisive boards and points. When the [screening criteria](../rl/README.md#when-to-add-a-stronger-mcts-opponent)
+are met, run both opponents on the same deals and keep separate relative
+rating curves. Keep the candidate clock fixed and verify that the challenger
+is harder on fresh boards. Report redeals alongside Elo so a tendency to
+pass is visible even if the player beats the initial weights.

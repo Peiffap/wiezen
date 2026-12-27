@@ -1,4 +1,4 @@
-"""Small actor-relative network. Rust consumes the same weights for CPU rollouts."""
+"""Small actor-relative network. Rust consumes the same weights for CPU inference."""
 
 import torch
 from safetensors.torch import load_file

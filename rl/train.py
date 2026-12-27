@@ -4,10 +4,11 @@ import argparse
 import json
 import random
 import time
-from collections import Counter, deque
+from collections import Counter
 from pathlib import Path
 
 import torch
+from checkpoints import checkpoint
 from model import ACTIONS, FEATURES, Net, load
 from safetensors.torch import save_file
 from torch.nn import functional as F
@@ -48,27 +49,49 @@ def update(net, optimizer, batch):
 def train(args):
     if getattr(native, "RL_SEARCH", None) != "observer_puct_v1":
         raise SystemExit("Rebuild the RL wheel for neural leaf evaluation")
+    previous = 0
+    if args.start:
+        args.start = checkpoint(args.start)
+        settings = args.start.parent / "settings.json"
+        if settings.exists() and args.start.stem.isdecimal():
+            parent = json.loads(settings.read_text())
+            if parent.get("search") != native.RL_SEARCH:
+                raise ValueError("Start from a compatible search run")
+            previous = parent.get("previous_deals", 0) + int(args.start.stem)
+            if args.seed is None:
+                args.seed = parent["seed"] + int(args.start.stem)
+    if args.seed is None:
+        args.seed = 314159
+    if args.seed < 0 or args.seed + args.rounds * args.games > 2**64:
+        raise ValueError("Expected unsigned 64-bit deal seeds")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
     rng = random.Random(args.seed)
     net = load(args.start) if args.start else Net(args.width)
     net.train().to(args.device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr)
-    memory = deque(maxlen=args.replay)
+    memory = None
+    size = cursor = 0
     args.output.mkdir(parents=True, exist_ok=False)
     config = dict(
         vars(args),
+        previous_deals=previous,
+        self_play="latest_batch",
         parameters=sum(p.numel() for p in net.parameters()),
         torch=torch.__version__,
         search=native.RL_SEARCH,
     )
+    config["width"] = net.hidden.out_features
     (args.output / "settings.json").write_text(
         json.dumps(config, default=str, indent=2)
     )
     print(config, flush=True)
 
     def save(n):
-        save_file(net.state_dict(), str(args.output / f"{n:07d}.safetensors"))
+        path = args.output / f"{n:07d}.safetensors"
+        tmp = path.with_suffix(".tmp")
+        save_file(net.state_dict(), str(tmp))
+        tmp.replace(path)
 
     save(0)
     count = 0
@@ -76,26 +99,38 @@ def train(args):
     with (args.output / "training.jsonl").open("x") as stream:
         for i in range(args.rounds):
             tick = time.monotonic()
+            # Publish the current network to all seats for this batch.
+            # Saving to disk is independent of updating self-play weights.
             games = native.rl_self_play(
                 net.export(), args.seed + count, args.games, args.simulations
             )
             generated = time.monotonic()
             records = [row for _, rows in games for row in rows]
-            memory.extend(records)
             count += len(games)
-            if not memory:
+            if not records:
                 raise RuntimeError("No trainable decisions")
-            pool = list(memory)
+            # Encode each example once. Store only recent rows in a CPU ring.
+            fresh = tensors(records[-args.replay :])
+            if memory is None:
+                memory = [t.new_empty((args.replay, *t.shape[1:])) for t in fresh]
+            indices = (torch.arange(len(fresh[0])) + cursor) % args.replay
+            for buffer, values in zip(memory, fresh, strict=True):
+                buffer[indices] = values
+            cursor = (cursor + len(indices)) % args.replay
+            size = min(args.replay, size + len(indices))
             losses = []
             for _ in range(args.steps):
-                batch = rng.sample(pool, min(len(pool), args.batch))
+                batch = torch.tensor(rng.sample(range(size), min(size, args.batch)))
                 losses.append(
-                    update(net, optimizer, [t.to(args.device) for t in tensors(batch)])
+                    update(net, optimizer, [t[batch].to(args.device) for t in memory])
                 )
             if (i + 1) % args.save_every == 0 or i + 1 == args.rounds:
                 save(count)
             report = dict(
                 games=count,
+                trained_deals=previous + count,
+                self_play_step=i * args.steps,
+                updates=(i + 1) * args.steps,
                 seconds=round(time.monotonic() - start, 3),
                 simulation_s=round(generated - tick, 3),
                 decisions=len(records),
@@ -119,11 +154,15 @@ def main():
     parser.add_argument(
         "--start",
         type=Path,
-        help="Warm start weights with a fresh optimizer and replay pool",
+        help="Weights file or run directory (latest checkpoint). Fresh optimizer and replay.",
     )
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda", "mps"))
     parser.add_argument("--lr", type=float, default=0.003)
-    parser.add_argument("--seed", type=int, default=314159)
+    parser.add_argument(
+        "--seed",
+        type=int,
+        help="Defaults to the next unused deal after the start checkpoint",
+    )
     for name, default in dict(
         width=64,
         rounds=16,
@@ -137,8 +176,7 @@ def main():
         parser.add_argument("--" + name.replace("_", "-"), type=int, default=default)
     args = parser.parse_args()
     if (
-        args.seed < 0
-        or args.lr <= 0
+        args.lr <= 0
         or any(
             v < 1 for k, v in vars(args).items() if isinstance(v, int) and k != "seed"
         )

@@ -122,7 +122,7 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         reference_clock,
     ):
         assert policy_only
-        assert candidate in ("early", "late") and reference == "initial"
+        assert candidate in ("early", "late") and reference == "0016384.safetensors"
         assert (card_ms, bid_ms, simulations) == (0, 0, 4)
         return "Redeal", [0] * 4, [4] * 4, [0.01] * 4
 
@@ -135,6 +135,10 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         ),
     )
     monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+    source = tmp_path / "reference"
+    source.mkdir()
+    (source / "0002048.safetensors").touch()
+    (source / "0016384.safetensors").touch()
     log = tmp_path / "games.jsonl"
     args = [
         "--output",
@@ -142,7 +146,7 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         "--boards",
         "1",
         "--reference",
-        "initial",
+        str(source),
         "--simulations",
         "4",
         "--policy-only",
@@ -150,10 +154,11 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         "late",
     ]
     evaluate.main(args)
-    assert models == ["initial", "early", "late"]
+    assert models == ["0016384.safetensors", "early", "late"]
     content = log.read_text()
     assert len(content.splitlines()) == 8
     for row in map(json.loads, content.splitlines()):
+        assert row["reference"] == str(source / "0016384.safetensors")
         assert row["candidate_mode"] == "policy_only"
         assert row["reference_mode"] == "observer_puct_v1"
     with pytest.raises(FileExistsError):

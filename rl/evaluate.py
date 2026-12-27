@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import fmean
 
+from checkpoints import checkpoint
+
 ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
 
 
@@ -183,7 +185,9 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidates", type=Path, nargs="+")
     parser.add_argument(
-        "--reference", required=True, help="Fixed checkpoint path or live for Rust A"
+        "--reference",
+        required=True,
+        help="Weights, a run directory (latest checkpoint), or live for Rust A",
     )
     parser.add_argument(
         "--boards",
@@ -270,6 +274,10 @@ def main(argv=None):
 
     if getattr(native, "RL_SEARCH", None) != "observer_puct_v1":
         raise SystemExit("Rebuild the Wiezen extension with RL support")
+    # Freeze paths once, even if a separate trainer publishes more weights.
+    if args.reference != "live":
+        args.reference = str(checkpoint(args.reference))
+    args.candidates = [checkpoint(path) for path in args.candidates]
     reference = (
         None if args.reference == "live" else load(Path(args.reference)).export()
     )

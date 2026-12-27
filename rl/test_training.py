@@ -87,3 +87,64 @@ def test_direct_candidate_never_searches_or_uses_a_clock():
         assert all(v == 0 for i, v in enumerate(visits) if mask & (1 << i))
         assert any(t > 0 for i, t in enumerate(seconds) if mask & (1 << i))
         assert sum(visits) > 0
+
+
+def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    import train
+    from checkpoints import checkpoint
+
+    original = tmp_path / "previous"
+    original.mkdir()
+    with pytest.raises(ValueError):
+        checkpoint(original)
+    (original / "settings.json").write_text(
+        json.dumps(dict(seed=999, search=native.RL_SEARCH))
+    )
+    initial = Net(8)
+    save_file(Net(8).state_dict(), str(original / "0000000.safetensors"))
+    save_file(initial.state_dict(), str(original / "0000008.safetensors"))
+    (original / "0000009.tmp").touch()
+    batches = []
+
+    def self_play(weights, seed, games, simulations):
+        batches.append((seed, weights))
+        return [("Redeal", [([0], [52, 53], [1.0, 0.0], 0.0)])] * games
+
+    monkeypatch.setattr(native, "rl_self_play", self_play)
+    output = tmp_path / "new"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "train.py",
+            "--start",
+            str(original),
+            "--output",
+            str(output),
+            "--rounds",
+            "3",
+            "--save-every",
+            "3",
+            "--games",
+            "2",
+            "--replay",
+            "3",
+            "--steps",
+            "1",
+        ],
+    )
+    train.main()
+    assert [s for s, _ in batches] == [1007, 1009, 1011]
+    assert initial.export() == batches[0][1]
+    assert batches[0][1] != batches[1][1] != batches[2][1]
+    assert checkpoint(output).name == "0000006.safetensors"
+    assert not (output / "0000002.safetensors").exists()
+    history = [
+        json.loads(line)
+        for line in (output / "training.jsonl").read_text().splitlines()
+    ]
+    assert [e["self_play_step"] for e in history] == [0, 1, 2]
+    assert history[-1]["trained_deals"] == 14

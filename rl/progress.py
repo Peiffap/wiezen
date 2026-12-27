@@ -65,7 +65,9 @@ def matches(directory):
 
 def label(path):
     name = Path(path).stem
-    return f"{int(name):,} deals" if name.isdecimal() else escape(name)
+    if not name.isdecimal():
+        return escape(name)
+    return f"{int(name):,} run deals"
 
 
 def comparison(key):
@@ -139,6 +141,11 @@ tr:last-child{background:#e2eee5}b{color:#13584a}summary{cursor:pointer}details{
         counts = Counter()
         for record in training:
             counts.update(record["contracts"])
+        if "trained_deals" in last:
+            parts.append(f"""<h2>{last["trained_deals"]:,} total training deals</h2>
+            <p>Started from {settings["previous_deals"]:,} deals · {last["updates"]:,} optimizer steps this run.
+            All four seats use the latest network at the start of each batch.
+            Training uses exploration noise. These counts do not measure playing strength.</p>""")
         parts.append(f"""<b>{games:,} self-play deals · {sum(r["decisions"] for r in training):,} training examples ·
         {last["seconds"]:.1f} seconds · {games / max(last["seconds"], 0.001):.1f} deals/s</b>
         <p>Only the {settings["parameters"]:,}-parameter PyTorch network trains. Rust runs the games.
@@ -147,13 +154,15 @@ tr:last-child{background:#e2eee5}b{color:#13584a}summary{cursor:pointer}details{
         <details><summary>Self-play contracts · {counts["Redeal"] / games:.1%} redeals</summary>
         {escape(" · ".join(f"{k} {v:,}" for k, v in counts.most_common()))}</details>""")
         parts.append(chart(training))
-    parts.append("""<h2>Frozen checkpoints</h2><p>Each board is one deal played four ways.
+    results = list(matches(directory))
+    if results:
+        parts.append("""<h2>Frozen checkpoints</h2><p>Each board is one deal played four ways.
     Points compare average seat scores per game. Higher favors the candidate.
     Elo counts ties as half a win and adds one draw. Brackets give 95% intervals from whole boards.
     Compare checkpoints within one table. Redeals count individual games.</p>""")
     previous = None
     status = ""
-    for key, candidate, gaps, counts, balanced in matches(directory):
+    for key, candidate, gaps, counts, balanced in results:
         if previous != key:
             if previous:
                 parts.append(status)
@@ -174,7 +183,8 @@ tr:last-child{background:#e2eee5}b{color:#13584a}summary{cursor:pointer}details{
             )
         status = f"</table><p><b>Last row</b> · {call}</p>"
     parts.append(status)
-    parts.append("""<h2>When to try a tougher opponent</h2>
+    if results:
+        parts.append("""<h2>When to try a tougher opponent</h2>
     <p>Use at least 60 balanced boards, at least 30 decisive boards, ≥70% decisive wins,
     and positive evidence for both wins and points. Keep the old comparison for overlap.
     Confirm on fresh boards. Only complete four-game boards are shown.</p>""")
