@@ -125,3 +125,16 @@ def test_training_watcher_stops_refreshing_after_last_batch(tmp_path, monkeypatc
         "128 of 128" in page.read_text()
         and 'http-equiv="refresh"' not in page.read_text()
     )
+
+
+def test_redeal_trend_splits_reasons_and_uses_actual_contract_count():
+    first = {"auction": {"declined": 2}, "contracts": {"Redeal": 5, "Troel": 5}}
+    last = {
+        "auction": {"Vraag alleen_points": -12, "Meegaan_points": 6},
+        "contracts": {"Redeal": 1, "Vraag alleen": 2, "Vraag + meegaan": 3, "Troel": 4},
+    }
+    section = progress.redeal_trend([first, first, last])
+    assert "First 10" in section and "Latest 10" in section
+    assert "50.0%" in section and "30.0%" in section and "20.0%" in section
+    assert "10.0%" in section and "-6.00" in section and "+2.00" in section
+    assert "—" in section and not progress.redeal_trend([first])

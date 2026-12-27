@@ -105,6 +105,10 @@ trace separately from the training targets. Only batch totals are logged.
 `rl_self_play` retains its existing interface. Rebuild the isolated wheel
 for `rl_training_batch` before training.
 
+- Compare the first and latest non-overlapping windows of up to 128
+  batches each. Redeals split into four passes and an unjoined asker
+  declining. Track payouts per declarer alongside frequency. Avoid treating
+  a reduction in redeals on different deals as proof of better bidding.
 - Each Vraag is either joined, outbid, declined or accepted alone. A higher
   bid can still replace a joined Vraag. Several players can consider Meegaan.
 - The favorite column asks how often a **sampled** action was also the one

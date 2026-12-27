@@ -114,6 +114,45 @@ def chart(training):
     return "".join(bars)
 
 
+def redeal_trend(training):
+    """Compare equal numbers of batches, excluding overlap."""
+    width = min(len(training) // 2, 128)
+    if not width:
+        return ""
+    parts = [
+        """<h2>Redeals and Vraag payouts</h2>
+    <p>These are self-play outcomes with exploration. A lower redeal rate can
+    cost points if players accept weak hands. Compare it with the average
+    payout of each declaring player.</p>
+    <div class="scroll"><table><tr><th>Training window</th><th>Redealt</th>
+    <th>All passed</th><th>Declined alone</th><th>Played alone</th>
+    <th>Points alone</th><th>Joined</th><th>Points each</th></tr>"""
+    ]
+    for label, window in (("First", training[:width]), ("Latest", training[-width:])):
+        bids, games = Counter(), Counter()
+        for row in window:
+            games.update(row["contracts"])
+            bids.update(row["auction"])
+        n = games.total()
+        passed = games["Redeal"] - bids["declined"]
+        parts.append(
+            f"<tr><td>{label} {n:,}</td><td>{games['Redeal'] / n:.1%}</td>"
+            f"<td>{passed / n:.1%}</td><td>{bids['declined'] / n:.1%}</td>"
+        )
+        for name, contract in [
+            ("Vraag alleen", "Vraag alleen"),
+            ("Meegaan", "Vraag + meegaan"),
+        ]:
+            played = games[contract]
+            avg = f"{bids[name + '_points'] / played:+.2f}" if played else "—"
+            parts.append(f"<td>{played:,}</td><td>{avg}</td>")
+        parts.append("</tr>")
+    parts.append(
+        "</table></div><small>Windows use different deals. Points only cover contracts actually played.</small>"
+    )
+    return "".join(parts)
+
+
 def auction_report(training, trials):
     counts, games = Counter(), Counter()
     for row in training:
@@ -227,6 +266,7 @@ strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color
                 f'<progress value="{games}" max="{target}"></progress><small>{games:,} of {target:,} deals this run · {games / target:.1%}</small>'
             )
         if "auction" in last:
+            parts.append(redeal_trend(training))
             parts.append(auction_report(training, 4 * n))
         parts.append(chart(training))
     results = list(matches(directory))
