@@ -598,3 +598,74 @@ from +1.16 to +0.30. Redeals fell from 2,301 to 2,024 while closed
 Miserie grew from 41 to 199. The paired-trump probe missed 6/61 original
 wins versus 8/58, both with zero positive estimates on alternate losses.
 Keep this option experimental.
+
+## Opening passers can join Vraag
+
+The [auction rule](../docs/RULES.md#auction-state-diagram) changed in
+`8d7d3cb`. Previously an opening pass removed the seat entirely. A late
+Vraag could therefore bypass every potential partner. The new auction
+offers those seats Meegaan or Pass in order while the request remains open.
+
+### Paired neural self-play
+
+Replay seeds 19,000,500 through 19,004,595 with `rl_training_outcomes`
+in batches of 64. Use 48 trials per card, 192 per bid, ordinary exploration
+and bid temperature 0.5. Freeze all four seats at the same weights throughout
+each column. The first two columns use the 1,261,568-deal network
+(`az-factory/after-1183744/0077824.safetensors`). The third uses an
+independent continuation from that file with the corrected engine, seed
+19,006,000, 128 batches of 64, curriculum enabled, and learning rate 0.001.
+No evaluation deal is in the additional training seed range. All three
+columns start each deal with the same cards and dealer. Different searches
+can consume different random draws and change the initial bids.
+
+| Outcome | Previous auction | Corrected auction | After 8,192 more training deals |
+| --- | ---: | ---: | ---: |
+| Vraag announced | 1,071 (26.1%) | 793 (19.4%) | 374 (9.1%) |
+| Requests with a legal join decision | 132 | 793 | 374 |
+| Joined, including subsequent overcalls | 123 | 786 | 362 |
+| Joined by earlier passers / return turns | — | 666 / 679 | 249 / 266 |
+| Vraag + meegaan played | 118 (2.9%) | 779 (19.0%) | 354 (8.6%) |
+| Vraag alleen played | 908 (22.2%) | 0 | 4 (0.1%) |
+| Declined alone | 32 | 0 | 0 |
+| Four passes | 2,136 | 2,416 | 2,622 |
+| All redeals | 2,168 (52.9%) | 2,416 (59.0%) | 2,622 (64.0%) |
+| Joined success rate | 81.4% | 69.7% | 73.7% |
+| Mean points per partner | +1.46 | +0.05 | +0.54 |
+
+At fixed weights, joined contracts increased by 16.14 percentage points
+(approximate paired 95% interval +14.94 to +17.33). Redeals increased
+by 6.05 points (+5.10 to +7.01). Intervals use the standard error of the
+4,096 per-deal differences. Of 908 previous solo Vraag deals, 621 became
+partnerships and 263 became redeals. Of the 908, 907 originally followed
+three opening passes. All 665 fourth-seat requests in the corrected run
+found a partner. There was no decision to play alone in that sample.
+
+For the first 1,024 corrected deals, 155 return turns had a mean raw network
+prior of 94.0% on joining and a mean search visit share of 90.3%. Squared
+visits selected Meegaan 154 times. Across the full sample, returning
+partners averaged −0.18 points (approximate 95% interval −0.57 to +0.20).
+After the extra training they averaged +0.46 (−0.15 to +1.07). Request
+frequency fell much more than willingness to join. More selective requests
+can change partner outcomes even with the same joining policy. These
+short self-play results cannot establish improved strength or isolate the
+effect of training from ordinary checkpoint variation. Track returning
+players separately before tuning bidding exploration.
+
+### Rust decision replay
+
+On the historical 48-board four-clock run (seed 150427, four rotations
+per board), 26 of 86 redeals had missed return turns on 18 distinct boards.
+Hold the original bidding prefix fixed up to each missed turn. Ask the
+corrected Rust engine for that player's decision on their own hand, using
+the original bid budget (0.75, 3, 7.5 or 22.5 seconds) and one Rayon thread.
+Continue through earlier passers until a join or three refusals.
+
+Rust chose Pass 26 times in 27 decisions. The only join came from the
+0.75-second bidder in game 156. Its estimated advantage over Pass went
+from +0.74 points at 59 draws to −0.73 at 468 draws on a 15-second recheck.
+The average estimated join advantage across the 27 turns was −4.50 points.
+These are selected, correlated decisions on previously declined deals.
+They show little direct change to those redeals. A fresh tournament can
+also change earlier decisions because every simulated Vraag now invites
+opening passers.
