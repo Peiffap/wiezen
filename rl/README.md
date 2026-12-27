@@ -89,6 +89,12 @@ entries, practice mix and double opening budget are Wiezen experiments.
   Solo slim the turned trump stays with the dealer. Reject compulsory calls.
   Use the regular auction transitions and exact settlement rules. The
   initial scripted bids produce no training records.
+- For each scripted Abondance or suited Solo, also play the same deal
+  with one of the other three suits as trump. Both games start from the
+  same simulation seed. Let the actual play decide each payout. This
+  provides examples where a very long suit is outside trump. Keep these
+  extra starts separate from the main practice table and free auctions.
+  Runs with this training option record `paired_trumps` in settings.
 - Store up to 2,048 recent opening observation seeds. Sample uniformly,
   independent of success. Resample hidden opponents with the opener's
   cards and revealed turn fixed. Give the first free choice twice the

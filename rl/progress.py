@@ -202,10 +202,16 @@ def practice_report(training, trials):
     counts = Counter()
     for row in training:
         counts.update(row["practice"])
+    pairs = counts["trump_pairs"]
+    extra = (
+        f"<p>Alternate trump on the same deal · {counts['alternate_wins']:,} wins in {pairs:,} extra starts. Tracked separately from the table.</p>"
+        if pairs
+        else ""
+    )
     parts = [
         f"""<h2>Rare contract practice</h2>
     <p><b>{counts["starts"]:,} contract starts · {counts["revisits"]:,} auction revisits ·
-    {counts["examples"]:,} extra training examples</b></p>
+    {counts["examples"]:,} extra training examples</b></p>{extra}
     <p>The practice table is separate from the random deals. Starts use selected hands and a preset contract.
     Only the opener’s real choices and settlement enter training. Practice win rates describe these selected hands.</p>
     <div class="scroll"><table><tr><th>Contract</th><th>Starts</th><th>Wins</th>

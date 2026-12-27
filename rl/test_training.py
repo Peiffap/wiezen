@@ -459,3 +459,33 @@ def test_continuation_needs_both_completed_log_and_final_weights(tmp_path, monke
     final.touch()
     assert continuous.follow(run, dashboard) == (final, 256)
     assert dashboard.read_text() == "live"
+
+
+def test_paired_trumps_reuse_the_deal_without_changing_normal_training():
+    torch.manual_seed(55)
+    net = Net(12).export()
+    starts = [(i, False) for i in range(64)] + [(i, True) for i in range(12)]
+    args = (net, 930, starts, 4, 0.5, False)
+    base = native.rl_practice(*args)
+    paired = native.rl_practice(*args, paired_trumps=True)
+    assert paired[: len(base)] == base
+    originals = [
+        r for r in base[:64] if r[0] == "Solo" or r[0].startswith("Abondance ")
+    ]
+    assert {r[0] for r in originals} == {
+        "Solo",
+        *(f"Abondance {n}" for n in range(9, 13)),
+    }
+    for original, alternate in zip(originals, paired[len(base) :], strict=True):
+        assert original[:2] == alternate[:2]
+        first, other = (set(r[3][0][0]) for r in (original, alternate))
+        # Only the opener's bid, standing bid and contract trump may change.
+        assert len(first ^ other) == 6
+        for start, end in ((748, 776), (860, 888), (957, 961)):
+            assert len((first ^ other) & set(range(start, end))) == 2
+        for _, legal, _, value in alternate[3]:
+            assert max(legal) < 52
+            assert value * 30 == pytest.approx(alternate[2], abs=1e-5)
+    assert any(
+        a[2] > 0 > b[2] for a, b in zip(originals, paired[len(base) :], strict=True)
+    )

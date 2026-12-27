@@ -277,3 +277,63 @@ from winning both Miserie and Piccolo. Board 6 cost Rust A 20 points
 from Piccolo. The match logs record the final contract and scores.
 They cannot identify displaced bids or prove which missed bids would
 have paid off against different defenders.
+
+### Rare-contract practice and the trump control
+
+We branched from `az-625455/0077824.safetensors` (331,776 cumulative
+ordinary deals). Both branches continued on ordinary seeds 703279–715566.
+The practice branch restarted its optimizer and replay. It also played
+eight targeted starts and, from batch two, four free auction revisits per
+64 ordinary deals. Both used 48 trials per card and 192 per ordinary bid.
+
+The table reports mean network value in seat points before any card search.
+The opener has all 13 cards of one suit. For the win control it declares
+that suit as trump. For the loss control it declares the preceding suit
+in the engine's cyclic order. Three opponents hold all 13 trumps, so at
+least one trump must be played on the opening trick. We vary the turned
+card across suits outside both the declared trump and the opener's hand.
+Every other seat passes. These are extreme diagnostic observations.
+
+| Additional ordinary deals | All trumps, true +75 | No trumps, true −75 |
+|---|---:|---:|
+| Starting weights | −62.19 | −70.92 |
+| 4,096 with practice | +8.80 | −11.04 |
+| 8,192 with practice | +23.29 | +4.80 |
+| 12,288 with practice | +35.98 | +12.15 |
+| 12,288 without practice | −61.23 | −69.40 |
+
+The win control covers 156 observations and the loss control covers 104.
+The model learned that holding a very long suit can help, but assigned
+positive value even to certain losses on average. The next curriculum
+blocks add alternate trump on the same deals. Track both controls and
+the separation between their values. Recheck natural hands before
+inferring improvement in playing strength.
+
+Ordinary self-play over the same 12,288 starting deals produced the
+following individual declarer results. Only the free auctions on ordinary
+deals count. Multiple Piccolo declarers each contribute a result.
+Preferred means the sampled bid was also the most visited action.
+
+| Contract | Without practice W/played | Practice W/played | Practice points | Preferred with practice W/played | Preferred points |
+|---|---:|---:|---:|---:|---:|
+| Abondance 9 | 0/6 | 50/136 | −540 | 47/94 | 0 |
+| Piccolo | 0/2 | 11/37 | −215 | 10/28 | −110 |
+| Miserie | 0/1 | 103/208 | −42 | 90/176 | +84 |
+| Miserie op tafel | 8/21 | 20/42 | −84 | 17/38 | −168 |
+| Solo | 0/3 | 0/8 | −600 | 0/0 | 0 |
+
+All eight Solo declarations came from exploration. Abondance 9 lost
+all its net points on bids outside the search's first choice. Piccolo
+and open Miserie also lost points when they were preferred. Redeals
+fell from 5,836 to 5,720, joined Vraag rose from 1,352 to 1,524 and
+Vraag alone fell from 2,918 to 2,440. All seats changed together.
+These are behavior diagnostics. Measure strength against a fixed opponent.
+
+A second diagnostic froze the same 12,288-practice checkpoint before
+training on alternate trumps. Rust replayed 256 practice starts with IDs
+1200–1455, seed 12099442 and 48 trials. Of these, 148 were eligible for
+a second game on the same hand. The original trump won 58 games, the
+alternate won none. The network predicted a positive opening value for
+14 of the 148 alternate games, including 6 of 30 Solo hands. Future
+comparisons should repeat both sides. A lower false-positive count is
+unhelpful if the network misses the original winners again.

@@ -157,11 +157,12 @@ class Curriculum:
             args.simulations,
             args.bid_temperature,
             args.active_bids,
+            paired_trumps=True,
         )
         records = []
         counts = Counter()
         for (_, revisit), (name, _, points, examples) in zip(
-            starts, results, strict=True
+            starts, results[: len(starts)], strict=True
         ):
             records.extend(examples)
             if revisit:
@@ -178,6 +179,10 @@ class Curriculum:
                 counts[name + "_played"] += 1
                 counts[name + "_won"] += points > 0
                 counts[name + "_points"] += round(points)
+        for name, _, points, examples in results[len(starts) :]:
+            records.extend(examples)
+            counts["trump_pairs"] += 1
+            counts["alternate_wins"] += points > 0
         counts["examples"] = len(records)
         return records, counts
 
@@ -217,6 +222,7 @@ def train(args):
     config = dict(
         vars(args),
         previous_deals=previous,
+        paired_trumps=args.curriculum,
         self_play="latest_batch",
         parameters=sum(p.numel() for p in net.parameters()),
         torch=torch.__version__,

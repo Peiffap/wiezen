@@ -85,6 +85,8 @@ fn enter_contract(game: &mut Game, action: usize) -> Result<(), String> {
 type Practice = (&'static str, &'static str, f32, Vec<Example>);
 
 #[pyfunction]
+#[pyo3(signature=(weights, seed, starts, simulations, bid_temperature, active_bids, paired_trumps=false))]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn rl_practice(
     py: Python<'_>,
     weights: Weights,
@@ -93,6 +95,7 @@ pub(super) fn rl_practice(
     simulations: u32,
     bid_temperature: f32,
     active_bids: bool,
+    paired_trumps: bool,
 ) -> PyResult<Vec<Practice>> {
     if starts.len() > 4096
         || !(1..=1_000_000).contains(&simulations)
@@ -107,32 +110,53 @@ pub(super) fn rl_practice(
         Exploration::Standard
     };
     py.allow_threads(|| {
-        starts
+        let results = starts
             .into_par_iter()
             .enumerate()
             .map(|(i, (id, revisit))| {
                 let mut rng = StdRng::seed_from_u64(seed.wrapping_add(i as u64));
                 let (game, action) = start(id);
                 let opening = game.sample(&mut rng)?;
-                let mut play = opening.clone();
-                enter_contract(&mut play, action)?;
-                let target = play.contract();
-                // Revisit the opening observation with a new deal. All bids,
-                // including Pass, compete normally and can be overcalled.
-                let g = if revisit { opening } else { play };
-                let ((actual, examples), _, _) = play_episode(
-                    &net,
-                    g,
-                    &mut rng,
-                    simulations,
-                    exploration,
-                    bid_temperature,
-                    true,
-                )?;
-                let reward = examples.first().ok_or("missing opener decision")?.3;
-                Ok((target, actual, reward * super::SCALE, examples))
+                let simulate = |mut play: Game, bid| -> Result<Practice, String> {
+                    enter_contract(&mut play, bid)?;
+                    let target = play.contract();
+                    let g = if revisit { opening.clone() } else { play };
+                    let ((actual, examples), _, _) = play_episode(
+                        &net,
+                        g,
+                        &mut rng.clone(),
+                        simulations,
+                        exploration,
+                        bid_temperature,
+                        true,
+                    )?;
+                    let reward = examples.first().ok_or("missing opener decision")?.3;
+                    Ok((target, actual, reward * super::SCALE, examples))
+                };
+                let original = simulate(opening.clone(), action)?;
+                // Change only trump on the same sampled deal. The simulator
+                // supplies both settlements. Never force a free auction.
+                let contrast = if paired_trumps && !revisit && matches!(action, 56..=71 | 74..=77) {
+                    let base = if action >= 74 {
+                        74
+                    } else {
+                        action - action % 4
+                    };
+                    let offset = 1 + (id % 3) as usize;
+                    Some(simulate(
+                        opening.clone(),
+                        base + (action - base + offset) % 4,
+                    )?)
+                } else {
+                    None
+                };
+                Ok::<_, String>((original, contrast))
             })
-            .collect::<Result<Vec<_>, String>>()
+            .collect::<Result<Vec<_>, _>>()?;
+        // Keep the first N results aligned with the caller's start IDs.
+        let (mut original, extra): (Vec<_>, Vec<_>) = results.into_iter().unzip();
+        original.extend(extra.into_iter().flatten());
+        Ok::<_, String>(original)
     })
     .map_err(PyValueError::new_err)
 }
