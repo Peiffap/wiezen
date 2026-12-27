@@ -50,18 +50,47 @@ def estimate(values, statistic):
     return f"{statistic(values):+.2f} [{limits}]"
 
 
-def summarize(candidate, totals):
+def challenge_status(points, live=True):
+    """Decide when to add an opponent. Never infer strength from its clock."""
+    decisive = [d for d in points if d]
+    if len(points) < 60 or len(points) % 6 or len(decisive) < 30:
+        return f"More data needed ({len(points)} boards, {len(decisive)} decisive). Use complete blocks of six, ≥60 boards and ≥30 decisive."
+    wins = sum(d > 0 for d in decisive)
+    # Wilson lower bound avoids declaring a tiny or perfect sample conclusive.
+    n = len(decisive)
+    rate = wins / n
+    z = 1.96
+    lower = (
+        rate
+        + z * z / (2 * n)
+        - z * math.sqrt(rate * (1 - rate) / n + z * z / (4 * n * n))
+    ) / (1 + z * z / n)
+    bounds = interval(points, fmean)
+    floor = bounds[0] if bounds else min(points)
+    if rate >= 0.70 and lower > 0.5 and floor > 0:
+        challenger = (
+            "longer-clock Rust A" if live else "stronger frozen MCTS checkpoint"
+        )
+        decision = f"Add a {challenger} on the same boards. Retain the current opponent for overlap."
+    else:
+        decision = "Keep the current benchmark."
+    return f"{decision} Decisive win rate {rate:.1%}, lower bound {lower:.1%}, points lower bound {floor:+.2f}."
+
+
+def summarize(candidate, totals, live=False):
     # Each policy occupied eight seats per board, including any redeals.
     left, right = zip(*totals, strict=True)
     differences = [(a - b) / 8 for a, b in totals]
     wins = sum(d > 0 for d in differences)
     ties = differences.count(0)
     losses = len(differences) - wins - ties
-    return (
+    summary = (
         f"{candidate}  points/seat {fmean(left) / 8:+.2f} vs {fmean(right) / 8:+.2f}  "
         f"gap {estimate(differences, fmean)}  boards W/D/L {wins}/{ties}/{losses}  "
         f"ΔElo {estimate(differences, elo_delta)}"
     )
+    summary += "\n" + challenge_status(differences, live)
+    return summary
 
 
 def evaluate(args, candidate, weights, reference, match, stream):
@@ -78,6 +107,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 args.bid_ms,
                 args.simulations,
                 args.policy_only,
+                args.reference_clock,
             )
             if (
                 not all(len(v) == 4 for v in (scores, visits, seconds))
@@ -89,8 +119,18 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 dict(
                     candidate=str(candidate),
                     reference=args.reference,
-                    candidate_mode="policy_only" if args.policy_only else "search",
-                    reference_mode="rust_a" if reference is None else "search",
+                    candidate_mode="policy_only"
+                    if args.policy_only
+                    else "observer_puct_v1",
+                    reference_mode="rust_a"
+                    if reference is None
+                    else "observer_puct_v1",
+                    reference_card_ms=args.reference_clock[0]
+                    if args.reference_clock
+                    else args.card_ms,
+                    reference_bid_ms=args.reference_clock[1]
+                    if args.reference_clock
+                    else args.bid_ms,
                     board=board,
                     rotation=rotation,
                     seed=seed,
@@ -136,7 +176,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
                     flush=True,
                 )
             totals.append((left, right))
-    return summarize(candidate, totals)
+    return summarize(candidate, totals, live=reference is None)
 
 
 def parse_args(argv=None):
@@ -167,6 +207,13 @@ def parse_args(argv=None):
         help="Per bid for each player (default 25 times card clock)",
     )
     parser.add_argument(
+        "--reference-clock",
+        nargs=2,
+        type=int,
+        metavar=("CARD_MS", "BID_MS"),
+        help="Override only Rust A's clock to test a tougher opponent while keeping the candidate fixed.",
+    )
+    parser.add_argument(
         "--policy-only",
         action="store_true",
         help="Choose the candidate's top legal network action in one pass. Only the reference uses the search budget.",
@@ -185,6 +232,17 @@ def parse_args(argv=None):
         parser.error("Provide at least one worker")
     if args.boards <= 0 or args.seed < 0 or args.seed + args.boards > 2**64:
         parser.error("Provide a positive board count and unsigned 64-bit deal seeds")
+    if args.reference_clock is not None:
+        cards, bids = args.reference_clock
+        if (
+            args.reference != "live"
+            or not 1 <= cards <= 30000
+            or not 1 <= bids <= 120000
+        ):
+            parser.error(
+                "Use --reference-clock with live and valid card and bid milliseconds"
+            )
+        args.reference_clock = (cards, bids)
     if args.simulations:
         if not 1 <= args.simulations <= 1_000_000 or args.reference == "live":
             parser.error(
@@ -210,7 +268,7 @@ def main(argv=None):
 
     from wiezen_core import _wiezen_core as native
 
-    if not hasattr(native, "rl_match"):
+    if getattr(native, "RL_SEARCH", None) != "observer_puct_v1":
         raise SystemExit("Rebuild the Wiezen extension with RL support")
     reference = (
         None if args.reference == "live" else load(Path(args.reference)).export()
@@ -228,6 +286,13 @@ def main(argv=None):
             if args.policy_only
             else "Both players search"
         )
+        if args.reference_clock:
+            cards, bids = args.reference_clock
+            budget = (
+                f"candidate {budget} · Rust A {cards}/{bids} ms"
+                if not args.policy_only
+                else f"Rust A {cards}/{bids} ms"
+            )
         print(
             f"Reference {args.reference} · {mode} · card/bid {budget} · {args.boards} boards",
             flush=True,

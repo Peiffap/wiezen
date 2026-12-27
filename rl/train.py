@@ -14,6 +14,8 @@ from torch.nn import functional as F
 
 from wiezen_core import _wiezen_core as native
 
+JOIN = 54  # Stable Meegaan id in rust/src/rl/game.rs
+
 
 def tensors(records):
     x = torch.zeros(len(records), FEATURES)
@@ -44,6 +46,8 @@ def update(net, optimizer, batch):
 
 
 def train(args):
+    if getattr(native, "RL_SEARCH", None) != "observer_puct_v1":
+        raise SystemExit("Rebuild the RL wheel for neural leaf evaluation")
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
     rng = random.Random(args.seed)
@@ -56,6 +60,7 @@ def train(args):
         vars(args),
         parameters=sum(p.numel() for p in net.parameters()),
         torch=torch.__version__,
+        search=native.RL_SEARCH,
     )
     (args.output / "settings.json").write_text(
         json.dumps(config, default=str, indent=2)
@@ -94,6 +99,11 @@ def train(args):
                 seconds=round(time.monotonic() - start, 3),
                 simulation_s=round(generated - tick, 3),
                 decisions=len(records),
+                join_available=sum(JOIN in legal for _, legal, _, _ in records),
+                join_visited=sum(
+                    JOIN in legal and pi[legal.index(JOIN)] > 0
+                    for _, legal, pi, _ in records
+                ),
                 contracts=Counter(k for k, _ in games),
                 policy_loss=sum(p for p, _ in losses) / len(losses),
                 value_loss=sum(v for _, v in losses) / len(losses),

@@ -64,6 +64,8 @@ def test_network_match_repeats_and_rejects_bad_inputs():
     with pytest.raises(ValueError):
         native.rl_match(w, None, 1, 5, 0, 0, 12)
     with pytest.raises(ValueError):
+        native.rl_match(*args, False, (250, 6250))
+    with pytest.raises(ValueError):
         native.rl_predict(([], [], [], []), [0], [1])
     with pytest.raises(ValueError):
         native.rl_predict(w, [1024], [1])

@@ -44,13 +44,14 @@ rl/.venv/bin/python rl/evaluate.py --reference live --workers 4 --boards 6 --see
   still run on CPU. Measure end-to-end speed before paying for accelerators.
 - `--card-ms 250` gives 6.25 s per bid. For the app clocks use
   `--card-ms 9000 --bid-ms 30000`. Timed evaluations use the same nominal
-  clocks on each side. Forced actions skip search. Rust A retains its
+  clocks on each side by default. Forced actions skip search. Rust A retains its
   normal scheduling reserve, single retry on an empty search and fixed
   exchange routine. Neural exchanges use the card clock. The network
   cancels unfinished trials. Time checks cannot guarantee hard deadlines.
 - Fixed-work comparisons are between networks only. Training and fixed-work
   matches allocate four search trials per bid for each trial
-  allocated to play. A trial follows one compatible deal until settlement.
+  allocated to play. A trial uses one compatible deal until the next
+  new decision for the same seat or an exact settlement.
   This unit differs from both CPU time and Rust A's tree visit count.
 - Use one Rayon thread per match and `--workers` for concurrent boards.
   Serial mode streams games immediately. Concurrent mode writes complete
@@ -84,24 +85,66 @@ It has no equilibrium or optimality guarantee.
   neural seat gets its own search. At later observer turns, pool by
   observation within that decision, with at most 16,384 additional nodes.
   Auction choices constrain legality but do not reweight hidden hands.
-- Probe unvisited actions first, then select by mean return plus
-  1.5 × prior × √(visits + 1) / (edge visits + 1). At a new observer
-  node, blend its value at 25% with 75% of a full policy continuation.
-  Use the exact payout when the game ends first. There is no sign flip
-  between seats. Each observer optimizes their own points divided by 30.
-- Training samples the visit distribution after subtracting one initial
-  probe per action. If all visits are probes, use the best available
-  result. Matches take the most visited action, breaking ties on return.
-  Replay trains masked cross-entropy and mean squared error against
-  the acting seat's final settlement. Forced moves produce no examples.
+- Use PUCT to select by mean return plus 1.5 × prior × √(visits + 1)
+  / (edge visits + 1). Use the node's value for an unvisited edge. At the
+  first unseen decision for the same observer, stop and back up that
+  seat's predicted value. If the payouts are already fixed, use actual
+  seat points divided by 30. A trial can reach settlement before another
+  decision, especially late in play. There is no separate rollout after
+  evaluating a leaf. Using the same observer avoids treating an opponent's
+  gains as the negative of the observer's gains in a four-player auction.
+- During training, mix the root prior with 25% Dirichlet noise (parameter
+  one per legal action), then sample from the full visit distribution.
+  Matches use the original prior and take the most visited action, breaking
+  ties on return. Opponent policy draws and hidden deals remain stochastic.
+  Replay trains masked cross-entropy against the normalized visits and
+  mean squared error against the acting seat's final settlement. Forced
+  moves produce no examples. A full self-play game still supplies the
+  final score for training.
 - The [table rules](../docs/RULES.md) govern bidding, forced leads, public
   hands and exact scoring. Like the current tournament, the dealer makes
   at most one exchange request. A co-declarer refuses and the dealer keeps
   the card. Manual play supports further requests. A redeal is one neutral
   training episode. A fresh shuffle starts the next episode.
 
-See the [pilot results](PILOT.md) for the learning curve, contract coverage,
-measured throughput, cost assumptions and limits of the strength estimate.
+The current search is called `observer_puct_v1` in the logs. The
+[original pilot](PILOT.md) used the retired search with full continuations.
+Rebuild the RL wheel after upgrading. Old weights still load, but an
+evaluation with a different search is a different player.
+
+## When to add a stronger MCTS opponent
+
+The evaluator reports a recommendation after each checkpoint. The following
+screening thresholds are engineering choices. A board counts as a win if the
+candidate pair outscores the reference pair over all four rotations.
+A high positive-settlement rate alone can reflect easy defense.
+
+1. Complete at least 60 boards in blocks of six, including at least 30
+   decisive boards. Ties still count in points and Elo.
+2. Require at least 70% wins among decisive boards and a lower endpoint
+   above 50% for the two-sided 95% Wilson interval.
+3. Require a positive lower endpoint for the 95% paired board bootstrap
+   interval on points per seat. For constant differences use that difference.
+4. If all checks pass, add an opponent. Compare multiple frozen candidates
+   against both references on identical boards. Keep the candidate clocks
+   fixed. For neural opponents change `--reference` to a stronger checkpoint.
+   For live Rust A, try giving only A more time. Verify it actually makes
+   the matchup harder. Confirm on fresh boards before adopting a new baseline.
+
+For example, to compare the same neural candidate against two Rust clocks,
+run both commands with the same seed and fresh output paths.
+
+```sh
+M="$D/0002048.safetensors"
+rl/.venv/bin/python rl/evaluate.py --reference live --card-ms 100 --boards 60 --workers 4 --seed 920001 --output "$D/a100.jsonl" "$M"
+rl/.venv/bin/python rl/evaluate.py --reference live --card-ms 100 --reference-clock 250 6250 --boards 60 --workers 4 --seed 920001 --output "$D/a250.jsonl" "$M"
+```
+
+The program recommends a comparison and never silently increases runtime.
+Keep separate rating curves per opponent and budget. A change in reference
+can move relative Elo even with identical candidate weights. The overlap
+shows how the same checkpoints fared on both scales. Repeated looks on
+the same boards are exploratory and do not provide independent validation.
 
 ## Playing directly from the learned policy
 

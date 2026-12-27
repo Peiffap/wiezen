@@ -60,12 +60,32 @@ def test_budgets():
 
 @pytest.mark.parametrize("workers", ["1", "2"])
 def test_candidate_games_share_deal_and_record_raw_results(workers):
-    args = options("live", "--boards", "2", "--seed", "14", "--workers", workers)
+    args = options(
+        "live",
+        "--boards",
+        "2",
+        "--seed",
+        "14",
+        "--workers",
+        workers,
+        "--reference-clock",
+        "250",
+        "6250",
+    )
     log = io.StringIO()
 
     def match(
-        weights, reference, seed, mask, card_ms, bid_ms, simulations, policy_only
+        weights,
+        reference,
+        seed,
+        mask,
+        card_ms,
+        bid_ms,
+        simulations,
+        policy_only,
+        reference_clock,
     ):
+        assert reference_clock == (250, 6250)
         assert not policy_only
         assert reference is None and (card_ms, bid_ms, simulations) == (10, 250, 0)
         return "Solo", [75, -25, -25, -25], [0] * 4, [0.1] * 4
@@ -78,6 +98,8 @@ def test_candidate_games_share_deal_and_record_raw_results(workers):
     assert games[:8] == games[8:]
     assert [s for s, _ in games[:8]] == [14] * 4 + [15] * 4
     assert records[-1]["candidate"] == "late"
+    assert records[-1]["reference_card_ms"] == 250
+    assert records[-1]["reference_bid_ms"] == 6250
     assert records[-1]["scores"] == [75, -25, -25, -25]
 
 
@@ -89,7 +111,15 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         return SimpleNamespace(export=lambda: path.name)
 
     def match(
-        candidate, reference, seed, mask, card_ms, bid_ms, simulations, policy_only
+        candidate,
+        reference,
+        seed,
+        mask,
+        card_ms,
+        bid_ms,
+        simulations,
+        policy_only,
+        reference_clock,
     ):
         assert policy_only
         assert candidate in ("early", "late") and reference == "initial"
@@ -100,7 +130,9 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
     monkeypatch.setitem(
         sys.modules,
         "wiezen_core",
-        SimpleNamespace(_wiezen_core=SimpleNamespace(rl_match=match)),
+        SimpleNamespace(
+            _wiezen_core=SimpleNamespace(rl_match=match, RL_SEARCH="observer_puct_v1")
+        ),
     )
     monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
     log = tmp_path / "games.jsonl"
@@ -123,7 +155,23 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
     assert len(content.splitlines()) == 8
     for row in map(json.loads, content.splitlines()):
         assert row["candidate_mode"] == "policy_only"
-        assert row["reference_mode"] == "search"
+        assert row["reference_mode"] == "observer_puct_v1"
     with pytest.raises(FileExistsError):
         evaluate.main(args)
     assert log.read_text() == content
+
+
+def test_benchmark_gate_requires_board_coverage_and_real_points():
+    status = evaluate.challenge_status
+    assert "More data" in status([1] * 54)
+    assert "More data" in status([1] * 20 + [0] * 40)
+    assert "More data" in status([1] * 61)
+    assert "Keep" in status([1] * 41 + [-1] * 19)
+    assert "Keep" in status([1] * 49 + [-8] * 11)
+    assert "Add" in status([1] * 45 + [-1] * 15)
+    assert "Add" in status([1] * 60)
+    assert "frozen MCTS" in status([1] * 60, live=False)
+    with pytest.raises(SystemExit):
+        options("frozen", "--reference-clock", "250", "6250")
+    with pytest.raises(SystemExit):
+        options("live", "--reference-clock", "0", "0")

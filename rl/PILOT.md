@@ -1,4 +1,7 @@
-# Self-play pilot
+# Historical self-play pilot with full continuations
+
+These measurements predate [neural leaf evaluation](README.md#what-learns).
+Use revision `d206d29` to reproduce the earlier search and direct-policy comparison.
 
 Only the PyTorch model learned. Rust A stayed fixed. The same Rust code
 ran the game and evaluated a frozen copy of the network during each batch.

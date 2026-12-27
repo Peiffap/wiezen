@@ -1,5 +1,5 @@
-//! Single-observer tree. The observer searches again on their next turns.
-//! Other seats act from their own masked network, never from this tree.
+//! Single-observer PUCT. Stop at the next new decision for this observer,
+//! so every backed-up value is in the same seat's units, even mid-auction.
 use super::{
     game::Game,
     network::{Net, SCALE},
@@ -10,16 +10,29 @@ use std::time::Instant;
 
 struct Node {
     prior: Vec<f32>,
+    value: f32,
     stats: Vec<(u32, f32)>,
     visits: u32,
 }
 
 impl Node {
-    fn new(prior: Vec<f32>) -> Self {
+    fn new((prior, value): (Vec<f32>, f32)) -> Self {
         Self {
             stats: vec![(0, 0.); prior.len()],
             prior,
+            value,
             visits: 0,
+        }
+    }
+
+    fn explore(&mut self, rng: &mut StdRng) {
+        // Independent exponential samples normalized to Dirichlet(1,...,1).
+        let noise: Vec<_> = (0..self.prior.len())
+            .map(|_| -rng.sample::<f32, _>(rand::distributions::Open01).ln())
+            .collect();
+        let sum: f32 = noise.iter().sum();
+        for (p, x) in self.prior.iter_mut().zip(noise) {
+            *p = 0.75 * *p + 0.25 * x / sum;
         }
     }
 
@@ -27,11 +40,8 @@ impl Node {
         let scale = 1.5 * ((self.visits + 1) as f32).sqrt();
         let score = |i: usize| {
             let (n, total) = self.stats[i];
-            let p = self.prior[i];
-            if n == 0 {
-                return 1e4 + p;
-            }
-            total / n as f32 + scale * p / (1 + n) as f32
+            let q = if n == 0 { self.value } else { total / n as f32 };
+            q + scale * self.prior[i] / (1 + n) as f32
         };
         (0..self.prior.len())
             .max_by(|&a, &b| score(a).total_cmp(&score(b)))
@@ -43,7 +53,7 @@ pub(super) fn draw(policy: &[f32], rng: &mut StdRng) -> usize {
     let mut remaining = rng.gen::<f32>();
     for (i, p) in policy.iter().enumerate() {
         remaining -= p;
-        if remaining <= 0. {
+        if remaining < 0. {
             return i;
         }
     }
@@ -54,6 +64,10 @@ pub(super) struct Decision {
     pub policy: Vec<f32>,
     pub best: usize,
     pub visits: u32,
+    #[cfg(test)]
+    leaves: u32,
+    #[cfg(test)]
+    reward_sum: f32,
 }
 
 pub(super) fn search(
@@ -63,53 +77,61 @@ pub(super) fn search(
     rng: &mut StdRng,
     trials: u32,
     deadline: Option<Instant>,
+    training: bool,
 ) -> Result<Decision, String> {
     let seat = game.actor().ok_or("search after settlement")?;
-    let mut nodes = vec![Node::new(model.predict(&game.features(), legal).0)];
+    let mut root = Node::new(model.predict(&game.features(), legal));
+    if training {
+        root.explore(rng);
+    }
+    let mut nodes = vec![root];
     let mut index: HashMap<Vec<usize>, usize> = HashMap::new();
     let mut path = Vec::new();
     let expired = || deadline.is_some_and(|end| Instant::now() >= end);
+    #[cfg(test)]
+    let mut leaves = 0;
     'trial: while (trials == 0 || nodes[0].visits < trials) && !expired() {
         let mut world = game.sample(rng)?;
         let first = nodes[0].select();
         path.clear();
         path.push((0, first));
         world.step(legal[first])?;
-        let mut leaf = None;
-        while let Some(actor) = world.actor() {
+        let reward = loop {
             if expired() {
                 break 'trial;
             }
+            let Some(actor) = world.actor() else {
+                break world.scores()?[seat as usize] / SCALE;
+            };
             let actions = world.legal();
             let action = if actions.len() == 1 {
                 actions[0]
+            } else if actor != seat {
+                // A policy reply only sees this actor's hand and public facts.
+                let (policy, _) = model.predict(&world.features(), &actions);
+                actions[draw(&policy, rng)]
             } else {
                 let x = world.features();
-                if actor == seat && leaf.is_none() {
-                    // Index by observations rather than the sampled hidden hands.
-                    if let Some(&id) = index.get(&x) {
-                        let j = nodes[id].select();
-                        path.push((id, j));
-                        actions[j]
-                    } else {
-                        let (prior, value) = model.predict(&x, &actions);
-                        let j = draw(&prior, rng);
-                        if nodes.len() < 16384 {
-                            index.insert(x, nodes.len());
-                            nodes.push(Node::new(prior));
-                        }
-                        leaf = Some(value);
-                        actions[j]
-                    }
+                if let Some(&id) = index.get(&x) {
+                    let j = nodes[id].select();
+                    path.push((id, j));
+                    actions[j]
                 } else {
-                    actions[draw(&model.predict(&x, &actions).0, rng)]
+                    let leaf = Node::new(model.predict(&x, &actions));
+                    let value = leaf.value;
+                    if nodes.len() < 16384 {
+                        index.insert(x, nodes.len());
+                        nodes.push(leaf);
+                    }
+                    #[cfg(test)]
+                    {
+                        leaves += 1;
+                    }
+                    break value;
                 }
             };
             world.step(action)?;
-        }
-        let outcome = world.scores()?[seat as usize] / SCALE;
-        // Full settlements keep the value target grounded during cold start.
-        let reward = leaf.map_or(outcome, |value| 0.75 * outcome + 0.25 * value);
+        };
         for &(node, j) in &path {
             nodes[node].visits += 1;
             let stat = &mut nodes[node].stats[j];
@@ -128,23 +150,74 @@ pub(super) fn search(
             n.cmp(&m).then_with(|| q.total_cmp(&r))
         })
         .unwrap();
-    // Initial mandatory probes are for coverage, not policy endorsements.
-    let mut policy: Vec<_> = root
+    let policy = root
         .stats
         .iter()
-        .map(|(n, _)| n.saturating_sub(1) as f32)
+        .map(|(n, _)| *n as f32 / root.visits as f32)
         .collect();
-    let sum = policy.iter().sum::<f32>();
-    if sum == 0. {
-        policy[best] = 1.;
-    } else {
-        for p in &mut policy {
-            *p /= sum;
-        }
-    }
     Ok(Decision {
         policy,
         best,
         visits: root.visits,
+        #[cfg(test)]
+        leaves,
+        #[cfg(test)]
+        reward_sum: root.stats.iter().map(|v| v.1).sum(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::network::ACTIONS;
+    use super::*;
+    use rand::SeedableRng;
+
+    fn model(value: f32) -> Net {
+        let mut bias = vec![0.; ACTIONS + 1];
+        bias[ACTIONS] = value;
+        Net::new((vec![0.; 1024], vec![0.], vec![0.; ACTIONS + 1], bias)).unwrap()
+    }
+
+    #[test]
+    fn new_leaf_backs_up_the_network_value_without_a_rollout() {
+        let mut g = (0..100)
+            .map(Game::deal)
+            .find(|g| g.declaration.is_none())
+            .unwrap();
+        for a in [53, 52, 52, 52, 80] {
+            g.step(a).unwrap();
+        }
+        let mut rng = StdRng::seed_from_u64(75);
+        let d = search(&g, &g.legal(), &model(0.123), &mut rng, 1, None, false).unwrap();
+        assert_eq!(d.leaves, 1);
+        assert_eq!(d.reward_sum, 0.123);
+        assert_eq!(d.policy[d.best], 1.);
+    }
+
+    #[test]
+    fn terminal_action_backs_up_actual_zero_instead_of_value() {
+        let mut g = (0..100)
+            .map(Game::deal)
+            .find(|g| g.declaration.is_none())
+            .unwrap();
+        for a in [52; 3] {
+            g.step(a).unwrap();
+        }
+        let mut rng = StdRng::seed_from_u64(35);
+        let d = search(&g, &[52], &model(0.4), &mut rng, 1, None, false).unwrap();
+        assert_eq!(d.leaves, 0);
+        assert_eq!(d.reward_sum, 0.);
+    }
+
+    #[test]
+    fn training_noise_preserves_probability_mass_and_is_reproducible() {
+        let mut a = Node::new((vec![1., 0., 0.], 0.));
+        let mut b = Node::new((a.prior.clone(), 0.));
+        for node in [&mut a, &mut b] {
+            node.explore(&mut StdRng::seed_from_u64(402));
+        }
+        assert_eq!(a.prior, b.prior);
+        assert!(a.prior.iter().all(|p| *p > 0.));
+        assert!((a.prior.iter().sum::<f32>() - 1.).abs() < 1e-6);
+    }
 }

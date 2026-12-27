@@ -25,7 +25,7 @@ fn episode(net: &Net, seed: u64, trials: u32) -> Result<Episode, String> {
             legal[0]
         } else {
             let n = if game.bidding() { trials * 4 } else { trials };
-            let decision = search::search(&game, &legal, net, &mut rng, n, None)?;
+            let decision = search::search(&game, &legal, net, &mut rng, n, None, true)?;
             let picked = legal[search::draw(&decision.policy, &mut rng)];
             records.push((game.features(), legal, decision.policy, p));
             picked
@@ -66,7 +66,7 @@ fn rl_self_play(
 }
 
 #[pyfunction]
-#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,policy_only=false))]
+#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,policy_only=false,reference_clock=None))]
 #[allow(clippy::too_many_arguments)]
 fn rl_match(
     py: Python<'_>,
@@ -78,7 +78,19 @@ fn rl_match(
     bid_ms: u64,
     simulations: u32,
     policy_only: bool,
+    reference_clock: Option<(u64, u64)>,
 ) -> PyResult<Match> {
+    if let Some((cards, bids)) = reference_clock {
+        if reference.is_some()
+            || simulations != 0
+            || !(1..=30000).contains(&cards)
+            || !(1..=120000).contains(&bids)
+        {
+            return Err(PyValueError::new_err(
+                "reference clock requires a timed live opponent",
+            ));
+        }
+    }
     if mask >= 16
         || mask.count_ones() != 2
         || simulations > 1_000_000
@@ -132,11 +144,17 @@ fn rl_match(
                     &mut StdRng::seed_from_u64(decision_seed),
                     n,
                     deadline,
+                    false,
                 )?;
                 visits[p] += u64::from(choice.visits);
                 legal[choice.best]
             } else {
-                baseline::choose(&game, ms, decision_seed)?
+                let (cards, bids) = reference_clock.unwrap_or((card_ms, bid_ms));
+                baseline::choose(
+                    &game,
+                    if game.bidding() { bids } else { cards },
+                    decision_seed,
+                )?
             };
             seconds[p] += start.elapsed().as_secs_f64();
             game.step(action)?;
@@ -165,6 +183,7 @@ fn rl_predict(
 }
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("RL_SEARCH", "observer_puct_v1")?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
     m.add_function(wrap_pyfunction!(rl_match, m)?)?;
     m.add_function(wrap_pyfunction!(rl_predict, m)?)?;
