@@ -358,3 +358,20 @@ rl/.venv/bin/python rl/evaluate.py --policy-only --reference "$M" --simulations 
 ```
 
 Run the example on a completed training directory so the weights stay fixed.
+
+### Continuous local training
+
+To follow a running curriculum experiment and continue after its final
+checkpoint, use a fresh destination and leave this process running.
+
+```sh
+RAYON_NUM_THREADS=4 rl/.venv/bin/python rl/continuous.py tournament_results/az-practice-703279 tournament_results/az-factory
+```
+
+Open the destination's `index.html` to follow the current block. Each new
+block trains on 131,072 ordinary deals plus practice, with 48 card trials,
+192 bid trials, bid temperature 0.5 and learning rate 0.001. The weights
+carry over. The optimizer, replay and start archive restart between blocks.
+New deal seeds start at 2⁴⁰ plus the cumulative ordinary deal count. The
+runner stops on a failed child or below 5 GiB free before a new block.
+Schedule frozen evaluations separately so training never waits for a match.

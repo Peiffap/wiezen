@@ -433,3 +433,29 @@ def test_curriculum_changes_learning_without_contaminating_deal_counts(
     for field in ("contracts", "auction", "bid_visits", "decisions"):
         assert base[0][field] == curr[0][field]
     assert w1 != w2
+
+
+def test_continuation_needs_both_completed_log_and_final_weights(tmp_path, monkeypatch):
+    import json
+
+    import continuous
+
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "settings.json").write_text(
+        json.dumps(dict(rounds=2, games=64, previous_deals=128))
+    )
+    log = run / "training.jsonl"
+    log.write_text('{"games":64}\n')
+    dashboard = tmp_path / "index.html"
+    monkeypatch.setattr(continuous, "render", lambda *a, **k: "live")
+    child = type("Child", (), {"poll": lambda self: 1})()
+    with pytest.raises(RuntimeError, match="stopped early"):
+        continuous.follow(run, dashboard, child)
+    log.write_text('{"games":128}\n')
+    with pytest.raises(FileNotFoundError):
+        continuous.follow(run, dashboard)
+    final = run / "0000128.safetensors"
+    final.touch()
+    assert continuous.follow(run, dashboard) == (final, 256)
+    assert dashboard.read_text() == "live"
