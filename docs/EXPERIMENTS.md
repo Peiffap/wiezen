@@ -35,6 +35,11 @@ identical opposing cards. See [measurements](SEARCH_PERFORMANCE.md).
   baseline 250 ms, changed 100 ms and changed 250 ms together. Use the same
   budget per bid and per play. Rotate all four through the same four hands.
   Balance opponent order in blocks of six independent shuffles. Retain redeals.
+- Treat short clocks as screening tools. Repeat the same decisions with
+  more time and independent seeds. Check stability separately from accuracy.
+  Before changing live strategy, confirm on new deals with longer clocks
+  for everyone. A longer replay against archived results still measures
+  outcomes produced by the original short-clock players.
 - Compare changed minus baseline **within each budget**. Report the two
   within-version time comparisons separately. Use the shuffle as the
   resampling unit for paired 95% intervals. Do not select the best seed.

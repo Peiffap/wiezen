@@ -46,3 +46,79 @@ only. They cannot establish a full tournament speedup or playing strength.
   individual scoring for every contract family and co-declarer count.
 - Cache the exact UCT exploration term for availability and visit counts
   through 32 and use the same formula beyond the table.
+
+## Consecutive ranks at equal clocks
+
+At `dd58b3e`, A uses the speedups above and the shared live ranking.
+The old timing tie-break is retired. B applies one change. Within each
+suit, search the lowest card of each strictly consecutive run in a seat's
+private holding. Keep public cards separate. Apply the same rule to table
+decisions, simulated turns and private trees, including during bidding.
+All 8,191 nonempty suit holdings were checked for identical trick strength
+against outside cards within each group. This cannot guarantee identical
+information conveyed by choices or identical search behavior.
+
+Run from the root with a fresh path and the matching release extension.
+
+```sh
+uv run python -m experiments.duplicate --boards 12 --workers 4 --seed 971026 --output /tmp/ranks-971026.jsonl
+```
+
+All 48 rotations completed, including 17 declined solo redeals. Each
+agent used one Rust thread. Bids had 25 times the card clock. Some
+verification work ran concurrently. Absolute throughput can change with
+system load. Visits count repeated positions and incomplete comparisons.
+
+| Player | Points | Declaring | Defending | Visits per bid | Visits per card search | Grouped / legal cards |
+|---|---:|---:|---:|---:|---:|---:|
+| A 100 ms | +35 | +87 | −52 | 31.82M | 1.15M | 0 / 1,421 |
+| A 250 ms | −11 | +42 | −53 | 79.43M | 3.07M | 0 / 1,350 |
+| B 100 ms | −23 | +45 | −68 | 31.76M | 1.09M | 257 / 1,384 |
+| B 250 ms | −1 | +58 | −59 | 80.67M | 2.87M | 262 / 1,453 |
+
+B grouped 519 of 2,837 searched legal options (18.3%). In 34 decisions
+only one representative remained. Those searches stop after one successful
+batch. The estimates there have very few samples.
+
+### Matched work
+
+Use `experiments.behavior.matched` with the same clock, hand, seat, board
+and public history. After choices diverge there may be no more matches.
+Exclude unjoined decisions and forced moves. For bids take maximum
+evaluated samples across actions including rechecks. For cards take
+maximum completed samples across candidates. A single deal can be used
+for multiple candidate evaluations.
+
+| Decision | Matched | A deals | B deals | Change | A visits | B visits | Different choices |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bid 100 ms | 45 | 97.1 | 108.5 | +11.7% | 31.25M | 31.19M | 7 |
+| Bid 250 ms | 43 | 202.7 | 217.1 | +7.1% | 77.80M | 78.03M | 2 |
+| Card 100 ms | 6 | 19.0 | 20.2 | +6.1% | 1.37M | 1.39M | 2 |
+| Card 250 ms | 7 | 32.1 | 39.7 | +23.6% | 3.65M | 3.80M | 3 |
+
+Across matched decisions the ratios of means give 8.6% more sampled deals
+in bidding and 17.7% more completed deals in play. Counting interrupted
+card attempts gives 17.4%. Visits rose only 0.1% and 3.5%. None of the
+five different card choices involved switching within a single run.
+Thirteen matched card searches are too few to estimate the general gain.
+
+### Interpreting the score
+
+B minus A in points per seat per game was −1.21 [−4.33, +1.21] at 100 ms
+and +0.21 [−1.83, +2.42] at 250 ms. Pooling clocks gave −0.50 [−1.17,
+0.00]. The intervals resample complete shuffles. Only boards 4, 8 and 9
+gave unequal totals between the two versions pooled across clocks.
+
+On board 9 the same seat played Miserie three times. B 100 lost 21
+points in game 35 when its last club, the ten, was forced to win trick
+four. In game 36 A 100 also played the five on trick one and the ten on
+the next club lead, but an opponent still had the king and won that
+trick. B 250 also won the contract in game 33. Attributing the loss to
+rank grouping or a clock would overlook the changed defensive play.
+B 100 attempted four Miseries and made two. A 100 made both of its two.
+The two longer clocks disagreed on only two matched bids, both cases
+where A chose Miserie and B passed.
+
+Keep A live. Confirm any strength claim with independent shuffles,
+longer clocks and more matched play positions. See the [forecast
+audit](FORECAST_AUDIT.md) for a separate check on the effect of time.

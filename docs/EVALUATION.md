@@ -1,6 +1,7 @@
 # Comparing Wiezen players
 
-See [search performance](SEARCH_PERFORMANCE.md) for the current comparison
+See [search performance](SEARCH_PERFORMANCE.md) for the current comparison,
+[forecast audit](FORECAST_AUDIT.md) for sensitivity to the clock,
 and the [rare contract investigation](RARE_CONTRACTS.md) for the preceding one.
 Earlier results are in the [settlement audit](SETTLEMENT_AUDIT.md)
 and [10× bidding audit](BIDDING_AUDIT.md).
@@ -53,7 +54,7 @@ write completed games immediately. The ratings tool restores rotation
 order before validation. Tree visits count card positions traversed inside
 private trials, including repeats, forced moves and work in discarded
 comparisons. They exclude the outer game loop and the separate dealer
-exchange decision. The previous Rust policy has no such counter.
+exchange decision. Archived runs of the retired fixed policy lack this counter.
 The CSV separates every auction turn, unjoined Vraag and all
 52 play positions. Output paths for raw data and CSV must be unused.
 

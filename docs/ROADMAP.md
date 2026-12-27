@@ -61,11 +61,12 @@ and B adds consecutive rank grouping.
 Use the [evaluation guide](EVALUATION.md) for balanced short runs and
 the [backlog](EXPERIMENTS.md) for separate optimization experiments.
 
-1. **Measure missed bids and defensive errors.** On fresh deals, compare
-   the same bids with equal effort even if either bidder would pass.
-   Vary private search effort for declarers and defenders separately.
-   Prioritize Miserie and Abondance. Check whether B declines profitable
-   Piccolos. Preserve unjoined Vraag and overcall diagnostics.
+1. **Confirm forecast gaps at longer clocks.** The [forecast audit](FORECAST_AUDIT.md)
+   separates sampling noise from uncertainty about a bidder's holding.
+   Play new rotations with longer clocks for all seats before tuning.
+   Measure the same actions even if either version would pass. Test bid
+   inference during play separately from changes to private search effort.
+   Preserve unjoined Vraag and overcall diagnostics.
 2. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
    contracts, seat rotations and public PyO3 batch functions. Retain the
