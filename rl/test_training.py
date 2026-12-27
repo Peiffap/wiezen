@@ -489,3 +489,30 @@ def test_paired_trumps_reuse_the_deal_without_changing_normal_training():
     assert any(
         a[2] > 0 > b[2] for a, b in zip(originals, paired[len(base) :], strict=True)
     )
+
+
+def test_widen_preserves_both_heads_and_new_columns_learn():
+    torch.manual_seed(17)
+    model = Net(8).eval()
+    larger = model.widen(24)
+    assert not larger.training
+    assert model.widen(8) is model
+    with pytest.raises(ValueError):
+        model.widen(7)
+    with pytest.raises(ValueError):
+        model.widen(513)
+    batch = tensors(
+        [
+            ([0, 3, 5, 194], [0, 3, 5], [0.0, 1.0, 0.0], -0.5),
+            ([47, 98, 201], [52, 53], [1.0, 0.0], 0.9),
+        ]
+    )
+    torch.testing.assert_close(model(*batch[:2]), larger(*batch[:2]))
+    for x, legal in [([0, 3, 5, 194], [0, 3, 5]), ([47, 98, 201], [52, 53])]:
+        p, v = native.rl_predict(model.export(), x, legal)
+        p2, v2 = native.rl_predict(larger.export(), x, legal)
+        assert p2 == pytest.approx(p, abs=1e-6)
+        assert v2 == pytest.approx(v, abs=1e-6)
+    assert not larger.head.weight[:, 8:].any()
+    update(larger, torch.optim.SGD(larger.parameters(), lr=0.01), batch)
+    assert larger.head.weight[:, 8:].any()

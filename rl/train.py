@@ -213,7 +213,12 @@ def train(args):
     torch.set_num_threads(1)
     rng = random.Random(args.seed)
     curriculum = Curriculum(args.seed) if args.curriculum else None
-    net = load(args.start) if args.start else Net(args.width)
+    if args.start:
+        net = load(args.start)
+        if args.width is not None:
+            net = net.widen(args.width)
+    else:
+        net = Net(args.width or 64)
     net.train().to(args.device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr)
     memory = None
@@ -347,8 +352,12 @@ def main():
         type=int,
         help="Defaults to the next unused deal after the start checkpoint",
     )
+    parser.add_argument(
+        "--width",
+        type=int,
+        help="Hidden units. Defaults to 64 or the starting model's width. May widen a checkpoint.",
+    )
     for name, default in dict(
-        width=64,
         rounds=16,
         games=64,
         simulations=24,
@@ -362,7 +371,7 @@ def main():
     if (
         args.lr <= 0
         or any(v < 1 for k, v in vars(args).items() if type(v) is int and k != "seed")
-        or args.width > 512
+        or (args.width is not None and args.width > 512)
     ):
         parser.error("Use positive settings and a hidden width at most 512")
     train(args)

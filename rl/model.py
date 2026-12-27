@@ -20,6 +20,24 @@ class Net(nn.Module):
         return logits, out[:, ACTIONS]
 
     @torch.no_grad()
+    def widen(self, width):
+        """Add trainable ReLUs without changing initial logits or seat value."""
+        old = self.hidden.out_features
+        if width == old:
+            return self
+        if not old < width <= 512:
+            raise ValueError(f"Expected a hidden width between {old} and 512")
+        # New units have independent inputs. Their outgoing weights start
+        # at zero so only learning can change the old player's predictions.
+        net = Net(width).to(self.hidden.weight)
+        net.hidden.weight[:old].copy_(self.hidden.weight)
+        net.hidden.bias[:old].copy_(self.hidden.bias)
+        net.head.weight[:, :old].copy_(self.head.weight)
+        net.head.weight[:, old:].zero_()
+        net.head.bias.copy_(self.head.bias)
+        return net.train(self.training)
+
+    @torch.no_grad()
     def export(self):
         return (
             self.hidden.weight.T.flatten().tolist(),

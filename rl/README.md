@@ -479,3 +479,21 @@ estimate on a loss and a missed win are counted separately. These are
 realized outcomes from a policy, not labels of optimal play. Keep this
 output outside the training log directory. Check on unseen ordinary hands
 as well, since repeatedly inspecting this set makes it a development set.
+
+### Widen a frozen network
+
+With `--start`, omitting `--width` keeps the checkpoint width. A larger
+value initializes additional hidden units with random input weights and
+zero outgoing weights. This preserves the initial legal policy and value
+up to rounding. All columns train normally afterward. Shrinking would
+discard learned weights and is rejected. Fresh runs default to 64 units.
+
+For example, to test 80 units against the first 8,192 ordinary deals of
+the block starting at 528,384, use the same parent and training seeds.
+Keep experiment outputs separate from the controller. Check both models
+on independent deals and measure search speed at the same clock before
+adopting a wider model.
+
+```sh
+RAYON_NUM_THREADS=2 rl/.venv/bin/python rl/train.py --start tournament_results/az-factory/after-397312/0131072.safetensors --output tournament_results/az-width80-528384 --width 80 --rounds 128 --save-every 64 --games 64 --seed 1099512156160 --curriculum --simulations 48 --bid-temperature 0.5 --lr .001
+```
