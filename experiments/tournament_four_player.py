@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import time
 from collections import defaultdict
@@ -18,15 +19,19 @@ import rules
 import strategy
 
 
-def lineup(baseline="rust"):
+def lineup(baseline="rust", bid_multiplier=3.0):
     """Keep agent IDs and time budgets paired across both comparisons."""
     if baseline not in ("rust", "rust_previous"):
         raise ValueError(f"Unknown tournament engine {baseline!r}")
+    if not math.isfinite(bid_multiplier) or bid_multiplier <= 0:
+        raise ValueError("Provide a finite, positive bid multiplier")
     return [
         dict(
             name=f"{engine}_{ms}ms" + (f"_{replica}" if baseline == "rust" else ""),
             engine=engine,
             budget=ms / 1000,
+            # Match the native auction timer's bounds and millisecond resolution.
+            bid_budget=int(min(120_000, max(50, ms * bid_multiplier))) / 1000,
         )
         for replica, engine in (("A", baseline), ("B", "rust"))
         for ms in (100, 250)
@@ -47,10 +52,11 @@ def _engine(config):
     strategy._previous_policy = engine == "rust_previous"
 
 
-def _metrics(rows, elapsed):
+def _metrics(rows, elapsed, budget):
     """One draw can be reused for several different action continuations."""
     return dict(
         seconds=elapsed,
+        budget_seconds=budget,
         draws=max(r.get("attempts", r["samples"]) for r in rows),
         evaluations=sum(r["samples"] for r in rows),
         options=len(rows),
@@ -91,6 +97,7 @@ def _auction_decision(
             "base_contract": troel["contract"],
             "base_declarer": rot(troel["declarer"], seat),
         }
+    budget = config["bid_budget"]
     started = time.perf_counter()
     rows = strategy.auction_tree_advice(
         hand,
@@ -99,7 +106,7 @@ def _auction_decision(
         bids=rbids,
         bid_order=rorder,
         phase=phase,
-        time_budget=config["budget"],
+        time_budget=budget,
         seed=seed,
         **kwargs,
     )
@@ -108,9 +115,17 @@ def _auction_decision(
     result = {
         "seat": seat,
         "action": chosen["action"],
-        "analysis": _metrics(rows, elapsed),
+        "analysis": _metrics(rows, elapsed, budget),
     }
-    result["analysis"]["contract_probability"] = chosen["contract_probability"]
+    for key in (
+        "contract_probability",
+        "contract_expected_score",
+        "contract_samples",
+        "stands_probability",
+    ):
+        result["analysis"][key] = chosen.get(key)
+    if phase == "ask_alone":
+        result["alternatives"] = rows
     if chosen.get("trump"):
         result["trump"] = chosen["trump"]
     if result["action"] == "Meegaan":
@@ -325,7 +340,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
                 if not rows:
                     raise RuntimeError(f"No advice for seat {seat}")
                 chosen = rows[0]["card"]
-                card_searches.append(_metrics(rows, elapsed))
+                card_searches.append(_metrics(rows, elapsed, config["budget"]))
                 samples = rows[0]["samples"]
             if chosen not in legal:
                 raise AssertionError(f"illegal move {chosen} by {seat}; legal={legal}")
@@ -375,7 +390,7 @@ def _play_game(game_index, seed, configs, native, single_deal):
 
 
 def run(args):
-    configs = lineup(args.baseline)
+    configs = lineup(args.baseline, args.bid_multiplier)
     if args.games < 1:
         raise ValueError("Provide at least one game")
     totals = defaultdict(int)
@@ -411,6 +426,7 @@ def run(args):
                 "agent": name,
                 "engine": c["engine"],
                 "budget_seconds": c["budget"],
+                "bid_budget_seconds": c["bid_budget"],
                 "total_points": totals[name],
                 "positive_games": wins[name],
                 "neutral_games": draws[name],
@@ -430,6 +446,7 @@ def run(args):
         json.dumps(
             {
                 "schema_version": 3,
+                "bid_multiplier": args.bid_multiplier,
                 "seed": args.seed,
                 "games": games,
                 "summary": summary,
@@ -451,4 +468,5 @@ if __name__ == "__main__":
     ap.add_argument("--output", default="tournament_four_player_results.json")
     ap.add_argument("--progress-every", type=int, default=1)
     ap.add_argument("--baseline", choices=("rust", "rust_previous"), default="rust")
+    ap.add_argument("--bid-multiplier", type=float, default=3.0)
     run(ap.parse_args())

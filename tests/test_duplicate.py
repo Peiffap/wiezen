@@ -37,7 +37,7 @@ def test_all_rotations_play_identical_hands_and_opponents_balance(monkeypatch):
 
 def test_metrics_distinguish_deals_from_evaluations():
     data = _metrics(
-        [dict(attempts=220, samples=220), dict(attempts=220, samples=120)], 0.1
+        [dict(attempts=220, samples=220), dict(attempts=220, samples=120)], 0.1, 0.1
     )
     assert data["draws"] == 220
     assert data["evaluations"] == 340
@@ -48,7 +48,7 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
     output = tmp_path / "match.jsonl"
     argv = ["duplicate", "--boards", "1", "--output", str(output)]
     if baseline != "rust":
-        argv.extend(["--baseline", baseline])
+        argv.extend(["--baseline", baseline, "--bid-multiplier", "1.5"])
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setenv("RAYON_NUM_THREADS", "1")
     monkeypatch.setattr(duplicate, "ProcessPoolExecutor", ThreadPoolExecutor)
@@ -73,6 +73,11 @@ def test_duplicate_cli_dispatches_the_recorded_lineup(tmp_path, monkeypatch, bas
         "rust",
     ]
     assert [c["budget"] for c in header["players"]] == [0.1, 0.25, 0.1, 0.25]
+    multiplier = 3 if baseline == "rust" else 1.5
+    assert header["bid_multiplier"] == multiplier
+    assert [c["bid_budget"] for c in header["players"]] == pytest.approx(
+        [c["budget"] * multiplier for c in header["players"]]
+    )
     assert all(g["configs"] == header["players"] for g in games)
     assert header["skip_single_card"] == ["rust"]
     assert len({p["name"] for p in header["players"]}) == 4
@@ -88,7 +93,7 @@ def test_previous_policy_switches_by_agent_and_restores(monkeypatch):
         seat = (1 + len(bids)) % 4
         assert strategy._rust_core is native
         assert strategy._previous_policy == (seat < 2)
-        assert time_budget == configs[seat]["budget"]
+        assert time_budget == configs[seat]["bid_budget"]
         return [
             dict(
                 action="Pass" if bids else "Solo", samples=2, contract_probability=None
@@ -224,7 +229,152 @@ def test_conditional_forecasts_use_each_declarers_own_goal():
     )
     assert (
         ratings.contract_forecasts([[game]])[-1]
-        == "| Piccolo | 2 | 80.0% | 1 | 50.0% | +0.00 |"
+        == "| Piccolo | 2 | 80.0% | 1 | 50.0% | — | +0.00 |"
+    )
+
+
+@pytest.mark.parametrize(
+    "name,action,seat,target,points",
+    [
+        ("Vraag + meegaan", "Meegaan", 0, 8, 3),
+        ("Troel", "Pass", 1, 8, 6),
+        ("Troela", "Pass", 1, 9, 4),
+        ("Abondance 9", "Abondance 9", 1, 9, -15),
+        ("Solo slim", "Solo slim", 1, 13, -90),
+    ],
+)
+def test_forecast_selection_for_partnerships_and_solo(
+    name, action, seat, target, points
+):
+    pair = action in ("Meegaan", "Pass")
+    bids = [
+        dict(
+            seat=1 - seat,
+            action="Vraag" if action == "Meegaan" else "Pass",
+            analysis=dict(contract_probability=0.99, contract_expected_score=77),
+        ),
+        dict(
+            seat=seat,
+            action=action,
+            analysis=dict(
+                expected_score=9, contract_probability=0.65, contract_expected_score=2
+            ),
+        ),
+    ]
+    game = dict(
+        contract=name,
+        bids=bids,
+        declarer=1,
+        partner=0 if pair else None,
+        target=target,
+        tricks=[4, 5, 4, 0],
+        score_changes=strategy.score_game(
+            name, target, [4, 5, 4, 0], 1, 0 if pair else None
+        )["score_changes"],
+    )
+    expected = "1 | 100.0%" if pair else "0 | 0.0%"
+    assert (
+        ratings.contract_forecasts([[game]])[-1]
+        == f"| {name} | 1 | 65.0% | {expected} | +2.00 | {points:+.2f} |"
+    )
+
+
+def test_vraag_final_decisions_partial_coverage_and_redeals():
+    def vraag(action, **forecast):
+        bid = dict(
+            seat=0,
+            action="Vraag",
+            analysis=dict(contract_probability=0.95, expected_score=20),
+            unjoined=dict(
+                action=action,
+                analysis=forecast,
+                alternatives=[
+                    dict(
+                        action="Vraag alleen",
+                        contract_probability=0.2,
+                        contract_expected_score=-5,
+                    )
+                ],
+            ),
+        )
+        return dict(
+            contract=action,
+            bids=[bid],
+            declarer=0,
+            target=5,
+            tricks=[5, 3, 2, 3],
+            score_changes=[6, -2, -2, -2],
+        )
+
+    boards = [
+        [
+            vraag("Vraag alleen", contract_probability=0.7, contract_expected_score=4),
+            vraag("Vraag alleen", expected_score=99),
+            vraag("Redeal"),
+            dict(contract="Redeal", bids=[dict(action="Pass")]),
+        ]
+    ]
+    assert (
+        ratings.contract_forecasts(boards)[-1]
+        == "| Vraag alleen | 2 | 70.0% (1/2) | 2 | 100.0% | +4.00 (1/2) | +6.00 |"
+    )
+    funnel = "\n".join(ratings.vraag_funnel(boards))
+    assert "3 reached the solo decision (2 accepted, 1 declined)" in funnel
+    assert "1 all-pass and 1 declined Vraag" in funnel
+    assert "20.0%" in funnel and "-5.00" in funnel
+
+
+def test_unjoined_search_budget_and_alternatives(monkeypatch):
+    config = duplicate.CONFIGS[0]
+    alternatives = [
+        dict(
+            action="Vraag alleen",
+            samples=13,
+            stands_probability=1.0,
+            contract_probability=0.7,
+            contract_expected_score=3,
+            contract_samples=13,
+        ),
+        dict(action="Redeal", samples=0),
+    ]
+
+    def analyse(*args, **kwargs):
+        assert kwargs["time_budget"] == 0.3 and kwargs["phase"] == "ask_alone"
+        return alternatives
+
+    monkeypatch.setattr(strategy, "auction_tree_advice", analyse)
+    bid, elapsed, _ = tournament_four_player._auction_decision(
+        config, [], 3, "H2", [], range(4), 0, 11, phase="ask_alone"
+    )
+    assert bid["alternatives"] == alternatives
+    assert (
+        bid["analysis"]["seconds"] == elapsed
+        and bid["analysis"]["budget_seconds"] == 0.3
+    )
+    for key in (
+        "contract_expected_score",
+        "contract_probability",
+        "stands_probability",
+        "contract_samples",
+    ):
+        assert bid["analysis"][key] == alternatives[0][key]
+    game = dict(
+        agent_by_seat=list(range(4)),
+        played_records=[],
+        card_searches=[],
+        score_changes=[0] * 4,
+        bids=[
+            dict(
+                seat=0,
+                analysis=dict(seconds=0.34, budget_seconds=0.3),
+                unjoined=dict(analysis=dict(seconds=0.2, budget_seconds=0.3)),
+            )
+        ],
+    )
+    steps, _ = ratings.collect([[game]])
+    assert (
+        ratings.timing_report(dict(players=[config]), steps)[-1]
+        == "| rust_100ms_A | All bids | 2 | 300.0 | 270.00 | 1 | 40.00 |"
     )
 
 

@@ -43,6 +43,12 @@ def run():
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--seed", type=int, default=20261227)
     parser.add_argument(
+        "--bid-multiplier",
+        type=float,
+        default=3.0,
+        help="Auction time relative to each card budget, including the unjoined Vraag decision (50–120000 ms).",
+    )
+    parser.add_argument(
         "--baseline",
         choices=("rust_previous", "rust"),
         default="rust",
@@ -52,16 +58,20 @@ def run():
     args = parser.parse_args()
     if args.boards < 1 or args.workers < 1:
         parser.error("Provide positive board and worker counts")
+    try:
+        configs = lineup(args.baseline, args.bid_multiplier)
+    except ValueError as exc:
+        parser.error(str(exc))
     os.environ["RAYON_NUM_THREADS"] = "1"
     strategy.require_native()
-    configs = lineup(args.baseline)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with (
         args.output.open("x") as stream,
         ProcessPoolExecutor(max_workers=args.workers) as pool,
     ):
         meta = dict(
-            schema_version=1,
+            schema_version=2,
+            bid_multiplier=args.bid_multiplier,
             boards=args.boards,
             seed=args.seed,
             players=configs,

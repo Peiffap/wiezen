@@ -162,7 +162,9 @@ def collect(boards):
                 else:
                     steps["Rebid", player].append(row)
                 if "unjoined" in bid:
-                    steps["Unjoined Vraag", player].append(bid["unjoined"]["analysis"])
+                    decision = bid["unjoined"]["analysis"]
+                    steps["Unjoined Vraag", player].append(decision)
+                    steps["All bids", player].append(decision)
             for index, ((seat, _), row) in enumerate(
                 zip(game["played_records"], game["card_searches"], strict=True)
             ):
@@ -225,43 +227,145 @@ def export_steps(path, meta, boards):
                     )
 
 
+def _contract_bid(game, seat):
+    """Match the decision that fixed the contract, before any cards were played."""
+    name = game["contract"]
+    action = name
+    if name == "Vraag + meegaan":
+        seat, action = game["partner"], "Meegaan"
+    elif name == "Vraag alleen":
+        action = "Vraag"
+    elif name in ("Troel", "Troela"):
+        action = "Pass"
+    bid = next(
+        (
+            b
+            for b in reversed(game["bids"])
+            if b["seat"] == seat and b["action"] == action
+        ),
+        {},
+    )
+    if name == "Vraag alleen":
+        bid = bid.get("unjoined", {})
+        if bid.get("action") != name:
+            return {}
+    return bid.get("analysis", {})
+
+
+def _mean_forecast(rows, key, fmt):
+    values = [r[key] for r in rows if r.get(key) is not None]
+    if not values:
+        return "—"
+    coverage = f" ({len(values)}/{len(rows)})" if len(values) < len(rows) else ""
+    return format(fmean(values), fmt) + coverage
+
+
 def contract_forecasts(boards):
-    """Match surviving independent bids with each declarer's own trick target."""
     outcomes = defaultdict(list)
     for board in boards:
         for game in board:
             name = game["contract"]
-            if name not in rules.MULTI:
+            if name == "Redeal":
                 continue
-            for seat in game["miserie_players"] or [game["declarer"]]:
-                bid = next(
-                    b for b in game["bids"] if b["seat"] == seat and b["action"] == name
+            for seat in game.get("miserie_players") or [game["declarer"]]:
+                tricks = game["tricks"][seat]
+                if game.get("partner") is not None:
+                    tricks += game["tricks"][game["partner"]]
+                made = (
+                    tricks == game["target"]
+                    if name in rules.MULTI
+                    else tricks >= game["target"]
                 )
-                prediction = bid["analysis"].get("contract_probability")
-                if prediction is not None:
-                    outcomes[name].append(
-                        (
-                            prediction,
-                            game["tricks"][seat] == game["target"],
-                            game["score_changes"][seat],
-                        )
-                    )
+                outcomes[name].append(
+                    (_contract_bid(game, seat), made, game["score_changes"][seat])
+                )
     if not outcomes:
         return []
     lines = [
         "",
-        "### Independent contracts that stood",
+        "### Played contracts",
         "",
-        "Each declarer counts separately. The prediction is the conditional probability recorded at the bid. Actual success uses that declarer's personal trick target. Repeated hands share cards. These observations describe this field and its time limits.",
+        "Count each partnership once and independent declarers separately. Forecasts are conditional on the contract standing, using the joiner for a partnership Vraag, the final acceptance for Vraag alone and the caller’s pass for Troel or Troela. Points are per declaring seat. Actuals cover all attempts. Partial forecast coverage appears in parentheses. A dash means no estimate.",
         "",
-        "| Contract | Declarers | Predicted | Made | Actual | Mean points |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Contract | Attempts | Forecast success | Made | Actual success | Forecast points | Actual points |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for name, records in sorted(outcomes.items()):
         predictions, successes, points = zip(*records, strict=True)
+        chance = _mean_forecast(predictions, "contract_probability", ".1%")
+        score = _mean_forecast(predictions, "contract_expected_score", "+.2f")
         lines.append(
-            f"| {name} | {len(records)} | {fmean(predictions):.1%} | {sum(successes)} | {fmean(successes):.1%} | {fmean(points):+.2f} |"
+            f"| {name} | {len(records)} | {chance} | {sum(successes)} | {fmean(successes):.1%} | {score} | {fmean(points):+.2f} |"
         )
+    return lines
+
+
+def vraag_funnel(boards):
+    counts = Counter()
+    declined = []
+    for board in boards:
+        for game in board:
+            bids = game["bids"]
+            asker = next((b for b in bids if b["action"] == "Vraag"), None)
+            contract = game["contract"]
+            if not asker:
+                counts["passed"] += contract == "Redeal"
+                continue
+            counts["asked"] += 1
+            if any(b["action"] == "Meegaan" for b in bids):
+                counts["joined"] += 1
+                counts["together"] += contract == "Vraag + meegaan"
+            elif contract == "Redeal":
+                alternatives = asker.get("unjoined", {}).get("alternatives", [])
+                declined.append(
+                    next((b for b in alternatives if b["action"] == "Vraag alleen"), {})
+                )
+            elif contract == "Vraag alleen":
+                counts["alone"] += 1
+            else:
+                counts["overcalled"] += 1
+    lines = [
+        "",
+        "### Vraag and redeals",
+        "",
+        f"{counts['asked']} asks. {counts['joined']} joined ({counts['together']} played together, {counts['joined'] - counts['together']} overcalled). "
+        f"{counts['overcalled']} overcalled before a join. {counts['alone'] + len(declined)} reached the solo decision ({counts['alone']} accepted, {len(declined)} declined).",
+        "",
+        f"Redeals scored zero. {counts['passed']} all-pass and {len(declined)} declined Vraag.",
+    ]
+    if declined:
+        chance = _mean_forecast(declined, "contract_probability", ".1%")
+        score = _mean_forecast(declined, "contract_expected_score", "+.2f")
+        lines.append(
+            f"The declined solo alternatives had estimated success {chance} and estimated points {score}."
+        )
+    return lines
+
+
+def timing_report(meta, steps):
+    lines = [
+        "",
+        "### Decision timing",
+        "",
+        "Include unjoined Vraag in bids. Count any measured time above the budget as an overrun. Exclude skipped plays.",
+        "",
+        "| Player | Stage | Searches | Budget ms | Mean ms | Over budget | Largest excess ms |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for i, player in enumerate(meta["players"]):
+        for stage in ("All bids", "All plays"):
+            searches = steps[stage, i]
+            if not searches:
+                continue
+            nominal = player.get("bid_budget") if stage == "All bids" else None
+            budgets = [
+                s.get("budget_seconds", nominal or player["budget"]) for s in searches
+            ]
+            elapsed = [s["seconds"] for s in searches]
+            excess = [max(0, t - b) for t, b in zip(elapsed, budgets, strict=True)]
+            lines.append(
+                f"| {player['name']} | {stage} | {len(searches)} | {1000 * fmean(budgets):.1f} | {1000 * fmean(elapsed):.2f} | {sum(e > 0 for e in excess)} | {1000 * max(excess):.2f} |"
+            )
     return lines
 
 
@@ -372,7 +476,7 @@ def report(meta, boards, *, replay=False):
         "",
         f"{len(boards)} shuffles × four rotations = {games} auctions. Each player held each hand once per shuffle, with the same dealer and turned card. Opponent order cycles across six blocks. All 24 seat assignments occur once per six shuffles. Unplayed deals score zero.",
         "",
-        f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. The decision budget applies independently to each bid and card. Search evaluates settlements through trick 13 or stops once all payouts are fixed. Times can exceed the nominal budget to finish a batch.",
+        f"Seed {meta['seed']}, {meta['workers']} concurrent games, {meta['rayon_threads']} Rayon worker per game. Player names show card budgets. Bids use {meta.get('bid_multiplier', 1):g}× that budget. Search evaluates settlements through trick 13 or stops once all payouts are fixed. Times can exceed the nominal budget to finish a batch.",
         "",
         "## Results",
         "",
@@ -428,7 +532,7 @@ def report(meta, boards, *, replay=False):
                 "",
                 "### Same engine at both time budgets",
                 "",
-                "Both replicas pooled, 250 ms minus 100 ms, resampling whole shuffles.",
+                "Both replicas pooled, 250 ms minus 100 ms card budgets with corresponding bid budgets, resampling whole shuffles.",
                 "",
                 f"Points per deal {estimate([difference(b) / 8 for b in points])}. "
                 f"Positive rate in percentage points {estimate([100 * difference(b) / 8 for b in wins])}.",
@@ -448,7 +552,15 @@ def report(meta, boards, *, replay=False):
 
     def append_forecasts(group):
         for i, name in enumerate(names):
-            pairs = group[i]
+            pairs = [
+                (r, v)
+                for r, v in group[i]
+                if r.get("expected_score") is not None
+                and r.get("positive_probability") is not None
+            ]
+            if not pairs:
+                rows.append(f"| {name} | 0 | — | — |")
+                continue
             mae = fmean(abs(row["expected_score"] - v) for row, v in pairs)
             brier = fmean(
                 (row["positive_probability"] - (v > 0)) ** 2 for row, v in pairs
@@ -477,6 +589,8 @@ def report(meta, boards, *, replay=False):
             )
     append_forecasts(opening)
     rows.extend(contract_forecasts(boards))
+    rows.extend(vraag_funnel(boards))
+    rows.extend(timing_report(meta, steps))
     if replay:
         rows.extend(replay_report(boards))
     phases = [
