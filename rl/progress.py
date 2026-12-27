@@ -114,6 +114,72 @@ def chart(training):
     return "".join(bars)
 
 
+def auction_report(training, trials):
+    counts, games = Counter(), Counter()
+    for row in training:
+        counts.update(row["auction"])
+        games.update(row["contracts"])
+    asked, joined = counts["asked"], counts["joined"]
+    offers = sum(r["join_available"] for r in training)
+    parts = [
+        f"""<h2>Where Vraag ends up</h2>
+    <p>Players asked <b>{asked:,}</b> times. Meegaan was legal at {offers:,} decisions
+    and chosen {joined:,} times. Several seats can consider the same request.</p>
+    <section class="funnel">"""
+    ]
+    for title, n in (
+        ("Played alone", games["Vraag alleen"]),
+        ("Played together", games["Vraag + meegaan"]),
+        ("Declined alone", counts["declined"]),
+        ("Outbid before joining", counts["overbid"]),
+        ("Outbid after joining", counts["joined_overbid"]),
+    ):
+        rate = f"{n / asked:.1%}" if asked else "—"
+        parts.append(f"<div>{title}<strong>{n:,}</strong>{rate}</div>")
+    parts.append(f"""</section><h2>Which bids did search favor?</h2>
+    <p>Self-play samples a bid in proportion to its {trials} search visits.
+    A bid with one visit still has a {1 / trials:.2%} chance of being picked.
+    The percentages below describe bids actually picked, including bids later overtaken.
+    Training adds exploration noise. These rankings can differ from live recommendations.</p>
+    <div class="scroll"><table><tr><th>Action</th><th>Picked</th>
+    <th>Search favorite</th><th>One visit</th><th>Pass favored</th></tr>""")
+    for group in (
+        "Vraag",
+        "Meegaan",
+        "Vraag alleen",
+        "Piccolo",
+        "Abondance",
+        "Miserie",
+        "Miserie op tafel",
+        "Solo",
+        "Solo slim",
+    ):
+        n = counts[group]
+        cells = "".join(
+            f"<td>{counts[group + suffix] / n:.1%}</td>" if n else "<td>—</td>"
+            for suffix in ("_top", "_one", "_pass_top")
+        )
+        parts.append(f"<tr><td>{group}</td><td>{n:,}</td>{cells}</tr>")
+    parts.append("""</table></div><small>Vraag alleen is the decision to accept after nobody joined. Pass is unavailable at that step. Solo pools five trump choices, including no trump.</small>
+    <h2>Contracts played</h2><p>Final games after the auction. The last two columns count individual declarers.
+    Joined Vraag uses the partner’s result. Independent contracts can have several declarers.</p>
+    <div class="scroll"><table><tr><th>Contract</th><th>Games</th><th>Share</th><th>Last batches</th>
+    <th>Declarers won</th><th>Mean points</th></tr>""")
+    recent = Counter()
+    for row in training[-64:]:
+        recent.update(row["contracts"])
+    for contract, n in games.most_common():
+        key = "Meegaan" if contract == "Vraag + meegaan" else contract
+        played = counts[key + "_played"]
+        wins = f"{counts[key + '_won']:,} / {played:,}" if played else "—"
+        points = f"{counts[key + '_points'] / played:+.1f}" if played else "—"
+        parts.append(f"""<tr><td>{escape(contract)}</td><td>{n:,}</td><td>{n / games.total():.2%}</td>
+        <td>{recent[contract] / recent.total():.2%}</td><td>{wins}</td><td>{points}</td></tr>""")
+    parts.append(f"""</table></div><small>Last batches cover {recent.total():,} deals.
+    A dash means no declarer statistic was recorded.</small>""")
+    return "".join(parts)
+
+
 def render(directory, watch=False):
     settings = json.loads((directory / "settings.json").read_text())
     if settings.get("search") != "observer_puct_v1":
@@ -126,7 +192,9 @@ body{background:#f5f4ed;color:#17342f;font:16px/1.5 system-ui;max-width:1060px;m
 h1{font-size:38px;line-height:1.15}h2{font-size:21px;margin:32px 0 0;overflow-wrap:anywhere}
 small,p{color:#48635e}p{margin:6px 0 14px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 input{width:85px;margin:12px 15px 0 0}svg{margin-top:12px}td,th{border-bottom:1px solid #ced8d1;text-align:right;padding:8px}td:first-child,th:first-child{text-align:left}
-tr:last-child{background:#e2eee5}b{color:#13584a}summary{cursor:pointer}details{margin-top:10px}
+tr:nth-child(even){background:#eaf0e8}.scroll{overflow:auto}
+.funnel{display:flex;flex-wrap:wrap;gap:12px}.funnel div{flex:1;background:#e2eee5;padding:12px;min-width:130px}
+strong{font-size:26px;display:block}progress{width:100%;height:14px;accent-color:#137663}b{color:#13584a}summary{cursor:pointer}details{margin-top:10px}
 </style>"""
     ]
     if watch:
@@ -153,6 +221,13 @@ tr:last-child{background:#e2eee5}b{color:#13584a}summary{cursor:pointer}details{
         A trial stops at a new decision for the same seat or a fixed payout.</p>
         <details><summary>Self-play contracts · {counts["Redeal"] / games:.1%} redeals</summary>
         {escape(" · ".join(f"{k} {v:,}" for k, v in counts.most_common()))}</details>""")
+        if "rounds" in settings:
+            target = settings["rounds"] * settings["games"]
+            parts.append(
+                f'<progress value="{games}" max="{target}"></progress><small>{games:,} of {target:,} deals this run · {games / target:.1%}</small>'
+            )
+        if "auction" in last:
+            parts.append(auction_report(training, 4 * n))
         parts.append(chart(training))
     results = list(matches(directory))
     if results:
@@ -214,6 +289,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--watch", action="store_true")
+    parser.add_argument(
+        "--until-trained",
+        action="store_true",
+        help="Refresh until the configured training run finishes",
+    )
     args = parser.parse_args()
     output = args.directory / "progress.html"
     print(output.resolve(), flush=True)
@@ -221,6 +301,14 @@ def main():
     while True:
         sizes = {p: p.stat().st_size for p in args.directory.glob("*.jsonl")}
         if previous != sizes:
+            if args.until_trained:
+                settings = json.loads((args.directory / "settings.json").read_text())
+                last = next(
+                    reversed(list(rows(args.directory / "training.jsonl"))), None
+                )
+                args.watch = (
+                    not last or last["games"] < settings["games"] * settings["rounds"]
+                )
             tmp = output.with_suffix(".html.tmp")
             tmp.write_text(render(args.directory, args.watch), encoding="utf-8")
             tmp.replace(output)

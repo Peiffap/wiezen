@@ -122,3 +122,40 @@ unresolved. No evaluation games were run for the continuation. Keep the
 49,152-deal weights as the starting point for the next training run.
 The local checkpoint is `tournament_results/az-next-330543/0032768.safetensors`.
 The filename counts the deals added in this run.
+
+## Why rare bids appear in self-play
+
+A further training run started from 49,152 deals with the same 48 / 192
+search budgets. This diagnostic uses **only its first 16,384 new deals**
+starting at seed 363311. It adds [auction diagnostics](README.md#follow-the-learning-curve)
+without changing action selection. These are exploratory decisions by an
+evolving player. They do not measure the contract distribution of human
+players or the performance of the app.
+
+Of 2,515 requests, 2,148 were declined after nobody joined. A higher bid
+replaced 239 before a partner joined and two afterwards. Only 90 became
+Vraag alleen and 36 became joined Vraag. The search visited Meegaan on
+2,035 of 2,545 legal opportunities, but chose it just 38 times. In all
+2,238 actual accept-or-decline decisions the highest visit count favored
+declining. Accepting alone won 30 of 90 and cost the asker 987 points
+in total. Joined Vraag won 19 of 36 and cost the declaring pairs
+140 points in aggregate (70 per partner role). Small and selected samples
+cannot establish how profitable either bid would be on well-chosen hands.
+
+| Bid | Sampled | Search favorite when sampled | Only one visit | Final games | Successful declarers |
+|---|---:|---:|---:|---:|---:|
+| Solo | 1,089 | 0 | 1,068 | 1,071 | 0 / 1,071 |
+| Solo slim | 237 | 0 | 237 | 237 | 0 / 237 |
+| Miserie op tafel | 320 | 50 | 205 | 304 | 36 / 308 |
+
+Training adds 25% root noise and samples actions in proportion to visits.
+A bid tried once has a 1/192 chance of being sampled. Five Solo options
+each visited once would together receive 5/192. High bids can replace lower
+bids and frequently survive. Open Miserie can also have multiple declarers.
+These effects explain much of the skew. The policy's heavy preference for
+Pass and the scarcity of played partnerships remain learning concerns.
+
+For a future change, separate how widely search explores from how often
+a low-visit action is actually played. Simply choosing the favorite would
+also suppress Vraag. Check that the player still learns from enough
+partnership games before changing exploration across all decisions.

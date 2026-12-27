@@ -88,12 +88,31 @@ every saved file. When an external comparison is warranted, use Rust A.
 
 ## Follow the learning curve
 
-After training starts, run `uv run --no-sync python rl/progress.py "$D" --watch`
-in another terminal. Open the printed path in a browser. Stop the watcher
-with Ctrl-C and rerun without `--watch` to save a static `progress.html`.
+After training starts, run
+`uv run --no-sync python rl/progress.py "$D" --until-trained` in another
+terminal. Open the printed path in a browser. The page refreshes every ten
+seconds and becomes static after the final batch. Use `--watch` instead to
+keep watching for match logs, or omit both flags to write a snapshot.
 The page shows the training contract mix, points, relative Elo, uncertainty,
 redeal rates and the recommendation for the last checkpoint in each table.
 The cost calculator uses an editable example price and local throughput.
+
+In runs with auction diagnostics the dashboard separates bids sampled during
+training from the final contracts. Each non-forced bid records the sampled
+action, the search favorite under the same noisy prior, how many visits the
+sampled action received, and the bidder's eventual points. Rust returns this
+trace separately from the training targets. Only batch totals are logged.
+`rl_self_play` retains its existing interface. Rebuild the isolated wheel
+for `rl_training_batch` before training.
+
+- Each Vraag is either joined, outbid, declined or accepted alone. A higher
+  bid can still replace a joined Vraag. Several players can consider Meegaan.
+- The favorite column asks how often a **sampled** action was also the one
+  search preferred. It does not estimate a win rate. Training samples the
+  full visit distribution, so a very poor action can still be played.
+- Contract counts include games reaching settlement. Success and points
+  use individual declarers of the final contract where recorded. Each joined
+  Vraag counts the partner once. The recent share uses the last 64 batches.
 
 Use one directory per training run. Put only its `training.jsonl` and
 `evaluate.py` match logs there as JSONL. The dashboard combines disjoint

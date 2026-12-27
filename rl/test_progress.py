@@ -62,3 +62,66 @@ def test_only_balanced_seating_can_recommend_a_challenger(tmp_path):
     assert "unbalanced" in page and "Add a longer" not in page
     path.write_text("".join(line for i in range(60) for line in board(i, i)))
     assert "Add a longer" in progress.render(tmp_path)
+
+
+def test_new_dashboard_shows_ask_outcomes_and_actual_declarer_settlement():
+    section = progress.auction_report(
+        [
+            {
+                "contracts": {"Redeal": 1, "Solo": 1},
+                "join_available": 2,
+                "auction": {
+                    "asked": 2,
+                    "declined": 1,
+                    "overbid": 1,
+                    "Solo": 1,
+                    "Solo_one": 1,
+                    "Solo_played": 1,
+                    "Solo_points": -75,
+                },
+            }
+        ],
+        192,
+    )
+    assert "0.52%" in section and "Declined alone<strong>1" in section
+    assert "Outbid before joining<strong>1" in section
+    assert "0 / 1" in section and "-75.0" in section
+
+
+def test_training_watcher_stops_refreshing_after_last_batch(tmp_path, monkeypatch):
+    import sys
+
+    settings = dict(
+        search="observer_puct_v1", rounds=2, games=64, parameters=71060, simulations=48
+    )
+    (tmp_path / "settings.json").write_text(json.dumps(settings))
+
+    def write_batch(n):
+        with (tmp_path / "training.jsonl").open("a") as out:
+            print(
+                json.dumps(
+                    dict(
+                        games=n,
+                        decisions=100,
+                        contracts={"Redeal": 64},
+                        seconds=n / 100,
+                    )
+                ),
+                file=out,
+            )
+
+    write_batch(64)
+    page = tmp_path / "progress.html"
+
+    def publish(_):
+        assert 'http-equiv="refresh"' in page.read_text()
+        assert "64 of 128" in page.read_text()
+        write_batch(128)
+
+    monkeypatch.setattr(progress.time, "sleep", publish)
+    monkeypatch.setattr(sys, "argv", ["progress.py", str(tmp_path), "--until-trained"])
+    progress.main()
+    assert (
+        "128 of 128" in page.read_text()
+        and 'http-equiv="refresh"' not in page.read_text()
+    )
