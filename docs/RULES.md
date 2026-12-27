@@ -30,50 +30,13 @@ The auction has two terminal outcomes, **redeal** and **contract fixed**.
 A request to play alone still needs the asker's decision. Identifying a
 Troel partner, exposing hands and exchanging cards come after bidding.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Declarations : Turn up dealer's card
-    Declarations --> Opening : No Troel
-    Declarations --> Compulsory : Troel or Troela
-    Compulsory --> Fixed : Four passes
-    Compulsory --> Higher : Open Miserie, Solo or Solo slim
-    Opening --> Opening : Pass 1, 2 or 3
-    Opening --> Redeal : Pass 4
-    Opening --> Asked : Vraag
-    Opening --> Higher : Any voluntary level above Vraag
-    Asked --> OnePass : Pass
-    OnePass --> TwoPasses : Pass
-    TwoPasses --> Alone : Pass
-    Asked --> Joined : Meegaan
-    OnePass --> Joined : Meegaan
-    TwoPasses --> Joined : Meegaan
-    Asked --> Higher : Raise
-    OnePass --> Higher : Raise
-    TwoPasses --> Higher : Raise
-    Alone --> Fixed : Accept five-trick target
-    Alone --> Redeal : Decline
-    Joined --> Joined : Pass with another response due
-    Joined --> Higher : Raise
-    Joined --> Fixed : No response outstanding
-    Higher --> Higher : Pass, match, improve suit or raise
-    Higher --> Fixed : No response outstanding
-    Fixed --> [*]
-    Redeal --> [*]
-```
+![Wiezen auction flow with the Troel branch, three responses to Vraag, terminal outcomes and contract priority](auction.png)
 
-**Contract priority.** Each arrow means “can be beaten by”. A raise can
-skip levels. Troel and Troela enter only through the declaration branch.
-They cannot be bid during an ordinary auction.
+[Open the full-size diagram](auction.png) · [View the vector source](auction.svg)
 
-```mermaid
-flowchart LR
-    V["Vraag, with or without a partner"] --> A9["Abondance 9"]
-    A9 --> P["Piccolo"] --> A10["Abondance 10"]
-    A10 --> M["Miserie"] --> A11["Abondance 11"] --> A12["Abondance 12"]
-    A12 --> O["Miserie op tafel"]
-    T["Troel / Troela"] --> O
-    O --> S["Solo"] --> SS["Solo slim"]
-```
+Purple arrows lead to a higher bid. A raise can skip levels. Troel and
+Troela enter only through the declaration branch. Green indicates a fixed
+contract and red indicates a redeal.
 
 ### Declarations
 
