@@ -1,0 +1,165 @@
+"""Live dashboard for one timed neural checkpoint against Rust A."""
+
+import argparse
+import time
+from collections import Counter
+from html import escape
+from itertools import accumulate
+from pathlib import Path
+from statistics import fmean
+
+from evaluate import elo_delta, estimate, rotations
+from progress import rows
+
+STYLE = """
+body{margin:auto;max-width:1080px;padding:32px 22px;background:#f6f5ee;color:#153a34;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header,section{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between}
+header{font-weight:650;font-size:14px;letter-spacing:1px}h1{font-size:clamp(25px,4vw,40px);margin:12px 0}
+h2{font-size:20px;margin:26px 0 6px}p,small{color:#49645f;margin:6px 0 14px}
+article{flex:1;background:#e1eee7;border-radius:10px;padding:14px;min-width:145px}
+strong{font-size:28px;display:block}progress{width:100%;accent-color:#147465;height:12px;margin:12px 0}
+table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:right;padding:8px 10px;border-bottom:1px solid #d5dfd9}
+td:first-child,th:first-child{text-align:left}th{font-size:14px;background:#e6ede7}
+.win{color:#077052}.loss{color:#a04021}div{overflow:auto}svg{display:block;width:100%;height:auto}
+a{color:#09634f}
+"""
+
+
+def completed(games, target):
+    """Validate all four rotations before assigning any points to a board."""
+    if target < 1:
+        raise ValueError("Expected a positive board count")
+    if not games:
+        return []
+    first = games[0]
+    fields = ("candidate", "card_ms", "bid_ms")
+    boards = []
+    for i, g in enumerate(games):
+        b, r = divmod(i, 4)
+        seats = list(rotations(b))[r]
+        if (
+            b >= target
+            or (g["board"], g["rotation"], g["seed"]) != (b, r, first["seed"] + b)
+            or g["mask"] != sum(1 << seat for seat in seats[:2])
+            or len(g["scores"]) != 4
+            or sum(g["scores"]) != 0
+            or any(g[k] != first[k] for k in fields)
+            or g["reference_mode"] != "rust_a"
+            or g["candidate_mode"] != "observer_puct_v1"
+            or g["card_ms"] != g["reference_card_ms"]
+            or g["bid_ms"] != g["reference_bid_ms"]
+        ):
+            raise ValueError(f"Inconsistent paired match at game {i + 1}")
+        if r == 3:
+            boards.append(games[i - 3 : i + 1])
+    return boards
+
+
+def net(g):
+    return sum(s for p, s in enumerate(g["scores"]) if g["mask"] & (1 << p))
+
+
+def signed(n):
+    color = "win" if n > 0 else "loss" if n < 0 else ""
+    return f'<b class="{color}">{n:+g}</b>'
+
+
+def chart(points, target):
+    running = [0, *accumulate(points)]
+    scale = 66 / max(1, *map(abs, running))
+    coords = [(12 + 960 * i / target, 78 - n * scale) for i, n in enumerate(running)]
+    line = " ".join(f"{x:.2f},{y:.2f}" for x, y in coords)
+    dots = "".join(
+        f'<circle cx="{x}" cy="{y}" r="4" fill="#126c59"><title>Board {i} · {running[i]:+g}</title></circle>'
+        for i, (x, y) in enumerate(coords)
+    )
+    return f"""<svg viewBox="0 0 990 156" role="img" aria-label="Cumulative neural points">
+    <path d="M12 78H980" stroke="#869891" stroke-dasharray="5 5"/>
+    <polyline points="{line}" fill="none" stroke="#126c59" stroke-width="3"/>{dots}</svg>"""
+
+
+def render(games, target):
+    boards = completed(games, target)
+    n = len(boards)
+    refresh = '<meta http-equiv="refresh" content="5">' if n < target else ""
+    body = [
+        f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{refresh}
+    <title>Wiezen · Duplicate match</title><style>{STYLE}</style>
+    <header>WIEZEN / DUPLICATE MATCH <span>{"LIVE" if refresh else "FINAL"} · {n} / {target} BOARDS</span></header>
+    <h1>Neural search vs Rust A</h1>
+    <progress max="{target}" value="{n}"></progress>"""
+    ]
+    if not boards:
+        return (
+            "".join(body)
+            + "Waiting for the first four rotations. Results publish in board order."
+        )
+    first = games[0]
+    points = [sum(map(net, b)) for b in boards]
+    gaps = [p / 4 for p in points]
+    total = sum(points)
+    wins = sum(p > 0 for p in points)
+    ties = points.count(0)
+    contracts = Counter(g["contract"] for b in boards for g in b)
+    body.append(f"""<p>Checkpoint {escape(first["candidate"])} · {first["card_ms"]} ms per card · {first["bid_ms"]:,} ms per bid · Equal clocks</p>
+    <section><article>Neural points<strong>{signed(total)}</strong>{total / (8 * n):+.2f} per seat</article>
+    <article>Rust A points<strong>{signed(-total)}</strong>{-total / (8 * n):+.2f} per seat</article>
+    <article>Neural W / D / L<strong>{wins} / {ties} / {n - wins - ties}</strong>By complete board</article>
+    <article>Games scored<strong>{n * 4} / {target * 4}</strong>{contracts["Redeal"]} redeals included</article></section>
+    <h2>Cumulative neural points</h2>{chart(points, target)}
+    <p>Each deal is played four times. Each of the four players gets every hand once.
+    Dashed line marks zero. Hover over a point for the running total.</p>
+    <p><b>Neural advantage per seat</b> {estimate(gaps, fmean)} points · <b>Provisional Δ Elo</b> {estimate(gaps, elo_delta)}</p>
+    <small>95% intervals resample complete boards. Elo gives ties half credit and adds one draw. Small samples are uncertain.
+    {"The final block of six seat layouts is incomplete." if n % 6 else ""}</small>
+    <h2>Board results</h2><p>Each cell shows the contract and points for the two neural seats together. Rust A receives the opposite.
+    Hover for seat details. The latest complete board appears first.</p>
+    <div><table><tr><th>Board</th><th>Game 1</th><th>Game 2</th><th>Game 3</th><th>Game 4</th><th>Total</th></tr>""")
+    for i in reversed(range(n)):
+        body.append(f'<tr><td title="Deal seed {boards[i][0]["seed"]}">{i + 1}</td>')
+        for g in boards[i]:
+            seats = ", ".join(
+                f"{'Neural' if g['mask'] & 1 << p else 'Rust'} {s:+g}"
+                for p, s in enumerate(g["scores"])
+            )
+            body.append(
+                f'<td title="{seats}">{escape(g["contract"])} {signed(net(g))}</td>'
+            )
+        body.append(f"<td>{signed(points[i])}</td></tr>")
+    body.append(
+        "</table></div><h2>Contracts played</h2><p>Includes all completed rotations. Points include both declaring and defending.</p><div><table><tr><th>Contract</th><th>Games</th><th>Neural</th><th>Rust A</th></tr>"
+    )
+    for name, count in contracts.most_common():
+        p = sum(net(g) for b in boards for g in b if g["contract"] == name)
+        body.append(
+            f"<tr><td>{escape(name)}</td><td>{count}</td><td>{signed(p)}</td><td>{signed(-p)}</td></tr>"
+        )
+    body.append(
+        '</table></div><p><a href="games.jsonl">Per-game data</a> · <a href="run.log">Evaluation log</a></p>'
+    )
+    return "".join(body)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--boards", required=True, type=int)
+    args = parser.parse_args()
+    log = args.directory / "games.jsonl"
+    output = args.directory / "index.html"
+    print(output.resolve(), flush=True)
+    previous = -1
+    while True:
+        games = list(rows(log)) if log.exists() else []
+        if len(games) != previous:
+            tmp = output.with_suffix(".tmp")
+            tmp.write_text(render(games, args.boards), encoding="utf-8")
+            tmp.replace(output)
+            previous = len(games)
+        if len(games) >= 4 * args.boards:
+            break
+        time.sleep(3)
+
+
+if __name__ == "__main__":
+    main()

@@ -229,3 +229,26 @@ def test_abondance_levels_and_preference_tables_include_unpicked_bids():
     legacy = progress.auction_report([row], 192)
     assert "Abondance (all levels)" in legacy
     assert "Predicted bid count" not in legacy and "Exploratory pick" not in legacy
+
+
+def test_match_page_counts_only_complete_boards_and_checks_pairing():
+    from match_dashboard import render as match_page
+
+    games = list(map(json.loads, board(100)))
+    assert "Waiting" in match_page(games[:3], 2)
+    partial = match_page(games + [json.loads(next(board(101, 1)))], 2)
+    assert "LIVE · 1 / 2 BOARDS" in partial and 'http-equiv="refresh"' in partial
+    assert "1 / 0 / 0" in partial and "+5.00 per seat" in partial
+    assert "+10.00 [unavailable]" in partial
+    final = match_page(games, 1)
+    assert "FINAL · 1 / 1 BOARDS" in final and 'http-equiv="refresh"' not in final
+    assert ">+40</b>" in final and ">-40</b>" in final
+    for change in (
+        dict(mask=0),
+        dict(seed=101),
+        dict(reference_card_ms=200),
+        dict(scores=[1] * 4),
+        dict(candidate="other"),
+    ):
+        with pytest.raises(ValueError, match="Inconsistent"):
+            match_page([*games[:3], games[3] | change], 1)

@@ -123,6 +123,30 @@ every saved file. When an external comparison is warranted, use Rust A.
   JSONL stores game-level scores, clocks and neural trial counts. A zero
   trial count for live A means its different work unit is omitted.
 
+## Separate match dashboard
+
+For one frozen neural player against live Rust A with equal clocks, use
+a fresh directory. Start the dashboard in a second terminal with the
+same directory and board count. Training can continue during the match.
+Concurrent training can change the work completed under a fixed clock.
+
+```sh
+D=tournament_results/paired-100
+mkdir "$D"
+RAYON_NUM_THREADS=1 rl/.venv/bin/python -u rl/evaluate.py --reference live --card-ms 100 --boards 25 --workers 4 --seed 941025 --output "$D/games.jsonl" tournament_results/az-625455/0020480.safetensors > "$D/run.log" 2>&1
+# In another terminal
+uv run --no-sync python rl/match_dashboard.py tournament_results/paired-100 --boards 25
+```
+
+Open the printed `index.html`. Complete boards appear in seed order.
+Each board rotates all four players through every seat once. The two
+neural seats together score the points shown for a game. Partnerships
+follow bidding, so the two seats can be on opposite sides and cancel.
+Dividing a board's neural total by eight gives mean points per neural
+seat. The difference between policies is twice that mean. All intervals
+resample entire boards. Twenty-five boards cover four complete cycles
+of six layouts and one extra layout.
+
 ## Follow the learning curve
 
 After training starts, run
