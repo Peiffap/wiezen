@@ -25,6 +25,13 @@ a{color:#09634f}
 """
 
 
+LABELS = {
+    "observer_puct_v1": "Neural search",
+    "rust_a": "Rust A",
+    "paired_v1": "Rust paired v1",
+}
+
+
 def completed(games, target):
     """Validate all four rotations before assigning any points to a board."""
     if target < 1:
@@ -32,7 +39,16 @@ def completed(games, target):
     if not games:
         return []
     first = games[0]
-    fields = ("candidate", "card_ms", "bid_ms")
+    fields = (
+        "candidate",
+        "reference",
+        "candidate_mode",
+        "reference_mode",
+        "candidate_hash",
+        "reference_hash",
+        "card_ms",
+        "bid_ms",
+    )
     boards = []
     for i, g in enumerate(games):
         b, r = divmod(i, 4)
@@ -43,9 +59,9 @@ def completed(games, target):
             or g["mask"] != sum(1 << seat for seat in seats[:2])
             or len(g["scores"]) != 4
             or sum(g["scores"]) != 0
-            or any(g[k] != first[k] for k in fields)
-            or g["reference_mode"] != "rust_a"
-            or g["candidate_mode"] != "observer_puct_v1"
+            or any(g.get(k) != first.get(k) for k in fields)
+            or g["reference_mode"] not in LABELS
+            or g["candidate_mode"] not in LABELS
             or g["card_ms"] != g["reference_card_ms"]
             or g["bid_ms"] != g["reference_bid_ms"]
         ):
@@ -73,7 +89,7 @@ def chart(points, target):
         f'<circle cx="{x}" cy="{y}" r="4" fill="#126c59"><title>Board {i} · {running[i]:+g}</title></circle>'
         for i, (x, y) in enumerate(coords)
     )
-    return f"""<svg viewBox="0 0 990 156" role="img" aria-label="Cumulative neural points">
+    return f"""<svg viewBox="0 0 990 156" role="img" aria-label="Cumulative candidate points">
     <path d="M12 78H980" stroke="#869891" stroke-dasharray="5 5"/>
     <polyline points="{line}" fill="none" stroke="#126c59" stroke-width="3"/>{dots}</svg>"""
 
@@ -82,11 +98,13 @@ def render(games, target):
     boards = completed(games, target)
     n = len(boards)
     refresh = '<meta http-equiv="refresh" content="5">' if n < target else ""
+    left = LABELS[games[0]["candidate_mode"]] if games else "Candidate"
+    right = LABELS[games[0]["reference_mode"]] if games else "Reference"
     body = [
         f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{refresh}
     <title>Wiezen · Duplicate match</title><style>{STYLE}</style>
     <header>WIEZEN / DUPLICATE MATCH <span>{"LIVE" if refresh else "FINAL"} · {n} / {target} BOARDS</span></header>
-    <h1>Neural search vs Rust A</h1>
+    <h1>{left} vs {right}</h1>
     <progress max="{target}" value="{n}"></progress>"""
     ]
     if not boards:
@@ -101,25 +119,37 @@ def render(games, target):
     wins = sum(p > 0 for p in points)
     ties = points.count(0)
     contracts = Counter(g["contract"] for b in boards for g in b)
+    if first.get("screen"):
+        for inside, label in [(True, left), (False, right)]:
+            work = Counter()
+            for b in boards:
+                for g in b:
+                    for p, r in enumerate(g["screen"]):
+                        if bool(g["mask"] & (1 << p)) == inside:
+                            work.update(r)
+            if work["decisions"]:
+                body.append(
+                    f"""<p>{label} · {work["decisions"]:,} screened decisions · {work["short"]:,} short readings · {work["full"]:,} full evaluations · {work["skipped"]:,} skipped · {work["rechecks"]:,} rechecks · {work["restored"]:,} restorations</p>"""
+                )
     body.append(f"""<p>Checkpoint {escape(first["candidate"])} · {first["card_ms"]} ms per card · {first["bid_ms"]:,} ms per bid · Equal clocks</p>
-    <section><article>Neural points<strong>{signed(total)}</strong>{total / (8 * n):+.2f} per seat</article>
-    <article>Rust A points<strong>{signed(-total)}</strong>{-total / (8 * n):+.2f} per seat</article>
-    <article>Neural W / D / L<strong>{wins} / {ties} / {n - wins - ties}</strong>By complete board</article>
+    <section><article>{left} points<strong>{signed(total)}</strong>{total / (8 * n):+.2f} per seat</article>
+    <article>{right} points<strong>{signed(-total)}</strong>{-total / (8 * n):+.2f} per seat</article>
+    <article>{left} W / D / L<strong>{wins} / {ties} / {n - wins - ties}</strong>By complete board</article>
     <article>Games scored<strong>{n * 4} / {target * 4}</strong>{contracts["Redeal"]} redeals included</article></section>
-    <h2>Cumulative neural points</h2>{chart(points, target)}
+    <h2>Cumulative candidate points</h2>{chart(points, target)}
     <p>Each deal is played four times. Each of the four players gets every hand once.
     Dashed line marks zero. Hover over a point for the running total.</p>
-    <p><b>Neural advantage per seat</b> {estimate(gaps, fmean)} points · <b>Provisional Δ Elo</b> {estimate(gaps, elo_delta)}</p>
+    <p><b>{left} advantage per seat</b> {estimate(gaps, fmean)} points · <b>Provisional Δ Elo</b> {estimate(gaps, elo_delta)}</p>
     <small>95% intervals resample complete boards. Elo gives ties half credit and adds one draw. Small samples are uncertain.
     {"The final block of six seat layouts is incomplete." if n % 6 else ""}</small>
-    <h2>Board results</h2><p>Each cell shows the contract and points for the two neural seats together. Rust A receives the opposite.
+    <h2>Board results</h2><p>Each cell shows the contract and points for the two candidate seats together. {right} receives the opposite.
     Hover for seat details. The latest complete board appears first.</p>
     <div><table><tr><th>Board</th><th>Game 1</th><th>Game 2</th><th>Game 3</th><th>Game 4</th><th>Total</th></tr>""")
     for i in reversed(range(n)):
         body.append(f'<tr><td title="Deal seed {boards[i][0]["seed"]}">{i + 1}</td>')
         for g in boards[i]:
             seats = ", ".join(
-                f"{'Neural' if g['mask'] & 1 << p else 'Rust'} {s:+g}"
+                f"{left if g['mask'] & 1 << p else right} {s:+g}"
                 for p, s in enumerate(g["scores"])
             )
             body.append(
@@ -127,7 +157,7 @@ def render(games, target):
             )
         body.append(f"<td>{signed(points[i])}</td></tr>")
     body.append(
-        "</table></div><h2>Contracts played</h2><p>Includes all completed rotations. Points include both declaring and defending.</p><div><table><tr><th>Contract</th><th>Games</th><th>Neural</th><th>Rust A</th></tr>"
+        f"</table></div><h2>Contracts played</h2><p>Includes all completed rotations. Points include both declaring and defending.</p><div><table><tr><th>Contract</th><th>Games</th><th>{left}</th><th>{right}</th></tr>"
     )
     for name, count in contracts.most_common():
         p = sum(net(g) for b in boards for g in b if g["contract"] == name)

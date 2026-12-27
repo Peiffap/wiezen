@@ -3,6 +3,7 @@ mod baseline;
 mod curriculum;
 mod game;
 mod network;
+mod race;
 mod search;
 
 use game::Game;
@@ -216,6 +217,49 @@ fn rl_match(
     policy_only: bool,
     reference_clock: Option<(u64, u64)>,
 ) -> PyResult<Match> {
+    rl_duel(
+        py,
+        candidate,
+        reference,
+        seed,
+        mask,
+        card_ms,
+        bid_ms,
+        simulations,
+        policy_only,
+        reference_clock,
+        false,
+        false,
+    )
+    .map(|d| d.0)
+}
+
+type Counters = std::collections::BTreeMap<&'static str, u64>;
+#[pyfunction]
+#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,policy_only,reference_clock,paired,reference_paired))]
+#[allow(clippy::too_many_arguments)]
+fn rl_duel(
+    py: Python<'_>,
+    candidate: Weights,
+    reference: Option<Weights>,
+    seed: u64,
+    mask: u8,
+    card_ms: u64,
+    bid_ms: u64,
+    simulations: u32,
+    policy_only: bool,
+    reference_clock: Option<(u64, u64)>,
+    paired: bool,
+    reference_paired: bool,
+) -> PyResult<(Match, [Counters; 4])> {
+    if ((paired || reference_paired) && simulations != 0)
+        || (paired && policy_only)
+        || (reference_paired && reference.is_none())
+    {
+        return Err(PyValueError::new_err(
+            "paired search requires a frozen model and a clock",
+        ));
+    }
     if let Some((cards, bids)) = reference_clock {
         if reference.is_some()
             || simulations != 0
@@ -241,7 +285,8 @@ fn rl_match(
         .map(Net::new)
         .transpose()
         .map_err(PyValueError::new_err)?;
-    py.allow_threads(|| -> Result<Match, String> {
+    py.allow_threads(|| -> Result<_, String> {
+        let mut work: [race::Work; 4] = Default::default();
         let mut game = Game::deal(seed);
         let mut streams = StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e);
         let mut visits = [0; 4];
@@ -262,40 +307,83 @@ fn rl_match(
             } else {
                 other.as_ref()
             };
-            let action = if candidate_seat && policy_only {
-                // One observation and a legality mask. The network cannot see
-                // the table, random stream, clock, or other players' hands.
-                net.greedy(&game.features(), &legal)
-            } else if let Some(model) = model {
-                let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
-                let n = if game.bidding() {
-                    4 * simulations
-                } else {
-                    simulations
-                };
-                let choice = search::search(
-                    &game,
-                    &legal,
-                    model,
-                    &mut StdRng::seed_from_u64(decision_seed),
-                    n,
-                    deadline,
-                    Exploration::Off,
-                )?;
-                visits[p] += u64::from(choice.visits);
-                legal[choice.best]
+            let hybrid = if candidate_seat {
+                paired
             } else {
-                let (cards, bids) = reference_clock.unwrap_or((card_ms, bid_ms));
-                baseline::choose(
-                    &game,
-                    if game.bidding() { bids } else { cards },
-                    decision_seed,
-                )?
+                reference_paired
+            };
+            let action = match (model, hybrid) {
+                (Some(model), false) if candidate_seat && policy_only => {
+                    model.greedy(&game.features(), &legal)
+                }
+                (Some(model), false) => {
+                    let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
+                    let n = if game.bidding() {
+                        4 * simulations
+                    } else {
+                        simulations
+                    };
+                    let choice = search::search(
+                        &game,
+                        &legal,
+                        model,
+                        &mut StdRng::seed_from_u64(decision_seed),
+                        n,
+                        deadline,
+                        Exploration::Off,
+                    )?;
+                    visits[p] += u64::from(choice.visits);
+                    legal[choice.best]
+                }
+                (model, _) => {
+                    let (cards, bids) = if candidate_seat {
+                        (card_ms, bid_ms)
+                    } else {
+                        reference_clock.unwrap_or((card_ms, bid_ms))
+                    };
+                    let use_screen = hybrid
+                        && game.phase == game::Phase::Play
+                        && legal.len() >= 4
+                        && game.records.len() < 36;
+                    let choice = if let Some(value) = model.filter(|_| use_screen) {
+                        let mut run = || {
+                            race::choose(&game, value, &legal, cards, decision_seed, &mut work[p])
+                        };
+                        match run() {
+                            Err(e) if e == "card budget expired before a complete comparison" => {
+                                run()?
+                            }
+                            result => result?,
+                        }
+                    } else {
+                        baseline::choose(
+                            &game,
+                            if game.bidding() { bids } else { cards },
+                            decision_seed,
+                        )?
+                    };
+                    if game.phase != game::Phase::Exchange {
+                        visits[p] += crate::budget::last_tree_visits();
+                    }
+                    choice
+                }
             };
             seconds[p] += start.elapsed().as_secs_f64();
             game.step(action)?;
         }
-        Ok((game.contract(), game.scores()?, visits, seconds))
+        Ok((
+            (game.contract(), game.scores()?, visits, seconds),
+            work.map(|w| {
+                Counters::from([
+                    ("decisions", w.decisions),
+                    ("full", w.full),
+                    ("short", w.short),
+                    ("skipped", w.skipped),
+                    ("rechecks", w.rechecks),
+                    ("restored", w.restored),
+                ])
+            }),
+        ))
     })
     .map_err(PyValueError::new_err)
 }
@@ -325,6 +413,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rl_training_batch, m)?)?;
     m.add_function(wrap_pyfunction!(rl_training_outcomes, m)?)?;
     m.add_function(wrap_pyfunction!(rl_match, m)?)?;
+    m.add_function(wrap_pyfunction!(rl_duel, m)?)?;
     m.add_function(wrap_pyfunction!(rl_predict, m)?)?;
     Ok(())
 }

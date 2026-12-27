@@ -1,6 +1,7 @@
 """Compare saved networks with a fixed checkpoint or the live Rust player."""
 
 import argparse
+import hashlib
 import itertools
 import json
 import math
@@ -95,12 +96,24 @@ def summarize(candidate, totals, live=False):
     return summary
 
 
+def fingerprint(path):
+    if path == "live" or not Path(path).is_file():
+        return None
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
 def evaluate(args, candidate, weights, reference, match, stream):
+    identity = dict(
+        candidate_hash=fingerprint(candidate),
+        reference_hash=fingerprint(args.reference),
+    )
+    duel = args.engine != "neural" or args.reference_engine != "neural"
+
     def play_board(board):
         seed = args.seed + board
         for rotation, seats in enumerate(rotations(board)):
             mask = (1 << seats[0]) | (1 << seats[1])
-            label, scores, visits, seconds = match(
+            params = (
                 weights,
                 reference,
                 seed,
@@ -111,6 +124,13 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 args.policy_only,
                 args.reference_clock,
             )
+            if duel:
+                result, work = match(
+                    *params, args.engine == "paired", args.reference_engine == "paired"
+                )
+            else:
+                result, work = match(*params), None
+            label, scores, visits, seconds = result
             if (
                 not all(len(v) == 4 for v in (scores, visits, seconds))
                 or sum(scores) != 0
@@ -119,13 +139,19 @@ def evaluate(args, candidate, weights, reference, match, stream):
             yield (
                 seats,
                 dict(
+                    **identity,
+                    screen=work,
                     candidate=str(candidate),
                     reference=args.reference,
                     candidate_mode="policy_only"
                     if args.policy_only
+                    else "paired_v1"
+                    if args.engine == "paired"
                     else "observer_puct_v1",
                     reference_mode="rust_a"
                     if reference is None
+                    else "paired_v1"
+                    if args.reference_engine == "paired"
                     else "observer_puct_v1",
                     reference_card_ms=args.reference_clock[0]
                     if args.reference_clock
@@ -183,6 +209,13 @@ def evaluate(args, candidate, weights, reference, match, stream):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    for flag in ("--engine", "--reference-engine"):
+        parser.add_argument(
+            flag,
+            choices=("neural", "paired"),
+            default="neural",
+            help="Use a frozen model for neural PUCT or Rust card screening",
+        )
     parser.add_argument("candidates", type=Path, nargs="+")
     parser.add_argument(
         "--reference",
@@ -232,6 +265,15 @@ def parse_args(argv=None):
         "--output", type=Path, required=True, help="New per-game JSONL file"
     )
     args = parser.parse_args(argv)
+    if args.engine != "neural" or args.reference_engine != "neural":
+        if (
+            args.simulations
+            or args.policy_only
+            or (args.reference_engine != "neural" and args.reference == "live")
+        ):
+            parser.error(
+                "Screening requires clocks and a frozen model on the screening side"
+            )
     if args.workers < 1:
         parser.error("Provide at least one worker")
     if args.boards <= 0 or args.seed < 0 or args.seed + args.boards > 2**64:
@@ -302,7 +344,7 @@ def main(argv=None):
                 else f"Rust A {cards}/{bids} ms"
             )
         print(
-            f"Reference {args.reference} · {mode} · card/bid {budget} · {args.boards} boards",
+            f"Candidate {args.engine} · Reference {args.reference} · {mode} · card/bid {budget} · {args.boards} boards",
             flush=True,
         )
         for candidate in args.candidates:
@@ -312,7 +354,9 @@ def main(argv=None):
                     candidate,
                     load(candidate).export(),
                     reference,
-                    native.rl_match,
+                    native.rl_duel
+                    if args.engine != "neural" or args.reference_engine != "neural"
+                    else native.rl_match,
                     stream,
                 )
             )

@@ -180,3 +180,26 @@ def test_benchmark_gate_requires_board_coverage_and_real_points():
         options("frozen", "--reference-clock", "250", "6250")
     with pytest.raises(SystemExit):
         options("live", "--reference-clock", "0", "0")
+
+
+def test_screened_match_logs_both_modes_and_work():
+    from match_dashboard import render
+
+    args = options("live", "--engine", "paired", "--boards", "1")
+    out = io.StringIO()
+
+    def match(*params):
+        assert params[-2:] == (True, False)
+        return ("Redeal", [0] * 4, [12] * 4, [1.0] * 4), [
+            {"decisions": 1, "skipped": 2}
+        ] * 4
+
+    evaluate.evaluate(args, "model", (), None, match, out)
+    games = list(map(json.loads, out.getvalue().splitlines()))
+    assert all(g["candidate_mode"] == "paired_v1" for g in games)
+    page = render(games, 1)
+    assert "Rust paired v1 vs Rust A" in page and "16 skipped" in page
+    with pytest.raises(SystemExit):
+        options("live", "--reference-engine", "paired")
+    with pytest.raises(SystemExit):
+        options("reference", "--engine", "paired", "--simulations", "5")

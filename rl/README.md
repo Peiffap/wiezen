@@ -381,3 +381,32 @@ carry over. The optimizer, replay and start archive restart between blocks.
 New deal seeds start at 2⁴⁰ plus the cumulative ordinary deal count. The
 runner stops on a failed child or below 5 GiB free before a new block.
 Schedule frozen evaluations separately so training never waits for a match.
+
+### Rust paired v1
+
+The optional paired player uses the same auction and small or late card
+search as Rust A. With at least four legal cards on tricks 1–9, it
+records a frozen model's point estimate at the acting seat's next turn
+after two tricks. It continues the same private-search trajectory through
+settlement. Only full payouts rank the cards.
+
+After eight common deals each estimator protects its top half and any
+card whose paired deficit to its leader does not exceed two estimated
+standard errors, or has fewer than four unequal outcomes. Only a card
+that fails both checks is paused. Every eighth deal tests all cards again
+and can restore them. The margin guides work allocation. Repeated looks
+and choosing a leader from the same data preclude a 95% guarantee.
+A decision with fewer than eight completed draws has no exclusions.
+
+```sh
+D=tournament_results/paired-pilot
+mkdir "$D"
+RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/evaluate.py --engine paired --reference live --card-ms 100 --boards 6 --workers 2 --seed 18000001 --output "$D/games.jsonl" tournament_results/az-practice-703279/0004096.safetensors > "$D/run.log"
+```
+
+Use `rl/match_dashboard.py "$D" --boards 6` with the RL Python to follow
+the run. Each row includes weight fingerprints and counts per seat.
+Short readings reuse the full trajectory. Skips count evaluations omitted
+on accepted deals. A restoration is a formerly paused card admitted again.
+Use `--reference-engine paired --reference PATH` for a frozen paired
+opponent. A six-board run checks operation and has little rating precision.

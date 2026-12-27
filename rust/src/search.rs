@@ -158,7 +158,7 @@ impl Evidence<'_> {
         self.played[seat].0 |= 1 << card.index();
     }
 
-    fn choose(
+    pub(crate) fn choose(
         self,
         pos: Position,
         hand: Hand,
