@@ -372,3 +372,69 @@ but timed searches vary between runs. This precludes attributing the
 score difference to the caps alone. Neither version has earned promotion.
 Use fixed positions for the next search study before allocating a larger
 match. Keep the 100 ms anchor unchanged.
+
+### First frozen curriculum checkpoint against the anchor
+
+At 397,312 cumulative ordinary deals we froze
+`az-practice-703279/0065536.safetensors` and played Rust A at 100 ms
+per card and 2,500 ms per bid. Seeds 18000101–18000112 covered two
+complete layout cycles with two workers. Training continued. All 48
+games count, including three redeals.
+
+| Contract | Games | Neural pair points |
+|---|---:|---:|
+| Vraag + meegaan | 19 | +6 |
+| Troel | 12 | −4 |
+| Troela | 4 | 0 |
+| Piccolo | 9 | −60 |
+| Miserie | 1 | +14 |
+| Redeal | 3 | 0 |
+
+The neural pair won one board, drew six and lost five. It finished at
+−44 points. The per-seat gap was −0.92 [−2.17, +0.17]. The league fit
+put the checkpoint near 1,390 [1,192, 1,587] with Rust A fixed at 1,500.
+The older network at 274,432 deals had a gap of −0.94 on a different
+set of 25 boards. These samples do not demonstrate a trend.
+
+On boards 5 and 9 the same seat lost a single-declarer Piccolo in both
+rotations where the network held it. Each loss cost the neural pair ten
+net points. Another twenty were lost in a multiple-declarer game on board
+10. Final scores alone cannot reveal an overcalled bid or distinguish
+which player made a particular card error. Retain the match log and seeds
+18000105 and 18000109 for an auction replay. Test on additional hands
+before assuming a general weakness from two examples.
+
+### Paired trump training and a matched restart
+
+From the same 397,312 weights and fresh optimizer, compare the first
+128 batches of `az-factory/after-397312` with `az-control-397312`
+using the trainer at `3f5fea0` and the same native wheel. Both used
+seed 1099512025088, 8,192 ordinary deals, 2,048 updates, 48 simulations
+and the rare practice curriculum. Only the paired run added alternate
+trumps to practice. This matches training steps, not elapsed time or
+replay contents. The same 148 suited starts from `rl/calibration.py`
+were checked under both trumps. MAE is mean absolute error in points
+between opening value and self-play settlement.
+
+| Model | Original wins missed | Original losing hands valued above zero | Original MAE | Alternate losses valued above zero | Alternate MAE |
+|---|---:|---:|---:|---:|---:|
+| Parent | 4/61 | 11/87 | 15.44 | 12/148 | 17.25 |
+| Control +4,096 | 2/56 | 19/92 | 15.51 | 18/148 | 19.15 |
+| Paired +4,096 | 13/61 | 8/87 | 16.37 | 5/148 | 10.98 |
+| Control +8,192 | 5/59 | 8/89 | 14.60 | 13/148 | 16.60 |
+| Paired +8,192 | 11/60 | 8/88 | 16.21 | 0/148 | 8.62 |
+
+All alternate hands lost with each model. The paired run improved the
+estimates on those losses, but the original hands show a cost in missed
+wins. Outcomes depend on each model's own play. A single restart and
+a probe with no alternate winners cannot establish a strength gain.
+
+In ordinary self-play, paired training had 3,860 redeals (47.1%) versus
+3,740 (45.7%) for the control. It played 874 joined Vraag games versus
+820, 146 Piccolo games versus 205 and 21 closed Miseries versus 70.
+For Piccolo declarations that search ranked first and ultimately played,
+the paired run won 48/104 for −120 declarer points. The control won
+83/157 for +130. Those are different sets of selected hands, with other
+players also changing. Check whether the loss of recall persists and
+replay identical auctions before altering the deployed policy. Include
+alternate-trump winners in the next independent probe.
