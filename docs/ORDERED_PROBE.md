@@ -199,3 +199,65 @@ agreed on choice, value, positive probability, counters and visits
 (7,665,840 total). All 175 review rows agreed on samples, positive
 probability and paired error, with reconstructed means within 1e-10
 points. Reserve these fixtures for implementation checks only.
+
+## Joined Vraag diagnostics
+
+Use `joined` in field 3 instead of `sweep` for the additional forecast
+lines. These summaries are available only in the synthetic test. They
+observe completed trajectories without drawing again, changing a score
+or filtering losses. For example, try each line with the bank command.
+
+```text
+0 53 joined 3 501 601 2 1 2 0.05 0.5 U review 4 0 0
+0 53,54 joined 3 501 601 2 1 2 0.05 0.5 A review 4 0 0
+0 53,54,52,52 joined 3 501 601 2 1 2 0.05 0.5 A review 4 0 0
+```
+
+`joined representative stage actor asker joiner standing n W W2 T0 T1 T2 T3`
+groups outcomes by the action representative, stage and actual final
+pairing. Seat numbers are absolute and zero-based, including at a rotated
+auction root. The actor is always the player whose decision is being
+priced. Before the lead there is only one decision-maker. A forecast for
+another seat's tricks from that view cannot stand in for that seat's own
+estimate. No separate non-acting private views are generated.
+
+- For a proposed Vraag or Meegaan keep `standing=1` to condition on that
+  specific bid surviving and the partnership playing together. A Pass
+  followed by a joined contract has `standing=0`. During play this field
+  is `-`. Other contracts are excluded from this row, including unjoined
+  Vraag. No row means no joined samples for that group.
+- Each T is the weighted sum of that seat's final tricks, **including**
+  tricks already won before the decision. Divide by W for the mean.
+  The four T fields sum to 13 × W. Use W²/W2 for ESS. Pool compatible
+  groups by adding their sums and squared-weight sums before division.
+  Retain the separate stages and use one copy per representative.
+- The joined contract always plays to completion because its payout
+  varies with the final trick count. The collector checks this invariant.
+  The engine uses neither role totals nor any expected split in selection.
+
+### Separate synthetic settlement
+
+Keep completed games and realized labels outside forecasting. In a separate
+directory set `WIEZEN_SETTLED_INPUT` to a file of lines containing the
+decimal synthetic seed, one space and the complete comma-separated action
+IDs. Set `WIEZEN_SETTLED_OUTPUT` to a new path. Run the same ignored test
+command with filter `joined_settlement`. It replays legal actions with
+the native table, performs no search and rejects unfinished trajectories.
+Use only rules and deck-compatible inputs. Check archived payouts and
+turns independently before interpreting any aggregate.
+
+The result is `actual index joined asker joiner t0 t1 t2 t3` for a joined
+settlement, otherwise `actual index other`. The index is zero-based in
+input order. The four counts are unweighted final tricks in table order.
+Never pass this result or later actions to the forecast command.
+
+### Interpretation
+
+Track the original invitation, overcalls, unjoined choice and voluntary
+join separately. An unjoined asker can decline. A simulated reference
+joiner in the ordinary auction replies uses legal private draws without
+a learned model of the asker's hand. Either mechanism could affect which
+hands reach a joined contract. Selection into that branch, the actor's
+own view and the subsequent card play all affect observed role averages.
+A conditional split alone cannot identify the cause. The descriptive
+analysis and any independent comparison belong to benchmarking.

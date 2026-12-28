@@ -296,6 +296,7 @@ pub(super) fn cards(
                         points,
                         weight,
                         stands: false,
+                        joined: ordered::Joined::from_play(position.spec, totals),
                     })
                 });
                 values[i] = points;

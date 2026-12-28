@@ -579,6 +579,8 @@ pub(super) fn evaluate(
                             outcomes.push((spec, won));
                             won
                         };
+                        #[cfg(all(test, feature = "rl"))]
+                        ordered::trace(|t| t.pending[i] = ordered::Joined::from_play(spec, won));
                         let value = score_for_seat(won, spec, 0)?;
                         rows.push((i, value, stands));
                     } else {
@@ -617,6 +619,7 @@ pub(super) fn evaluate(
                         points: value,
                         weight,
                         stands,
+                        joined: t.pending[i].take(),
                     })
                 });
                 let (stats, standing) = match &mut confirmation {

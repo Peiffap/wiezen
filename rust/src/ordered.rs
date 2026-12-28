@@ -250,6 +250,9 @@ pub(super) struct Trace {
     pub exchange_draws: u64,
     pub vraag: [[u64; 4]; 2],
     pub samples: Vec<Sample>,
+    // Width-one auction sweeps finish all trajectories before applying
+    // the common relative weight. Consume each pending outcome once.
+    pub pending: [Option<Joined>; 28],
 }
 
 pub(super) struct Sample {
@@ -258,6 +261,7 @@ pub(super) struct Sample {
     pub points: f64,
     pub weight: f64,
     pub stands: bool,
+    pub joined: Option<Joined>,
 }
 
 thread_local! {
@@ -300,4 +304,26 @@ pub(super) fn charge(start: (u64, u64), outer: bool, events: u64) {
         cost.worlds += worlds() - start.0;
         cost.visits += budget::last_tree_visits() - start.1;
     });
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Joined {
+    pub asker: u8,
+    pub joiner: u8,
+    pub won: [u8; 4],
+}
+
+impl Joined {
+    pub fn from_play(spec: crate::ContractSpec, won: [u8; 4]) -> Option<Self> {
+        if spec.kind != crate::ContractKind::VraagWithPartner {
+            return None;
+        }
+        // This contract is scored per trick and cannot settle early.
+        assert_eq!(won.iter().sum::<u8>(), 13);
+        Some(Self {
+            asker: spec.declarer.0,
+            joiner: spec.partner.unwrap().0,
+            won,
+        })
+    }
 }

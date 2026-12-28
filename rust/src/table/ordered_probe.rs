@@ -255,11 +255,12 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             "-" => vec![],
             ids => ids.split(',').map(str::parse).collect::<Result<_, _>>()?,
         };
-        let scope = match next()? {
+        let kind = next()?;
+        let scope = match kind {
             "outer" => Some(Scope::Outer),
             "inner" => Some(Scope::Inner),
             "fixed" => Some(Scope::Fixed),
-            "sweep" => None,
+            "sweep" | "joined" => None,
             _ => return Err("unknown scope".into()),
         };
         let count = next()?.parse()?;
@@ -286,6 +287,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             bank(&game, scope, count, bank_seed, settings)?
         } else {
             Sweep {
+                joined: kind == "joined",
                 draws: count,
                 seed: bank_seed,
                 outer: settings,
@@ -307,6 +309,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
 
 #[derive(Clone, Copy)]
 struct Sweep<'a> {
+    joined: bool,
     draws: usize,
     seed: u64,
     outer: Settings,
@@ -418,6 +421,9 @@ impl Sweep<'_> {
             .zip(&reps)
             .filter_map(|(&a, &r)| (a == r).then_some(a))
             .collect();
+        if self.joined {
+            joined_rows(&mut out, g, &kept, &trace.samples);
+        }
         let mut totals = vec![[crate::OnlineStats::default(); 2]; legal.len()];
         let mut standing = totals.clone();
         for row in trace.samples {
@@ -677,6 +683,7 @@ fn reconstructed_bidding_hands_survive_play_and_exchange() {
 
 fn sweep() -> Sweep<'static> {
     Sweep {
+        joined: false,
         draws: 2,
         seed: 501,
         outer: settings(),
@@ -801,4 +808,170 @@ fn cancellation_between_events_aborts_the_whole_price() {
     assert_eq!(interrupted.unwrap_err(), "search cancelled");
     assert_eq!(events, 1);
     budget::check_time().unwrap();
+}
+
+/// Forecasts use public absolute seat IDs. Only auction searches have
+/// rotated their root to seat zero. Card totals include completed tricks.
+fn joined_rows(out: &mut String, g: &Game, kept: &[usize], samples: &[ordered::Sample]) {
+    #[derive(Default)]
+    struct Totals {
+        n: usize,
+        w: f64,
+        w2: f64,
+        tricks: [f64; 4],
+    }
+    let actor = g.actor().unwrap();
+    let seat = |p: u8| if g.bidding() { (actor + p) % 4 } else { p };
+    let mut groups = std::collections::BTreeMap::new();
+    for row in samples {
+        let Some(play) = row.joined else { continue };
+        let key = (
+            kept[row.index],
+            u8::from(row.confirm),
+            seat(play.asker),
+            seat(play.joiner),
+            row.stands,
+        );
+        let t = groups.entry(key).or_insert_with(Totals::default);
+        t.n += 1;
+        t.w += row.weight;
+        t.w2 += row.weight * row.weight;
+        for (p, n) in play.won.iter().enumerate() {
+            t.tricks[seat(p as u8) as usize] += f64::from(*n) * row.weight;
+        }
+    }
+    for ((id, stage, asker, joiner, stands), t) in groups {
+        let standing = if !g.bidding() {
+            "-"
+        } else if stands {
+            "1"
+        } else {
+            "0"
+        };
+        let [a, b, c, d] = t.tricks;
+        writeln!(
+            out,
+            "joined {id} {stage} {actor} {asker} {joiner} {standing} {} {} {} {a} {b} {c} {d}",
+            t.n, t.w, t.w2
+        )
+        .unwrap();
+    }
+}
+
+/// Keep synthetic truth outside the predictor and its output file.
+fn settled(seed: u64, ids: &[usize]) -> Result<String, String> {
+    let mut g = Game::deal(seed);
+    for &id in ids {
+        g.step(id)?;
+    }
+    if g.phase != Phase::Done {
+        return Err("unfinished synthetic replay".into());
+    }
+    if let Some(play) = g
+        .spec
+        .and_then(|spec| ordered::Joined::from_play(spec, g.won))
+    {
+        let [a, b, c, d] = play.won;
+        Ok(format!(
+            "joined {} {} {a} {b} {c} {d}",
+            play.asker, play.joiner
+        ))
+    } else {
+        Ok("other".into())
+    }
+}
+
+#[test]
+#[ignore = "completed synthetic trajectories only, separate from forecasts"]
+fn joined_settlement() -> Result<(), Box<dyn std::error::Error>> {
+    use std::{env, fs, io::Write};
+    let text = fs::read_to_string(env::var("WIEZEN_SETTLED_INPUT")?)?;
+    let mut out = fs::File::create_new(env::var("WIEZEN_SETTLED_OUTPUT")?)?;
+    for (index, line) in text.lines().enumerate() {
+        let (seed, path) = line.split_once(' ').ok_or("missing replay")?;
+        let ids: Vec<usize> = path.split(',').map(str::parse).collect::<Result<_, _>>()?;
+        writeln!(out, "actual {index} {}", settled(seed.parse()?, &ids)?)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn joined_forecast_keeps_losses_and_table_seats_without_changing_search() {
+    let config = Sweep {
+        arm: "U",
+        mode: "fixed",
+        draws: 2,
+        inner_worlds: 0,
+        inner_width: 0,
+        ..sweep()
+    };
+    let run = |config: Sweep, g: &Game| {
+        let original = config.run(g).unwrap();
+        let report = Sweep {
+            joined: true,
+            ..config
+        }
+        .run(g)
+        .unwrap();
+        let stripped = report
+            .lines()
+            .filter(|l| !l.starts_with("joined "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(stripped, original.trim_end());
+        report
+    };
+    // Relative root seat zero must be converted back to the joining seat.
+    let joining = positions::replay(0, &[53]).unwrap();
+    let offer = run(
+        Sweep {
+            mode: "review",
+            draws: 3,
+            effort: 4,
+            ..config
+        },
+        &joining,
+    );
+    // All three stood, one made. Losing continuations also contribute.
+    assert!(offer.contains("action 54 54 0 3 3 3 3 3 3 1 "));
+    assert!(offer.contains("joined 54 0 1 0 1 1 3 3 3 "));
+    let mut ids = vec![53, 54, 52, 52];
+    let mut g = positions::replay(0, &ids).unwrap();
+    let mut checked = false;
+    while g.phase == Phase::Play {
+        if !checked
+            && g.records.len() > 36
+            && g.records.len() % 4 != 0
+            && g.legal().len() > 1
+            && g.actor() != Some(0)
+        {
+            let rows = run(config, &g);
+            let mut n = 0;
+            for line in rows.lines().filter(|l| l.starts_with("joined ")) {
+                let fields: Vec<_> = line.split_whitespace().collect();
+                assert_eq!(fields[3], g.actor().unwrap().to_string());
+                assert_eq!(&fields[4..10], ["0", "1", "-", "2", "2", "2"]);
+                let sums: Vec<f64> = fields[10..].iter().map(|x| x.parse().unwrap()).collect();
+                assert_eq!(sums.iter().sum::<f64>(), 26.);
+                for (p, won) in g.won.iter().enumerate() {
+                    assert!(sums[p] >= 2. * f64::from(*won));
+                }
+                n += 1;
+            }
+            assert_eq!(n, baseline::card_choices(&g, false).kept.len() as usize);
+            checked = true;
+        }
+        let a = g.legal()[0];
+        ids.push(a);
+        g.step(a).unwrap();
+    }
+    assert!(checked);
+    let [a, b, c, d] = g.won;
+    assert_eq!(
+        settled(0, &ids).unwrap(),
+        format!("joined 0 1 {a} {b} {c} {d}")
+    );
+    assert!(settled(0, &ids[..ids.len() - 1]).is_err());
+    assert_eq!(settled(0, &[52; 4]).unwrap(), "other");
+    assert!(!run(config, &positions::replay(0, &[53, 52, 52, 52]).unwrap()).contains("joined "));
 }
