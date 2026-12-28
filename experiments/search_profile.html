@@ -220,14 +220,16 @@
     <p>
       Move the slider to see cumulative time, visits and completed samples. Each option starts on the same hidden
       deals as its competitors. Rechecked bids get new deals. Their EV uses just that stage. Other bids keep their
-      initial estimates. Grouping adds the costs of all suits. For equivalent cards, only the representative carries search costs. The final choice is highlighted at the end.
+      initial estimates. For bids, <b>Screen</b> and <b>Recheck</b> count completed evaluations in each stage.
+      <b>Samples</b> adds the two. Grouping adds evaluations across suits that may share the same deals.
+      For equivalent cards, only the representative carries search costs. The final choice is highlighted at the end.
     </p>
     <p>
       <b>After flag</b> counts work after an option first fell clearly behind at a recorded checkpoint. Each
       compared option needs at least 30 effective deals in that stage. Its mean plus 3.25 standard errors must fall
       below another option’s mean minus 3.25 standard errors. A redeal is worth exactly zero. This diagnostic can
       be wrong, especially after repeated checks or rare wins. It never removes an option. Later work can change
-      the ranking.
+      the ranking. A flagged bid may still receive a fresh recheck.
     </p>
     <p>
       Each run uses one Rust worker. Costs include the continuing auction, private searches and interrupted work.
@@ -300,6 +302,8 @@
           visits,
           alias: o.alias,
           draws: o.alias ? 0 : n + (check ? initial[i][0] : 0),
+          screen: initial[i][0],
+          fresh: check ? n : 0,
           first: initial[i][4],
           ev: n ? ev : initial[i][0] ? initial[i][2] : null,
           flag: o.flag_ms != null && o.flag_ms <= ms ? o.flag_ms : null,
@@ -313,7 +317,9 @@
         .sort((a, b) => b.cost - a.cost);
       const max = Math.max(0.001, rows[0].cost);
       $("grid").innerHTML =
-        `<table><thead><tr><th>Option</th><th>Time spent</th><th>ms</th><th>Share</th><th>Samples</th><th>Tree visits</th><th>EV · pts</th><th>First flag</th><th>After flag · ms</th></tr></thead><tbody>` +
+        `<table><thead><tr><th>Option</th><th>Time spent</th><th>ms</th><th>Share</th>
+          ${r.phase === "bid" ? "<th>Screen</th><th>Recheck</th>" : ""}
+          <th>Samples</th><th>Tree visits</th><th>EV · pts</th><th>First flag</th><th>After flag · ms</th></tr></thead><tbody>` +
         rows
           .map(({ key, opts, cost }) => {
             const first = sum(opts, "first"),
@@ -321,7 +327,9 @@
               o = opts[0],
               single = opts.length === 1;
             return `<tr class="${end && opts.some((x) => x.name === r.selected) ? "chosen" : ""}"><td>${label(key)}${o.alias ? " · shares " + label(o.alias) : ""}${single ? "" : " × " + opts.length}</td>
-  <td><div class="bar"><i style="width:${pct(first, max)}"></i><i class="second" style="width:${pct(cost - first, max)}"></i></div></td><td>${fmt(cost)}</td><td>${pct(cost, ms)}</td><td>${fmt(sum(opts, "draws"))}</td><td>${fmt(sum(opts, "visits"))}</td><td>${single ? points(o.ev) + (o.rechecked ? " *" : "") : "—"}</td><td>${single && o.flag != null ? sec(o.flag) : "—"}</td><td class="${later > 0 ? "warn" : ""}">${fmt(later)}</td></tr>`;
+  <td><div class="bar"><i style="width:${pct(first, max)}"></i><i class="second" style="width:${pct(cost - first, max)}"></i></div></td><td>${fmt(cost)}</td><td>${pct(cost, ms)}</td>
+  ${r.phase === "bid" ? `<td>${fmt(sum(opts, "screen"))}</td><td>${check ? fmt(sum(opts, "fresh")) : "—"}</td>` : ""}
+  <td>${fmt(sum(opts, "draws"))}</td><td>${fmt(sum(opts, "visits"))}</td><td>${single ? points(o.ev) + (o.rechecked ? " *" : "") : "—"}</td><td>${single && o.flag != null ? sec(o.flag) : "—"}</td><td class="${later > 0 ? "warn" : ""}">${fmt(later)}</td></tr>`;
           })
           .join("") +
         "</tbody></table>";
