@@ -292,6 +292,8 @@ pub(super) fn evidence_weight(
     if history.is_empty() {
         return Ok(1.);
     }
+    #[cfg(all(test, feature = "rl"))]
+    let start = ordered::snapshot();
     let mut rng = StdRng::seed_from_u64(seed ^ 0x3f122b82);
     let mut log_weight = 0.;
     for &(prefix, p, bid) in history {
@@ -299,6 +301,8 @@ pub(super) fn evidence_weight(
         let (_, regret) = actor.rank(prefix, Some(bid))?;
         log_weight -= (regret / 2.).min(4.);
     }
+    #[cfg(all(test, feature = "rl"))]
+    ordered::charge(start, true, history.len() as u64);
     Ok((log_weight / history.len() as f64).exp())
 }
 
@@ -362,7 +366,7 @@ impl<'a> Replies<'a> {
             bidder.scores.clear();
             let mut sum = 0.;
             for w in &mut bidder.worlds {
-                w.weight = belief.weight(&w.hands, seat);
+                w.weight = belief.proposal_weight(&w.hands, seat, false, &[Hand(0); 4], None)?;
                 sum += w.weight;
             }
             // All draws are available here. Avoid a rounded reciprocal
@@ -420,7 +424,7 @@ fn auction_terminal(
             return Ok((None, false));
         }
         if let Some(b) = &mut replies.belief {
-            b.accepted(p, state.turned);
+            b.accepted(p, state);
         }
     }
     stands |= declared && pass_on_declaration(state, root);
@@ -468,6 +472,7 @@ pub(super) fn evaluate(
     };
     let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
     let belief = work.belief.as_ref();
+    let continuation = belief.and_then(Belief::continuation);
     let mut scale = belief::LikelihoodScale::default();
     let mut budget = plan.budget();
     let mut stats = vec![OnlineStats::default(); roots.len()];
@@ -520,7 +525,7 @@ pub(super) fn evaluate(
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
                 let weight = match belief {
-                    Some(b) => b.weight(deal, 0),
+                    Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
                     None => evidence_weight(history, deal, declaration, sweep_seed)?,
                 };
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
@@ -534,15 +539,27 @@ pub(super) fn evaluate(
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
-                        reply.belief = belief.cloned();
+                        reply.belief = continuation.cloned();
                         auction_terminal(deal, state, roots[i], reply)?
                     } else {
                         (state.resolve(deal)?, true)
                     };
+                    #[cfg(all(test, feature = "rl"))]
+                    if !alone && roots[i].action == BidAction::Vraag {
+                        ordered::trace(|t| {
+                            let branch = match spec.map(|s| s.kind) {
+                                Some(ContractKind::VraagWithPartner) => 0,
+                                Some(ContractKind::VraagAlone) => 1,
+                                None => 2,
+                                _ => 3,
+                            };
+                            t.vraag[usize::from(confirmation.is_some())][branch] += 1;
+                        });
+                    }
                     if let Some(spec) = spec {
                         let won = if let Some((_, won)) = outcomes
                             .iter()
-                            .find(|(contract, _)| *contract == spec && belief.is_none())
+                            .find(|(contract, _)| *contract == spec && continuation.is_none())
                         {
                             *won
                         } else {
@@ -554,7 +571,10 @@ pub(super) fn evaluate(
                                 declaration,
                                 &mut rng,
                                 contract_ranks,
-                                replies.as_ref().and_then(|r| r.belief.as_ref()).or(belief),
+                                replies
+                                    .as_ref()
+                                    .and_then(|r| r.belief.as_ref())
+                                    .or(continuation),
                             )?;
                             outcomes.push((spec, won));
                             won
@@ -589,6 +609,16 @@ pub(super) fn evaluate(
                 work.draws += 1;
             }
             for (i, value, stands) in result {
+                #[cfg(all(test, feature = "rl"))]
+                ordered::trace(|t| {
+                    t.samples.push(ordered::Sample {
+                        confirm: confirmation.is_some(),
+                        index: i,
+                        points: value,
+                        weight,
+                        stands,
+                    })
+                });
                 let (stats, standing) = match &mut confirmation {
                     Some((s, t)) => (s, t),
                     None => (&mut stats, &mut standing),

@@ -1,6 +1,7 @@
 //! Offline paired proposal banks for docs/ORDERED_AUCTION_VALIDATION.md.
 //! Only the replay driver sees the deal seed. The scorer sees proposals.
 use super::{
+    baseline,
     game::{bid_id, Game, Phase, ACCEPT, DECLINE},
     positions,
 };
@@ -255,9 +256,10 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             ids => ids.split(',').map(str::parse).collect::<Result<_, _>>()?,
         };
         let scope = match next()? {
-            "outer" => Scope::Outer,
-            "inner" => Scope::Inner,
-            "fixed" => Scope::Fixed,
+            "outer" => Some(Scope::Outer),
+            "inner" => Some(Scope::Inner),
+            "fixed" => Some(Scope::Fixed),
+            "sweep" => None,
             _ => return Err("unknown scope".into()),
         };
         let count = next()?.parse()?;
@@ -270,7 +272,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             mixture: next()?.parse()?,
             exponent: next()?.parse()?,
         };
-        if fields.next().is_some() || seed == bank_seed || seed == settings.seed {
+        if seed == bank_seed || seed == settings.seed {
             return Err("unexpected fields or reused seed".into());
         }
         let game = positions::replay(seed, &prefix)?;
@@ -280,9 +282,218 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             game.phase,
             positions::fingerprint(&game)
         )?;
-        out.write_all(bank(&game, scope, count, bank_seed, settings)?.as_bytes())?;
+        let result = if let Some(scope) = scope {
+            bank(&game, scope, count, bank_seed, settings)?
+        } else {
+            Sweep {
+                draws: count,
+                seed: bank_seed,
+                outer: settings,
+                arm: next()?,
+                mode: next()?,
+                effort: next()?.parse()?,
+                inner_worlds: next()?.parse()?,
+                inner_width: next()?.parse()?,
+            }
+            .run(&game)?
+        };
+        if fields.next().is_some() {
+            return Err("unexpected fields".into());
+        }
+        out.write_all(result.as_bytes())?;
     }
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct Sweep<'a> {
+    draws: usize,
+    seed: u64,
+    outer: Settings,
+    arm: &'a str,
+    mode: &'a str,
+    effort: usize,
+    inner_worlds: usize,
+    inner_width: usize,
+}
+
+impl Sweep<'_> {
+    fn run(self, g: &Game) -> Result<String, String> {
+        self.outer.validate()?;
+        let legal = g.legal();
+        if !(1..=4096).contains(&self.draws)
+            || !(1..=budget::MAX_EFFORT).contains(&self.effort)
+            || self.seed == self.outer.seed
+            || legal.len() < 2
+            || !(g.bidding() || g.phase == Phase::Play)
+            || !matches!(self.mode, "review" | "fixed" | "select")
+        {
+            return Err("unsupported sweep, effort, streams or position".into());
+        }
+        let fixed_outer = self.mode == "fixed";
+        let inner = if (self.inner_worlds, self.inner_width) == (0, 0) {
+            None
+        } else {
+            let inner = Settings {
+                worlds: self.inner_worlds,
+                width: self.inner_width,
+                seed: self.outer.seed ^ 0x2fee_8749_d38d_86b4,
+                ..self.outer
+            };
+            inner.validate()?;
+            Some(inner)
+        };
+        let inference = match self.arm {
+            "A" | "U" if inner.is_none() => None,
+            "B" => Some(baseline::Inference::Ordered(ordered::Config {
+                outer: self.outer,
+                inner,
+                fixed_outer,
+            })),
+            _ => return Err("unknown arm or inner likelihood on a control".into()),
+        };
+        let mut work = baseline::Work {
+            inference,
+            uniform: self.arm == "U",
+            fixed_outer,
+            ..Default::default()
+        };
+        let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, self.seed);
+        plan.fixed = self.draws;
+        plan.review = self.mode != "select";
+        let mut review = baseline::Review::default();
+        let before = ordered::worlds();
+        let (choice, trace) = ordered::collect(self.effort, || {
+            baseline::select(g, plan, &mut work, plan.review.then_some(&mut review))
+        });
+        let choice = choice?;
+        let mut out = String::new();
+        let full = work.full + work.auction.full;
+        let draws = work.draws + work.auction.draws;
+        let confirm = work.auction.confirmations;
+        if full as usize != trace.samples.len() || (draws + confirm) as usize != self.draws {
+            return Err("incomplete sweep".into());
+        }
+        writeln!(
+            out,
+            "decision {} {} {} {choice} {} {} {draws} {confirm} {full} {} {}",
+            self.arm,
+            self.mode,
+            g.actor().unwrap(),
+            work.estimate.unwrap(),
+            work.positive.unwrap(),
+            work.grouped_cards,
+            work.eliminated
+        )
+        .unwrap();
+        writeln!(
+            out,
+            "work {} {} {} {}",
+            budget::last_tree_visits(),
+            ordered::worlds() - before,
+            trace.card_draws,
+            trace.exchange_draws
+        )
+        .unwrap();
+        for (scope, cost) in [("outer", trace.outer), ("inner", trace.inner)] {
+            writeln!(
+                out,
+                "cost {scope} {} {} {} {}",
+                cost.calls, cost.events, cost.worlds, cost.visits
+            )
+            .unwrap();
+        }
+        for (stage, [join, alone, decline, displaced]) in trace.vraag.into_iter().enumerate() {
+            if join + alone + decline + displaced > 0 {
+                writeln!(out, "vraag {stage} {join} {alone} {decline} {displaced}").unwrap();
+            }
+        }
+        let reps = if g.phase == Phase::Play {
+            baseline::card_choices(g, false).representatives()
+        } else {
+            legal.clone()
+        };
+        let kept: Vec<_> = legal
+            .iter()
+            .zip(&reps)
+            .filter_map(|(&a, &r)| (a == r).then_some(a))
+            .collect();
+        let mut totals = vec![[crate::OnlineStats::default(); 2]; legal.len()];
+        let mut standing = totals.clone();
+        for row in trace.samples {
+            let stage = usize::from(row.confirm);
+            totals[row.index][stage].add(row.points, row.points > 0., row.weight);
+            if row.stands {
+                standing[row.index][stage].add(row.points, row.points > 0., row.weight);
+            }
+            if g.phase == Phase::Alone {
+                totals[1][stage].add(0., false, row.weight);
+            }
+        }
+        let mut means = Vec::new();
+        for (&action, &rep) in legal.iter().zip(&reps) {
+            let i = kept.iter().position(|&a| a == rep).unwrap();
+
+            for (stage, st) in totals[i].iter().enumerate() {
+                if st.n == 0 {
+                    continue;
+                }
+                let played = standing[i][stage];
+                let branch = if g.bidding() {
+                    format!(
+                        "{} {} {} {} {}",
+                        played.n,
+                        played.sum_w,
+                        played.sum_w2,
+                        played.wins_w,
+                        played.sum_w * played.mean()
+                    )
+                } else {
+                    "- - - - -".into()
+                };
+                writeln!(
+                    out,
+                    "action {action} {rep} {stage} {} {} {} {branch} {} {} {}",
+                    st.n,
+                    st.sum_w,
+                    st.sum_w2,
+                    st.wins_w,
+                    st.mean() * st.sum_w,
+                    st.effective_n()
+                )
+                .unwrap();
+                if plan.review {
+                    let (_, ev, n, positive) = review
+                        .actions
+                        .iter()
+                        .find(|r| r.0 == action)
+                        .ok_or("missing action")?;
+                    means.push(*ev);
+                    if *n != st.n as usize
+                        || (ev - st.mean()).abs() > 1e-8
+                        || *positive != st.wins_w / st.sum_w
+                    {
+                        return Err("action statistics mismatch".into());
+                    }
+                }
+            }
+        }
+        if plan.review {
+            if means.len() != legal.len() {
+                return Err("incomplete action estimates".into());
+            }
+            let best = legal.iter().position(|&a| a == choice).unwrap();
+            for (action, se) in legal.iter().zip(review.pairs.errors(&means, best)) {
+                writeln!(
+                    out,
+                    "gap_se {action} {}",
+                    se.map_or_else(|| "-".into(), |x| x.to_string())
+                )
+                .unwrap();
+            }
+        }
+        Ok(out)
+    }
 }
 
 fn settings() -> Settings {
@@ -462,4 +673,132 @@ fn reconstructed_bidding_hands_survive_play_and_exchange() {
             .unwrap()
             .contains("NaN"));
     }
+}
+
+fn sweep() -> Sweep<'static> {
+    Sweep {
+        draws: 2,
+        seed: 501,
+        outer: settings(),
+        arm: "B",
+        mode: "review",
+        effort: 2,
+        inner_worlds: 1,
+        inner_width: 1,
+    }
+}
+
+#[test]
+fn constant_prices_match_unit_decisions_aliases_and_paired_errors() {
+    for ids in [vec![74, 52], vec![53, 52, 52, 52], vec![74, 52, 52, 52]] {
+        let g = positions::replay(0, &ids).unwrap();
+        let b = Sweep {
+            outer: Settings {
+                mixture: 1.,
+                ..settings()
+            },
+            ..sweep()
+        };
+        let u = Sweep {
+            arm: "U",
+            inner_worlds: 0,
+            inner_width: 0,
+            ..b
+        };
+        let decision = |s: Sweep| {
+            s.run(&g)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.starts_with("cost ") && !l.starts_with("work "))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .replace("decision B", "decision U")
+        };
+        assert_eq!(decision(b), decision(u));
+    }
+    let g = positions::replay(15, &[79, 30]).unwrap();
+    let result = sweep().run(&g).unwrap();
+    assert!(result.contains("action 34 33 0 2 "));
+    assert!(result.contains("gap_se 34 0\n"));
+}
+
+#[test]
+fn fixed_skips_outer_pricing_but_replies_still_price_the_public_history() {
+    for ids in [vec![74, 52], vec![74, 52, 52, 52]] {
+        let g = positions::replay(0, &ids).unwrap();
+        let fixed = Sweep {
+            mode: "fixed",
+            ..sweep()
+        };
+        let report = fixed.run(&g).unwrap();
+        assert_eq!(report, fixed.run(&g).unwrap());
+        assert!(report.contains("cost outer 2 0 0 0\n"));
+        assert!(!report.contains("cost inner 0 "));
+        let review = sweep().run(&g).unwrap();
+        assert!(review.contains(if g.bidding() {
+            "cost outer 2 4 "
+        } else {
+            "cost outer 2 6 "
+        }));
+        let only = Sweep {
+            inner_worlds: 0,
+            inner_width: 0,
+            ..sweep()
+        }
+        .run(&g)
+        .unwrap();
+        assert!(only.contains("cost inner 0 0 0 0"));
+    }
+}
+
+#[test]
+fn outer_only_keeps_search_stream_and_reconciles_confirmation() {
+    let g = positions::replay(0, &[53]).unwrap();
+    let b = Sweep {
+        mode: "select",
+        draws: 10,
+        inner_worlds: 0,
+        inner_width: 0,
+        ..sweep()
+    };
+    let u = Sweep { arm: "U", ..b };
+    // With no earlier actions B has no events at the root and must
+    // preserve every payment, work count and shortlist.
+    let opening = Game::deal(0);
+    let ub = u.run(&opening).unwrap();
+    let bb = b.run(&opening).unwrap();
+    assert_eq!(
+        bb.replace("decision B", "decision U")
+            .replace("cost outer 10", "cost outer 0"),
+        ub
+    );
+    let detail = b.run(&g).unwrap();
+    let actions: Vec<_> = detail
+        .lines()
+        .filter(|l| l.starts_with("action "))
+        .collect();
+    assert_eq!(actions.len(), g.legal().len() + 4);
+    assert!(detail.contains("action 52 52 1 2 "));
+    assert!(detail.contains("cost outer 10 10 "));
+    assert!(!detail.contains("gap_se"));
+}
+
+#[test]
+fn cancellation_between_events_aborts_the_whole_price() {
+    let g = table(&[53, 54, 52, 52]);
+    let h = history(&g).unwrap();
+    let signal = budget::SearchCancelToken::default();
+    let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 777);
+    plan.fixed = 1;
+    plan.cancel = Some(&signal);
+    let mut events = 0;
+    let interrupted = plan.budget().run(|| {
+        h.log_weight(proposal(&g, 3), settings(), |_, _, _, _, _| {
+            events += 1;
+            signal.cancel();
+        })
+    });
+    assert_eq!(interrupted.unwrap_err(), "search cancelled");
+    assert_eq!(events, 1);
+    budget::check_time().unwrap();
 }
