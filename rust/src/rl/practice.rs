@@ -6,6 +6,7 @@ use super::{
 use crate::{BidAction, Card, ContractKind, Hand, PlayerId};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use rand::{rngs::StdRng, Rng, SeedableRng};
+use std::collections::BTreeMap;
 
 type Seat = (String, u64, u64, Option<Weights>);
 type Action = (usize, String, Option<char>);
@@ -241,6 +242,17 @@ impl PracticeTable {
         Ok(out)
     }
 
+    /// The cards still held at settlement, including any earlier exchange.
+    /// Active tables expose only the existing private view.
+    fn completed_hands(&self) -> PyResult<BTreeMap<u8, Vec<String>>> {
+        if self.game.phase != Phase::Done {
+            return Err(PyValueError::new_err("hands are hidden until settlement"));
+        }
+        Ok((0..4)
+            .map(|p| (p, cards(self.game.hands[p as usize])))
+            .collect())
+    }
+
     fn act(&mut self, version: u64, action: usize) -> PyResult<()> {
         if self.version != version || !self.menu().iter().any(|a| a.0 == action) {
             return Err(PyValueError::new_err("Illegal or stale action"));
@@ -313,6 +325,38 @@ mod tests {
             .find(|&s| Game::deal_at(s, Some(dealer)).declaration.is_none())
             .unwrap();
         PracticeTable::new(seed, dealer, vec![("rust_a".into(), 250, 2000, None); 3]).unwrap()
+    }
+
+    #[test]
+    fn only_a_finished_table_releases_unplayed_cards() {
+        let mut t = ordinary_table(3);
+        assert!(t.completed_hands().is_err());
+        for _ in 0..4 {
+            t.apply(52).unwrap();
+        }
+        let redeal = t.completed_hands().unwrap();
+        assert_eq!(redeal.len(), 4);
+        assert!(redeal.values().all(|h| h.len() == 13));
+        t.next_deal(t.version).unwrap();
+        assert!(t.completed_hands().is_err());
+
+        let mut t = exchange(0);
+        let request = t.game.hands[2].cards().next().unwrap();
+        t.apply(request.index() as usize).unwrap();
+        assert!(t.completed_hands().is_err());
+        while let Some(&action) = t.game.legal().first() {
+            t.apply(action).unwrap();
+        }
+        let remaining = t.completed_hands().unwrap();
+        assert_eq!(
+            remaining.values().map(Vec::len).sum::<usize>() + t.game.records.len(),
+            52
+        );
+        for (seat, card) in [(0, request), (2, t.game.auction.turned)] {
+            assert!(
+                remaining[&seat].contains(&card.text()) || t.game.records.contains(&(seat, card))
+            );
+        }
     }
 
     fn exchange(dealer: u8) -> PracticeTable {

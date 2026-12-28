@@ -417,7 +417,7 @@ fn auction_terminal(
 /// Use shared hidden deals for all legal actions. Track the conditional result
 /// of playing the original bid separately from its whole-auction value.
 #[pyfunction]
-#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, contract_ranks=false))]
+#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, contract_ranks=false, fixed_hands=None))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn auction_outcomes_fast(
     py: Python<'_>,
@@ -434,6 +434,7 @@ pub(super) fn auction_outcomes_fast(
     base_declarer: Option<u8>,
     base_partner: Option<u8>,
     contract_ranks: bool,
+    fixed_hands: Option<HashMap<u8, Vec<String>>>,
 ) -> PyResult<Vec<OutcomeRow>> {
     let started = std::time::Instant::now();
     let dealer = PlayerId::try_from(dealer).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -483,18 +484,25 @@ pub(super) fn auction_outcomes_fast(
     };
     let mut state =
         AuctionState::new(dealer, card, &bid_order, declaration).map_err(PyValueError::new_err)?;
-    state.contract_ranks = contract_ranks;
+    let fixed = fixed_hands.is_some();
+    if let Some(raw) = fixed_hands {
+        known = review_hands(raw, known, [Hand::default(); 4]).map_err(PyValueError::new_err)?;
+    }
+    state.contract_ranks = contract_ranks && !fixed;
     let mut history = Vec::new();
     for (seat, action, joins, trump) in bids {
         let prefix = state;
         let bid = state
             .replay(seat, &action, joins, trump.as_deref())
             .map_err(PyValueError::new_err)?;
-        if seat != 0 {
+        // Replay every action for legality. No likelihood weighting when
+        // the outer deal is known, even if an earlier choice was surprising.
+        if seat != 0 && !fixed {
             history.push((prefix, seat, bid));
         }
     }
-    let plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 120_000), seed);
+    let mut plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 120_000), seed);
+    plan.review = fixed;
     let results = py
         .allow_threads(|| {
             evaluate(
@@ -549,7 +557,8 @@ pub(super) struct BidResult {
     finalist: Option<bool>,
 }
 
-/// Seat zero owns the private hand. The only other known card is the turn.
+/// The outer deal may be fixed in hindsight. Each bidder still receives
+/// only its own hand and the public evidence at its decision.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate(
     state: AuctionState,
@@ -735,6 +744,37 @@ mod tests {
             hand.insert(Card::new(suit, Rank::from_index(r))).unwrap();
         }
         hand
+    }
+
+    #[test]
+    fn fixed_deal_review_scores_all_bids_on_every_sweep() {
+        // The dealer can overcall a club Solo with Solo slim in hearts.
+        // Each declarer holds every card in their respective trump suit.
+        let hands = [
+            suit(Suit::Hearts),
+            suit(Suit::Clubs),
+            suit(Suit::Diamonds),
+            suit(Suit::Spades),
+        ];
+        let mut state =
+            AuctionState::new(PlayerId(0), Card::parse("HA").unwrap(), &[], None).unwrap();
+        state.replay(1, "Solo", None, Some("C")).unwrap();
+        state.replay(2, "Pass", None, None).unwrap();
+        state.replay(3, "Pass", None, None).unwrap();
+        let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 21);
+        plan.fixed = 10;
+        plan.review = true;
+        let mut work = AuctionWork::default();
+        let rows = evaluate(state, hands, None, &[], false, plan, &mut work, None).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((work.draws, work.full, work.confirmations), (10, 20, 0));
+        assert_eq!(rows[0].bid.action, BidAction::SoloSlim);
+        assert_eq!(rows[0].stats.mean(), 90.);
+        assert_eq!(rows[1].bid.action, BidAction::Pass);
+        assert_eq!(rows[1].stats.mean(), -25.);
+        assert!(rows
+            .iter()
+            .all(|r| r.finalist.is_none() && r.stats.sum_w == 10.));
     }
 
     #[test]

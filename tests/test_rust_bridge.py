@@ -72,7 +72,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
     assert fake.args is not None
     assert fake.args[15] == [(0, "Abondance 9", "H")]
     assert 0 < fake.args[18] <= 100
-    assert fake.args[-1] is True
+    assert fake.args[-2:] == (True, None)
 
 
 def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
@@ -112,7 +112,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     assert rows[0]["contract_samples"] == 16
     assert fake.args is not None
     assert 0 < fake.args[6] <= 100
-    assert fake.args[-1] is True
+    assert fake.args[-2:] == (True, None)
 
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
@@ -183,6 +183,7 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         [("C2", 1)],
         False,
         False,
+        None,
     )
     assert rows[0]["expected_score"] == 14
     assert rows[0]["positive_probability"] == 0.75

@@ -594,6 +594,31 @@ fn parse_seat_map(raw: HashMap<u8, Vec<String>>) -> Result<[Hand; 4], String> {
     Ok(hands)
 }
 
+/// Hindsight replaces only the outer sampler's known cards. Check the
+/// decision-time evidence before replacing it. DealSampler then checks
+/// exclusivity, voids, declarations and pre-exchange ownership as usual.
+fn review_hands(
+    raw: HashMap<u8, Vec<String>>,
+    known: [Hand; 4],
+    played: [Hand; 4],
+) -> Result<[Hand; 4], String> {
+    if raw.len() != 4 {
+        return Err("fixed_hands must contain all four seats, including empty hands".into());
+    }
+    let hands = parse_seat_map(raw)?;
+    for p in 0..4 {
+        if hands[p].len() + played[p].len() != 13 {
+            return Err(format!(
+                "wrong remaining hand size in fixed_hands for seat {p}"
+            ));
+        }
+        if known[p].0 & !hands[p].0 != 0 {
+            return Err(format!("fixed_hands contradict known cards for seat {p}"));
+        }
+    }
+    Ok(hands)
+}
+
 mod sampling;
 use sampling::DealSampler;
 
@@ -932,7 +957,7 @@ fn evaluate_candidates_fast(
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 12)?;
+    m.add("API_VERSION", 13)?;
     #[cfg(feature = "rl")]
     rl::register(m)?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
@@ -947,6 +972,31 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod monte_carlo_tests {
     use super::*;
+
+    #[test]
+    fn hindsight_requires_exact_remaining_sizes_and_all_known_owners() {
+        let hands = std::array::from_fn(|p| Hand(0x1fff << (13 * p)));
+        let raw: HashMap<u8, Vec<String>> = (0..4)
+            .map(|p| (p, hands[p as usize].cards().map(Card::text).collect()))
+            .collect();
+        let mut known = [Hand::default(); 4];
+        known[0] = hands[0];
+        known[3] = Hand(1 << 39);
+        let mut played = [Hand::default(); 4];
+        assert_eq!(review_hands(raw.clone(), known, played).unwrap(), hands);
+
+        let mut wrong_owner = raw.clone();
+        wrong_owner.insert(3, raw[&2].clone());
+        wrong_owner.insert(2, raw[&3].clone());
+        assert!(review_hands(wrong_owner, known, played).is_err());
+        let mut remaining = raw;
+        remaining.insert(1, vec![]);
+        assert!(review_hands(remaining.clone(), known, played).is_err());
+        played[1] = hands[1];
+        assert!(review_hands(remaining.clone(), known, played).is_ok());
+        remaining.remove(&1);
+        assert!(review_hands(remaining, known, played).is_err());
+    }
 
     #[test]
     fn declarer_lists_reject_wrong_primary_duplicate_or_fourth_player() {
@@ -1679,7 +1729,7 @@ fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
 /// private continuations, candidate ranking, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, contract_ranks=false))]
+#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, contract_ranks=false, fixed_hands=None))]
 #[allow(clippy::too_many_arguments)]
 fn recommend_fast(
     py: Python<'_>,
@@ -1709,6 +1759,7 @@ fn recommend_fast(
     refused: Option<Vec<(String, u8)>>,
     exhaust_candidates: bool,
     contract_ranks: bool,
+    fixed_hands: Option<HashMap<u8, Vec<String>>>,
 ) -> PyResult<Vec<CardRow>> {
     let started = std::time::Instant::now();
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -1935,14 +1986,13 @@ fn recommend_fast(
         ));
     }
     kind.validate_trump(trump).map_err(PyValueError::new_err)?;
+    let fixed = fixed_hands.is_some();
+    if let Some(raw) = fixed_hands {
+        known = review_hands(raw, known, played_by).map_err(PyValueError::new_err)?;
+    }
+    let complete = fixed || turned_card.is_some();
     let sampler = DealSampler::with_exchange(
-        known,
-        &records,
-        void_mask,
-        declared,
-        opening,
-        turned_card.is_some(),
-        swap,
+        known, &records, void_mask, declared, opening, complete, swap,
     )
     .map_err(PyValueError::new_err)?;
     if candidates.is_empty() {
@@ -1961,13 +2011,13 @@ fn recommend_fast(
     let position = search::Position::new(spec, won, &current);
     let evidence = search::Evidence {
         belief: None,
-        contract_ranks,
+        contract_ranks: contract_ranks && !fixed,
         public,
         played: played_by,
         voids: void_mask,
         declaration: declared,
         opening,
-        complete: turned_card.is_some(),
+        complete,
         swap,
     };
     let declaring = seat == declarer || Some(seat) == partner;
@@ -1998,7 +2048,7 @@ fn recommend_fast(
             .collect());
     }
     let mut plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 30_000), seed);
-    plan.review = exhaust_candidates;
+    plan.review = exhaust_candidates || fixed;
     let results = py
         .allow_threads(|| {
             decision::cards(

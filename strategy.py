@@ -12,7 +12,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 12
+_NATIVE_API_VERSION = 13
 
 try:
     from wiezen_core import _wiezen_core as _rust_core
@@ -493,6 +493,7 @@ def recommend(
     refused=None,
     exhaust_candidates=False,
     contract_ranks=False,
+    fixed_hands=None,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -506,6 +507,8 @@ def recommend(
     Set exhaust_candidates to disable pruning. The experimental contract_ranks
     option shares estimates across adjacent private ranks of the same suit.
     All legal cards are returned. Only representatives count as evaluations.
+    For postgame review only, fixed_hands supplies each seat's actual remaining
+    cards. Future actors still search from their own information.
     """
     started = time.perf_counter()
     if contract is None:
@@ -618,6 +621,7 @@ def recommend(
         [tuple(pair) for pair in refused] if refused else None,
         exhaust_candidates,
         contract_ranks,
+        fixed_hands,
     )
     return _card_rows(native, seat, declarer, partner, multi)
 
@@ -903,8 +907,12 @@ def auction_tree_advice(
     base_declarer=None,
     base_partner=None,
     contract_ranks=False,
+    fixed_hands=None,
 ):
-    """Compare legal bids for seat zero with the native Monte Carlo engine."""
+    """Compare legal bids for seat zero with the native Monte Carlo engine.
+
+    For postgame review only, fixed_hands supplies all four pre-exchange hands.
+    """
     started = time.perf_counter()
     if not math.isfinite(time_budget) or time_budget <= 0:
         raise ValueError("Provide a positive auction search budget")
@@ -939,6 +947,7 @@ def auction_tree_advice(
         troel_overcall,
         *base,
         contract_ranks,
+        fixed_hands,
     )
     elapsed = time.perf_counter() - started
     results = [

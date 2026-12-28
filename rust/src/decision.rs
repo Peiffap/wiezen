@@ -127,7 +127,9 @@ pub(super) fn cards(
                 pruned[best] = false;
             }
         }
-        if candidates.len() == 1 && accepted > 0 {
+        // Review estimates the played action even when it was compulsory.
+        // Future actors still draw private samples on each continuation.
+        if !plan.review && candidates.len() == 1 && accepted > 0 {
             break;
         }
     }
@@ -159,6 +161,55 @@ pub(super) fn cards(
         }
     }
     Ok(output)
+}
+
+#[test]
+fn compulsory_card_receives_all_review_sweeps() {
+    let records: Vec<_> = (0..12)
+        .flat_map(|r| {
+            (0..4).map(move |offset| {
+                let p = (offset + u8::from(r == 0)) % 4;
+                (p, Card::from_index(13 * p + r))
+            })
+        })
+        .collect();
+    let remaining = std::array::from_fn(|p| Hand(1 << (13 * p + 12)));
+    let turns = [remaining[0], Hand(0), Hand(0), Hand(0)];
+    let mut voids = [0; 4];
+    let played = play_history(&records, &mut voids);
+    let sampler = DealSampler::new(remaining, &records, voids, None, None, true).unwrap();
+    let evidence = Evidence {
+        belief: None,
+        contract_ranks: false,
+        public: turns,
+        played,
+        voids,
+        declaration: None,
+        opening: None,
+        complete: true,
+        swap: None,
+    };
+    let spec = ContractSpec::new(1, None, "Vraag alleen", 5, Some(Suit::Hearts), 0).unwrap();
+    let pos = Position::new(spec, [12, 0, 0, 0], &Trick::default());
+    for (review, n) in [(false, 1), (true, 4)] {
+        let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 34);
+        plan.fixed = 4;
+        plan.review = review;
+        let results = cards(
+            pos,
+            evidence,
+            &sampler,
+            vec![Card::parse("HA").unwrap()],
+            1,
+            plan,
+            None,
+        )
+        .unwrap();
+        assert_eq!(results.len(), 1);
+        let result = &results[0];
+        assert_eq!((result.attempts, result.samples), (n, n));
+        assert_eq!((result.points, result.positive), (12., 1.));
+    }
 }
 
 /// Review only. Accumulate common-deal differences so small margins can
