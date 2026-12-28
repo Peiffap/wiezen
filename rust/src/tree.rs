@@ -3,6 +3,7 @@
 //! Only actions legal in the current actor's hand participate in selection.
 use super::search::{check_time, Position};
 use super::*;
+use std::cell::Cell;
 
 // A private tree has at most 13 forced alternatives per draw, each with
 // at most 52 edges. A particular branch can occur only once per draw.
@@ -21,11 +22,39 @@ struct Edge {
     available: u8,
 }
 
-#[derive(Default, Clone)]
+// A worker can run thousands of short private searches. Recycle the
+// largest empty edge buffer on that worker. Concurrent or nested trees
+// still own distinct vectors. No grouping mask or observation is shared.
+thread_local! {
+    static SPARE: Cell<Vec<Edge>> = const { Cell::new(Vec::new()) };
+}
+
 pub(super) struct Tree {
     edges: Vec<Edge>,
     // Zero disables grouping. Public cards are never interchangeable.
     mergeable: u64,
+}
+
+impl Default for Tree {
+    fn default() -> Self {
+        Self::new(false, 0)
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if self.edges.capacity() == 0 {
+            return;
+        }
+        self.edges.clear();
+        let _ = SPARE.try_with(|slot| {
+            let mut spare = slot.take();
+            if self.edges.capacity() > spare.capacity() {
+                std::mem::swap(&mut self.edges, &mut spare);
+            }
+            slot.set(spare);
+        });
+    }
 }
 
 // A root action is evaluated on at most 32 private draws. Larger
@@ -105,7 +134,7 @@ fn nth_card(mut mask: u64, skip: usize) -> u8 {
 impl Tree {
     pub(super) fn new(contract_ranks: bool, public: u64) -> Self {
         Self {
-            edges: Vec::new(),
+            edges: SPARE.with(Cell::take),
             mergeable: if contract_ranks { !public } else { 0 },
         }
     }
@@ -320,6 +349,26 @@ mod tests {
         tree.reset();
         assert!(tree.edges.is_empty());
         assert_eq!(tree.edges.capacity(), capacity);
+    }
+
+    #[test]
+    fn worker_reuses_empty_storage_without_sharing_observations_or_masks() {
+        let mut first = Tree::new(true, 0);
+        first.edges.push(Edge {
+            visits: 9,
+            total: -2.,
+            ..Edge::default()
+        });
+        let allocation = first.edges.as_ptr();
+        let mut nested = Tree::default();
+        nested.edges.push(Edge::default());
+        assert_ne!(nested.edges.as_ptr(), allocation);
+        drop(first);
+        let next = Tree::default();
+        assert_eq!(next.edges.as_ptr(), allocation);
+        assert!(next.edges.is_empty());
+        assert_eq!(next.choices(Hand(3)), Hand(3));
+        assert_eq!(nested.edges.len(), 1);
     }
 
     #[test]
