@@ -72,11 +72,17 @@ def archive_manual(key, view):
         enqueue(HISTORY, key, view)
 
 
-def _next(db):
+def _next(db, *, manual_only=False):
+    # Keep the original queue position across retries, interruptions and yields.
     job = db.execute(
-        "SELECT id FROM jobs WHERE state='queued' ORDER BY rowid LIMIT 1"
+        """SELECT jobs.id, CASE WHEN json_valid(deals.game)
+               THEN json_extract(deals.game, '$.source') IS 'manual' ELSE 0 END AS manual
+           FROM jobs LEFT JOIN deals USING(id) WHERE jobs.state='queued'
+           ORDER BY manual DESC, jobs.rowid LIMIT 1"""
     ).fetchone()
-    return job[0] if job else None
+    if job and (job[1] or not manual_only):
+        return job[0]
+    return None
 
 
 def _claim(db, key, pid):
@@ -141,8 +147,8 @@ def _worker(path):
     key = job[0] if job else None
     while key is not None:
         try:
-            review_deal(path, key)
-            state = "done"
+            paused = review_deal(path, key)
+            state = "queued" if paused else "done"
         except Exception as exc:
             state = f"error: {type(exc).__name__}: {exc}"
         with review_store.write(path) as db:
@@ -457,21 +463,31 @@ def _updates(game, seat, results):
     for i, turn in enumerate(decisions(game, seat)):
         prior = results[i] if i < len(results) else {}
         if not prior or (turn.forced and "options" not in prior):
-            yield i, False, review(turn)
+            yield i, False, turn
         if fixed_available(game) and "fixed" not in prior:
-            yield i, True, review(_fixed_turn(game, turn))
+            yield i, True, _fixed_turn(game, turn)
 
 
 def review_deal(path, key):
-    """Finish human estimates first. Search outside the write transaction."""
+    """Return whether a practice review paused for a queued manual deal."""
+    paused = False
 
-    def updates(game, human):
+    def updates(game, human, db):
+        nonlocal paused
         for seat in range(4) if fixed_available(game) else (0,):
             prior = game.get("others", {}).get(seat, []) if seat else human
-            for index, fixed, result in _updates(game, seat, prior):
-                yield seat, index, fixed, result
+            for index, fixed, turn in _updates(game, seat, prior):
+                # The previous estimate is committed before the iterator advances.
+                if (
+                    game["source"] != "manual"
+                    and _next(db, manual_only=True) is not None
+                ):
+                    paused = True
+                    return
+                yield seat, index, fixed, review(turn)
 
     review_store.checkpoint(path, key, updates)
+    return paused
 
 
 if __name__ == "__main__":

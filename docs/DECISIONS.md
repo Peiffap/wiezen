@@ -83,8 +83,10 @@ explicit choices. Preserve retired experiments in Git and reports.
 ## Postgame coaching
 
 Archive both tables locally as soon as the score is fixed. Keep manual
-standings independent. Prioritize the human seat and write results after
-each search so another game can start immediately. Preserve the replay
+standings independent. Review manual games before bot games, oldest
+queued first within each group. Let a running bot review finish and save
+its current estimate before switching. Resume with the first missing
+estimate. Within a game, prioritize the human seat. Preserve the replay
 cursor when the background worker reports progress.
 
 Keep the SQLite schema and inline legacy records readable without migration.

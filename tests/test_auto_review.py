@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -224,17 +225,24 @@ def test_exchange_reversed_only_for_bidding_and_resume_skips_saved_work(
     assert seen.count(("Bid 1", False)) == 1
 
 
-def test_queue_takes_new_deals_during_review_and_retries_only_errors(
-    tmp_path, monkeypatch
-):
-    path = tmp_path / "local.db"
-    launches, calls = [], []
+@pytest.fixture
+def local_worker(tmp_path, monkeypatch):
+    """Drive the worker synchronously while keeping the real PID claim checks."""
+    launches = []
 
     def spawn(*args, **kwargs):
         launches.append(kwargs["env"]["RAYON_NUM_THREADS"])
         return SimpleNamespace(pid=os.getpid(), wait=lambda: None)
 
     monkeypatch.setattr(review.subprocess, "Popen", spawn)
+    return tmp_path / "reviews.db", launches
+
+
+def test_queue_takes_new_deals_during_review_and_retries_only_errors(
+    local_worker, monkeypatch
+):
+    path, launches = local_worker
+    calls = []
 
     def run(db, key):
         calls.append(key)
@@ -260,7 +268,7 @@ def test_queue_takes_new_deals_during_review_and_retries_only_errors(
 
 def test_resume_recovers_orphaned_job_and_preserves_old_archive(tmp_path, monkeypatch):
     path = tmp_path / "archive.db"
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE deals (id TEXT PRIMARY KEY, game TEXT, results TEXT)")
         db.execute("""INSERT INTO deals VALUES ('old','{}','[{"actual":5}]')""")
     assert review.status(path) == {}
@@ -459,3 +467,139 @@ def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
     assert review.compare(clubs, "C8")["best"] == "C8"
     assert review.compare(clubs, "C8")["gap"] == 0
     assert turn.seconds == 30
+
+
+def test_resume_orders_persisted_sources_and_preserves_old_job_positions(
+    local_worker, monkeypatch
+):
+    path, launches = local_worker
+    # Names and the repeated incoming view deliberately disagree with storage.
+    for key, source in [
+        ("manual-prefix", "unknown"),
+        ("legacy", "practice"),
+        ("second", "manual"),
+        ("first", "manual"),
+    ]:
+        review.save(path, key, dict(exchanged(), source=source))
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "UPDATE deals SET game=json_remove(game,'$.source') WHERE id='legacy'"
+        )
+        db.execute("INSERT INTO jobs VALUES ('manual-prefix','running',1234)")
+        db.execute("INSERT INTO jobs VALUES ('first','error: interrupted',NULL)")
+        db.execute("INSERT INTO jobs VALUES ('legacy','queued',NULL)")
+        db.execute("INSERT INTO jobs VALUES ('second','queued',NULL)")
+
+    def check(pid, signal):
+        if pid == 1234:
+            raise ProcessLookupError
+        assert pid == os.getpid() and signal == 0
+
+    monkeypatch.setattr(review.os, "kill", check)
+    calls = []
+    monkeypatch.setattr(review, "review_deal", lambda _, key: calls.append(key))
+    review.resume(path, ["first"])
+    assert review.status(path)["first"] == "running"
+    review.enqueue(path, "legacy", dict(exchanged(), source="manual"))
+    review._worker(path)
+    assert launches == ["1"]
+    assert calls == ["first", "second", "manual-prefix", "legacy"]
+
+
+def partial_manual():
+    hand = solo()
+    return review.manual_view(dict(hand, played_records=hand["played_records"][:4]))
+
+
+def test_manual_arrivals_yield_only_at_durable_practice_checkpoints(
+    local_worker, monkeypatch
+):
+    path, launches = local_worker
+    manual = partial_manual()
+    calls = []
+
+    def estimate(turn):
+        states = review.status(path)
+        (key,) = [k for k, s in states.items() if s == "running"]
+        step = key, turn.actor, turn.label, "fixed_hands" in turn.inputs
+        assert step not in calls
+        calls.append(step)
+        if key == "bot" and len(calls) == 1:
+            review.enqueue(path, "other bot", exchanged())
+            review.enqueue(path, "assist", manual)
+        elif key == "assist" and not turn.card:
+            assert states["bot"] == "queued"
+            assert review.load_deal(path, "bot")[1] == [{"actual": 1, "options": []}]
+            review.enqueue(path, "another", manual)
+        elif step == ("bot", 1, "Bid 2", False):
+            review.enqueue(path, "late", manual)
+        return {"actual": len(calls), "options": []}
+
+    monkeypatch.setattr(review, "review", estimate)
+    review.enqueue(path, "bot", exchanged())
+    review._worker(path)
+    assert launches == ["1"]
+    assert [key for key, *_ in calls[:6]] == [
+        "bot",
+        "assist",
+        "assist",
+        "another",
+        "another",
+        "bot",
+    ]
+    assert calls[5][1:] == (0, "Bid 1", True)
+    late = next(i for i, step in enumerate(calls) if step[0] == "late")
+    assert calls[late - 1] == ("bot", 1, "Bid 2", False)
+    assert calls[late + 2] == ("bot", 1, "Bid 2", True)
+    order = [key for key, *_ in calls]
+    assert order[order.index("other bot") :] == ["other bot"] * order.count("bot")
+    assert set(review.status(path).values()) == {"done"}
+    assert all(review.all_complete(*saved) for saved in review.history(path).values())
+
+
+def test_malformed_snapshot_fails_only_its_own_job(local_worker, monkeypatch):
+    path, launches = local_worker
+    for key in ("broken", "bot", "assist"):
+        review.save(
+            path,
+            key,
+            dict(exchanged(), source="manual" if key == "assist" else "practice"),
+        )
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE deals SET game='{' WHERE id='broken'")
+    monkeypatch.setattr(review, "review", lambda _: {"options": []})
+    review.resume(path, ["broken", "bot", "assist"])
+    assert review.status(path)["assist"] == "running"
+    review._worker(path)
+    states = review.status(path)
+    assert states["broken"].startswith("error: JSONDecodeError")
+    assert states["bot"] == states["assist"] == "done"
+    assert launches == ["1"]
+
+
+def test_manual_retry_waits_for_current_estimate_and_keeps_saved_work(
+    local_worker, monkeypatch
+):
+    path, launches = local_worker
+    manual = partial_manual()
+    calls = []
+
+    def estimate(turn):
+        states = review.status(path)
+        (key,) = [k for k, s in states.items() if s == "running"]
+        calls.append(key)
+        if len(calls) == 2:
+            raise RuntimeError("interrupted manual review")
+        if len(calls) == 3:
+            assert states["assist"].startswith("error: RuntimeError")
+            review.resume(path, ["assist"])
+        return {"actual": len(calls), "options": []}
+
+    monkeypatch.setattr(review, "review", estimate)
+    review.enqueue(path, "bot", exchanged())
+    review.enqueue(path, "assist", manual)
+    review._worker(path)
+    assert calls[:5] == ["assist", "assist", "bot", "assist", "bot"]
+    assert launches == ["1"]
+    assert review.status(path) == {"bot": "done", "assist": "done"}
+    assert [r["actual"] for r in review.load_deal(path, "assist")[1]] == [1, 4]

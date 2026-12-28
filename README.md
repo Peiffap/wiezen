@@ -82,7 +82,9 @@ Switching between **Play**, **Review** and **Assist** keeps your live table,
 analysis clocks and pending manual score in this session. Bot results and
 redeals enter the review queue immediately. A manual settlement stays in
 this session for correction until you apply the score. That saves the
-record and queues the confirmed plays.
+record and queues the confirmed plays. Assist reviews go first. If a bot
+review is running, it finishes and saves its current estimate, then resumes
+after the waiting Assist games.
 You can start another deal immediately. Select **Review this deal** or pick
 a game from **Saved deals**. **Review last deal** in Assist opens the most
 recent manual settlement in the session.

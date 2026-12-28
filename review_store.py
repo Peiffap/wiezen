@@ -152,7 +152,7 @@ def checkpoint(path, key, updates):
     with write(path) as db:
         game, human = _read(db, key)[key]
     with closing(sqlite3.connect(path)) as db:
-        for seat, index, fixed, result in updates(game, human):
+        for seat, index, fixed, result in updates(game, human, db):
             with db:
                 inserted = db.execute(
                     """INSERT INTO estimates(id, seat, turn, fixed, result)
