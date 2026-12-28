@@ -16,10 +16,16 @@ _BUILD_INSTRUCTIONS = (
 _NATIVE_API_VERSION = 14
 REVIEW_CARD_SECONDS = 30
 
+_native_error = None
 try:
-    from wiezen_core import _wiezen_core as _rust_core
-except ImportError as exc:
-    raise RuntimeError(_BUILD_INSTRUCTIONS) from exc
+    import wiezen_core
+except (ImportError, OSError) as exc:
+    # Preserve the loader failure for simulation callers. Standings and
+    # archives can still be opened while the local engine is being repaired.
+    _native_error = exc
+    _rust_core = None
+else:
+    _rust_core = wiezen_core._wiezen_core
 
 SUITS = rules.SUITS
 RANKS = rules.RANKS
@@ -29,6 +35,15 @@ DECK = list(CARD_RANK)
 
 def require_native():
     """Require the current Rust engine before launching any simulation."""
+    if _native_error is not None:
+        raise RuntimeError(
+            f"{_BUILD_INSTRUCTIONS} Loader error: {_native_error}"
+        ) from _native_error
+    if wiezen_core.binary_changed():
+        raise RuntimeError(
+            "The Rust extension changed on disk. Restart the Streamlit server "
+            "before running simulations. Refreshing the browser keeps the old engine loaded."
+        )
     required = (
         "evaluate",
         "contract_utility_fast",
@@ -180,6 +195,14 @@ def _canonical_contract(contract, target):
     return canonical, target
 
 
+def _scorer(name):
+    if getattr(_rust_core, "API_VERSION", None) == _NATIVE_API_VERSION:
+        method = getattr(_rust_core, name, None)
+        if callable(method) and not wiezen_core.binary_changed():
+            return method
+    return None
+
+
 def contract_utility(contract, target, side_tricks, declarer_tricks):
     """Per-opponent utility for the declaring side, shared by every AI path."""
     contract, target = _canonical_contract(contract, target)
@@ -190,12 +213,8 @@ def contract_utility(contract, target, side_tricks, declarer_tricks):
         or (contract not in _PARTNERSHIPS and side_tricks != declarer_tricks)
     ):
         raise ValueError("Invalid side and declarer trick totals")
-    if getattr(_rust_core, "API_VERSION", None) == _NATIVE_API_VERSION:
-        return int(
-            _rust_core.contract_utility_fast(
-                contract, int(target), int(side_tricks), int(declarer_tricks)
-            )
-        )
+    if native := _scorer("contract_utility_fast"):
+        return int(native(contract, target, side_tricks, declarer_tricks))
     if contract in _PARTNERSHIPS or contract == "Vraag alleen":
         margin = side_tricks - target
         if margin < 0:
@@ -280,8 +299,8 @@ def score_game(
     if not payouts_fixed(normalized, resolved_target, tricks_won, declarer, multi):
         raise ValueError("Remaining tricks can change settlement")
     # Manual scoring stays available without a compatible simulation engine.
-    if getattr(_rust_core, "API_VERSION", None) == _NATIVE_API_VERSION:
-        utility, changes = _rust_core.score_game_fast(
+    if native := _scorer("score_game_fast"):
+        utility, changes = native(
             normalized,
             resolved_target,
             list(tricks_won),
