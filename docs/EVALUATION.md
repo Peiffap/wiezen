@@ -38,6 +38,11 @@ Keep promotion and independent confirmation separate as specified in
 Use `--reference-engine uniform` with `--reference live` for the
 inference control. Match logs retain names for retired historical runs.
 
+The [native duel trace](ARCHITECTURE.md#shared-decision-path) defaults to
+six fields. For new tooling, detect support before opting into version 2
+and record the selected format. Preserve earlier logs. A missing probability
+is unknown, including for a forced play.
+
 ### Four clocks
 
 ```sh

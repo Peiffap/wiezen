@@ -114,7 +114,7 @@ pub(super) fn four_clock_match(
 }
 
 #[pyfunction]
-#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,reference_clock,mode,reference_mode,trace=None))]
+#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,reference_clock,mode,reference_mode,trace=None,*,trace_version=1))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn rl_duel(
     py: Python<'_>,
@@ -129,7 +129,11 @@ pub(super) fn rl_duel(
     mode: u8,
     reference_mode: u8,
     trace: Option<&Bound<'_, pyo3::types::PyList>>,
+    trace_version: u8,
 ) -> PyResult<(Match, [Counters; 4])> {
+    if !matches!(trace_version, 1 | 2) {
+        return Err(PyValueError::new_err("unsupported duel trace version"));
+    }
     let candidate = Policy::duel(mode, candidate).map_err(PyValueError::new_err)?;
     let reference = Policy::duel(reference_mode, reference).map_err(PyValueError::new_err)?;
     let neural = matches!(candidate, Policy::Neural(_));
@@ -174,8 +178,13 @@ pub(super) fn rl_duel(
         .allow_threads(|| play_match(seed, players, logging))
         .map_err(PyValueError::new_err)?;
     if let Some(log) = trace {
-        for (seat, action, legal, us, visits, estimate, _, _) in history {
-            log.append((seat, action, legal, us, visits, estimate))?;
+        for decision in history {
+            if trace_version == 2 {
+                log.append(decision)?;
+            } else {
+                let (seat, action, legal, us, visits, estimate, _, _) = decision;
+                log.append((seat, action, legal, us, visits, estimate))?;
+            }
         }
     }
     Ok((result, work))

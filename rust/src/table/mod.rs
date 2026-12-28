@@ -19,6 +19,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("AUCTION_RULES", "clockwise_reopen_v1")?;
     m.add_function(wrap_pyfunction!(positions::rl_recheck, m)?)?;
     m.add_function(wrap_pyfunction!(tournament::four_clock_match, m)?)?;
+    m.add("RL_DUEL_TRACE_VERSION", 2)?;
     m.add_function(wrap_pyfunction!(tournament::rl_duel, m)?)?;
     neural::register(m)
 }
