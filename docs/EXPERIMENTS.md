@@ -749,10 +749,7 @@ of outer draws fell from 29.22 to 26.51. The smallest candidate value was
 both seed and work, so it cannot isolate the effect of more draws.
 
 **Decision.** Keep Rust A. Keep `follow_count` opt-in for fixed-work
-diagnosis. No timed nomination, Elo or holdout use. The next cheap test
-should separate frozen prefix weighting from simulated updates and track
-effective sample loss at the inner effort cap. Recheck preselected actions
-on independent draws, including the ones each search rejects.
+diagnosis. No timed nomination, Elo or holdout use.
 
 The one-board integration smoke test used only Rust A, seed 20261227.
 The first attempt expired during rotation two under concurrent load. A
@@ -761,6 +758,53 @@ all rotations. Three played Piccolo, one joined Vraag. In game one the
 100 ms player forecast +15 when discarding ♥9 on the opening club and
 settled −15. Even extreme estimates can occur at tiny sample counts.
 These four copies of one hand provide no strength evidence.
+
+### Separating earlier observations from simulated plays
+
+A temporary instrumented build of `2976a50` repeated the 66 development
+plays with the same 16 outer deals for all three policies at each private
+effort. Use two streams, `(s << 56) + id` for s = 59 and 63. Force
+`Evidence::choose` to take either four or 32 private draws. In the
+prefix-only control, pass `None` as the lead when recording a simulated
+card in the follow mask. This still restores later plays of that suit
+when evaluating earlier evidence. Legality, voids and public hands update
+normally. The other policies reproduced every original non-time result
+at four draws on stream 59. No extra production mode is required.
+
+Average the two review differences within each position before using
+the same paired bootstrap. Changes count both streams, 132 decisions.
+For private effective draws use (Σw)²/Σw² across samples at each nonforced
+choice, then average within the root position before averaging positions.
+Three positions never needed a private choice. Different trajectories
+can expose different actors and hands, so this measures concentration
+encountered by the policy.
+
+| Private draws | Comparison | Changes | Review gain [95%] |
+|---:|---|---:|---:|
+| 4 | Prefix vs inference | 26 | −0.017 [−0.064, +0.018] |
+| 4 | Online vs inference | 48 | −0.049 [−0.147, +0.029] |
+| 4 | Online vs prefix | 37 | −0.032 [−0.135, +0.060] |
+| 32 | Prefix vs inference | 29 | −0.002 [−0.036, +0.034] |
+| 32 | Online vs inference | 44 | −0.008 [−0.059, +0.036] |
+| 32 | Online vs prefix | 40 | −0.006 [−0.062, +0.039] |
+
+At the cap, mean effective private draws were 30.26 for inference,
+28.82 for prefix counts and 27.42 online. The online version fell below
+16 effective draws on about 1% of private choices. Increasing effort
+eightfold on identical deals gained +0.101 [−0.051, +0.348] for inference
+and +0.143 [−0.023, +0.430] online against review. This holds outer work
+constant, so it cannot establish the best use of a clock.
+
+Case 1069 reversed on the second stream. With four draws the online
+policy led ♣9 against ♥7 for −22.71 reviewer points. The two streams
+gave +5.41 and −7.57 with 32 private draws. A single high-stakes lead can
+dominate either direction. The two streams reuse the same 66 positions
+and include the original screen. Treat these intervals as exploratory.
+
+**Decision after the repeat.** Neither earlier observations alone nor
+simulated updates earned a timed match. Retain the opt-in policy as a
+control for hidden-hand reconstruction. Move the next fixed-work check
+to private reply quality, starting with provable payouts in small endings.
 
 ### Measurement handoff
 
