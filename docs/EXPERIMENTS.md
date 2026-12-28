@@ -1553,3 +1553,44 @@ count, uniform and stratified modes. Local extension SHA-256 prefixes
 were `7be6eebec7fd` (same Rust source as c966779) and `9d5249751605`.
 These counts establish fewer generator constructions. Throughput and
 the number of sweeps under a deadline remain unmeasured.
+
+## Skip weighting a single private partition
+
+**Exact work reduction from 9dd9162.** With no declaration of
+Troel or Troela and no known void, every unseen card belongs to the
+same eligibility group. The first and only feasible split of the group
+counts never consumes a reservoir ticket. Prepare the pool and counts
+once, including exposed and played cards, then use the same subset order
+on each attempt. Keep the existing ace checks, eight-attempt bound and
+exact fallback. Declarations can still have multiple ownership branches
+even with no voids.
+
+Temporary counters measured these fixed-work searches in one worker.
+Each avoided call to `PrivateChoice::consider` removed exactly one split
+weight calculation. Counts include retries and all nested decisions.
+
+| Searches | Private draws | Weight calculations before | After | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| 40 ordinary bids | 1,624,303 | 3,455,915 | 2,326,190 | 1,129,725 |
+| 64 ordinary cards | 776,736 | 2,378,481 | 2,296,550 | 81,931 |
+| 80 targeted searches | 911,408 | 2,313,188 | 1,990,883 | 322,305 |
+| Total | 3,312,447 | 8,147,584 | 6,613,623 | 1,533,961 |
+
+Take the first eligible positions from tags `213 + 3*i`, following
+the #27 seed recipe with 32 fixed sweeps. The scenarios in zero-based
+order were ordinary bid (20, excluding alone), ordinary play (32),
+declaration, reopened, alone and exchange (3 each), void, swapped,
+refused, open, Troel, Troela and late (4 each). All 184 comparisons
+matched on choices, value bits, ordered private draw checksums, retries
+and work, including 326 fallbacks. Separately, 512 seeds across ten
+direct fixtures matched the parent sampler's hands or errors and next
+four random words. These included incomplete declarations, exchanged
+aces in both directions, impossible holdings and 460 successful exact
+fallbacks on one highly constrained fixture.
+
+The uninstrumented extensions also matched on all 256 observations
+and non-time results. This includes the six additional modes from #27
+at 16 sweeps on the first stream of each scenario except exchange.
+Local extension SHA-256 prefixes were `9d5249751605` and `e12b82a8ac64`.
+The 18.8% reduction is in split weight calculations on this mix of
+positions. Throughput and playing strength remain unmeasured.

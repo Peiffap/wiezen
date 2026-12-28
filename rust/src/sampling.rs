@@ -610,6 +610,19 @@ fn subset(mut cards: u64, mut k: usize, rng: &mut StdRng) -> u64 {
     }
 }
 
+const NO_PRIVATE_DEAL: &str = "no private deal satisfies the public facts";
+
+fn private_pool(fixed: [Hand; 4], played: [Hand; 4]) -> Option<(u64, [usize; 4])> {
+    let mut unseen = (1u64 << 52) - 1;
+    let mut needs = [0; 4];
+    for i in 0..4 {
+        let seen = fixed[i].0 | played[i].0;
+        needs[i] = 13usize.checked_sub(seen.count_ones() as usize)?;
+        unseen &= !seen;
+    }
+    Some((unseen, needs))
+}
+
 #[derive(Default)]
 struct PrivateChoice {
     total: u64,
@@ -628,16 +641,9 @@ impl PrivateChoice {
         voids: [u8; 4],
         rng: &mut StdRng,
     ) {
-        let mut unseen = (1u64 << 52) - 1;
-        let mut needs = [0; 4];
-        for i in 0..4 {
-            let seen = fixed[i].0 | played[i].0;
-            let Some(n) = 13usize.checked_sub(seen.count_ones() as usize) else {
-                return;
-            };
-            needs[i] = n;
-            unseen &= !seen;
-        }
+        let Some((unseen, mut needs)) = private_pool(fixed, played) else {
+            return;
+        };
         let [a, b, c] = seats;
         let mut groups = [0; 4];
         if voids == [0; 4] {
@@ -690,21 +696,35 @@ impl PrivateChoice {
         }
     }
 
-    fn draw(self, [a, b, c]: [usize; 3], rng: &mut StdRng) -> Result<[Hand; 4], String> {
+    fn draw(self, seats: [usize; 3], rng: &mut StdRng) -> Result<[Hand; 4], String> {
         if self.total == 0 {
-            return Err("no private deal satisfies the public facts".into());
+            return Err(NO_PRIVATE_DEAL.into());
         }
-        let mut hands = self.fixed;
-        let [ab, ac, bc, all] = self.groups;
-        let [x, y, z, more] = self.counts;
-        let take = subset(ab, x, rng) | subset(ac, y, rng) | subset(all, z, rng);
-        let pool = (bc | all) & !take;
-        let second = subset(pool, more, rng);
-        hands[a].0 |= take;
-        hands[b].0 |= (ab & !take) | second;
-        hands[c].0 |= (ac & !take) | (pool & !second);
-        Ok(hands)
+        Ok(draw_partition(
+            self.fixed,
+            seats,
+            self.groups,
+            self.counts,
+            rng,
+        ))
     }
+}
+
+#[inline]
+fn draw_partition(
+    mut hands: [Hand; 4],
+    [a, b, c]: [usize; 3],
+    [ab, ac, bc, all]: [u64; 4],
+    [x, y, z, more]: [usize; 4],
+    rng: &mut StdRng,
+) -> [Hand; 4] {
+    let take = subset(ab, x, rng) | subset(ac, y, rng) | subset(all, z, rng);
+    let pool = (bc | all) & !take;
+    let second = subset(pool, more, rng);
+    hands[a].0 |= take;
+    hands[b].0 |= (ab & !take) | second;
+    hands[c].0 |= (ac & !take) | (pool & !second);
+    hands
 }
 
 /// One actor's information set inside a rollout. The caller supplies only
@@ -734,14 +754,28 @@ pub(super) fn private_draw(
         return choice.draw(seats, rng);
     }
 
+    // Without a declaration or voids all unseen cards share one pool.
+    // Its only split takes no reservoir ticket. Reuse the counts on retries.
+    let single = if voids == [0; 4] {
+        let (unseen, needs) = private_pool(public, played).ok_or(NO_PRIVATE_DEAL)?;
+        let [a, b, _] = seats;
+        Some((unseen, [0, 0, needs[a], needs[b]]))
+    } else {
+        None
+    };
+
     // Most ordinary deals satisfy the negative ace declarations immediately.
     // Bound rejection, then use the exact ace partition for rare positions.
     const ACES: u64 = (1 << 12) | (1 << 25) | (1 << 38) | (1 << 51);
     let limits = exchange.map_or([2; 4], Exchange::ace_limits);
     for _ in 0..8 {
-        let mut choice = PrivateChoice::default();
-        choice.consider(public, played, seats, voids, rng);
-        let hands = choice.draw(seats, rng)?;
+        let hands = if let Some((unseen, counts)) = single {
+            draw_partition(public, seats, [0, 0, 0, unseen], counts, rng)
+        } else {
+            let mut choice = PrivateChoice::default();
+            choice.consider(public, played, seats, voids, rng);
+            choice.draw(seats, rng)?
+        };
         if (!declarations_complete && exchange.is_none())
             || (0..4)
                 .all(|p| ((hands[p].0 | played[p].0) & ACES).count_ones() <= u32::from(limits[p]))
@@ -764,7 +798,7 @@ pub(super) fn private_draw(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::SeedableRng;
+    use rand::{RngExt, SeedableRng};
 
     #[test]
     fn stratification_keeps_rare_deals_at_their_exact_mass() {
@@ -897,6 +931,32 @@ mod tests {
                 }
                 crate::validate_deal(deal).unwrap();
             }
+        }
+    }
+
+    #[test]
+    fn single_pool_preserves_weighted_draws_and_stream_position() {
+        // Seat 1 acts after the lead. Seat 3 may be fully exposed.
+        let played = [Hand(1), Hand(0), Hand(0), Hand(0)];
+        for exposed in [0, 0x1fff] {
+            let public = [
+                Hand(0),
+                Hand(0x1fff << 13),
+                Hand(1 << 27),
+                Hand(exposed << 39),
+            ];
+            let mut reference = StdRng::seed_from_u64(193);
+            let mut actual = StdRng::seed_from_u64(193);
+            for _ in 0..64 {
+                let mut choice = PrivateChoice::default();
+                choice.consider(public, played, [2, 3, 0], [0; 4], &mut reference);
+                let expected = choice.draw([2, 3, 0], &mut reference).unwrap();
+                let hands =
+                    private_draw(public, played, [0; 4], None, None, false, None, &mut actual)
+                        .unwrap();
+                assert_eq!(hands, expected);
+            }
+            assert_eq!(actual.random::<u64>(), reference.random::<u64>());
         }
     }
 
