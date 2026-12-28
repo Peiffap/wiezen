@@ -16,6 +16,7 @@ mod likelihoods;
 #[cfg(all(test, feature = "rl"))]
 mod ordered;
 mod profile;
+mod rules_api;
 mod sampling;
 mod scoring;
 mod search;
@@ -304,6 +305,14 @@ impl Hand {
             true
         }
     }
+    fn following(self, lead: Suit) -> Self {
+        let suited = self.0 & (0x1fff << (13 * lead as u8));
+        if suited == 0 {
+            self
+        } else {
+            Self(suited)
+        }
+    }
     fn contains(self, c: Card) -> bool {
         self.0 & (1u64 << c.index()) != 0
     }
@@ -354,7 +363,6 @@ pub struct PlayedCard {
 pub struct Trick {
     plays: Vec<PlayedCard>,
 }
-#[cfg(any(test, feature = "rl"))]
 impl Trick {
     fn push(&mut self, play: PlayedCard) -> Result<(), String> {
         if self.plays.len() >= 4 {
@@ -515,6 +523,7 @@ mod tests {
 // Register the CPU-bound kernels. Rayon parallelizes independent deals.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    rules_api::register(m)?;
     m.add("PAIRED_REVIEW", 1)?;
     m.add("API_VERSION", 14)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;
@@ -662,18 +671,25 @@ impl OnlineStats {
     }
 }
 
-fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
+fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> Result<[Hand; 4], String> {
+    let mut observed = [0u8; 4];
     let mut played_by = [Hand::default(); 4];
     for trick in records.chunks(4) {
         let lead = trick[0].1.suit;
         for &(p, card) in trick {
+            if observed[p as usize] & (1 << card.suit as u8) != 0 {
+                return Err("Played a card after showing void in its suit".into());
+            }
             played_by[p as usize].0 |= 1 << card.index();
             if lead != card.suit {
-                void_mask[p as usize] |= 1 << lead as u8;
+                observed[p as usize] |= 1 << lead as u8;
             }
         }
     }
-    played_by
+    for (mask, seen) in void_mask.iter_mut().zip(observed) {
+        *mask |= seen;
+    }
+    Ok(played_by)
 }
 
 #[cfg(test)]

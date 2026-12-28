@@ -362,18 +362,7 @@ fn cards(
         .map(Card::parse)
         .transpose()
         .map_err(PyValueError::new_err)?;
-    let records: Vec<(u8, Card)> = played_records
-        .into_iter()
-        .map(|(p, s)| {
-            PlayerId::try_from(p).map_err(PyValueError::new_err)?;
-            Ok((p, Card::parse(&s).map_err(PyValueError::new_err)?))
-        })
-        .collect::<PyResult<_>>()?;
-    if records.len() > 52
-        || records.iter().map(|(_, c)| c).collect::<HashSet<_>>().len() != records.len()
-    {
-        return Err(PyValueError::new_err("invalid or duplicate played cards"));
-    }
+    let records = rules_api::parse_records(played_records)?;
     let mut void_mask = [0u8; 4];
     for (p, suits) in voids {
         let player = PlayerId::try_from(p).map_err(PyValueError::new_err)?;
@@ -426,7 +415,7 @@ fn cards(
     }
     let public = known;
     known[actor] = private;
-    let played_by = play_history(&records, &mut void_mask);
+    let played_by = play_history(&records, &mut void_mask).map_err(PyValueError::new_err)?;
     let mut declared = declaration.as_ref().map(|(c, d, p)| (c.as_str(), *d, *p));
     let mut opening = None;
     let mut trump = trump;
@@ -488,13 +477,7 @@ fn cards(
         spec = spec.with_forced_lead(card).map_err(PyValueError::new_err)?;
     }
     // Replay the ordered prefix through the same transitions used by the table.
-    let mut position = search::Position::new(spec, [0; 4], &Trick::default());
-    for &(p, card) in &records {
-        if position.next != p {
-            return Err(PyValueError::new_err("wrong player in play history"));
-        }
-        position.play(card);
-    }
+    let position = search::Position::replay(spec, &records).map_err(PyValueError::new_err)?;
     if position.next != seat.0 {
         return Err(PyValueError::new_err("acting player is not next in trick"));
     }
@@ -621,14 +604,7 @@ pub(super) fn score_game_fast(
         .map(PlayerId::try_from)
         .transpose()
         .map_err(PyValueError::new_err)?;
-    if tricks_won.len() != 4 || tricks_won.iter().map(|v| *v as usize).sum::<usize>() > 13 {
-        return Err(PyValueError::new_err(
-            "scoring requires four trick totals summing to at most 13",
-        ));
-    }
-    let won: [u8; 4] = tricks_won
-        .try_into()
-        .map_err(|_| PyValueError::new_err("four trick totals required"))?;
+    let won = rules_api::totals(tricks_won)?;
     let contract = if contract == "Vraag" && partner.is_none() {
         "Vraag alleen"
     } else {

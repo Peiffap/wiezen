@@ -482,6 +482,13 @@ without an engine. A missing historical score cannot be reconstructed
 and scoring guides require Rust. Play, Assist, scoring and simulations
 require API 14 and callable entry points. Practice additionally checks for `PracticeTable`.
 
+The additive manual rules in `rust/src/rules_api.rs` expose `legal_cards`,
+`trick_winner`, `play_prefix` and `payouts_fixed`. Rebuild older API 14
+extensions before play. The ordered prefix uses the search position's
+transitions and returns completed trick counts, current leader, next seat
+and observed voids. A partial trick has a leading seat but contributes
+no trick to the counts. Hand order survives follow-suit filtering.
+
 The wrapper records the binary's device, inode, size and modification time
 on the loaded module. Replacement or deletion blocks play, scoring and
 new simulations even at the same API number. This check cannot

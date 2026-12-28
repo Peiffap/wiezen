@@ -404,7 +404,7 @@ fn compulsory_card_is_exact_but_fixed_work_still_runs_every_review_sweep() {
     let remaining = std::array::from_fn(|p| Hand(1 << (13 * p + 12)));
     let turns = [remaining[0], Hand(0), Hand(0), Hand(0)];
     let mut voids = [0; 4];
-    let played = play_history(&records, &mut voids);
+    let played = play_history(&records, &mut voids).unwrap();
     let sampler = DealSampler::new(remaining, &records, voids, None, None, true).unwrap();
     let evidence = Evidence {
         belief: None,
