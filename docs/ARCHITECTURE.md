@@ -98,8 +98,8 @@ own partner if Troel survives.
   the public position at each user decision. Open hands are public from the
   opening lead. The separately labelled hindsight ranking uses actual
   remaining hands whenever the saved deal determines every card. For shorter records validate that
-  the public position admits a legal completion and the score is final. Deep review uses `exhaust_candidates=True` to disable
-  card pruning. Bid review reconstructs the bidding hand before any swap,
+  the public position admits a legal completion and the score is final.
+  Bid review reconstructs the bidding hand before any swap,
   strips the future partner and takes only the bids preceding each choice.
 
 ## Bounded private search
@@ -241,7 +241,7 @@ private tree paths, exchanges and human actions never resample the card.
    guaranteed sample count.
 4. After 120 completed deals, the table can drop a card when its upper
    estimate is below another active card's lower estimate. Bounds use the
-   mean plus or minus 3.25 standard errors. Deep review disables pruning.
+   mean plus or minus 3.25 standard errors. Only explicit experiments disable pruning.
    At expiry rank by mean seat points, keeping estimates for dropped cards.
    The UI's Deals column counts completed comparisons per card. Tree visits
    include repeated and interrupted work.
@@ -346,9 +346,35 @@ Before the next missing practice estimate, the worker checks for queued
 manual games. It commits the current estimate before yielding and requeues
 the practice game in the same transaction that claims the next job.
 A running manual review finishes uninterrupted by other arrivals.
-SQLite keys each new result by deal, seat, turn and perspective.
-Inserts preserve earlier results. Readers overlay checkpoints on older
-inline archives in one transaction. The selector reads summary fields
+
+`review_runs` identifies work by stable deal ID and effective settings.
+These include the human and opponent clocks, confirmation threshold,
+review policy and SHA-256 digest of the loaded extension. An automatic
+run covers the human and, when possible, opponents. A request for the
+same human analysis reuses that run. Other clocks create a personal
+run. A changed build or policy pauses incompatible work. Resume with
+the original build or request a new run. Earlier unversioned checkpoints
+remain under their original keys, without an inferred build identity.
+
+`review_estimates` stores each native result once per run, seat, turn
+and perspective. Replay derives compact options from the saved rows.
+The automatic run exposes partial results. A personal run replaces the
+entire human result set only after its last checkpoint succeeds. A crash
+before publication leaves the previous selection readable. Retry skips
+completed estimates and can finish publication without another search.
+`selected` reads one transaction for the chosen results, original opponents,
+raw human rows, progress and settings. Pass `run=0` for the original
+review, including an empty original for an imported manual record.
+
+Back up both `wiezen_game_history.json` and `practice_history.sqlite3`.
+Stop writers and allow workers to finish before copying the files or
+switching releases. For an open database use SQLite's backup API to
+include committed changes in the write-ahead log. A JSON-only backup
+omits new reviews. Older releases can read legacy results but cannot
+see versioned estimates or safely process their jobs. Keep a separate
+pre-upgrade backup for rollback and never share a queue across releases.
+
+The selector reads summary fields
 once and replay polls only the chosen deal. Replay checks for missing
 estimates while reconstructing each seat's turns, using the worker's
 criteria for forced moves and actual-deal results. The archive is readable
@@ -373,13 +399,21 @@ still make private decisions. Both views report personal expected points
 and the chance of a positive settlement. Whether a bid stands and whether
 it succeeds when played are separate conditional statistics.
 
-The worker processes the human first (60 seconds per bid, 30 per card per
-view), then the other seats when known (5 and 3 seconds). A personal gap
-of at least half a point gets a second private search with a new seed.
-Only the same preferred alternative clearing the threshold twice qualifies
-for coaching. Forced moves
-get estimates but no grade. Exchanges and declarations appear in sequence
-without a per-action estimate. Optional manual deep analysis writes only to the score log.
+The automatic worker processes the human first (60 seconds per bid,
+30 per card per view), then the other seats when known (5 and 3 seconds).
+Personal requests use 1–120 seconds per bid and 1–30 seconds per card.
+Forced moves get estimates without a grade. Exchanges and declarations
+appear in sequence without a per-action estimate.
+
+Keep each option's own estimate and sample count. Compare the played
+choice with the final recommendation on shared deals using `paired_gap`,
+`paired_se` and `paired_samples`. A solved position needs no samples.
+The recommendation and its explicit aliases have zero loss. Other
+contenders remain unresolved under Rust's sampling guard. An unpaired
+difference is descriptive only. Recheck a resolved human loss of at
+least half a point on a fresh public search. Only the same preferred
+alternative clearing the threshold twice qualifies for coaching. Sampling
+error cannot account for selection effects or bias in the bounded search.
 
 ## Shared decision path
 
