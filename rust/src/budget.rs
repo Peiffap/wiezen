@@ -3,11 +3,35 @@
 use super::{DealSampler, Hand, SeedableRng, StdRng};
 use rand::RngExt;
 use rayon::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy)]
+/// One request owns this signal. Workers only need the bit, never Python
+/// objects or the GIL. There is no payload to synchronize with the flag.
+#[pyo3::pyclass(frozen)]
+#[derive(Clone, Default)]
+pub(super) struct SearchCancelToken(Arc<AtomicBool>);
+
+#[pyo3::pymethods]
+impl SearchCancelToken {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 struct Limit {
+    cancel: Option<SearchCancelToken>,
     end: Option<Instant>,
     effort: usize,
 }
@@ -15,7 +39,9 @@ thread_local! {
     // Visits count repeated tree positions, including work in comparisons
     // interrupted by the deadline. Account once per trajectory, not per ply.
     static VISITS: Cell<u64> = const { Cell::new(0) };
-    static LIMIT: Cell<Limit> = const {Cell::new(Limit {end:None,effort:8})};
+    static LIMIT: RefCell<Limit> = const { RefCell::new(Limit {
+        end: None, effort: 8, cancel: None,
+    }) };
 }
 
 pub(super) fn record_visits(count: u64) {
@@ -33,13 +59,22 @@ pub(super) fn last_tree_visits() -> u64 {
 }
 
 pub(super) fn effort() -> usize {
-    LIMIT.with(|v| v.get().effort)
+    LIMIT.with_borrow(|v| v.effort)
 }
 pub(super) fn check_time() -> Result<(), String> {
-    if LIMIT.with(|v| v.get().end.is_some_and(|end| Instant::now() >= end)) {
-        return Err(EXPIRED.into());
-    }
-    Ok(())
+    LIMIT.with_borrow(|limit| {
+        if limit
+            .cancel
+            .as_ref()
+            .is_some_and(SearchCancelToken::cancelled)
+        {
+            return Err("search cancelled".into());
+        }
+        if limit.end.is_some_and(|end| Instant::now() >= end) {
+            return Err(EXPIRED.into());
+        }
+        Ok(())
+    })
 }
 const MIN_EFFORT: usize = 4;
 pub(super) const MAX_EFFORT: usize = 32;
@@ -55,6 +90,7 @@ pub(super) struct Plan<'p> {
     pub fixed: usize,
     pub review: bool,
     pub stratified: bool,
+    pub cancel: Option<&'p SearchCancelToken>,
     pub profile: Option<&'p crate::profile::SearchProfile>,
 }
 impl Plan<'_> {
@@ -67,10 +103,12 @@ impl Plan<'_> {
             review: false,
             stratified: false,
             profile: None,
+            cancel: None,
         }
     }
     pub fn budget(self) -> Budget {
         let mut clock = Budget::new(self.started, self.millis);
+        clock.cancel = self.cancel.cloned();
         clock.strata_start = self.stratified.then_some(0);
         if self.fixed > 0 {
             clock.remaining = Some(self.fixed);
@@ -94,6 +132,7 @@ impl Plan<'_> {
 }
 
 pub(super) struct Budget {
+    cancel: Option<SearchCancelToken>,
     remaining: Option<usize>,
     strata_start: Option<u64>,
     end: Instant,
@@ -113,6 +152,7 @@ impl Budget {
         // per simulated actor. Measure the actual cost on this position.
         let rounds = (2. * (millis as f64).sqrt()).max(8.) as u32;
         Self {
+            cancel: None,
             remaining: None,
             strata_start: None,
             end: start + active,
@@ -132,6 +172,13 @@ impl Budget {
     }
 
     pub(super) fn available(&self) -> bool {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(SearchCancelToken::cancelled)
+        {
+            return false;
+        }
         self.remaining.map_or_else(
             || self.end.saturating_duration_since(Instant::now()) > self.cost / 2,
             |n| n > 0,
@@ -161,14 +208,13 @@ impl Budget {
         struct Guard(Limit);
         impl Drop for Guard {
             fn drop(&mut self) {
-                LIMIT.with(|v| v.set(self.0));
+                LIMIT.with_borrow_mut(|limit| std::mem::swap(limit, &mut self.0));
             }
         }
-        let _restore = Guard(LIMIT.with(|v| {
-            v.replace(Limit {
-                end: self.remaining.is_none().then_some(self.end),
-                effort: self.effort,
-            })
+        let _restore = Guard(LIMIT.replace(Limit {
+            cancel: self.cancel.clone(),
+            end: self.remaining.is_none().then_some(self.end),
+            effort: self.effort,
         }));
         match check_time().and_then(|_| work()) {
             Err(message) if message == EXPIRED => Ok(None),
@@ -256,6 +302,33 @@ mod tests {
             assert_eq!(rows.len(), width);
             assert_eq!(last_tree_visits(), 52 * width as u64);
         }
+    }
+
+    #[test]
+    fn cancellation_interrupts_nested_work_and_restores_the_worker() {
+        let signal = SearchCancelToken::new();
+        let mut plan = Plan::timed(Instant::now(), 30_000, 7);
+        plan.cancel = Some(&signal);
+        let mut budget = plan.budget();
+        let sampler =
+            DealSampler::new([Hand::default(); 4], &[], [0; 4], None, None, false).unwrap();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build()
+            .unwrap();
+        let result = pool.install(|| {
+            budget.batch(&sampler, plan.seed, 0, 4, |_, _| {
+                // A worker already sampled its deal. Interrupt its nested
+                // work before returning to the root or starting a new batch.
+                signal.cancel();
+                let interrupted = check_time();
+                assert!(interrupted.is_err());
+                interrupted
+            })
+        });
+        assert_eq!(result.unwrap_err(), "search cancelled");
+        assert!(!budget.available());
+        assert_eq!(pool.broadcast(|_| check_time()), vec![Ok(()), Ok(())]);
     }
 
     #[test]

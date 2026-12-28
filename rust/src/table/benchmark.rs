@@ -46,6 +46,7 @@ pub(super) fn position_search<'py>(
                 legal[0]
             } else if review || fixed > 0 || stratified || profile.is_some() {
                 let plan = Plan {
+                    cancel: None,
                     started: start,
                     millis: ms,
                     seed: search_seed,
@@ -186,6 +187,7 @@ mod tests {
                 };
                 let mut review = baseline::Review::default();
                 let plan = Plan {
+                    cancel: None,
                     started: Instant::now(),
                     millis: 1,
                     seed: 54321,

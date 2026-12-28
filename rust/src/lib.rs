@@ -517,6 +517,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "rl")]
     table::register(m)?;
     m.add_class::<profile::SearchProfile>()?;
+    m.add_class::<budget::SearchCancelToken>()?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::contract_utility_fast, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::evaluate, m)?)?;

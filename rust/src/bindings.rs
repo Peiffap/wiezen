@@ -45,15 +45,25 @@ pub(super) struct SearchConfig {
     fixed_hands: Option<Hands>,
 }
 
+pyo3::import_exception!(concurrent.futures, CancelledError);
+
 #[pyfunction]
-#[pyo3(signature = (observation, config, profile=None))]
+#[pyo3(signature = (observation, config, profile=None, *, cancel=None))]
 pub(super) fn evaluate(
     py: Python<'_>,
     mut observation: Observation,
     config: SearchConfig,
     profile: Option<&profile::SearchProfile>,
+    cancel: Option<&budget::SearchCancelToken>,
 ) -> PyResult<Rows> {
     budget::reset_visits();
+    let check_cancel = || {
+        if cancel.is_some_and(budget::SearchCancelToken::cancelled) {
+            return Err(CancelledError::new_err("search cancelled"));
+        }
+        Ok(())
+    };
+    check_cancel()?;
     let started = std::time::Instant::now();
     if config.min_samples == 0 || config.time_budget_ms == 0 {
         return Err(PyValueError::new_err(
@@ -67,12 +77,17 @@ pub(super) fn evaluate(
     };
     let mut plan = budget::Plan::timed(started, config.time_budget_ms.min(limit), config.seed);
     plan.profile = profile;
+    plan.cancel = cancel;
     plan.review = config.fixed_hands.is_some() || config.exhaust_candidates;
     let rows = match (observation.phase.as_str(), observation.play.take()) {
-        ("play", Some(state)) => cards(py, observation, state, config, plan)?,
-        ("auction" | "ask_alone", None) => bids(py, observation, config, plan)?,
+        ("play", Some(state)) => cards(py, observation, state, config, plan),
+        ("auction" | "ask_alone", None) => bids(py, observation, config, plan),
         _ => return Err(PyValueError::new_err("phase and play state disagree")),
     };
+    // A worker may have finished, timed out or stopped mid-sweep. Once
+    // cancelled, no result (including a forced move) can cross the boundary.
+    check_cancel()?;
+    let rows = rows?;
     let elapsed = started.elapsed().as_secs_f64();
     let visits = budget::last_tree_visits();
     for row in &rows {
