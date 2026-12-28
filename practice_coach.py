@@ -272,16 +272,28 @@ def render(page):
     def poll():
         _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
-    @st.fragment
-    def library():
-        jobs = review.status(review.HISTORY)
-        games = review.history(review.HISTORY)
-        if not games:
-            st.info(
-                "Finish a deal in practice or the manual assistant to review it here."
-            )
-            return
-        if page == "Patterns":
+    if page == "Patterns":
+        games = {}
+        jobs = None
+
+        @st.fragment
+        def pattern_list():
+            nonlocal jobs, games
+            latest = review.status(review.HISTORY)
+            if jobs is None:
+                games = review.history(review.HISTORY, human_only=True)
+            else:
+                # The fragment keeps the other deals between ticks. Refresh a
+                # job once more when it finishes so the last decision counts.
+                for k, status in latest.items():
+                    if status == "running" or status != jobs.get(k):
+                        games[k] = review.load_deal(review.HISTORY, k, human_only=True)
+            jobs = latest
+            if not games:
+                st.info(
+                    "Finish a deal in practice or the manual assistant to review it here."
+                )
+                return
             patterns(games)
             pending = [
                 k
@@ -296,27 +308,37 @@ def render(page):
                 )
             if any(active(status) for status in jobs.values()):
                 poll()
-            return
 
-        numbers = {k: i for i, k in enumerate(reversed(games), 1)}
+        pattern_list()
+        return
 
-        def title(k):
-            game = games[k][0]
-            source = game.get("source", "practice").title()
-            stamp = game["date"][:19].replace("T", " ")
-            return f"#{numbers[k]} · {stamp} · {source} · {game['contract']} · {game['scores'][0]:+} pts"
+    # Keep the selector out of the polling fragment. Its labels only depend
+    # on the immutable deal, never on a background estimate.
+    games = review.summaries(review.HISTORY)
+    if not games:
+        st.info("Finish a deal in practice or the manual assistant to review it here.")
+        return
+    numbers = {k: i for i, k in enumerate(reversed(games), 1)}
 
-        if "review_key" not in state and state.get("last_review_key") in games:
-            state.review_key = state.last_review_key
-        key = st.selectbox(
-            "Saved deals", list(games), format_func=title, key="review_key"
+    def title(k):
+        date, source, contract, score = games[k]
+        stamp = date[:19].replace("T", " ")
+        return (
+            f"#{numbers[k]} · {stamp} · {source.title()} · {contract} · {score:+} pts"
         )
-        if key != state.get("last_review_key"):
-            state.pop("review_turn", None)
-        state.last_review_key = key
-        game, results = games[key]
+
+    if "review_key" not in state and state.get("last_review_key") in games:
+        state.review_key = state.last_review_key
+    key = st.selectbox("Saved deals", list(games), format_func=title, key="review_key")
+    if key != state.get("last_review_key"):
+        state.pop("review_turn", None)
+    state.last_review_key = key
+
+    @st.fragment
+    def library():
+        status = review.status(review.HISTORY, key).get(key, "")
+        game, results = review.load_deal(review.HISTORY, key)
         payload = replay(game, results)
-        status = jobs.get(key, "")
         if active(status):
             label = "In queue" if status == "queued" else "Reviewing"
             done = sum("analysis" in e for e in payload["events"])

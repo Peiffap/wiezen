@@ -108,12 +108,20 @@ def _write(path):
                     (id TEXT PRIMARY KEY, game TEXT NOT NULL, results TEXT NOT NULL DEFAULT '[]')""")
         db.execute("""CREATE TABLE IF NOT EXISTS jobs
                     (id TEXT PRIMARY KEY REFERENCES deals(id), state TEXT NOT NULL, pid INTEGER)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS estimates (
+                    id TEXT NOT NULL REFERENCES deals(id),
+                    seat INTEGER NOT NULL,
+                    turn INTEGER NOT NULL,
+                    fixed INTEGER NOT NULL,
+                    result TEXT NOT NULL,
+                    PRIMARY KEY(id, seat, turn, fixed)
+                    ) WITHOUT ROWID""")
         yield db
 
 
 def _insert(db, key, game):
     db.execute(
-        "INSERT OR IGNORE INTO deals(id, game) VALUES(?, ?)",
+        "INSERT OR IGNORE INTO deals(id, game, results) VALUES(?, ?, '[]')",
         (key, game),
     )
 
@@ -134,28 +142,82 @@ def archive_manual(key, view):
         enqueue(HISTORY, key, view)
 
 
-def history(path):
+def summaries(path):
+    """Project just the selector fields. The large estimate table stays closed."""
     if not Path(path).exists():
         return {}
     with closing(sqlite3.connect(path)) as db:
-        games = {}
-        for key, game, results in db.execute(
-            "SELECT id, game, results FROM deals ORDER BY rowid DESC"
-        ):
-            data = json.loads(game)
-            data.setdefault("source", "practice")
-            if "others" in data:
-                data["others"] = {int(p): rows for p, rows in data["others"].items()}
-            games[key] = data, json.loads(results)
+        return {
+            key: (date, source or "practice", contract, score)
+            for key, date, source, contract, score in db.execute(
+                """SELECT id, json_extract(game, '$.date'), json_extract(game, '$.source'),
+                   json_extract(game, '$.contract'), json_extract(game, '$.scores[0]')
+                   FROM deals ORDER BY rowid DESC"""
+            )
+        }
+
+
+def _read(db, key=None, *, human_only=False):
+    """Overlay per-turn checkpoints on any older inline estimates, without migration."""
+    games = {}
+    where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
+    for deal, game, results in db.execute(
+        "SELECT id, game, results FROM deals" + where + " ORDER BY rowid DESC", args
+    ):
+        data = json.loads(game)
+        data.setdefault("source", "practice")
+        if human_only:
+            data.pop("others", None)
+        elif "others" in data:
+            data["others"] = {int(p): rows for p, rows in data["others"].items()}
+        games[deal] = data, json.loads(results)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='estimates'").fetchone():
         return games
 
+    if human_only:
+        where += " AND seat=0" if where else " WHERE seat=0"
+    for deal, seat, turn, fixed, result in db.execute(
+        "SELECT id, seat, turn, fixed, result FROM estimates"
+        + where
+        + " ORDER BY id, seat, turn, fixed",
+        args,
+    ):
+        game, rows = games[deal]
+        if seat:
+            rows = game.setdefault("others", {}).setdefault(seat, [])
+        if fixed:
+            rows[turn]["fixed"] = json.loads(result)
+        elif turn == len(rows):
+            rows.append(json.loads(result))
+        else:
+            # Old forced moves were saved as placeholders with no estimate.
+            rows[turn].update(json.loads(result))
+    return games
 
-def status(path):
+
+def history(path, *, human_only=False):
+    if not Path(path).exists():
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("BEGIN")
+        return _read(db, human_only=human_only)
+
+
+def load_deal(path, key, *, human_only=False):
+    """Read one snapshot and its estimates in a single consistent transaction."""
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("BEGIN")
+        return _read(db, key, human_only=human_only)[key]
+
+
+def status(path, key=None):
     if not Path(path).exists():
         return {}
     with closing(sqlite3.connect(path)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='jobs'").fetchone():
             return {}
+        if key is not None:
+            return dict(db.execute("SELECT id, state FROM jobs WHERE id=?", (key,)))
         return dict(db.execute("SELECT id, state FROM jobs"))
 
 
@@ -551,46 +613,31 @@ def all_complete(game, results):
 
 
 def _updates(game, seat, results):
-    """Yield after each independent estimate so failures keep prior work."""
+    """Yield each missing estimate independently, including old forced placeholders."""
     for i, turn in enumerate(decisions(game, seat)):
-        if i == len(results):
-            results.append(review(turn))
-            yield
-        elif turn.forced and "options" not in results[i]:
-            results[i].update(review(turn))
-            yield
-        if fixed_available(game) and "fixed" not in results[i]:
-            results[i]["fixed"] = review(_fixed_turn(game, turn))
-            yield
+        prior = results[i] if i < len(results) else {}
+        if not prior or (turn.forced and "options" not in prior):
+            yield i, False, review(turn)
+        if fixed_available(game) and "fixed" not in prior:
+            yield i, True, review(_fixed_turn(game, turn))
 
 
 def review_deal(path, key):
-    """Checkpoint human estimates first. Preserve older human-only archives."""
+    """Finish human estimates first. Hold a write lock only to save a checkpoint."""
+    with _write(path) as db:
+        game, human = _read(db, key)[key]
     with closing(sqlite3.connect(path)) as db:
-        saved, done = db.execute(
-            "SELECT game, results FROM deals WHERE id=?", (key,)
-        ).fetchone()
-        game, results = json.loads(saved), json.loads(done)
         for seat in range(4) if fixed_available(game) else (0,):
-            if seat:
-                results = game.setdefault("others", {}).setdefault(str(seat), [])
-            for _ in _updates(game, seat, results):
+            prior = game.get("others", {}).get(seat, []) if seat else human
+            for index, fixed, result in _updates(game, seat, prior):
                 with db:
-                    if seat:
-                        replacement = json.dumps(game)
-                        updated = db.execute(
-                            "UPDATE deals SET game=? WHERE id=? AND game=?",
-                            (replacement, key, saved),
-                        )
-                        saved = replacement
-                    else:
-                        replacement = json.dumps(results)
-                        updated = db.execute(
-                            "UPDATE deals SET results=? WHERE id=? AND results=?",
-                            (replacement, key, done),
-                        )
-                        done = replacement
-                    if not updated.rowcount:
+                    inserted = db.execute(
+                        """INSERT INTO estimates(id, seat, turn, fixed, result)
+                           VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
+                        (key, seat, index, fixed, json.dumps(result)),
+                    )
+                    if not inserted.rowcount:
+                        # Another reviewer already reached this decision.
                         return
 
 
