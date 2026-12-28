@@ -258,6 +258,48 @@ def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
+@pytest.mark.parametrize("destination", ["Play", "Assist"])
+def test_late_review_refresh_cannot_replace_the_live_table(destination):
+    from streamlit.testing.v1.element_tree import parse_tree_from_messages
+
+    review.enqueue(review.HISTORY, "waiting", deal())
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["mode"] = "review"
+    app.run()
+    assert not app.exception and any("keep playing" in c.value for c in app.caption)
+    # Capture the actual polling fragment. A normal AppTest click alone misses
+    # refresh messages crossing a page switch in the frontend.
+    tick = next(
+        m.delta.fragment_id
+        for m in app._last_run_msgs
+        if "keep playing" in m.delta.new_element.markdown.body
+    )
+    storage = app._fragment_storage
+    refresh = storage.lookup(tick)
+    pending = [m for m in app._last_run_msgs if m.delta.fragment_id == tick]
+    app.segmented_control[0].select(destination).run()
+    assert not app.exception and not app.error
+    if destination == "Play":
+        assert len(app.sidebar.selectbox) == 3
+    else:
+        assert app.text_input(key="player_name_0")
+
+    # Even a partially delivered refresh must have a valid parent block.
+    for offset in range(len(pending)):
+        parse_tree_from_messages([*app._last_run_msgs, *pending[offset:]])
+    assert not storage.contains(tick)
+    # Simulate a callback already dispatched before Streamlit retired it.
+    storage.register(tick, refresh)
+    app._run(fragment_id=tick)
+    assert not app.exception and app.segmented_control[0].value == destination
+    assert not app.get("download_button")
+    assert not any("keep playing" in c.value for c in app.caption)
+    app.segmented_control[0].select("Review").run()
+    assert not app.exception and app.selectbox(key="review_key").value == "waiting"
+    assert any("keep playing" in c.value for c in app.caption)
+
+
+@pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
 def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypatch):
     path = tmp_path / "practice.db"
     monkeypatch.setattr(review, "HISTORY", path)
