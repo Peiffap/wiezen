@@ -73,7 +73,7 @@ impl Position {
     /// A failed co-declarer is still interested in the others' results.
     pub(super) fn settled(self) -> bool {
         let spec = self.spec;
-        payouts_fixed(
+        scoring::payouts_fixed(
             spec.kind,
             spec.target,
             spec.declarer.0,
@@ -81,29 +81,6 @@ impl Position {
             self.won,
             self.left.div_ceil(4),
         )
-    }
-}
-
-/// Shared by running searches and the scoring boundary. A partial trick
-/// stays winnable until the fourth card determines its owner.
-pub(super) fn payouts_fixed(
-    kind: ContractKind,
-    target: u8,
-    declarer: u8,
-    independent: [bool; 4],
-    won: [u8; 4],
-    remaining: u8,
-) -> bool {
-    if remaining == 0 {
-        return true;
-    }
-    let taken = won[declarer as usize];
-    match kind {
-        ContractKind::Solo | ContractKind::SoloSlim | ContractKind::Abondance => {
-            taken >= target || taken + remaining < target
-        }
-        k if k.independent() => (0..4).all(|p| !independent[p] || won[p] > target),
-        _ => false,
     }
 }
 

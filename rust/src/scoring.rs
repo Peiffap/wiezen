@@ -1,0 +1,249 @@
+//! One settlement table for manual scoring, native games and search.
+use crate::{ContractKind, ContractSpec, PlayerId};
+
+/// Shared by running searches and the scoring boundary. A partial trick
+/// stays winnable until the fourth card determines its owner.
+pub(super) fn payouts_fixed(
+    kind: ContractKind,
+    target: u8,
+    declarer: u8,
+    independent: [bool; 4],
+    won: [u8; 4],
+    remaining: u8,
+) -> bool {
+    if remaining == 0 {
+        return true;
+    }
+    let taken = won[declarer as usize];
+    match kind {
+        ContractKind::Solo | ContractKind::SoloSlim | ContractKind::Abondance => {
+            taken >= target || taken + remaining < target
+        }
+        k if k.independent() => (0..4).all(|p| !independent[p] || won[p] > target),
+        _ => false,
+    }
+}
+
+pub(super) fn contract_utility_value(
+    kind: ContractKind,
+    target: u8,
+    side_tricks: u8,
+    declarer_tricks: u8,
+) -> Result<i32, String> {
+    let utility = match kind {
+        ContractKind::VraagWithPartner => match side_tricks {
+            13 => 14,
+            8..=12 => 2 + i32::from(side_tricks) - 8,
+            _ => 2 * i32::from(side_tricks) - 20,
+        },
+        ContractKind::Troel => match side_tricks {
+            13 => 28,
+            8..=12 => 4 + 2 * (i32::from(side_tricks) - 8),
+            _ => 2 * i32::from(side_tricks) - 20,
+        },
+        ContractKind::VraagAlone => match side_tricks {
+            13 => 20,
+            5..=12 => 2 + i32::from(side_tricks) - 5,
+            _ => 2 * i32::from(side_tricks) - 12,
+        },
+        ContractKind::Troela => match side_tricks {
+            13 => 24,
+            9..=12 => 4 + 2 * (i32::from(side_tricks) - 9),
+            _ => 2 * i32::from(side_tricks) - 22,
+        },
+        ContractKind::Piccolo => {
+            if declarer_tricks == 1 {
+                5
+            } else {
+                -5
+            }
+        }
+        ContractKind::Miserie => {
+            if declarer_tricks == 0 {
+                7
+            } else {
+                -7
+            }
+        }
+        ContractKind::MiserieOnTable => {
+            if declarer_tricks == 0 {
+                14
+            } else {
+                -14
+            }
+        }
+        ContractKind::Abondance => {
+            let points = match target {
+                9 => 5,
+                10 => 6,
+                11 => 8,
+                12 => 9,
+                _ => {
+                    return Err(format!(
+                        "unsupported Abondance target {target}; expected 9–12"
+                    ))
+                }
+            };
+            if side_tricks >= target {
+                points
+            } else {
+                -points
+            }
+        }
+        ContractKind::Solo => {
+            if declarer_tricks == 13 {
+                25
+            } else {
+                -25
+            }
+        }
+        ContractKind::SoloSlim => {
+            if declarer_tricks == 13 {
+                30
+            } else {
+                -30
+            }
+        }
+    };
+    Ok(utility)
+}
+
+/// Each independent contract settles against all three other seats, including
+/// the other declarers. Contributions from the separate contracts add up.
+fn independent_settlement(
+    won: [u8; 4],
+    kind: ContractKind,
+    target: u8,
+    independent: [bool; 4],
+) -> Result<[i32; 4], String> {
+    let mut changes = [0; 4];
+    for (p, tricks) in won.into_iter().enumerate() {
+        if independent[p] {
+            let unit = contract_utility_value(kind, target, tricks, tricks)?;
+            for score in &mut changes {
+                *score -= unit;
+            }
+            changes[p] += 4 * unit;
+        }
+    }
+    Ok(changes)
+}
+
+/// Return per-opponent units where applicable and all four actual seat deltas.
+pub(super) fn settle(
+    won: [u8; 4],
+    kind: ContractKind,
+    target: u8,
+    declarer: PlayerId,
+    partner: Option<PlayerId>,
+    independent: [bool; 4],
+) -> Result<(Option<i32>, [i32; 4]), String> {
+    if kind.independent() && independent.iter().filter(|v| **v).count() > 1 {
+        return Ok((
+            None,
+            independent_settlement(won, kind, target, independent)?,
+        ));
+    }
+    let d = declarer.0 as usize;
+    let side = won[d] + partner.map_or(0, |p| won[p.0 as usize]);
+    let unit = contract_utility_value(kind, target, side, won[d])?;
+    let mut changes = [-unit; 4];
+    if let Some(p) = partner {
+        changes[p.0 as usize] = unit;
+        changes[d] = unit;
+    } else {
+        changes[d] = 3 * unit;
+    }
+    Ok((Some(unit), changes))
+}
+
+impl ContractSpec {
+    pub(super) fn scores(self, won: [u8; 4]) -> Result<[i32; 4], String> {
+        let (_, changes) = settle(
+            won,
+            self.kind,
+            self.target,
+            self.declarer,
+            self.partner,
+            self.independent,
+        )?;
+        Ok(changes)
+    }
+}
+
+pub(super) fn score_for_seat(won: [u8; 4], spec: ContractSpec, seat: u8) -> Result<f64, String> {
+    Ok(f64::from(spec.scores(won)?[seat as usize]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Suit;
+    #[test]
+    fn partnership_utility_applies_once_per_seat() {
+        let troel = ContractSpec::new(0, Some(2), "Troel", 8, Some(Suit::Hearts), 2).unwrap();
+        assert_eq!(score_for_seat([4, 3, 4, 2], troel, 0).unwrap(), 4.0);
+        let troela = ContractSpec::new(1, Some(3), "Troela", 9, Some(Suit::Hearts), 3).unwrap();
+        for (total, amount) in [(0, -22), (7, -8), (8, -6), (9, 4), (10, 6), (13, 24)] {
+            assert_eq!(
+                score_for_seat([13 - total, total, 0, 0], troela, 0).unwrap(),
+                -f64::from(amount)
+            );
+        }
+    }
+
+    #[test]
+    fn independent_declarers_settle_each_contract_separately() {
+        for (kind, target, stake) in [
+            ("Piccolo", 1, 5),
+            ("Miserie", 0, 7),
+            ("Miserie op tafel", 0, 14),
+        ] {
+            let mut spec = ContractSpec::new(0, None, kind, target, None, 1).unwrap();
+            spec.independent[2] = true;
+            assert_eq!(
+                spec.scores([target, 4, target, 9 - 2 * target]).unwrap(),
+                [2 * stake, -2 * stake, 2 * stake, -2 * stake]
+            );
+            assert_eq!(
+                spec.scores([target, 4, 2, 7 - target]).unwrap(),
+                [4 * stake, 0, -4 * stake, 0]
+            );
+            spec.independent[1] = true;
+            assert_eq!(
+                spec.scores([target, target, 2, 11 - 2 * target]).unwrap(),
+                [3 * stake, 3 * stake, -5 * stake, -stake]
+            );
+            assert_eq!(
+                spec.scores([2, 4, 2, 5]).unwrap(),
+                [-stake, -stake, -stake, 3 * stake]
+            );
+        }
+    }
+
+    #[test]
+    fn settlement_progressions_and_sweeps() {
+        use ContractKind::*;
+        for (kind, target, loss, sweep) in [
+            (VraagAlone, 5, -12, 20),
+            (VraagWithPartner, 8, -20, 14),
+            (Troel, 8, -20, 28),
+            (Troela, 9, -22, 24),
+        ] {
+            for t in 0..target {
+                assert_eq!(
+                    contract_utility_value(kind, target, t, t),
+                    Ok(loss + 2 * i32::from(t))
+                );
+            }
+            assert_eq!(contract_utility_value(kind, target, 13, 13), Ok(sweep));
+        }
+        for (target, points) in [(9, 5), (10, 6), (11, 8), (12, 9)] {
+            assert_eq!(
+                contract_utility_value(Abondance, target, target, target),
+                Ok(points)
+            );
+            assert_eq!(contract_utility_value(Abondance, target, 0, 0), Ok(-points));
+        }
+    }
+}

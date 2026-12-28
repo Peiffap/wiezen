@@ -31,7 +31,10 @@ the [current table](RULES.md#scoring) to complete unscored results.
 ## Auction state
 
 Python replays the bid prefix in `rules._auction`. Rust updates the same
-state incrementally in `AuctionState::advance`. Each round is a contiguous
+state incrementally in `AuctionState::advance` in `rust/src/bidding.rs`.
+That module owns the menu, response clock, anonymous declarations and
+contract resolution. The bidding search stays in `auction.rs`.
+Each round is a contiguous
 clockwise sequence. Both implementations count four responses at opening, three
 after a new bid or turned-suit upgrade and zero for Solo slim. Passing or
 joining consumes one response. Historical passes remain public features
@@ -328,7 +331,11 @@ they select the actor's hand and public observations directly, rotating
 auction seats so the actor is zero. Both paths use `auction::evaluate`
 and `decision::cards`. Tables avoid serializing cards, acquiring the
 Python interpreter lock and reparsing history for each decision.
-Keep settlements in seat points inside Rust. The manual card API converts
+`rust/src/scoring.rs` owns the native contract table, payout cutoff
+and four seat changes. A settled Game computes the vector once, a search
+reads the actor's entry and PyO3 also returns per-opponent units where
+defined. The Python-only implementation remains independently usable.
+The manual card API converts
 a single declarer's return to units per opponent for its existing callers.
 
 `rl_duel` and `four_clock_match` both call `play_match` in
@@ -368,7 +375,9 @@ the actor's hand, dealer, turned card, public declaration, phase, ordered
 `(seat, action, joins, trump)` bids and optional `PlayState`. The latter
 contains contract, exposures, exchange evidence, voids and ordered plays.
 The public wrapper checks caller-supplied totals, turn and trick against
-this prefix. Rust replays it with `Position::play` and derives legal cards
+this prefix. `rust/src/evidence.rs` checks ownership, exchanges, refusals,
+exposures and fixed hands at ingress. Ongoing public transitions stay in
+`transitions.rs`. Rust replays it with `Position::play` and derives legal cards
 with the same `Position::legal` as a native table. Search releases the GIL.
 
 Rust returns named options. `expected_score`, `positive_probability` and
