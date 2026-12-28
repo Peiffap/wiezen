@@ -588,3 +588,38 @@ The mask took 2.8 times as long as strict adjacency in 17 alternating
 microbenchmark pairs. It removed 6.9% of the remaining representatives.
 Measure end-to-end search before adopting this idea. The rated match uses
 strict adjacency only.
+
+### Relative ranks inside the Rust search
+
+Two isolated builds based on `2f7e573` tested the idea above against strict
+adjacency. Shifting the private legal cards up one rank and adding the mask
+of completed cards propagates carries through spent ranks. Clear aces in
+both operands first to prevent carries across suits. Keep exposed cards
+distinct and exclude the current trick from the spent mask. The carry
+version matched the scan on all 30,280 positions.
+
+One build updated the mask after every simulated trick. The other reused
+the same mask during each inner search and updated it at outer trick
+boundaries. Each used a separate set of 96 ordinary opening bids and 144
+card positions from the 2,500,032 network at 192 bid and 48 card trials.
+Sample the first decision with at least three legal cards from the start
+and after 16 and 32 cards. The card samples span 70 and 65 deals
+respectively. Seed ranges start at 2^54 plus 3,110,000 and 3,510,000.
+
+Each single-threaded comparison ran twice in opposite orders, with
+identical results within each build. Use eight draws plus eight confirmation
+draws per auction and 24 draws per play, stopping when contraction leaves
+one choice. Percentages compare total elapsed time to each build's own
+control. Intervals resample whole deals 4,000 times at 97.5% coverage.
+
+| Update mask | Bidding | All cards | Early | Middle | Late |
+|---|---:|---:|---:|---:|---:|
+| Every trick | +4.48% [+2.05, +6.94] | −2.50% [−4.83, −0.20] | +1.98% | −9.56% | −17.01% |
+| Outer tricks | +4.24% [+2.43, +6.09] | −4.86% [−7.49, −2.34] | +0.87% | −12.84% | −22.35% |
+
+Both variants cut card tree visits by about 10% and slowed down bidding.
+They changed 99 and 97 of 144 card choices, including changes within
+equivalent groups. Neither enters the rated build. A follow-up could
+specialize the early search to avoid the mask cost and switch only when
+enough ranks have disappeared, including inside bid rollouts. Use new
+deals and measure total bid time before considering a strength test.

@@ -872,3 +872,36 @@ There is no clear seat-error benefit to justify six forward passes.
 Policy cross-entropy against the original visits increased by 0.00066
 for bids and 0.00029 for cards. These targets favor the original search,
 which generated them. No weights or search defaults changed.
+
+### How closely do simulated replies match a deeper search?
+
+[Guo et al. on temperature scaling](https://proceedings.mlr.press/v70/guo17a.html)
+motivated testing a fixed temperature of 0.5 for simulated replies by
+other seats. Square and renormalize their private policy probabilities
+during auction and play. Leave the searching seat's PUCT, the root
+decision and the 2,500,032-deal weights unchanged. This exploratory
+temperature was chosen in advance, without fitting it to match games.
+
+Start at seed 2^54 + 3,310,000. For each of 256 ordinary fresh deals,
+play two games at 768 trials per bid and 192 per card with exploration
+off, one with each reply rule. Compare both 192/48 searches at the same
+positions along both trajectories. Brier scores compare direct policy
+probabilities with the deeper choice. Seat errors compare the shallow
+search forecast with the eventual payout only when all three searches
+selected the same action. Changes are sharper minus original, with 97.5%
+intervals from 4,000 resamples of entire seed pairs.
+
+| Phase | Choices | Brier change | Same action | Change in mean absolute seat error |
+|---|---:|---:|---:|---:|
+| Bid | 2,972 | −0.0180 [−0.0213, −0.0148] | 2,867 | −0.071 [−0.169, +0.030] |
+| Card | 12,933 | −0.0523 [−0.0554, −0.0492] | 7,277 | −0.016 [−0.031, +0.0003] |
+
+The sharper distribution predicted deeper decisions better. The seat
+error intervals still include zero. Among deeper Piccolo decisions,
+including overcalls and later superseded bids, the original search
+estimated +2.39 points and realized −2.74 across 138 choices. The sharper
+search estimated +0.42 and realized −1.70 across 106. The selected hands
+differ. Final Piccolo games fell from 136 to 106, redeals rose from 38 to
+66, and both played just one joined Vraag. Keep the existing default
+pending independent timed checks. These are calibration diagnostics
+outside the rating pool.
