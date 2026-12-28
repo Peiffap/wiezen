@@ -69,7 +69,7 @@ terminal, as is a pass. A higher bid replaces the group.
 | Pass | Decrement `remaining`. Keep the bid and group. |
 | Join or match | Keep `primary`, add the actor to `standing`, update `bid` and decrement `remaining`. |
 | Bid or improve suit | Replace `primary`, `standing` and `bid`. Set `remaining = 3`, or zero for Solo slim. |
-| Zero responses left | `resolve` returns no contract for `O·4`. For `Q·3`, [the game](../rust/src/rl/game.rs) enters `Phase::Alone`. All other closures fix the standing contract. |
+| Zero responses left | `resolve` returns no contract for `O·4`. For `Q·3`, [the game](../rust/src/table/game.rs) enters `Phase::Alone`. All other closures fix the standing contract. |
 
 ### Declarations
 

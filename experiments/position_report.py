@@ -328,7 +328,7 @@ def _estimates(ids, run, reviews):
     )
 
 
-# Action IDs from rust/src/rl/game.rs, in auction order.
+# Action IDs from rust/src/table/game.rs, in auction order.
 BIDS = {
     "Pass": {52},
     "Vraag": {53},

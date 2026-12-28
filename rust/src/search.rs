@@ -153,15 +153,15 @@ pub(super) struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
-    fn record(&mut self, pos: Position, card: Card) {
-        let seat = pos.next as usize;
-        if let Some(lead) = pos.lead {
-            if lead != card.suit {
-                self.voids[seat] |= 1 << (lead as u8);
-            }
-        }
-        self.public[seat].remove(card);
-        self.played[seat].0 |= 1 << card.index();
+    pub(super) fn record(&mut self, pos: Position, card: Card) {
+        transitions::record(
+            &mut self.public,
+            &mut self.played,
+            &mut self.voids,
+            pos.next,
+            pos.lead,
+            card,
+        );
     }
 
     pub(crate) fn choose(
@@ -309,10 +309,10 @@ pub(super) fn play_contract(
     belief: Option<&Belief>,
 ) -> Result<[u8; 4], String> {
     let d = dealer as usize;
-    let mut public = [Hand::default(); 4];
-    public[d].insert(turned)?;
+    let mut public = transitions::initial(dealer, turned);
+    let declaration = transitions::reveal(spec, &hands, &mut public).or(declaration);
     let mut swap = None;
-    if spec.kind == ContractKind::Miserie && spec.independent[d] {
+    if transitions::may_exchange(spec, dealer) {
         if let Some(requested) = request(
             hands[d],
             dealer,
@@ -321,34 +321,15 @@ pub(super) fn play_contract(
             contract_ranks,
             &mut StdRng::seed_from_u64(rng.gen()),
         )? {
-            let p = hands
-                .iter()
-                .position(|h| h.contains(requested))
-                .ok_or("missing requested card")?;
-            if spec.independent[p] {
-                public[p].insert(requested)?;
-            } else {
-                hands[d].remove(turned);
-                hands[p].remove(requested);
-                hands[p].insert(turned)?;
-                hands[d].insert(requested)?;
-                public[d].remove(turned);
-                public[d].insert(requested)?;
-                public[p].insert(turned)?;
-                swap = Some(Exchange {
-                    dealer: PlayerId(dealer),
-                    owner: PlayerId(p as u8),
-                    turned,
-                    requested,
-                });
-            }
-        }
-    }
-    if spec.kind == ContractKind::MiserieOnTable {
-        for p in 0..4 {
-            if spec.independent[p] {
-                public[p] = hands[p];
-            }
+            (_, swap) = transitions::request(
+                &mut hands,
+                &mut public,
+                spec,
+                dealer,
+                turned,
+                requested,
+                true,
+            )?;
         }
     }
     let evidence = Evidence {
@@ -357,11 +338,7 @@ pub(super) fn play_contract(
         public,
         played: [Hand::default(); 4],
         voids: [0; 4],
-        declaration: spec
-            .kind
-            .declaration()
-            .map(|name| (name, spec.declarer.0, spec.partner.map(|p| p.0)))
-            .or(declaration),
+        declaration,
         opening: spec.forced_opening.map(|f| f.card),
         complete: true,
         swap,

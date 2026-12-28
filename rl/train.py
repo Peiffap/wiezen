@@ -17,7 +17,7 @@ from torch.nn import functional as F
 
 from wiezen_core import _wiezen_core as native
 
-JOIN = 54  # Stable Meegaan id in rust/src/rl/game.rs
+JOIN = 54  # Stable Meegaan id in rust/src/table/game.rs
 
 
 # The network has one output per level and suit. Pool suits only for display.

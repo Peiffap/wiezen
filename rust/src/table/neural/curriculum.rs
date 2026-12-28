@@ -1,9 +1,8 @@
 //! Training-only starts. The archive stores seeds for an opening observation,
 //! never a full hidden deal, a policy label or a prescribed result.
 use super::{
-    game::Game,
     network::{Net, Weights},
-    play_episode, Example, Exploration,
+    play_episode, Example, Exploration, Game,
 };
 use crate::{Card, Hand};
 use pyo3::{exceptions::PyValueError, prelude::*};

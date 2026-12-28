@@ -24,9 +24,10 @@ use belief::Belief;
 mod budget;
 mod decision;
 mod profile;
-#[cfg(feature = "rl")]
-mod rl;
 mod search;
+#[cfg(feature = "rl")]
+mod table;
+mod transitions;
 mod tree;
 use auction::auction_outcomes_fast;
 type CardSample = (usize, [u8; 4]);
@@ -960,7 +961,7 @@ fn evaluate_candidates_fast(
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 13)?;
     #[cfg(feature = "rl")]
-    rl::register(m)?;
+    table::register(m)?;
     m.add_class::<profile::SearchProfile>()?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_candidates_fast, m)?)?;

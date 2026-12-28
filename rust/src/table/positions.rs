@@ -1,7 +1,7 @@
 //! Reproducible benchmark decisions. Only the harness sees the seed and
 //! replay path. The sampled position is always from the original deal.
 use super::{
-    baseline::evidence,
+    baseline::{self, evidence, Work},
     game::{bid_id, Game, Phase, ACCEPT, DECLINE, KEEP},
 };
 use crate::{auction::Bidder, search::Tree};
@@ -18,6 +18,28 @@ pub(super) fn replay(seed: u64, prefix: &[usize]) -> Result<Game, String> {
     }
     g.actor().ok_or("finished replay")?;
     Ok(g)
+}
+
+/// Rebuild a decision from public play and the original deal seed. The
+/// search receives the same private view it would at the live table.
+#[pyfunction]
+pub(super) fn rl_recheck(
+    py: Python<'_>,
+    seed: u64,
+    prefix: Vec<usize>,
+    millis: u64,
+    search_seed: u64,
+) -> PyResult<(u8, usize, Option<f64>)> {
+    let game = replay(seed, &prefix).map_err(PyValueError::new_err)?;
+    let actor = game.actor().unwrap();
+    if !(1..=120000).contains(&millis) {
+        return Err(PyValueError::new_err("invalid replay clock"));
+    }
+    let mut work = Work::default();
+    let action = py
+        .allow_threads(|| baseline::choose(&game, millis, search_seed, &mut work))
+        .map_err(PyValueError::new_err)?;
+    Ok((actor, action, work.estimate))
 }
 
 /// Stable FNV-1a checksum, independent of platform word size. Supplement the

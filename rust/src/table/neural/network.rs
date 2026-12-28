@@ -1,12 +1,14 @@
 //! CPU inference for the PyTorch Linear-ReLU-Linear model. Sum only active
 //! columns of the binary input and evaluate only legal policy logits.
-pub(super) type Weights = (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>);
-pub(super) const ACTIONS: usize = 83;
+use crate::table::game::ACTIONS;
+
+pub(in crate::table) type Weights = (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>);
+
 pub(super) const SCALE: f32 = 30.0;
-pub(super) struct Net(Weights);
+pub(in crate::table) struct Net(Weights);
 
 impl Net {
-    pub(super) fn new(w: Weights) -> Result<Self, String> {
+    pub(in crate::table) fn new(w: Weights) -> Result<Self, String> {
         let n = w.1.len();
         if !(1..=512).contains(&n)
             || w.0.len() != 1024 * n

@@ -1,6 +1,6 @@
 # Experimental PyTorch player
 
-This folder owns learning and evaluation. The [Rust module](../rust/src/rl)
+This folder owns learning and evaluation. The [Rust module](../rust/src/table/neural)
 owns self-play, search and CPU inference alongside the existing rules. The
 manual assistant uses Rust A. Practice offers Rust A and published neural
 checkpoints. Streamlit can load those checkpoints without PyTorch.

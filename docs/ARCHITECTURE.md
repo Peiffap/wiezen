@@ -239,7 +239,7 @@ table while advice and replay retain the full history.
 The right panel holds actions and scores in play and estimates in review. Each click carries a position token. The manual adapter
 checks the selection against the menu built from `rules.py`. Opponent plays
 are entered and validated against public facts. Practice uses a per-session
-`PracticeTable` in `rust/src/rl/practice.rs`. Rust validates actor, version
+`PracticeTable` in `rust/src/table/practice.rs`. Rust validates actor, version
 and menu, controls the shuffle and retains hidden cards. Optional practice
 hints use only the same private hand and public observations as a live turn.
 
@@ -293,7 +293,7 @@ is separate from this automatic archive.
 ## Shared decision path
 
 The public advice wrappers parse and validate manual input. Native
-tables already have a validated `Game`. In `rust/src/rl/baseline.rs`
+tables already have a validated `Game`. In `rust/src/table/baseline.rs`
 they select the actor's hand and public observations directly, rotating
 auction seats so the actor is zero. Both paths use `auction::evaluate`
 and `decision::cards`. Tables avoid serializing cards, acquiring the
@@ -302,7 +302,7 @@ Keep settlements in seat points inside Rust. The manual card API converts
 a single declarer's return to units per opponent for its existing callers.
 
 `rl_duel` and `four_clock_match` both call `play_match` in
-`rust/src/rl/mod.rs`. Python schedules duplicate rotations, persists
+`rust/src/table/tournament.rs`. Python schedules duplicate rotations, persists
 traces and reports results. The native table plays every matched game.
 
 `budget::Plan` controls the shared clock, deterministic fixed work or an

@@ -1,7 +1,8 @@
 //! Human table. The other three hands and their search inputs stay in Rust.
 use super::{
     game::{self, Game, Phase},
-    valid_clock, Net, Player, Policy, Weights,
+    neural::{Net, Weights},
+    player::{valid_clock, Player, Policy},
 };
 use crate::{BidAction, Card, ContractKind, Hand, PlayerId};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};

@@ -1,6 +1,6 @@
 //! Time one private decision. Reconstruct the table outside the measured
 //! interval. Only the harness sees the original deal seed or the future.
-use super::{baseline, game::Phase, positions, Policy};
+use super::{baseline, game::Phase, player::Policy, positions};
 use crate::budget::{self, Plan};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::time::Instant;

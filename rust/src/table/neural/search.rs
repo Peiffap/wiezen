@@ -1,8 +1,8 @@
 //! Single-observer PUCT. Stop at the next new decision for this observer,
 //! so every backed-up value is in the same seat's units, even mid-auction.
 use super::{
-    game::Game,
     network::{Net, SCALE},
+    Game,
 };
 use rand::{rngs::StdRng, Rng};
 use std::collections::HashMap;
@@ -206,8 +206,8 @@ pub(super) fn search(
 
 #[cfg(test)]
 mod tests {
-    use super::super::network::ACTIONS;
     use super::*;
+    use crate::table::game::ACTIONS;
     use rand::SeedableRng;
 
     #[test]
@@ -277,7 +277,7 @@ mod tests {
         .unwrap();
         // One redeal worth zero and one play-alone estimate worth 3.75.
         assert_eq!(d.policy, [0.5, 0.5]);
-        assert_eq!(legal[d.best], super::super::game::ACCEPT);
+        assert_eq!(legal[d.best], crate::table::game::ACCEPT);
         assert_eq!(d.expected_points, 3.75);
     }
 

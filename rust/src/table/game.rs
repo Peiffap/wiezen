@@ -1,17 +1,18 @@
-//! Experimental self-play table. Keep the actual deal here; the model sees
-//! only features of the current player's information set.
+//! Deal and public action history shared across practice, tournaments and training.
+//! Only the acting seat's observations are visible to a player.
 use crate::{
     sampling::{self, Exchange},
     score_for_seat,
     search::Position,
-    AuctionState, Bid, BidAction, Card, ContractKind, ContractSpec, Hand, PlayedCard, PlayerId,
-    Rank, Trick,
+    transitions, AuctionState, Bid, BidAction, Card, ContractKind, ContractSpec, Hand, PlayedCard,
+    PlayerId, Rank, Trick,
 };
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 
 pub(super) const ACCEPT: usize = 80;
 pub(super) const DECLINE: usize = 81;
 pub(super) const KEEP: usize = 82;
+pub(super) const ACTIONS: usize = KEEP + 1;
 
 // Card play and an exchange request both name a card by its index (0..52).
 // Every bid has a stable id, independent of which bids remain legal.
@@ -88,8 +89,6 @@ impl Game {
         });
         let auction = AuctionState::new(PlayerId(dealer), turned, &[], declaration)
             .expect("generated declaration and clockwise order");
-        let mut public = [Hand::default(); 4];
-        public[dealer as usize] = Hand(1 << turned.index());
         Self {
             phase: Phase::Auction,
             auction,
@@ -97,7 +96,7 @@ impl Game {
             bids: Vec::new(),
             spec: None,
             hands,
-            public,
+            public: transitions::initial(dealer, turned),
             played: [Hand::default(); 4],
             voids: [0; 4],
             exchange: None,
@@ -196,21 +195,11 @@ impl Game {
             return Ok(());
         };
         self.leader = spec.opening_leader.0;
-        if let Some(name) = spec.kind.declaration() {
-            self.declaration = Some((name, spec.declarer.0, Some(self.leader)));
-        }
-        if spec.kind == ContractKind::MiserieOnTable {
-            for p in 0..4 {
-                if spec.independent[p] {
-                    self.public[p] = self.hands[p];
-                }
-            }
-        }
+        self.declaration =
+            transitions::reveal(spec, &self.hands, &mut self.public).or(self.declaration);
         self.phase = match spec.kind {
             ContractKind::VraagAlone => Phase::Alone,
-            ContractKind::Miserie if spec.independent[self.auction.dealer as usize] => {
-                Phase::Exchange
-            }
+            _ if transitions::may_exchange(spec, self.auction.dealer) => Phase::Exchange,
             _ => Phase::Play,
         };
         Ok(())
@@ -218,33 +207,19 @@ impl Game {
 
     // Tournament policy: a co-declarer refuses and the dealer keeps the turn.
     pub(super) fn request(&mut self, requested: Card, refuse: bool) -> Result<(), String> {
-        let d = self.auction.dealer as usize;
-        let p = self
-            .hands
-            .iter()
-            .position(|h| h.contains(requested))
-            .ok_or("missing request")?;
-        if p == d {
-            return Err("dealer already holds that card".into());
+        let (holder, swap) = transitions::request(
+            &mut self.hands,
+            &mut self.public,
+            self.spec.expect("closed Miserie"),
+            self.auction.dealer,
+            self.auction.turned,
+            requested,
+            refuse,
+        )?;
+        if swap.is_none() {
+            self.refused.push((requested, holder));
         }
-        let turned = self.auction.turned;
-        if refuse && self.spec.expect("closed Miserie").independent[p] {
-            self.refused.push((requested, p as u8));
-            self.public[p].insert(requested)?;
-        } else {
-            self.hands[d].remove(turned);
-            self.hands[p].remove(requested);
-            self.hands[d].insert(requested)?;
-            self.hands[p].insert(turned)?;
-            self.public[d] = Hand(1 << requested.index());
-            self.public[p] = Hand(1 << turned.index());
-            self.exchange = Some(Exchange {
-                dealer: PlayerId(d as u8),
-                owner: PlayerId(p as u8),
-                turned,
-                requested,
-            });
-        }
+        self.exchange = swap;
         self.phase = Phase::Play;
         Ok(())
     }
@@ -255,18 +230,20 @@ impl Game {
         if !pos.legal(self.hands[p]).contains(card) {
             return Err("illegal card".into());
         }
-        if let Some(lead) = self.trick.lead_suit() {
-            if lead != card.suit {
-                self.voids[p] |= 1 << lead as u8;
-            }
-        }
+        let lead = self.trick.lead_suit();
         self.trick.push(PlayedCard {
             player: PlayerId(pos.next),
             card,
         })?;
         self.hands[p].remove(card);
-        self.public[p].remove(card);
-        self.played[p].insert(card)?;
+        transitions::record(
+            &mut self.public,
+            &mut self.played,
+            &mut self.voids,
+            pos.next,
+            lead,
+            card,
+        );
         self.records.push((pos.next, card));
         pos.play(card);
         if self.trick.plays.len() == 4 {
@@ -460,7 +437,7 @@ mod tests {
                 assert!(f.iter().all(|i| *i < 1024));
                 assert_eq!(f.iter().collect::<HashSet<_>>().len(), f.len());
                 assert_eq!(legal.iter().collect::<HashSet<_>>().len(), legal.len());
-                assert!(legal.iter().all(|a| *a < super::super::network::ACTIONS));
+                assert!(legal.iter().all(|a| *a < ACTIONS));
                 let drawn = g.sample(&mut rng).unwrap();
                 assert_eq!(drawn.hands[p as usize], g.hands[p as usize]);
                 assert_eq!(drawn.features(), f);
@@ -635,5 +612,73 @@ mod tests {
         let sampled = g.sample(&mut StdRng::seed_from_u64(17)).unwrap();
         assert!(sampled.hands[2].contains(Card::from_index(39)));
         assert!(sampled.hands[3].contains(Card::from_index(26)));
+    }
+
+    #[test]
+    fn a_later_exchange_keeps_prior_refusals_public() {
+        let mut g = table();
+        actions(&mut g, &[52, 72, 52, 72, 52]);
+        let refused = Card::parse("C2").unwrap();
+        let accepted = Card::parse("C3").unwrap();
+        g.request(refused, true).unwrap();
+        g.phase = Phase::Exchange; // A human dealer asks again.
+        g.request(accepted, false).unwrap();
+        assert_eq!(g.refused, [(refused, 1)]);
+        assert_eq!(g.public[1].len(), 2);
+        assert!(g.public[1].contains(refused));
+        assert!(g.public[1].contains(g.auction.turned));
+        assert!(g.public[3].contains(accepted));
+        let mut original = g.hands;
+        g.exchange.unwrap().restore(&mut original).unwrap();
+        assert_eq!(original, suits());
+        for seed in 0..8 {
+            let sampled = g.sample(&mut StdRng::seed_from_u64(seed)).unwrap();
+            assert!(sampled.hands[1].contains(refused));
+        }
+    }
+
+    #[test]
+    fn table_and_search_track_the_same_public_facts_after_each_play() {
+        for auction in [
+            &[52, 73, 73, 52, 52][..], // Two exposed declarers.
+            &[52, 72, 52, 72, 52, 13], // C2 refused.
+            &[52, 72, 52, 72, 52, 0],  // H2 swapped for S2.
+            &[52, 72, 52, 72, 52, KEEP],
+        ] {
+            let mut g = table();
+            actions(&mut g, auction);
+            let start = g.clone();
+            let mut evidence = crate::table::baseline::evidence(&start);
+            let mut pos = start.position();
+            while let Some(actor) = g.actor() {
+                assert_eq!(actor, pos.next);
+                let id = g.legal()[0];
+                let card = Card::from_index(id as u8);
+                evidence.record(pos, card);
+                pos.play(card);
+                g.step(id).unwrap();
+                assert_eq!(g.won, pos.won);
+                assert_eq!(evidence.voids, g.voids);
+                assert_eq!(evidence.public, g.public);
+                assert_eq!(evidence.played, g.played);
+                // The dealer follows the first heart only when holding
+                // the exchanged H2, then shows void on the next trick.
+                if g.records.len() == 4 {
+                    assert_eq!(g.voids, [0, 1, 1, u8::from(g.exchange.is_none())]);
+                }
+                if g.records.len() == 8 {
+                    assert_eq!(g.voids, [0, 1, 1, 1]);
+                }
+                for p in 0..4 {
+                    assert_eq!(g.public[p].0, start.public[p].0 & g.hands[p].0);
+                    assert_eq!(g.played[p].0, start.hands[p].0 & !g.hands[p].0);
+                }
+            }
+            assert_eq!(g.records.len(), 52);
+            // After the swap, seat 0 leads S2 on trick 13. Both middle
+            // seats now show a second void in spades.
+            let middle = if g.exchange.is_some() { 0b1001 } else { 1 };
+            assert_eq!(g.voids, [0, middle, middle, 1]);
+        }
     }
 }
