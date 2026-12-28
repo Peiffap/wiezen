@@ -1051,3 +1051,142 @@ Hindsight seeds start at `((tag + 3) << 56) + 64*n + 16*s`.
 The engine enumerates feasible allocations from observed plays,
 public cards, voids, declarations, exchanges and the acting hand.
 Only the separate hindsight replay uses the actual other hands.
+
+## Observed follows after the neutrality fix
+
+**Plan from 0386e02.** The earlier three-way comparison on 66 library
+positions predates exact neutral weighting. Repeat on two disjoint
+blocks of 64 fresh ordinary development deals, one uniformly selected
+nonforced play per game. Keep pairwise inference, observed follow counts
+only, and counts updated during play on identical observations. Use
+16 outer draws, four draws per private choice and two independent
+matched streams. Compare all actions against one separate 48-draw
+Rust A review. Also check hidden-hand reconstruction and, separately,
+the selected moves' hindsight payouts. Average streams within game
+before resampling. Report repeat changes and concentration at both
+levels. Keep all contracts and the original tempering. No clock runs.
+
+### Isolating the public evidence
+
+The [runner](../experiments/prefix_audit.py) builds a [test](../experiments/prefix_probe.rs)
+in a temporary archive of `0386e02`. Run from the repository root with
+that Git history, uv 0.14.0, Rust 1.101.0 and CPython 3.15.3 available.
+No third-party Python packages or app installation are needed.
+
+```sh
+uv run --isolated --no-project --python 3.15.3 python -m experiments.prefix_audit
+```
+
+Use `--rows` with a fresh path for individual decisions. The probe changes
+no installed player. A private choice sees only the acting hand and public
+facts. Each continuation keeps its sampled outer deal. All three policies
+keep the same bid model, legal sampler and settlement.
+
+- **Inference** uses the existing pairwise rank evidence from cards
+  already seen at the table.
+- **Prefix** replaces the pairwise factors with the existing tempered
+  follow counts at the table. Passing no lead to the follow mask during
+  simulation still shifts that seat's suit history on every play. This
+  restores cards available on earlier follows without learning from a
+  hypothetical follow. The actual lead still determines legality, voids
+  and trick winners.
+- **Online** uses the registered `follow_count` policy. A trajectory
+  learns from simulated follows too. Its root weights are identical
+  to Prefix. Neither method treats the current observer's own follows
+  as evidence about opponents.
+
+Take the first 64 successful `ordinary_play` cases starting at each
+of tags 131 and 137 times 2⁵⁶. The generator samples one unforced play
+from a completed trajectory without choosing by result. For tag `t`
+and zero-based eligible index `i`, use `((t + j) << 56) + i` with
+`j = 1, 2` for the two decision streams, 3 for all-action review and
+5 for reconstruction. The latter compares the normalized log mass
+assigned to the real deal among itself and 127 common legal completions.
+For hindsight only, after selection, complete each distinct chosen play
+on the generated deal with eight common streams starting at
+`((t + 4) << 56) + 8*i`. Use the ungrouped private player, skipping
+forced moves. Neither diagnostic supplies information to search.
+
+All policies finish every action on every outer draw. Differences in
+trajectories can change the number of unforced choices and tree visits.
+The 48-draw reviewer increases outer diversity only. It still uses four
+draws per private choice and shares Rust A's modelling assumptions.
+Average the two paired changes within each deal before 2,000 whole-deal
+bootstrap resamples with seed 20261228. The two streams share one review
+and the same hindsight continuations.
+
+### What changed after the fix?
+
+**Counts improved reconstruction but did not establish a points gain.**
+Against Inference, the count model gained +0.1043 nats per position
+[+0.0410, +0.1702] in log mass assigned to the true completion. The
+two blocks averaged +0.0980 and +0.1106. This is a relative score on
+the 128-way diagnostic, shared by Prefix and Online at the root.
+
+Each policy completed 4,096 outer sweeps and 20,352 root action evaluations.
+Effective sample size (ESS) is (Σw)²/Σw². Root ESS averages all 256
+searches. Private ESS averages nonforced choices within each deal across
+the two streams, then the 125 deals with any private choices. The fraction
+below two uses individual choices. Different actions can expose different
+later information sets.
+
+| Policy | Different on repeat / 128 | Root ESS / 16 (min) | Private ESS / 4 | Private ESS below 2 | Private choices | Tree visits |
+|---|---:|---:|---:|---:|---:|---:|
+| Inference | 54 | 15.083 (8.787) | 3.890 | 0.042% | 431,492 | 168,766,356 |
+| Prefix | 68 | 13.746 (7.402) | 3.776 | 0.148% | 431,334 | 168,730,728 |
+| Online | 73 | 13.746 (7.402) | 3.669 | 0.514% | 431,495 | 168,679,868 |
+
+Relative to Inference, the repeat change rate rose by 10.9 percentage
+points [+3.1, +18.8] for Prefix and 14.8 [+5.5, +23.4] for Online.
+A lower ESS and more frequent changes are consistent with more variable
+estimates. Neither establishes that the choices are worse. The difference
+in repeat change rates between the count policies was +3.9 points
+[−3.9, +11.7].
+
+| Comparison | Changes / 256 | Deals differing in both streams | Review points per decision [95%] | Hindsight points per decision [95%] |
+|---|---:|---:|---:|---:|
+| Prefix − Inference | 74 | 15 | −0.017 [−0.110, +0.063] | +0.010 [−0.158, +0.177] |
+| Online − Inference | 95 | 27 | +0.020 [−0.049, +0.094] | +0.132 [−0.022, +0.300] |
+| Online − Prefix | 64 | 14 | +0.037 [−0.037, +0.136] | +0.122 [−0.029, +0.290] |
+
+**Sensitivity.** The Prefix review difference against Inference was
++0.056 and −0.090 on the two streams. Splitting by block instead gave
+−0.067 and +0.033. The following examples use zero-based block indices.
+They remain in every primary estimate.
+
+- **131/48, Vraag alone.** All three policies chose ♥K on one stream.
+  On the other, only Prefix switched to ♥9. Review gave ♥9 −4.75 and
+  ♥K +2.375. This one deal contributed −3.5625 points after averaging
+  streams. Omitting it would move the overall mean from −0.017 to +0.011.
+- **137/36, Piccolo.** On both streams Prefix picked ♠5 over Inference's
+  ♥J, gaining 1.46 review points and 5 in hindsight. The latter exceeds
+  the total Prefix hindsight advantage of 1.31 points across all deals.
+- **Opening leads.** Prefix reproduced Inference's action vectors and
+  visits on all five openings, both streams. These positions have no
+  earlier plays. Only simulated updates can separate Online here.
+  They contributed +4.00 of the +4.76 total Online review points over
+  Prefix. On the other 123 deals the mean was +0.006 [−0.068, +0.099].
+  At 131/5, open Miserie, Online changed the lead from ♥4 to ♣5 on one
+  stream and ♥7 on the other. The review differences were +5.25 and
+  −1.75. Hindsight differences were zero and +10.5.
+
+Piccolo and open Miserie accounted for 36 of 128 positions and 15.875
+of Online's 16.875 total hindsight points over Inference. The hindsight
+gain changed from −0.014 to +0.277 between streams. An exploratory split
+after 32 cards found only five of 34 positions with nonzero average
+review differences for Prefix vs Inference. All five favoured Prefix.
+This is too sparse to select a stage-dependent policy.
+
+**Verification.** On macOS x86-64, CPython 3.15.3 and Rust 1.101.0,
+the instrumented test executable SHA-256 was
+`7c79dfa25e6c6d4395cd113b0072a7f62caad36ad5a8b9477792fc21345a8fb5`.
+An unmodified API 14 build from the same source had extension SHA-256
+`47a5bbb06f9cddcb3d088585d4a84a2f1237e5805f97ccc25cc72f0b4b707b4e`.
+At indices 0 and 31 of each block, its Inference and Online choices,
+visits, draws, action counts and selected-action review scores matched
+the probe for both streams. These are local build identities.
+
+**Decision.** Keep Rust A and leave the count policy opt-in. The
+reconstruction improvement survived the new test. Neither restricting
+evidence to earlier plays nor adding simulated updates gave reliable
+point gains. No retuning, live change, timed nomination or holdout use.
