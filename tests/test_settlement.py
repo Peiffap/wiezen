@@ -72,7 +72,7 @@ def test_partial_review_checks_settlement_and_keeps_unknown_cards_hidden(
     assert row["hindsight_ranking"] == [] and row["hindsight_gap"] is None
     with pytest.raises(ValueError, match="change settlement"):
         review_report(dict(record, declarer=1))
-    with pytest.raises(ValueError, match="ownership"):
+    with pytest.raises(ValueError, match="wrong player of a public card"):
         review_report(dict(record, turned_card="C2"))
 
 
