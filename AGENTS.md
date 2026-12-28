@@ -25,6 +25,9 @@ Report any push failure immediately. Respect later requests to work locally.
   data. Never modify, delete or commit either unless the user specifically requests it. Tests must use temporary
   history paths. Preserve existing `tournament_results/` and the active
   `.venv`. Give experiments fresh output paths.
+- `WIEZEN_DATA_DIR` can select an existing data directory outside the
+  checkout. Keep development and tests separate from the playing directory.
+  Point test subprocesses at temporary data, including review workers.
 - Use one scoring system, the IWWA table plus Piccolo as specified in
   `docs/RULES.md`. Persist explicit seat changes. A scoring change needs a
   rules update and independent expected results for every boundary.

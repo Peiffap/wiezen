@@ -40,6 +40,11 @@ totals. Four distinct names are required. A rename is a different identity.
 Use atomic replacement and reject stale session writes. Keep history and
 experiment output outside source control.
 
+Use one optional startup setting, `WIEZEN_DATA_DIR`, for both histories
+and practice checkpoint discovery. Preserve checkout-local defaults.
+Never silently fall back to another directory or migrate a user's data
+when a configured directory is unavailable.
+
 ## Python and native execution
 
 Require Rust for simulation in the app. Use Python for manual input, display,

@@ -20,7 +20,15 @@ capacities against every subset of seats, accounting for possible ace owners.
 A feasible hidden deal means the available evidence permits that play.
 An opponent's revoke may become detectable only after a later play.
 
-`game_history.py` reads a JSON list beside the app. It checks the prior
+`data_paths.py` resolves the data directory once at startup. It defaults
+to the directory containing the app. An explicit `WIEZEN_DATA_DIR` must
+resolve to an existing absolute directory. Both histories and practice
+checkpoint discovery under `tournament_results/` use this root. The worker
+inherits the setting and receives the exact absolute SQLite path. Its
+working directory stays with the release that launched it. Keep that
+release and environment available until the worker exits.
+
+`game_history.py` reads a JSON list in the data directory. It checks the prior
 contents before saving, serializes writes within a process and replaces the
 file from a temporary sibling. This is local single-process storage. In-flight
 deals live in session state. Redeals go to the replay archive only. On restart the app uses the

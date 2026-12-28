@@ -5,9 +5,10 @@ import threading
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+import data_paths
 import strategy
 
-HISTORY_FILE = Path(__file__).with_name("wiezen_game_history.json")
+HISTORY_FILE = data_paths.DATA_DIR / "wiezen_game_history.json"
 _save_lock = threading.Lock()
 
 

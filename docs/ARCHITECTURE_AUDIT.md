@@ -162,6 +162,10 @@ embedding nor automatic manifest production is part of this change.
    verified revision, run `uv sync --locked --reinstall-package wiezen-assistant`
    there, then check `strategy.require_native()`, API 14, `PracticeTable`
    and the optional trace version in a fresh interpreter.
+   For separate release directories, set [`WIEZEN_DATA_DIR`](../README.md#keep-data-across-releases)
+   to the existing data location. Verify the expected files before launch.
+   Keep the same setting for rollback to a compatible release. An older
+   version without this setting uses its own checkout-local paths.
 4. Start a fresh Streamlit process on the intended port (8506 for the
    original table). Check standings, a saved replay and review progress.
    Allow normal recovery of pending jobs. Retry failures explicitly.
