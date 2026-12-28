@@ -48,15 +48,16 @@ const EXPIRED: &str = "search budget consumed";
 /// A clock for real decisions, or a deterministic number of matched
 /// sweeps for implementation comparisons. Review searches price every action.
 #[derive(Clone, Copy)]
-pub(super) struct Plan {
+pub(super) struct Plan<'p> {
     pub started: Instant,
     pub millis: u64,
     pub seed: u64,
     pub fixed: usize,
     pub review: bool,
     pub stratified: bool,
+    pub profile: Option<&'p crate::profile::SearchProfile>,
 }
-impl Plan {
+impl Plan<'_> {
     pub fn timed(started: Instant, millis: u64, seed: u64) -> Self {
         Self {
             started,
@@ -65,6 +66,7 @@ impl Plan {
             fixed: 0,
             review: false,
             stratified: false,
+            profile: None,
         }
     }
     pub fn budget(self) -> Budget {
@@ -76,7 +78,7 @@ impl Plan {
         clock
     }
     pub fn width(self) -> usize {
-        if self.fixed > 0 {
+        if self.fixed > 0 || self.profile.is_some() {
             1
         } else {
             rayon::current_num_threads().min(16)

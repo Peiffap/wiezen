@@ -417,7 +417,7 @@ fn auction_terminal(
 /// Use shared hidden deals for all legal actions. Track the conditional result
 /// of playing the original bid separately from its whole-auction value.
 #[pyfunction]
-#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, contract_ranks=false, fixed_hands=None))]
+#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, contract_ranks=false, fixed_hands=None, profile=None))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn auction_outcomes_fast(
     py: Python<'_>,
@@ -435,6 +435,7 @@ pub(super) fn auction_outcomes_fast(
     base_partner: Option<u8>,
     contract_ranks: bool,
     fixed_hands: Option<HashMap<u8, Vec<String>>>,
+    profile: Option<&profile::SearchProfile>,
 ) -> PyResult<Vec<OutcomeRow>> {
     let started = std::time::Instant::now();
     let dealer = PlayerId::try_from(dealer).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -502,6 +503,7 @@ pub(super) fn auction_outcomes_fast(
         }
     }
     let mut plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 120_000), seed);
+    plan.profile = profile;
     plan.review = fixed;
     let results = py
         .allow_threads(|| {
@@ -595,6 +597,21 @@ pub(super) fn evaluate(
     let mut active: Vec<usize> = (0..roots.len()).collect();
     let mut sample_index = 0u64;
     let batch_size = plan.width();
+    if let Some(profile) = plan.profile {
+        profile.begin(roots.iter().map(|bid| {
+            if alone {
+                return "Vraag alleen".to_string();
+            }
+            let name = bid.action.label();
+            match bid.action {
+                BidAction::Abondance(_) | BidAction::Solo => format!(
+                    "{name} {}",
+                    bid.trump.map_or("NT".into(), |s| s.symbol().to_string())
+                ),
+                _ => name.to_owned(),
+            }
+        }))?;
+    }
     let mut confirmation = None;
     while budget.available() {
         if !alone
@@ -603,6 +620,9 @@ pub(super) fn evaluate(
             && stats[0].n >= 8
             && plan.halfway(stats[0].n)
         {
+            if let Some(profile) = plan.profile {
+                profile.record(plan, &stats, 1., false, true);
+            }
             active = finalists(&roots, &stats);
             confirmation = Some((
                 vec![OnlineStats::default(); roots.len()],
@@ -630,6 +650,7 @@ pub(super) fn evaluate(
 
                 for &i in &active {
                     search::check_time()?;
+                    let _timer = plan.profile.map(|profile| profile.time(i));
                     // Reset common random numbers for every root, including
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
@@ -696,6 +717,14 @@ pub(super) fn evaluate(
             }
         }
         sample_index += batch_size as u64;
+        if let Some(profile) = plan.profile {
+            let current = confirmation.as_ref().map_or(&stats, |(s, _)| s);
+            profile.record(plan, current, 1., confirmation.is_some(), false);
+        }
+    }
+    if let Some(profile) = plan.profile {
+        let current = confirmation.as_ref().map_or(&stats, |(s, _)| s);
+        profile.record(plan, current, 1., confirmation.is_some(), true);
     }
     if stats.iter().all(|stat| stat.n == 0) {
         return Err("bid budget expired before a complete comparison".into());

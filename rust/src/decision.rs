@@ -47,6 +47,9 @@ pub(super) fn cards(
     let legal_bits = Hand(all.iter().fold(0, |mask, c| mask | (1 << c.index())));
     let kept = legal_bits.representatives(if evidence.contract_ranks { !visible } else { 0 });
     let candidates: Vec<_> = kept.cards().collect();
+    if let Some(profile) = plan.profile {
+        profile.begin(candidates.iter().map(|c| c.text()))?;
+    }
     let mut estimates = vec![search::CardEstimate::default(); candidates.len()];
     let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
@@ -71,6 +74,7 @@ pub(super) fn cards(
                         continue;
                     }
                     search::check_time()?;
+                    let _timer = plan.profile.map(|profile| profile.time(i));
                     let totals = evidence.play(
                         position,
                         *deal,
@@ -100,6 +104,9 @@ pub(super) fn cards(
             if let Some(audit) = audit.as_deref_mut() {
                 audit.record(&values[..stats.len()], weight);
             }
+        }
+        if let Some(profile) = plan.profile {
+            profile.record(plan, &stats, multiplier, false, false);
         }
         if !plan.review && accepted >= 120 && stats.len() > 1 {
             let best_lower = stats
@@ -132,6 +139,9 @@ pub(super) fn cards(
         if !plan.review && candidates.len() == 1 && accepted > 0 {
             break;
         }
+    }
+    if let Some(profile) = plan.profile {
+        profile.record(plan, &stats, multiplier, false, true);
     }
     if accepted == 0 {
         return Err("card budget expired before a complete comparison".into());

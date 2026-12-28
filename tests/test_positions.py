@@ -214,3 +214,43 @@ def test_overcalled_piccolo_changes_miserie_estimates_with_identical_cards():
     assert control[0] == control[1]
     assert weighted[0][0] == weighted[1][0] == control[0][0]
     assert weighted[0][1] != weighted[1][1]
+
+
+@compiled
+@pytest.mark.parametrize(
+    "scenario", ["opening", "join", "alone", "early", "late", "forced"]
+)
+def test_profile_preserves_fixed_work_and_accounts_for_individual_actions(scenario):
+    for seed in range(300):
+        if view := native.position_case(seed, scenario):
+            break
+    assert view
+    prefix, _, legal, _, _, _, fingerprint = view
+    args = seed, prefix, fingerprint, "rust_a", 1_000, 42_000, 20
+    normal = native.position_search(*args)
+    profile = native.SearchProfile()
+    measured = native.position_search(*args, profile=profile)
+    for field in normal:
+        if field != "elapsed_ms":
+            assert normal[field] == measured[field]
+    labels, frames = profile.read()
+    if len(legal) == 1:
+        assert not frames and not labels and not measured["visits"]
+        return
+    assert len(labels) == len(set(labels)) == len(legal) - (scenario == "alone")
+    elapsed, recheck, last = frames[-1]
+    assert 0 < sum(row[4] for row in last) <= elapsed <= measured["elapsed_ms"]
+    assert sum(row[5] for row in last) <= measured["visits"]
+    if recheck:
+        first = [frame for frame in frames if not frame[1]][-1][2]
+        assert all(row[0] == 10 for row in first)
+        assert sum(row[0] > 0 for row in last) <= 4
+        assert last[labels.index("Pass")][0] == 10
+    else:
+        assert all(row[0] == 20 for row in last)
+    if measured["choice"] != 81:
+        assert last[legal.index(measured["choice"])][2] == pytest.approx(
+            measured["value"]
+        )
+    with pytest.raises(ValueError, match="new profile"):
+        native.position_search(*args, profile=profile)

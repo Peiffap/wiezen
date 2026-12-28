@@ -6,7 +6,7 @@ use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::time::Instant;
 
 #[pyfunction]
-#[pyo3(signature=(seed,prefix,observation,engine,ms,search_seed,fixed=0))]
+#[pyo3(signature=(seed,prefix,observation,engine,ms,search_seed,fixed=0,profile=None))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn position_search<'py>(
     py: Python<'py>,
@@ -17,6 +17,7 @@ pub(super) fn position_search<'py>(
     ms: u64,
     search_seed: u64,
     fixed: usize,
+    profile: Option<&crate::profile::SearchProfile>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let g = positions::replay(seed, &prefix).map_err(PyValueError::new_err)?;
     if positions::fingerprint(&g) != observation || search_seed == seed {
@@ -43,7 +44,7 @@ pub(super) fn position_search<'py>(
             let start = Instant::now();
             let choice = if legal.len() == 1 {
                 legal[0]
-            } else if review || fixed > 0 || stratified {
+            } else if review || fixed > 0 || stratified || profile.is_some() {
                 let plan = Plan {
                     started: start,
                     millis: ms,
@@ -51,6 +52,7 @@ pub(super) fn position_search<'py>(
                     fixed,
                     review,
                     stratified,
+                    profile,
                 };
                 baseline::select(&g, plan, &mut counters, review.then_some(&mut details))?
             } else {
@@ -63,6 +65,12 @@ pub(super) fn position_search<'py>(
         })
         .map_err(PyValueError::new_err)?;
     let out = PyDict::new(py);
+    if profile.is_some() {
+        let hand = g.hands[g.actor().unwrap() as usize];
+        out.set_item("hand", hand.cards().map(|c| c.text()).collect::<Vec<_>>())?;
+        out.set_item("turned", g.auction.turned.text())?;
+        out.set_item("dealer", g.auction.dealer)?;
+    }
     out.set_item("choice", choice)?;
     out.set_item("value", counters.estimate)?;
     out.set_item("positive", counters.positive)?;
@@ -135,6 +143,7 @@ mod tests {
                     millis: 1,
                     seed: 54321,
                     fixed: 3,
+                    profile: None,
                     review: true,
                     stratified,
                 };

@@ -502,6 +502,7 @@ def recommend(
     exhaust_candidates=False,
     contract_ranks=False,
     fixed_hands=None,
+    profile=None,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -630,6 +631,7 @@ def recommend(
         exhaust_candidates,
         contract_ranks,
         fixed_hands,
+        **({"profile": profile} if profile is not None else {}),
     )
     return _card_rows(native, seat, declarer, partner, multi)
 
@@ -916,6 +918,7 @@ def auction_tree_advice(
     base_partner=None,
     contract_ranks=False,
     fixed_hands=None,
+    profile=None,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
@@ -956,6 +959,7 @@ def auction_tree_advice(
         *base,
         contract_ranks,
         fixed_hands,
+        **({"profile": profile} if profile is not None else {}),
     )
     elapsed = time.perf_counter() - started
     results = [

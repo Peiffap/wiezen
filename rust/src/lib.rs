@@ -23,6 +23,7 @@ mod likelihoods;
 use belief::Belief;
 mod budget;
 mod decision;
+mod profile;
 #[cfg(feature = "rl")]
 mod rl;
 mod search;
@@ -960,6 +961,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 13)?;
     #[cfg(feature = "rl")]
     rl::register(m)?;
+    m.add_class::<profile::SearchProfile>()?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_candidates_fast, m)?)?;
     m.add_function(wrap_pyfunction!(contract_utility_fast, m)?)?;
@@ -1729,7 +1731,7 @@ fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
 /// private continuations, candidate ranking, weighted
 /// statistics and confidence-bound elimination all execute without the GIL.
 #[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, contract_ranks=false, fixed_hands=None))]
+#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, contract_ranks=false, fixed_hands=None, profile=None))]
 #[allow(clippy::too_many_arguments)]
 fn recommend_fast(
     py: Python<'_>,
@@ -1760,6 +1762,7 @@ fn recommend_fast(
     exhaust_candidates: bool,
     contract_ranks: bool,
     fixed_hands: Option<HashMap<u8, Vec<String>>>,
+    profile: Option<&profile::SearchProfile>,
 ) -> PyResult<Vec<CardRow>> {
     let started = std::time::Instant::now();
     let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -2048,6 +2051,7 @@ fn recommend_fast(
             .collect());
     }
     let mut plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 30_000), seed);
+    plan.profile = profile;
     plan.review = exhaust_candidates || fixed;
     let results = py
         .allow_threads(|| {
