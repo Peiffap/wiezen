@@ -94,7 +94,10 @@ def test_public_live_turn_has_no_fixed_or_future_information(monkeypatch):
             {
                 "action": "Pass",
                 "expected_score": 2.5,
-                "success_probability": 0.75,
+                "positive_probability": 0.75,
+                "standard_error": 0.12,
+                "elapsed_ms": 480,
+                "tree_visits": 18,
                 "samples": 9,
             }
         ]
@@ -112,7 +115,12 @@ def test_public_live_turn_has_no_fixed_or_future_information(monkeypatch):
 
     monkeypatch.setattr(strategy, "auction_tree_advice", bid)
     monkeypatch.setattr(strategy, "recommend", card)
-    assert review.search(opening, bid_seconds=0.5)[0]["ev"] == 2.5
+    forecast = review.search(opening, bid_seconds=0.5)[0]
+    assert forecast["ev"] == 2.5
+    assert forecast["positive_probability"] == forecast["positive"] == 0.75
+    assert forecast["standard_error"] == 0.12
+    assert forecast["elapsed_ms"] == 480
+    assert forecast["tree_visits"] == 18
     assert review.search(play, card_seconds=0.1)[0]["positive"] == 0.6
     assert calls[0]["time_budget"] == 0.5 and calls[1]["time_budget_seconds"] == 0.1
     assert calls[1]["samples"] == 1
@@ -293,7 +301,8 @@ def test_native_forced_card_uses_personal_points_in_both_estimates(monkeypatch):
         result = review.review(turn)
         assert result["forced"] and result["actual"] == 75
         assert result["options"][0]["positive"] == 1
-        assert result["options"][0]["samples"] > 1
+        assert result["options"][0]["samples"] == 0
+        assert result["options"][0]["standard_error"] == 0
 
     # A hindsight bid cannot silently use a sampled deal if the supplied
     # hand contradicts the dealer's turned spade.
@@ -342,7 +351,7 @@ def test_worker_start_failure_preserves_deal(tmp_path, monkeypatch):
     assert review.history(path)["practice"][0]["contract"] == "Miserie"
 
 
-def test_two_exposed_opponents_identify_last_hand_only_for_hindsight():
+def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(monkeypatch):
     record = solo()
     hands = [list(strategy.DECK[p * 13 : p * 13 + 13]) for p in range(4)]
     hands[0][1], hands[1][0] = hands[1][0], hands[0][1]
@@ -379,3 +388,27 @@ def test_two_exposed_opponents_identify_last_hand_only_for_hindsight():
     assert set(review._fixed_turn(game, opening).inputs["fixed_hands"][3]) == set(
         strategy.DECK[39:]
     )
+
+    calls = []
+
+    def observe(**kwargs):
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(strategy, "require_native", lambda: None)
+    monkeypatch.setattr(strategy, "recommend", observe)
+    strategy.analyse_recorded_game(record)
+    assert len(calls) == 4
+    for turn, private, fixed in zip(
+        [turn for turn in review.decisions(game) if turn.card],
+        calls[::2],
+        calls[1::2],
+        strict=True,
+    ):
+        assert "fixed_hands" not in private
+        assert turn.inputs["hand"] == private["hand"]
+        assert turn.inputs["open_hands"] == private["open_hands"]
+        assert turn.inputs["played_records"] == private["played_records"]
+        assert (
+            review._fixed_turn(game, turn).inputs["fixed_hands"] == fixed["fixed_hands"]
+        )

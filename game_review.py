@@ -29,6 +29,10 @@ round. Each stage has its own sample count and uncertainty. For card play,
 contract success refers to the declaring side. Effective samples account for
 unequal weights. A pruned option received fewer trials in live analysis.
 Deep review compares every legal card on the same simulated deals.
+Hindsight repeats the search on the actual deal when all four hands can be
+reconstructed. SE is the estimated standard error in points. Zero samples
+for a card means its payout was determined without simulation. Elapsed time
+and tree visits describe the search, so do not sum them across options.
 Earlier logs can show contract units instead of seat points.
 A dash means the estimate was unavailable or inapplicable."""
 
@@ -94,6 +98,8 @@ def deep_review(game, bid_seconds, move_seconds, progress):
     nplays = len(game.get("played_records", [])) // 4
     seed = 20261226
     auction = []
+    remaining = strategy.review_remaining(game)
+    known = remaining is not None or len(game["played_records"]) == 52
     if turns:
         dealer = game["dealer"]
         hand = game.get("pre_exchange_hand")
@@ -102,12 +108,18 @@ def deep_review(game, bid_seconds, move_seconds, progress):
         if not game.get("turned_card"):
             raise ValueError("Auction review requires the dealer's turned card.")
         contract, caller = _declaration(game)
+        fixed = strategy.review_hands(
+            game["played_records"],
+            remaining,
+            0,
+            dealer=dealer,
+            undo_exchange=game.get("exchange"),
+        )
         for done, (i, phase) in enumerate(turns):
             progress(
                 done, len(turns) + nplays, f"Reviewing bid {done + 1} of {len(turns)}"
             )
-            advice = strategy.auction_tree_advice(
-                hand or game["hand"],
+            inputs = dict(
                 dealer=dealer,
                 turned_card=game["turned_card"],
                 bids=game["bids"][:i],
@@ -120,7 +132,14 @@ def deep_review(game, bid_seconds, move_seconds, progress):
                 base_declarer=caller,
                 base_partner=None,
             )
-            auction.append(dict(bid_index=i, phase=phase, advice=advice))
+            original = hand or game["hand"]
+            advice = strategy.auction_tree_advice(original, **inputs)
+            bid = dict(bid_index=i, phase=phase, advice=advice)
+            if fixed is not None:
+                bid["hindsight_ranking"] = strategy.auction_tree_advice(
+                    original, **inputs, fixed_hands=fixed
+                )
+            auction.append(bid)
 
     def play_progress(done, total):
         progress(
@@ -139,6 +158,7 @@ def deep_review(game, bid_seconds, move_seconds, progress):
         "review_settings": dict(
             bid_seconds=bid_seconds,
             move_seconds=move_seconds,
+            fixed_deal=known,
             seed=seed,
             completed_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         ),
@@ -219,7 +239,12 @@ def _summary(game):
         f"**{_text(game['contract'])}** · {side} · Target {_text(target)} · "
         f"Trump {_text(game.get('trump') or 'none')}\n\n"
         + (
-            f"All payouts were fixed after {sum(tricks)} tricks. Review uses your hand and public information. Full-deal hindsight is unavailable.\n\n"
+            f"All payouts were fixed after {sum(tricks)} tricks. "
+            + (
+                "The unplayed cards can be reconstructed for hindsight.\n\n"
+                if game.get("review_settings", {}).get("fixed_deal")
+                else "Full-deal hindsight is unavailable.\n\n"
+            )
             if game.get("ended_early")
             else ""
         )
@@ -311,11 +336,12 @@ class Comparison:
 
 def _compare(title, chosen, rows, kind, multi=False):
     bid = kind == "bid"
-    hindsight = kind == "hindsight"
-    score = "score" if hindsight else "expected_score"
+    # Older exports recorded one simulated outcome with tricks by seat.
+    legacy_hindsight = kind == "hindsight" and "expected_score" not in rows[0]
+    score = "score" if legacy_hindsight else "expected_score"
     personal = all(row.get(score) is not None for row in rows)
     if not personal:
-        score = "utility" if hindsight else "expected_value"
+        score = "utility" if legacy_hindsight else "expected_value"
     options = sorted(
         rows,
         key=lambda row: (row.get("confirmed") is not False, row.get(score) or 0),
@@ -338,8 +364,12 @@ def _compare(title, chosen, rows, kind, multi=False):
                 f"The model favoured {_text(top)} over {_text(chosen)} by "
                 f"{gap:.2f} {'points' if personal else 'units'}."
             )
-            if not hindsight and personal:
-                field = "success_probability" if bid else "positive_probability"
+            if not legacy_hindsight and personal:
+                field = (
+                    "success_probability"
+                    if bid and "positive_probability" not in options[0]
+                    else "positive_probability"
+                )
                 chosen_row = next(
                     r for r in options if (_bid(r) if bid else r["card"]) == chosen
                 )
@@ -363,14 +393,19 @@ def _compare(title, chosen, rows, kind, multi=False):
                 "Points if standing",
                 "Your tricks",
                 "Search stage",
-                "Deals",
-                "Deals standing",
+                "Trials",
+                "Trials standing",
             ]
         )
-    elif hindsight:
+    elif legacy_hindsight:
         headers.append("Tricks by seat")
     else:
-        headers.extend(["Positive", "Contract success", "Deals", "Effective", "Pruned"])
+        headers.extend(
+            ["Positive", "Contract success", "Trials", "Effective", "Pruned"]
+        )
+    diagnostics = any("standard_error" in r or "tree_visits" in r for r in options)
+    if diagnostics:
+        headers.extend(["SE (points)", "Elapsed (ms)", "Tree visits"])
     data = []
     for r in options:
         option = _bid(r) if bid else r["card"]
@@ -379,7 +414,9 @@ def _compare(title, chosen, rows, kind, multi=False):
         if bid:
             row.extend(
                 [
-                    success if personal else None,
+                    _pct(r.get("positive_probability", r.get("success_probability")))
+                    if personal
+                    else None,
                     _pct(r.get("stands_probability")),
                     _pct(r.get("contract_probability")),
                     _points(r.get("contract_expected_score")),
@@ -393,7 +430,7 @@ def _compare(title, chosen, rows, kind, multi=False):
                     r.get("contract_samples"),
                 ]
             )
-        elif hindsight:
+        elif legacy_hindsight:
             row.append(" / ".join(map(str, r.get("tricks_won") or [])))
         else:
             row.extend(
@@ -403,6 +440,16 @@ def _compare(title, chosen, rows, kind, multi=False):
                     r.get("samples"),
                     r.get("effective_samples"),
                     r.get("pruned_early"),
+                ]
+            )
+        if diagnostics:
+            error = r.get("standard_error")
+            elapsed = r.get("elapsed_ms")
+            row.extend(
+                [
+                    f"{error:.3f}" if error is not None else None,
+                    round(elapsed, 1) if elapsed is not None else None,
+                    r.get("tree_visits"),
                 ]
             )
         data.append(row)
@@ -429,6 +476,10 @@ def _reviews(game):
                 title = f"Bid {i + 1}"
                 chosen = _bid(bids[i]) if i < len(bids) else None
             group.append(_compare(title, chosen, item["advice"], "bid"))
+            if item.get("hindsight_ranking"):
+                groups["Full-deal hindsight"].append(
+                    _compare(title, chosen, item["hindsight_ranking"], "bid")
+                )
         if heading == "Live estimates":
             for key, title in (("bid_advice", "Bid"), ("join_advice", "Join")):
                 if game.get(key):
@@ -448,7 +499,13 @@ def _reviews(game):
                 )
             if play.get("hindsight_ranking"):
                 groups["Full-deal hindsight"].append(
-                    _compare(title, chosen, play["hindsight_ranking"], "hindsight")
+                    _compare(
+                        title,
+                        chosen,
+                        play["hindsight_ranking"],
+                        "hindsight",
+                        bool(game.get("miserie_players")),
+                    )
                 )
     return {heading: rows for heading, rows in groups.items() if rows}
 
@@ -469,9 +526,14 @@ def _overview(group):
 
 
 def _note(heading, game):
-    if heading == "Full-deal hindsight":
-        return "These simulated alternatives use everyone's actual remaining cards, including cards hidden at the time. Each simulated player searches from their own hand and the public evidence. Each alternative shows one possible continuation."
     settings = game.get("review_settings")
+    if heading == "Full-deal hindsight":
+        model = (
+            "The search repeats continuations on the same deal."
+            if settings and settings.get("fixed_deal")
+            else "Each alternative shows one possible continuation."
+        )
+        return f"These estimates use everyone's actual cards, including cards hidden at the time. Each simulated player searches from their own hand and public evidence. {model}"
     if heading == "Deep review" and settings:
         return (
             f"Reviewed {settings['completed_utc']} with {settings['bid_seconds']} seconds per bid "
@@ -539,10 +601,18 @@ def _run_control(game, index, state, persist):
     move_seconds = right.slider(
         "Seconds per play", 1, 30, 15, key="review_play_seconds"
     )
-    minutes, seconds = divmod(turns * bid_seconds + nplays * move_seconds, 60)
+    known = count == 52 or strategy.review_remaining(game) is not None
+    minutes, seconds = divmod(
+        (turns * bid_seconds + nplays * move_seconds) * (2 if known else 1), 60
+    )
     st.caption(
         f"{turns} bidding decisions and {nplays} plays · About {minutes} min {seconds} s plus overhead. "
-        "A completed review replaces any earlier deep estimates for this game. Live estimates stay intact."
+        + (
+            "Each decision gets separate searches for your original perspective and the actual deal. "
+            if known
+            else ""
+        )
+        + "A completed review replaces any earlier deep estimates for this game. Live estimates stay intact."
     )
     if not st.button("Run deep review", type="primary", key=f"posthoc_{index}"):
         return game

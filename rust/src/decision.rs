@@ -1,6 +1,5 @@
 //! Typed decision search shared by the external advice API and native games.
-//! Keep seat points inside Rust. Only the legacy advisory boundary converts
-//! a lone declarer's total back to units per opponent.
+//! Scores and errors are always expressed in the acting seat's points.
 use super::*;
 use search::{Evidence, Position};
 
@@ -10,12 +9,29 @@ pub(super) struct CardResult {
     pub positive: f64,
     pub samples: usize,
     pub effective: f64,
+    pub standard_error: Option<f64>,
     pub attempts: usize,
     pub pruned: bool,
     pub alias: Option<Card>,
 }
 
-pub(super) fn multiplier(pos: Position) -> f64 {
+impl CardResult {
+    pub(super) fn exact(card: Card, points: f64) -> Self {
+        Self {
+            card,
+            points,
+            positive: if points > 0. { 1. } else { 0. },
+            samples: 0,
+            effective: 0.,
+            standard_error: Some(0.),
+            attempts: 0,
+            pruned: false,
+            alias: None,
+        }
+    }
+}
+
+fn multiplier(pos: Position) -> f64 {
     let spec = pos.spec;
     if spec.partner.is_none()
         && pos.next == spec.declarer.0
@@ -25,6 +41,86 @@ pub(super) fn multiplier(pos: Position) -> f64 {
     } else {
         1.
     }
+}
+
+/// Prove a single actor payout without assuming any policy for later players.
+/// A forced card now does not imply a forced outcome later in the game.
+fn invariant_points(
+    pos: Position,
+    hands: [Hand; 4],
+    actor: u8,
+    remaining: &mut usize,
+) -> Result<Option<f64>, String> {
+    if *remaining == 0 {
+        return Ok(None);
+    }
+    *remaining -= 1;
+    if *remaining % 64 == 0 {
+        search::check_time()?;
+    }
+    if pos.settled() {
+        return score_for_seat(pos.won, pos.spec, actor).map(Some);
+    }
+    let p = pos.next as usize;
+    let legal = pos.legal(hands[p]);
+    // Outside the last three tricks only follow compulsory replies.
+    if pos.left > 12 && legal.len() > 1 {
+        return Ok(None);
+    }
+    let mut value = None;
+    for card in legal.cards() {
+        let mut next = pos;
+        let mut rest = hands;
+        rest[p].remove(card);
+        next.play(card);
+        let Some(points) = invariant_points(next, rest, actor, remaining)? else {
+            return Ok(None);
+        };
+        if value.is_some_and(|v| v != points) {
+            return Ok(None);
+        }
+        value = Some(points);
+    }
+    Ok(value)
+}
+
+fn exact_cards(
+    pos: Position,
+    sampler: &DealSampler,
+    candidates: &[Card],
+) -> Result<Option<Vec<CardResult>>, String> {
+    // With two cards each the three hidden hands admit at most 6! / 2³
+    // allocations. For longer suffixes require a uniquely determined deal.
+    let mut remaining = 16_384;
+    let mut results = Vec::with_capacity(candidates.len());
+    for &card in candidates {
+        let mut next = pos;
+        next.play(card);
+        let points = if next.settled() {
+            score_for_seat(next.won, pos.spec, pos.next)?
+        } else {
+            let Some(deals) = sampler.enumerate(if pos.left <= 8 { 90 } else { 1 }) else {
+                return Ok(None);
+            };
+            let mut value = None;
+            for deal in deals {
+                search::check_time()?;
+                let mut hands = deal?;
+                hands[pos.next as usize].remove(card);
+                let Some(points) = invariant_points(next, hands, pos.next, &mut remaining)? else {
+                    return Ok(None);
+                };
+                if value.is_some_and(|v| v != points) {
+                    return Ok(None);
+                }
+                value = Some(points);
+            }
+            value.ok_or("no compatible deals")?
+        };
+        results.push(CardResult::exact(card, points));
+    }
+    results.sort_by(|a, b| b.points.total_cmp(&a.points));
+    Ok(Some(results))
 }
 
 pub(super) fn cards(
@@ -39,6 +135,13 @@ pub(super) fn cards(
     debug_assert!(audit.is_none() || (plan.review && !evidence.contract_ranks));
     let multiplier = multiplier(position);
     let mut budget = plan.budget();
+    // Profiling, grouped actions and fixed-work benchmarks count actual
+    // sweeps. Never substitute a partial proof for a matched comparison.
+    if plan.fixed == 0 && plan.profile.is_none() && audit.is_none() && !evidence.contract_ranks {
+        if let Some(Some(results)) = budget.run(|| exact_cards(position, sampler, &candidates))? {
+            return Ok(results);
+        }
+    }
     let batch_size = plan.width();
     // Search one representative, then expand the original legal cards in
     // display order. Never merge across a public card or a suit boundary.
@@ -152,6 +255,7 @@ pub(super) fn cards(
     let mut output = Vec::with_capacity(all.len());
     for i in order {
         let st = stats[i];
+        let error = st.standard_error() * multiplier;
         let representative = candidates[i];
         for &card in all
             .iter()
@@ -164,6 +268,7 @@ pub(super) fn cards(
                 positive: st.wins_w / st.sum_w,
                 samples: st.n as usize,
                 effective: st.effective_n(),
+                standard_error: error.is_finite().then_some(error),
                 attempts,
                 pruned: pruned[i],
                 alias: (card != representative).then_some(representative),
@@ -174,7 +279,7 @@ pub(super) fn cards(
 }
 
 #[test]
-fn compulsory_card_receives_all_review_sweeps() {
+fn compulsory_card_is_exact_but_fixed_work_still_runs_every_review_sweep() {
     let records: Vec<_> = (0..12)
         .flat_map(|r| {
             (0..4).map(move |offset| {
@@ -201,9 +306,9 @@ fn compulsory_card_receives_all_review_sweeps() {
     };
     let spec = ContractSpec::new(1, None, "Vraag alleen", 5, Some(Suit::Hearts), 0).unwrap();
     let pos = Position::new(spec, [12, 0, 0, 0], &Trick::default());
-    for (review, n) in [(false, 1), (true, 4)] {
-        let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 34);
-        plan.fixed = 4;
+    for (review, fixed, n) in [(false, 4, 1), (true, 4, 4), (true, 0, 0), (false, 0, 0)] {
+        let mut plan = budget::Plan::timed(std::time::Instant::now(), 100, 34);
+        plan.fixed = fixed;
         plan.review = review;
         let results = cards(
             pos,
@@ -219,6 +324,62 @@ fn compulsory_card_receives_all_review_sweeps() {
         let result = &results[0];
         assert_eq!((result.attempts, result.samples), (n, n));
         assert_eq!((result.points, result.positive), (12., 1.));
+        assert_eq!(result.standard_error, if n == 1 { None } else { Some(0.) });
+        assert_eq!(budget::last_tree_visits(), 0);
+    }
+}
+
+#[test]
+fn compulsory_last_lead_still_needs_sampling_if_the_owner_of_a_trump_matters() {
+    // Seat three has taken twelve tricks and has only SA. The unknown
+    // holder of HA takes the final trick. Seat zero is the lone declarer.
+    let records: Vec<_> = (0..4)
+        .flat_map(|s| (0..12).map(move |i| ((i + 3) % 4, Card::from_index(13 * s + (i ^ 3)))))
+        .collect();
+    let spec = ContractSpec::new(0, None, "Vraag alleen", 5, Some(Suit::Hearts), 3).unwrap();
+    let pos = Position::new(spec, [0, 0, 0, 12], &Trick::default());
+    let mut hands = std::array::from_fn(|p| Hand(1 << (13 * p + 12)));
+    let check = |known| {
+        let sampler = DealSampler::new(known, &records, [0; 4], None, None, true).unwrap();
+        exact_cards(pos, &sampler, &[Card::parse("SA").unwrap()]).unwrap()
+    };
+    assert!(check([Hand(0), Hand(0), Hand(0), hands[3]]).is_none());
+    assert_eq!(check(hands).unwrap()[0].points, 10.);
+    hands.swap(0, 1);
+    assert_eq!(check(hands).unwrap()[0].points, 12.);
+}
+
+#[test]
+fn prove_all_choices_only_when_every_legal_continuation_agrees() {
+    // Eleven tricks taken by the opener. Everyone has two clubs left.
+    let mut records: Vec<_> = [0, 26, 39]
+        .into_iter()
+        .flat_map(|base| (0..12).map(move |i| (i % 4, Card::from_index(base + (i ^ 3)))))
+        .collect();
+    for row in [["CK", "CQ", "CJ", "C10"], ["HA", "DA", "SA", "CA"]] {
+        records.extend(
+            row.into_iter()
+                .enumerate()
+                .map(|(i, card)| (i as u8, Card::parse(card).unwrap())),
+        );
+    }
+    let spec = ContractSpec::new(0, None, "Vraag alleen", 5, Some(Suit::Hearts), 0).unwrap();
+    let pos = Position::new(spec, [11, 0, 0, 0], &Trick::default());
+    let check = |cards: [[u8; 2]; 4], reveal| {
+        let mut hands = cards.map(|pair| Hand((1 << (pair[0] + 11)) | (1 << (pair[1] + 11))));
+        let legal: Vec<_> = hands[0].cards().collect();
+        if !reveal {
+            hands[1..].fill(Hand(0));
+        }
+        let sampler = DealSampler::new(hands, &records, [0; 4], None, None, true).unwrap();
+        exact_cards(pos, &sampler, &legal).unwrap()
+    };
+    for reveal in [true, false] {
+        let rows = check([[2, 3], [4, 5], [6, 7], [8, 9]], reveal).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.points == 24. && r.samples == 0));
+        // Now each opponent can duck the opening club or beat it.
+        assert!(check([[5, 6], [2, 7], [3, 8], [4, 9]], reveal).is_none());
     }
 }
 

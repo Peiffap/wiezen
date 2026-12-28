@@ -60,34 +60,42 @@ def test_candidate_evaluation_simulates_the_entire_hand():
     played_records.append((leader, first))
     partial = [(leader, first)]
     actor = (leader + 1) % 4
-    candidate = rng.choice(strategy.legal_cards(hands[actor], partial, "H"))
-
-    # The current trick's first card is already removed from the remaining hands.
-    args = (
-        [{p: sorted(h) for p, h in hands.items()}],
-        [candidate],
-        actor,
-        partial,
-        won,
-        leader,
-        "H",
-        0,
-        2,
-        "Vraag + meegaan",
-        8,
-        None,
+    args = dict(
+        hand=hands[actor],
+        played_records=played_records,
+        played={c for _, c in played_records},
+        seat=actor,
+        trick=partial,
+        tricks_won=won,
+        leader=leader,
+        trump="H",
+        voids={},
+        declarer=0,
+        partner=2,
+        contract="Vraag + meegaan",
+        target=8,
+        fixed_hands={p: sorted(h) for p, h in hands.items()},
+        time_budget_seconds=0.1,
+        exhaust_candidates=True,
+        seed=2026,
     )
-    evaluate = strategy.require_native().evaluate_candidates_fast
-    context = (played_records, None, None, None, None, [], 2026)
-    result = evaluate(*args, context)[0][0]
-    assert sum(result) == 13
-    assert all(final >= previous for final, previous in zip(result, won, strict=True))
-    with pytest.raises(TypeError):
-        evaluate(*args)
-    with pytest.raises(TypeError):
-        evaluate(*args, None)
-    with pytest.raises(ValueError, match="review prefix"):
-        evaluate(*args, (played_records[:-1], *context[1:]))
+    result = strategy.recommend(**args)
+    assert {r["card"] for r in result} == set(
+        strategy.legal_cards(hands[actor], partial, "H")
+    )
+    assert all(r["samples"] > 0 and r["tree_visits"] > 0 for r in result)
+    assert all(
+        0 <= r["positive_probability"] <= 1 and r["elapsed_ms"] > 0 for r in result
+    )
+    assert all(r["standard_error"] is None or r["standard_error"] >= 0 for r in result)
+    with pytest.raises(ValueError, match="remaining hand size"):
+        strategy.recommend(
+            **dict(
+                args,
+                fixed_hands=dict(args["fixed_hands"])
+                | {leader: [*hands[leader], first]},
+            )
+        )
 
 
 def test_optimized_trick_winner_matches_reference():

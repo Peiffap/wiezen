@@ -5,20 +5,9 @@
 //! trick can contain at most four distinct player plays.
 use pyo3::prelude::*;
 
-type AuctionRow = (String, Option<String>, f64, f64, Option<f64>, usize);
-type CardRow = (
-    String,
-    f64,
-    f64,
-    usize,
-    f64,
-    f64,
-    usize,
-    bool,
-    Option<String>,
-);
 mod auction;
 mod belief;
+mod bindings;
 mod likelihoods;
 use belief::Belief;
 mod budget;
@@ -29,7 +18,6 @@ mod search;
 mod table;
 mod transitions;
 mod tree;
-use auction::auction_outcomes_fast;
 type CardSample = (usize, [u8; 4]);
 use std::convert::TryFrom;
 
@@ -417,6 +405,7 @@ pub struct PlayedCard {
 pub struct Trick {
     plays: Vec<PlayedCard>,
 }
+#[cfg(any(test, feature = "rl"))]
 impl Trick {
     fn push(&mut self, play: PlayedCard) -> Result<(), String> {
         if self.plays.len() >= 4 {
@@ -455,16 +444,6 @@ fn beats(a: Card, b: Card, lead: Suit, trump: Option<Suit>) -> bool {
     let ta = tier(a, lead, trump);
     let tb = tier(b, lead, trump);
     ta > tb || (ta == tb && a.rank > b.rank)
-}
-fn legal(hand: Hand, trick: &Trick) -> Vec<Card> {
-    let cards: Vec<Card> = hand.cards().collect();
-    if let Some(lead) = trick.lead_suit() {
-        let following: Vec<Card> = cards.iter().copied().filter(|c| c.suit == lead).collect();
-        if !following.is_empty() {
-            return following;
-        }
-    }
-    cards
 }
 fn parse_trump(s: Option<&str>) -> Result<Option<Suit>, String> {
     match s {
@@ -525,7 +504,12 @@ mod tests {
             card: Card::parse("HA").unwrap(),
         })
         .unwrap();
-        assert_eq!(legal(h, &t), vec![Card::parse("H2").unwrap()]);
+        let spec = ContractSpec::new(1, None, "Vraag alleen", 5, Some(Suit::Hearts), 1).unwrap();
+        let pos = search::Position::new(spec, [0; 4], &t);
+        assert_eq!(
+            pos.legal(h).cards().collect::<Vec<_>>(),
+            vec![Card::parse("H2").unwrap()]
+        );
     }
     #[test]
     fn trump_beats_led_suit() {
@@ -582,7 +566,6 @@ mod tests {
 use rand::rngs::StdRng;
 use rand::Rng;
 use rand::SeedableRng;
-use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 fn parse_seat_map(raw: HashMap<u8, Vec<String>>) -> Result<[Hand; 4], String> {
@@ -668,306 +651,16 @@ fn troel_forced_card(deal: &[Hand; 4], contract: &str, declarer: u8, partner: u8
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn validate_candidate(
-    hands: [Hand; 4],
-    candidate: Card,
-    seat: PlayerId,
-    current: &Trick,
-    won: [u8; 4],
-    trump: Option<Suit>,
-    declarer: PlayerId,
-    partner: Option<PlayerId>,
-    kind: ContractKind,
-) -> Result<(), String> {
-    if !hands[seat.0 as usize].contains(candidate) {
-        return Err("candidate card is not in acting player's hand".into());
-    }
-    if current.plays.len() >= 4 || current.plays.iter().any(|p| p.player == seat) {
-        return Err("candidate is inconsistent with current trick".into());
-    }
-    if !legal(hands[seat.0 as usize], current).contains(&candidate) {
-        return Err("candidate violates the follow-suit rule".into());
-    }
-    let completed = won.iter().map(|v| *v as usize).sum::<usize>();
-    let mut trick_mask = 0u64;
-    for play in &current.plays {
-        let bit = 1u64 << play.card.index();
-        if trick_mask & bit != 0 {
-            return Err("current trick contains a duplicate card".into());
-        }
-        trick_mask |= bit;
-        if hands.iter().any(|h| h.contains(play.card)) {
-            return Err("a current-trick card is still present in a hand".into());
-        }
-        let lead = current.plays[0].card.suit;
-        if play.card.suit != lead
-            && hands[play.player.0 as usize]
-                .cards()
-                .any(|c| c.suit == lead)
-        {
-            return Err("current trick contains a revoke".into());
-        }
-    }
-    for (p, hand) in hands.iter().enumerate() {
-        let already_played = current.plays.iter().any(|play| play.player.0 as usize == p) as usize;
-        let expected = 13usize
-            .checked_sub(completed + already_played)
-            .ok_or("too many completed/current tricks")?;
-        if hand.len() as usize != expected {
-            return Err(format!(
-                "seat {p} has {} cards; state requires {expected}",
-                hand.len()
-            ));
-        }
-    }
-    kind.validate_partner(declarer, partner)?;
-    kind.validate_trump(trump)?;
-    if let Some(label) = kind.declaration().filter(|_| completed == 0) {
-        let mut original = hands;
-        for play in &current.plays {
-            original[play.player.0 as usize].insert(play.card)?;
-        }
-        let first = current.plays.first().copied().unwrap_or(PlayedCard {
-            player: seat,
-            card: candidate,
-        });
-        if Some(first.player) != partner
-            || Some(first.card.suit) != trump
-            || troel_forced_card(&original, label, declarer.0, first.player.0) != Some(first.card)
-        {
-            return Err("invalid forced opening".into());
-        }
-    }
-    Ok(())
-}
-
-/// A review knows the outer deal. Simulated seats still see only the history
-/// up to the reviewed move and their own hand.
-type ReviewContext = (
-    Vec<(u8, String)>,
-    Option<u8>,
-    Option<String>,
-    Option<(String, u8, Option<u8>)>,
-    Option<(String, String, u8)>,
-    Vec<(String, u8)>,
-    u64,
-);
-
-#[pyfunction]
-#[pyo3(signature = (deals, candidates, seat, trick, tricks_won, leader, trump, declarer, partner, contract, _target, miserie_players, review))]
-#[allow(clippy::too_many_arguments)]
-fn evaluate_candidates_fast(
-    py: Python<'_>,
-    deals: Vec<HashMap<u8, Vec<String>>>,
-    candidates: Vec<String>,
-    seat: u8,
-    trick: Vec<(u8, String)>,
-    tricks_won: Vec<u8>,
-    leader: u8,
-    trump: Option<&str>,
-    declarer: u8,
-    partner: Option<u8>,
-    contract: &str,
-    _target: u8,
-    miserie_players: Option<Vec<u8>>,
-    review: ReviewContext,
-) -> PyResult<Vec<Vec<Vec<u16>>>> {
-    let kind = ContractKind::parse(contract).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    kind.validate_target(contract, _target)
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let leader = PlayerId::try_from(leader).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let declarer = PlayerId::try_from(declarer).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let partner = partner
-        .map(PlayerId::try_from)
-        .transpose()
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let trump = parse_trump(trump).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let independent = declarer_mask(kind, declarer, miserie_players.as_deref())
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    if tricks_won.len() != 4 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "tricks_won must contain four totals",
-        ));
-    }
-    let won: [u8; 4] = tricks_won.try_into().map_err(|_| {
-        pyo3::exceptions::PyValueError::new_err("tricks_won must contain four totals")
-    })?;
-    let mut current = Trick::default();
-    for (p, c) in trick {
-        current
-            .push(PlayedCard {
-                player: PlayerId::try_from(p).map_err(pyo3::exceptions::PyValueError::new_err)?,
-                card: Card::parse(&c).map_err(pyo3::exceptions::PyValueError::new_err)?,
-            })
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    }
-    let cards: Vec<Card> = candidates
-        .iter()
-        .map(|s| Card::parse(s).map_err(pyo3::exceptions::PyValueError::new_err))
-        .collect::<PyResult<_>>()?;
-    if current.plays.is_empty() && leader != seat {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "with an empty trick, the acting player must be the leader",
-        ));
-    }
-    if let Some(first) = current.plays.first() {
-        if first.player != leader {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "current trick does not start with the recorded leader",
-            ));
-        }
-        for pair in current.plays.windows(2) {
-            if pair[1].player.0 != (pair[0].player.0 + 1) % 4 {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "current trick plays are not in clockwise order",
-                ));
-            }
-        }
-        if current.plays.last().unwrap().player.0.wrapping_add(1) % 4 != seat.0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "acting player is not next in clockwise trick order",
-            ));
-        }
-    }
-    let results: Result<Vec<Vec<Vec<u16>>>, String> = py.allow_threads(|| {
-        deals
-            .par_iter()
-            .map(|raw| {
-                let hands = parse_seat_map(raw.clone())?;
-                let mut seen = 0u64;
-                for h in hands {
-                    if seen & h.0 != 0 {
-                        return Err("sampled deal contains a card in multiple hands".into());
-                    }
-                    seen |= h.0;
-                }
-                let (prefix, dealer, turned, decl, exchange, refused, seed) = &review;
-                let records = prefix
-                    .iter()
-                    .map(|(p, c)| Ok((PlayerId::try_from(*p)?.0, Card::parse(c)?)))
-                    .collect::<Result<Vec<_>, String>>()?;
-                if records.len()
-                    != won.iter().map(|n| *n as usize).sum::<usize>() * 4 + current.plays.len()
-                    || !records.ends_with(
-                        &current
-                            .plays
-                            .iter()
-                            .map(|p| (p.player.0, p.card))
-                            .collect::<Vec<_>>(),
-                    )
-                {
-                    return Err("review prefix disagrees with current trick".into());
-                }
-                let mut public = [Hand::default(); 4];
-                let mut visible = HashMap::new();
-                if kind == ContractKind::MiserieOnTable {
-                    for i in 0..4 {
-                        if independent[i] {
-                            public[i] = hands[i];
-                            visible.insert(
-                                i as u8,
-                                raw.get(&(i as u8)).ok_or("missing exposed hand")?.clone(),
-                            );
-                        }
-                    }
-                }
-                let swap = play_evidence(
-                    &mut public,
-                    &records,
-                    seat,
-                    kind,
-                    independent,
-                    dealer.map(PlayerId::try_from).transpose()?,
-                    turned.as_deref().map(Card::parse).transpose()?,
-                    visible,
-                    exchange.clone(),
-                    refused.clone(),
-                )?;
-                let declaration = kind
-                    .declaration()
-                    .map(|c| (c, declarer.0, partner.map(|p| p.0)))
-                    .or_else(|| decl.as_ref().map(|(c, d, p)| (c.as_str(), *d, *p)));
-                if kind.declaration().is_none() && declaration.is_some_and(|(_, _, p)| p.is_some())
-                {
-                    return Err("overcalled declaration must remain anonymous".into());
-                }
-                let opening = kind.declaration().and_then(|_| {
-                    records
-                        .first()
-                        .map(|r| r.1)
-                        .or_else(|| cards.first().copied())
-                });
-                let mut voids = [0; 4];
-                let played = play_history(&records, &mut voids);
-                DealSampler::with_exchange(
-                    hands,
-                    &records,
-                    voids,
-                    declaration,
-                    opening,
-                    turned.is_some(),
-                    swap,
-                )?;
-                if (0..4).any(|p| public[p].0 & !hands[p].0 != 0) {
-                    return Err("wrong owner in reviewed deal".into());
-                }
-                let spec = ContractSpec {
-                    kind,
-                    target: _target,
-                    declarer,
-                    partner,
-                    trump,
-                    independent,
-                    opening_leader: leader,
-                    forced_opening: None,
-                };
-                let info = search::Evidence {
-                    belief: None,
-                    contract_ranks: false,
-                    public,
-                    played,
-                    voids,
-                    declaration,
-                    opening,
-                    complete: turned.is_some(),
-                    swap,
-                };
-                let pos = search::Position::new(spec, won, &current);
-                let mut per_candidate = Vec::with_capacity(cards.len());
-                for candidate in &cards {
-                    validate_candidate(
-                        hands, *candidate, seat, &current, won, trump, declarer, partner, kind,
-                    )?;
-                    let totals = info.play(
-                        pos,
-                        hands,
-                        Some(*candidate),
-                        &mut StdRng::seed_from_u64(*seed),
-                        false,
-                    )?;
-                    per_candidate.push(totals.map(u16::from).to_vec());
-                }
-                Ok(per_candidate)
-            })
-            .collect()
-    });
-    results.map_err(pyo3::exceptions::PyValueError::new_err)
-}
-
 // Register the CPU-bound kernels; Rayon parallelizes independent deals/scenarios.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("API_VERSION", 13)?;
+    m.add("API_VERSION", 14)?;
     #[cfg(feature = "rl")]
     table::register(m)?;
     m.add_class::<profile::SearchProfile>()?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
-    m.add_function(wrap_pyfunction!(evaluate_candidates_fast, m)?)?;
     m.add_function(wrap_pyfunction!(contract_utility_fast, m)?)?;
-    m.add_function(wrap_pyfunction!(auction_outcomes_fast, m)?)?;
-    m.add_function(wrap_pyfunction!(recommend_fast, m)?)?;
+    m.add_function(wrap_pyfunction!(bindings::evaluate, m)?)?;
     m.add_function(wrap_pyfunction!(score_game_fast, m)?)?;
     Ok(())
 }
@@ -1726,369 +1419,6 @@ fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> [Hand; 4] {
         }
     }
     played_by
-}
-
-/// Complete native card recommendation pipeline: exact constrained deals,
-/// private continuations, candidate ranking, weighted
-/// statistics and confidence-bound elimination all execute without the GIL.
-#[pyfunction]
-#[pyo3(signature = (hand, played, played_records, trick, tricks_won, seat, dealer, turned_card, leader, trump, voids, contract, target, declarer, partner, bids, min_samples, seed, time_budget_ms, declaration=None, miserie_players=None, open_hands=None, exchange=None, refused=None, exhaust_candidates=false, contract_ranks=false, fixed_hands=None, profile=None))]
-#[allow(clippy::too_many_arguments)]
-fn recommend_fast(
-    py: Python<'_>,
-    hand: Vec<String>,
-    played: Vec<String>,
-    played_records: Vec<(u8, String)>,
-    trick: Vec<(u8, String)>,
-    tricks_won: Vec<u8>,
-    seat: u8,
-    dealer: Option<u8>,
-    turned_card: Option<&str>,
-    leader: u8,
-    trump: Option<&str>,
-    voids: HashMap<u8, Vec<String>>,
-    contract: &str,
-    target: u8,
-    declarer: u8,
-    partner: Option<u8>,
-    bids: Vec<(u8, String, Option<String>)>,
-    min_samples: usize,
-    seed: u64,
-    time_budget_ms: u64,
-    declaration: Option<(String, u8, Option<u8>)>,
-    miserie_players: Option<Vec<u8>>,
-    open_hands: Option<HashMap<u8, Vec<String>>>,
-    exchange: Option<(String, String, u8)>,
-    refused: Option<Vec<(String, u8)>>,
-    exhaust_candidates: bool,
-    contract_ranks: bool,
-    fixed_hands: Option<HashMap<u8, Vec<String>>>,
-    profile: Option<&profile::SearchProfile>,
-) -> PyResult<Vec<CardRow>> {
-    let started = std::time::Instant::now();
-    let seat = PlayerId::try_from(seat).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let leader = PlayerId::try_from(leader).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let declarer = PlayerId::try_from(declarer).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let partner = partner
-        .map(PlayerId::try_from)
-        .transpose()
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let trump = parse_trump(trump).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let mut known = [Hand::default(); 4];
-    for text in hand {
-        known[seat.0 as usize]
-            .insert(Card::parse(&text).map_err(pyo3::exceptions::PyValueError::new_err)?)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    }
-    let dealer = dealer
-        .map(PlayerId::try_from)
-        .transpose()
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let turned_card = turned_card
-        .map(Card::parse)
-        .transpose()
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let played_cards: HashSet<Card> = played
-        .iter()
-        .map(|s| Card::parse(s).map_err(pyo3::exceptions::PyValueError::new_err))
-        .collect::<PyResult<_>>()?;
-    let records: Vec<(u8, Card)> = played_records
-        .into_iter()
-        .map(|(p, s)| {
-            PlayerId::try_from(p).map_err(pyo3::exceptions::PyValueError::new_err)?;
-            Ok((
-                p,
-                Card::parse(&s).map_err(pyo3::exceptions::PyValueError::new_err)?,
-            ))
-        })
-        .collect::<PyResult<_>>()?;
-    let record_set: HashSet<Card> = records.iter().map(|(_, c)| *c).collect();
-    if record_set.len() != records.len()
-        || record_set != played_cards
-        || played.len() != records.len()
-    {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "played cards must match unique played_records cards",
-        ));
-    }
-    let mut void_mask = [0u8; 4];
-    for (p, suits) in voids {
-        let player = PlayerId::try_from(p).map_err(pyo3::exceptions::PyValueError::new_err)?;
-        for text in suits {
-            let mut chars = text.chars();
-            let c = chars
-                .next()
-                .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("empty void suit"))?;
-            if chars.next().is_some() {
-                return Err(pyo3::exceptions::PyValueError::new_err("invalid void suit"));
-            }
-            let suit = Suit::parse(c)
-                .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("invalid void suit"))?;
-            void_mask[player.0 as usize] |= 1 << (suit as u8);
-        }
-    }
-    if tricks_won.len() != 4 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "tricks_won must have four entries",
-        ));
-    }
-    let won: [u8; 4] = tricks_won.try_into().map_err(|_| {
-        pyo3::exceptions::PyValueError::new_err("tricks_won must have four entries")
-    })?;
-    if won.iter().map(|v| *v as usize).sum::<usize>() > 13 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "completed tricks exceed 13",
-        ));
-    }
-    let mut current = Trick::default();
-    for (p, c) in trick {
-        current
-            .push(PlayedCard {
-                player: PlayerId::try_from(p).map_err(pyo3::exceptions::PyValueError::new_err)?,
-                card: Card::parse(&c).map_err(pyo3::exceptions::PyValueError::new_err)?,
-            })
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    }
-    if current.plays.is_empty() && leader != seat {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "with an empty trick, acting player must be leader",
-        ));
-    }
-    if let Some(first) = current.plays.first() {
-        if first.player != leader {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "current trick leader mismatch",
-            ));
-        }
-        for pair in current.plays.windows(2) {
-            if pair[1].player.0 != (pair[0].player.0 + 1) % 4 {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "current trick is not clockwise",
-                ));
-            }
-        }
-        if (current.plays.last().unwrap().player.0 + 1) % 4 != seat.0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "acting player is not next in trick",
-            ));
-        }
-    }
-    use pyo3::exceptions::PyValueError;
-    let kind = ContractKind::parse(contract).map_err(PyValueError::new_err)?;
-    kind.validate_partner(declarer, partner)
-        .map_err(PyValueError::new_err)?;
-    kind.validate_target(contract, target)
-        .map_err(PyValueError::new_err)?;
-    if records.len() > 52
-        || current.plays.len() != records.len() % 4
-        || !records.ends_with(
-            &current
-                .plays
-                .iter()
-                .map(|p| (p.player.0, p.card))
-                .collect::<Vec<_>>(),
-        )
-    {
-        return Err(PyValueError::new_err(
-            "current trick must match played records",
-        ));
-    }
-    let mut counted = [0u8; 4];
-    let mut next_leader = None;
-    for plays in records.chunks_exact(4) {
-        if next_leader.is_some_and(|p| p != plays[0].0) {
-            return Err(PyValueError::new_err("trick led by wrong player"));
-        }
-        let mut complete = Trick::default();
-        for &(p, card) in plays {
-            complete
-                .push(PlayedCard {
-                    player: PlayerId(p),
-                    card,
-                })
-                .map_err(PyValueError::new_err)?;
-        }
-        let winner = complete.winner(trump).expect("four-card trick").0;
-        counted[winner as usize] += 1;
-        next_leader = Some(winner);
-    }
-    if counted != won || next_leader.is_some_and(|p| p != leader.0) {
-        return Err(PyValueError::new_err(
-            "trick totals or leader contradict play history",
-        ));
-    }
-    if known[seat.0 as usize].len() as usize + records.iter().filter(|(p, _)| *p == seat.0).count()
-        != 13
-    {
-        return Err(PyValueError::new_err("incomplete acting hand"));
-    }
-    let independent =
-        declarer_mask(kind, declarer, miserie_players.as_deref()).map_err(PyValueError::new_err)?;
-    let multi = independent.iter().filter(|v| **v).count() > 1;
-    // Build the public evidence without seeding it with the root's private hand.
-    let actor = seat.0 as usize;
-    let private = known[actor];
-    if kind != ContractKind::MiserieOnTable || !independent[actor] {
-        known[actor] = Hand::default();
-    }
-    let swap = play_evidence(
-        &mut known,
-        &records,
-        seat,
-        kind,
-        independent,
-        dealer,
-        turned_card,
-        open_hands.unwrap_or_default(),
-        exchange,
-        refused.unwrap_or_default(),
-    )
-    .map_err(PyValueError::new_err)?;
-    if known[actor].0 & !private.0 != 0 {
-        return Err(PyValueError::new_err("actor is missing a public card"));
-    }
-    let public = known;
-    known[actor] = private;
-    let played_by = play_history(&records, &mut void_mask);
-    let mut declared = declaration.as_ref().map(|(c, d, p)| (c.as_str(), *d, *p));
-    let mut candidates = legal(known[seat.0 as usize], &current);
-    let mut opening = None;
-    let mut trump = trump;
-    if let Some(label) = kind.declaration() {
-        let p = partner.expect("validated partnership");
-        let expected = (label, declarer.0, Some(p.0));
-        if declared.is_some_and(|d| d != expected) {
-            return Err(PyValueError::new_err("inconsistent declaration"));
-        }
-        declared = Some(expected);
-        let (first, card) = if let Some(&play) = records.first() {
-            play
-        } else {
-            let forced = candidates
-                .iter()
-                .copied()
-                .filter(|c| {
-                    if label == "Troel" {
-                        c.rank == Rank::Ace
-                    } else {
-                        c.suit == Suit::Hearts
-                    }
-                })
-                .max_by_key(|c| c.rank)
-                .ok_or_else(|| PyValueError::new_err("missing forced opening card"))?;
-            candidates = vec![forced];
-            (seat.0, forced)
-        };
-        if first != p.0 || trump.is_some_and(|s| s != card.suit) {
-            return Err(PyValueError::new_err("inconsistent Troel/Troela opening"));
-        }
-        trump = Some(card.suit);
-        opening = Some(card);
-    } else if declared.is_some_and(|(_, _, p)| p.is_some()) {
-        return Err(PyValueError::new_err(
-            "overcalled declaration must not disclose a partner",
-        ));
-    }
-    kind.validate_trump(trump).map_err(PyValueError::new_err)?;
-    let fixed = fixed_hands.is_some();
-    if let Some(raw) = fixed_hands {
-        known = review_hands(raw, known, played_by).map_err(PyValueError::new_err)?;
-    }
-    let complete = fixed || turned_card.is_some();
-    let sampler = DealSampler::with_exchange(
-        known, &records, void_mask, declared, opening, complete, swap,
-    )
-    .map_err(PyValueError::new_err)?;
-    if candidates.is_empty() {
-        return Ok(Vec::new());
-    }
-    let spec = ContractSpec {
-        kind,
-        target,
-        declarer,
-        partner,
-        trump,
-        independent,
-        opening_leader: leader,
-        forced_opening: None,
-    };
-    let position = search::Position::new(spec, won, &current);
-    let evidence = search::Evidence {
-        belief: None,
-        contract_ranks: contract_ranks && !fixed,
-        public,
-        played: played_by,
-        voids: void_mask,
-        declaration: declared,
-        opening,
-        complete,
-        swap,
-    };
-    let declaring = seat == declarer || Some(seat) == partner;
-    for (p, label, suit) in bids {
-        PlayerId::try_from(p).map_err(PyValueError::new_err)?;
-        BidAction::parse(&label).map_err(PyValueError::new_err)?;
-        parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
-    }
-    if position.settled() {
-        budget::reset_visits();
-        // Validate the position and legal cards first. No sampled worlds
-        // are needed to report a known settlement, even in a replay.
-        let points = score_for_seat(won, spec, seat.0).map_err(PyValueError::new_err)?;
-        let value = if !multi && partner.is_none() && seat == declarer {
-            points / 3.
-        } else {
-            points
-        };
-        let success = if (value > 0.) == (multi || declaring) {
-            1.
-        } else {
-            0.
-        };
-        let elapsed = started.elapsed().as_secs_f64();
-        return Ok(candidates
-            .iter()
-            .map(|card| (card.text(), value, success, 0, 0., elapsed, 0, false, None))
-            .collect());
-    }
-    let mut plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 30_000), seed);
-    plan.profile = profile;
-    plan.review = exhaust_candidates || fixed;
-    let results = py
-        .allow_threads(|| {
-            decision::cards(
-                position,
-                evidence,
-                &sampler,
-                candidates,
-                min_samples,
-                plan,
-                None,
-            )
-        })
-        .map_err(PyValueError::new_err)?;
-    let elapsed = started.elapsed().as_secs_f64();
-    let multiplier = decision::multiplier(position);
-    Ok(results
-        .into_iter()
-        .map(|r| {
-            (
-                r.card.text(),
-                r.points / multiplier,
-                if declaring || multi {
-                    r.positive
-                } else {
-                    1. - r.positive
-                },
-                r.samples,
-                r.effective,
-                elapsed,
-                r.attempts,
-                r.pruned,
-                r.alias.map(Card::text),
-            )
-        })
-        .collect())
 }
 
 #[pyfunction]

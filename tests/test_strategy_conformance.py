@@ -119,7 +119,7 @@ def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch):
 
     def observe(*args, **kwargs):
         assert kwargs["exhaust_candidates"] is True
-        seen.append(kwargs["miserie_players"])
+        seen.append((kwargs["miserie_players"], "fixed_hands" in kwargs))
         return []
 
     monkeypatch.setattr(strategy, "recommend", observe)
@@ -135,8 +135,8 @@ def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch):
             trump=None,
         )
     )
-    assert seen == [(1, 2, 3)] * 13
-    assert all(row["utility"] == -21 for d in review for row in d["hindsight_ranking"])
+    assert len(review) == 13
+    assert seen == [((1, 2, 3), False), ((1, 2, 3), True)] * 13
 
 
 def test_history_preserves_exact_scores_and_reconstructs_missing_settlements(engine):
@@ -199,26 +199,29 @@ def test_hindsight_enforces_forced_opening(name, opening):
     rest = sorted(rules.DECK - declarer - partner)
     hands = {0: declarer, 1: partner, 2: rest[:13], 3: rest[13:]}
 
-    def evaluate(card):
-        return _wiezen_core.evaluate_candidates_fast(
-            [{p: sorted(h) for p, h in hands.items()}],
-            [card],
-            1,
-            [],
-            [0] * 4,
-            1,
-            opening[0],
-            0,
-            1,
-            name,
-            target,
-            None,
-            ([], None, None, (name, 0, 1), None, [], 93),
-        )[0][0]
-
-    assert sum(evaluate(opening)) == 13
-    with pytest.raises(ValueError):
-        evaluate("C2")
+    args = dict(
+        hand=partner,
+        played=[],
+        played_records=[],
+        trick=[],
+        tricks_won=[0] * 4,
+        seat=1,
+        leader=1,
+        trump=opening[0],
+        voids={},
+        declarer=0,
+        partner=1,
+        contract=name,
+        target=target,
+        fixed_hands={p: sorted(h) for p, h in hands.items()},
+        samples=1,
+        exhaust_candidates=True,
+        time_budget_seconds=0.5,
+    )
+    (row,) = strategy.recommend(**args)
+    assert row["card"] == opening
+    with pytest.raises(ValueError, match="partner must lead"):
+        strategy.recommend(**dict(args, leader=0, seat=0, hand=declarer))
 
 
 @native
@@ -392,7 +395,7 @@ def test_defender_prefers_to_beat_the_declarer_after_showing_void():
         exhaust_candidates=True,
     )
     assert len({r["samples"] for r in rows}) == 1
-    assert all(0 < r["samples"] < 100_000_000 and not r["pruned_early"] for r in rows)
+    assert all(r["samples"] == 0 and not r["pruned_early"] for r in rows)
     assert all(
         r["positive_probability"] == 1 and r["expected_score"] == r["expected_value"]
         for r in rows
@@ -426,7 +429,13 @@ def test_replay_exposes_every_declarer_before_the_first_card(monkeypatch):
     public = []
 
     def record(*args, **kwargs):
-        public.append((kwargs["open_hands"], kwargs["turned_card"]))
+        if "fixed_hands" not in kwargs:
+            public.append(
+                (
+                    {p: set(h) for p, h in kwargs["open_hands"].items()},
+                    kwargs["turned_card"],
+                )
+            )
         return []
 
     monkeypatch.setattr(strategy, "recommend", record)
@@ -532,7 +541,7 @@ def test_replay_preserves_public_exchange_and_refusal(monkeypatch):
         refused=[["C2", 1]],
     )
     strategy.analyse_recorded_game(game)
-    assert seen == [(game["exchange"], game["refused"])] * 13
+    assert seen == [(game["exchange"], game["refused"])] * 26
     with pytest.raises(ValueError):
         strategy.analyse_recorded_game(dict(game, exchange=["D2", "S2", 1]))
 
@@ -609,7 +618,7 @@ def test_native_replay_including_exchange_has_no_python_simulation(monkeypatch):
         assert row["score_gap"] == pytest.approx(0)
         assert row["hindsight_gap"] == 0
         assert row["chosen_hindsight_score"] == row["best_hindsight_score"] == -14
-        assert all(r["score"] == -14 for r in row["hindsight_ranking"])
+        assert all(r["expected_score"] == -14 for r in row["hindsight_ranking"])
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
@@ -620,33 +629,36 @@ def test_hindsight_scores_every_independent_declarer_continuation(name):
     for players in ([2, 0], [3, 0, 1]):
         rng.shuffle(deck)
         hands = {p: deck[13 * p : 13 * (p + 1)] for p in range(4)}
-        compare = dict(
-            hands=hands,
-            legal=hands[0],
-            trick=[],
-            tricks_won=[0] * 4,
-            leader=0,
-            trump=None,
+        ranked = strategy.recommend(
+            hands[0],
+            [],
+            [],
+            [],
+            [0] * 4,
+            0,
+            0,
+            None,
+            {},
             declarer=players[0],
-            partner=None,
             contract=name,
             target=rules.TARGETS[name],
-            multi=players,
-            review=([], None, None, None, None, [], 26),
+            miserie_players=players,
+            open_hands={p: hands[p] for p in players}
+            if name == "Miserie op tafel"
+            else {},
+            fixed_hands=hands,
+            samples=1,
+            seed=26,
+            exhaust_candidates=True,
+            time_budget_seconds=0.5,
         )
-        ranked = strategy._hindsight_ranking(**compare)
         assert len(ranked) == 13
         assert {row["card"] for row in ranked} == set(hands[0])
-        assert all(sum(row["tricks_won"]) == 13 for row in ranked)
-        for row in ranked:
-            result = strategy.score_game(
-                name,
-                rules.TARGETS[name],
-                row["tricks_won"],
-                players[0],
-                miserie_players=players,
-            )
-            assert result["score_changes"][0] == row["score"]
+        assert len({row["samples"] for row in ranked}) == 1
+        assert all(row["expected_score"] == row["expected_value"] for row in ranked)
+        assert all(
+            row["positive_probability"] == row["success_probability"] for row in ranked
+        )
 
 
 @native
@@ -662,7 +674,26 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
         trump="H",
     )
 
-    def rank(remaining, *args, **kwargs):
+    calls = []
+
+    def rank(hand, **kwargs):
+        calls.append(kwargs)
+        if "fixed_hands" in kwargs:
+            assert hand == kwargs["fixed_hands"][0]
+            assert (
+                sum(map(len, kwargs["fixed_hands"].values()))
+                + len(kwargs["played_records"])
+                == 52
+            )
+            return [
+                dict(
+                    card=card,
+                    expected_score=75,
+                    expected_value=25,
+                    positive_probability=1.0,
+                )
+                for card in hand
+            ]
         return [
             dict(
                 card=card,
@@ -671,7 +702,7 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
                 positive_probability=1.0,
             )
             for i, card in reversed(
-                list(enumerate(sorted(remaining, key=strategy.DECK.index)))
+                list(enumerate(sorted(hand, key=strategy.DECK.index)))
             )
         ]
 
@@ -681,7 +712,13 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
         game, progress=lambda done, total: updates.append((done, total))
     )
     assert updates == [(n, 13) for n in range(1, 14)]
-    assert first["regret_estimate"] == 12
+    assert len(calls) == 26
+    for private, fixed in zip(calls[::2], calls[1::2], strict=True):
+        assert "fixed_hands" not in private
+        assert private == {k: v for k, v in fixed.items() if k != "fixed_hands"}
+        assert private["time_budget_seconds"] == 0.65
+        assert private["exhaust_candidates"] is True
+    assert first["regret_estimate"] == 36
     assert first["score_gap"] == first["best_expected_score"] == 36
     assert first["chosen_expected_score"] == 0
     assert first["chosen_hindsight_score"] == first["best_hindsight_score"] == 75
@@ -689,25 +726,31 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
 
 
 @native
-def test_open_miserie_hindsight_plays_through_settled_contract():
-    # All four seats have a single suit. Even after failure, both remaining
-    # tricks must be credited to the declarer who continues to lead hearts.
+def test_open_miserie_hindsight_uses_exact_settled_result():
     prefix = [(p, s + r) for r in rules.RANKS[:11] for p, s in enumerate(rules.SUITS)]
     hands = {p: [s + "K", s + "A"] for p, s in enumerate(rules.SUITS)}
-    rows = strategy._hindsight_ranking(
-        hands,
+    rows = strategy.recommend(
         hands[0],
+        [c for _, c in prefix],
+        prefix,
         [],
         [11, 0, 0, 0],
         0,
-        None,
         0,
         None,
-        "Miserie op tafel",
-        0,
-        (),
-        (prefix, 3, "S2", None, None, [], 3),
+        {},
+        dealer=3,
+        turned_card="S2",
+        contract="Miserie op tafel",
+        target=0,
+        declarer=0,
+        fixed_hands=hands,
+        exhaust_candidates=True,
+        time_budget_seconds=0.5,
     )
     assert len(rows) == 2
-    assert all(row["tricks_won"] == [13, 0, 0, 0] for row in rows)
-    assert all(row["score"] == -42 for row in rows)
+    assert all(row["samples"] == 0 for row in rows)
+    assert all(
+        row["expected_score"] == -42 and row["positive_probability"] == 0
+        for row in rows
+    )

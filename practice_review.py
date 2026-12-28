@@ -39,14 +39,6 @@ def manual_view(record):
         for p, cards in (record.get("open_hands") or {}).items()
     }
     hand = sorted(set(record["hand"]) - played)
-    remaining = record.get("remaining")
-    if remaining is None and len(records) < 52 and exposed:
-        # Even an early settlement can identify the last hidden hand when
-        # two opponents played open. Use the exact complement, never a guess.
-        known = {**exposed, 0: hand}
-        if len(known) >= 3:
-            unseen = set(rules.DECK).difference(played, *known.values())
-            remaining = {p: known.get(p, sorted(unseen)) for p in range(4)}
     return dict(
         phase="Done",
         source="manual",
@@ -65,7 +57,7 @@ def manual_view(record):
         exchange=exchange[1:] if exchange else None,
         refused=record.get("refused") or [],
         scores=record["score_changes"],
-        remaining=remaining,
+        remaining=strategy.review_remaining(record),
     )
 
 
@@ -445,59 +437,41 @@ def decisions(game, seat=0):
     for p, c in records:
         if p in exposed:
             exposed[p].add(c)
-    won = [0] * 4
-    played = set()
     if phase == "Play":
         records.append((0, None))
-    for i, (p, c) in enumerate(records):
-        if p == 0:
-            trick = records[i - i % 4 : i]
-            forced = (partner is not None and i == 0) or len(
-                strategy.legal_cards(remaining, trick, trump)
-            ) == 1
-            task = (
-                "Leading"
-                if not trick
-                else "Following suit"
-                if any(card[0] == trick[0][1][0] for card in remaining)
-                else "Void in lead suit"
-            )
-            role = "declaring" if 0 in game["side"] else "defending"
-            yield Turn(
-                f"Trick {i // 4 + 1}",
-                c,
-                f"{contract} · {task} · {role}",
-                dict(
-                    hand=sorted(remaining),
-                    played=sorted(played),
-                    played_records=records[:i],
-                    trick=trick,
-                    tricks_won=won.copy(),
-                    seat=0,
-                    leader=records[i - i % 4][0],
-                    trump=trump,
-                    voids={},
-                    contract=contract,
-                    target=spec["target"],
-                    declarer=spec["declarer"],
-                    partner=spec["partner"],
-                    bids=bids,
-                    dealer=dealer,
-                    turned_card=turned,
-                    declaration=(declaration, caller, partner) if declaration else None,
-                    miserie_players=spec.get("miserie_players"),
-                    open_hands={s: sorted(h - played) for s, h in exposed.items()},
-                    exchange=exchange,
-                    refused=game["refused"],
-                ),
-                forced,
-            )
-            if c is None:
-                return
-            remaining.remove(c)
-        played.add(c)
-        if i % 4 == 3:
-            won[strategy.trick_winner(records[i - 3 : i + 1], trump)] += 1
+    turns = strategy.replay_cards(
+        records,
+        remaining,
+        trump=trump,
+        open_hands=exposed,
+        contract=contract,
+        target=spec["target"],
+        declarer=spec["declarer"],
+        partner=spec["partner"],
+        bids=bids,
+        dealer=dealer,
+        turned_card=turned,
+        declaration=(declaration, caller, partner) if declaration else None,
+        miserie_players=spec.get("miserie_players"),
+        exchange=exchange,
+        refused=game["refused"],
+    )
+    for i, card, inputs in turns:
+        hand, trick = inputs["hand"], inputs["trick"]
+        forced = (partner is not None and i == 0) or len(
+            strategy.legal_cards(hand, trick, trump)
+        ) == 1
+        task = (
+            "Leading"
+            if not trick
+            else "Following suit"
+            if any(c[0] == trick[0][1][0] for c in hand)
+            else "Void in lead suit"
+        )
+        role = "declaring" if 0 in game["side"] else "defending"
+        yield Turn(
+            f"Trick {i // 4 + 1}", card, f"{contract} · {task} · {role}", inputs, forced
+        )
 
 
 def live_turn(view):
@@ -525,13 +499,17 @@ def search(turn, *, bid_seconds=None, card_seconds=None):
         )
     options = []
     for row in rows:
+        positive = row.get("positive_probability", row.get("success_probability"))
         options.append(
             dict(
                 name=row["card"] if turn.card else bid_label(row),
                 ev=row["expected_score"],
-                positive=row[
-                    "positive_probability" if turn.card else "success_probability"
-                ],
+                positive=positive,
+                positive_probability=positive,
+                standard_error=row.get("standard_error"),
+                exact=row.get("exact"),
+                elapsed_ms=row.get("elapsed_ms"),
+                tree_visits=row.get("tree_visits"),
                 samples=row["samples"],
                 initial=row.get("initial_score"),
                 confirmed=row.get("confirmed"),
@@ -578,22 +556,19 @@ def fixed_available(game):
 
 
 def _fixed_turn(game, turn):
-    # The archive has post-swap leftovers. Put back every card still held
-    # at this decision, then undo the exchange for auction decisions only.
-    hands = {int(p): set(h) for p, h in (game.get("remaining") or {}).items()}
-    prefix = len(turn.inputs.get("played_records", ()))
-    for p in range(4):
-        hands.setdefault(p, set())
-    for p, card in game["records"][prefix:]:
-        hands[p].add(card)
-    if not turn.card and game["exchange"]:
-        wanted, owner = game["exchange"]
-        dealer, turned = game["dealer"], game["turned"]
-        hands[dealer].remove(wanted)
-        hands[owner].remove(turned)
-        hands[dealer].add(turned)
-        hands[owner].add(wanted)
-    fixed = {(p - turn.actor) % 4: sorted(cards) for p, cards in hands.items()}
+    exchange = game["exchange"]
+    fixed = strategy.review_hands(
+        game["records"],
+        game.get("remaining"),
+        len(turn.inputs.get("played_records", ())),
+        actor=turn.actor,
+        dealer=game["dealer"],
+        undo_exchange=(game["turned"], *exchange)
+        if exchange and not turn.card
+        else None,
+    )
+    if fixed is None:
+        raise ValueError("A fixed review requires all four hands")
     return replace(turn, inputs=dict(turn.inputs, fixed_hands=fixed))
 
 

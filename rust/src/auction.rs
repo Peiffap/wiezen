@@ -1,16 +1,6 @@
 //! Auction continuations and conditional contract outcomes for seat zero.
 use super::*;
 
-// Initial estimate, initial sample count, finalist status, effective deals.
-type Audit = (Option<f64>, usize, Option<bool>, f64);
-type OutcomeRow = (
-    AuctionRow,
-    Option<f64>,
-    Option<f64>,
-    Option<f64>,
-    usize,
-    Audit,
-);
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
 /// Keep separate play histories for distinct resolved contracts. In particular,
@@ -365,7 +355,7 @@ impl<'a> Replies<'a> {
     }
 }
 
-fn pass_on_declaration(state: AuctionState, bid: Bid) -> bool {
+pub(super) fn pass_on_declaration(state: AuctionState, bid: Bid) -> bool {
     bid.action == BidAction::Pass
         && state.primary == Some(0)
         && matches!(state.bid.action, BidAction::Troel | BidAction::Troela)
@@ -414,149 +404,13 @@ fn auction_terminal(
     Ok((state.resolve(deal)?, stands))
 }
 
-/// Use shared hidden deals for all legal actions. Track the conditional result
-/// of playing the original bid separately from its whole-auction value.
-#[pyfunction]
-#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None, contract_ranks=false, fixed_hands=None, profile=None))]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn auction_outcomes_fast(
-    py: Python<'_>,
-    hand: Vec<String>,
-    dealer: u8,
-    turned_card: Option<&str>,
-    bids: Vec<(u8, String, Option<u8>, Option<String>)>,
-    phase: &str,
-    bid_order: Vec<u8>,
-    time_budget_ms: u64,
-    seed: u64,
-    troel_overcall: bool,
-    base_contract: Option<&str>,
-    base_declarer: Option<u8>,
-    base_partner: Option<u8>,
-    contract_ranks: bool,
-    fixed_hands: Option<HashMap<u8, Vec<String>>>,
-    profile: Option<&profile::SearchProfile>,
-) -> PyResult<Vec<OutcomeRow>> {
-    let started = std::time::Instant::now();
-    let dealer = PlayerId::try_from(dealer).map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let mut known = [Hand::default(); 4];
-    for text in hand {
-        known[0]
-            .insert(Card::parse(&text).map_err(pyo3::exceptions::PyValueError::new_err)?)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    }
-    if known[0].len() != 13 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "auction analysis requires exactly 13 cards",
-        ));
-    }
-    let turned_card = turned_card
-        .map(Card::parse)
-        .transpose()
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    if let Some(card) = turned_card {
-        if dealer.0 == 0 {
-            if !known[0].contains(card) {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "turned-up card must be in the dealer's known hand",
-                ));
-            }
-        } else {
-            known[dealer.0 as usize]
-                .insert(card)
-                .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        }
-    }
-    use pyo3::exceptions::PyValueError;
-    let alone = phase == "ask_alone";
-    if !alone && phase != "auction" {
-        return Err(PyValueError::new_err("unsupported auction phase"));
-    }
-    let card =
-        turned_card.ok_or_else(|| PyValueError::new_err("auction requires a turned card"))?;
-    let declaration = match (troel_overcall, base_contract, base_declarer, base_partner) {
-        (true, Some(c), Some(d), None) => Some((c, d, None)),
-        (false, None, None, None) => None,
-        _ => {
-            return Err(PyValueError::new_err(
-                "incomplete or unexpected Troel/Troela declaration",
-            ))
-        }
-    };
-    let mut state =
-        AuctionState::new(dealer, card, &bid_order, declaration).map_err(PyValueError::new_err)?;
-    let fixed = fixed_hands.is_some();
-    if let Some(raw) = fixed_hands {
-        known = review_hands(raw, known, [Hand::default(); 4]).map_err(PyValueError::new_err)?;
-    }
-    state.contract_ranks = contract_ranks && !fixed;
-    let mut history = Vec::new();
-    for (seat, action, joins, trump) in bids {
-        let prefix = state;
-        let bid = state
-            .replay(seat, &action, joins, trump.as_deref())
-            .map_err(PyValueError::new_err)?;
-        // Replay every action for legality. No likelihood weighting when
-        // the outer deal is known, even if an earlier choice was surprising.
-        if seat != 0 && !fixed {
-            history.push((prefix, seat, bid));
-        }
-    }
-    let mut plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 120_000), seed);
-    plan.profile = profile;
-    plan.review = fixed;
-    let results = py
-        .allow_threads(|| {
-            evaluate(
-                state,
-                known,
-                declaration,
-                &history,
-                alone,
-                plan,
-                &mut AuctionWork::default(),
-                None,
-            )
-        })
-        .map_err(PyValueError::new_err)?;
-    Ok(results
-        .into_iter()
-        .map(|r| {
-            let root = r.bid;
-            let st = r.stats;
-            let played = r.played;
-            let name = if alone {
-                "Vraag alleen"
-            } else {
-                root.action.label()
-            };
-            (
-                (
-                    name.to_owned(),
-                    root.trump.map(|s| s.symbol().to_string()),
-                    st.mean(),
-                    st.wins_w / st.sum_w,
-                    None,
-                    st.n as usize,
-                ),
-                (root.action != BidAction::Pass || pass_on_declaration(state, root))
-                    .then_some(played.sum_w / st.sum_w),
-                (played.n > 0).then_some(played.wins_w / played.sum_w),
-                (played.n > 0).then_some(played.mean()),
-                played.n as usize,
-                (r.initial, r.initial_count, r.finalist, st.effective_n()),
-            )
-        })
-        .collect())
-}
-
 pub(super) struct BidResult {
     pub bid: Bid,
     pub stats: OnlineStats,
-    played: OnlineStats,
-    initial: Option<f64>,
-    initial_count: usize,
-    finalist: Option<bool>,
+    pub played: OnlineStats,
+    pub initial: Option<f64>,
+    pub initial_count: usize,
+    pub finalist: Option<bool>,
 }
 
 /// The outer deal may be fixed in hindsight. Each bidder still receives

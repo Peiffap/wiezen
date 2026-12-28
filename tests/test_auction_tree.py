@@ -28,8 +28,11 @@ def test_ordinary_auction_rejects_three_aces():
     with pytest.raises(ValueError):
         strategy.auction_tree_advice(hand, dealer=3, turned_card="D2", time_budget=0.15)
     with pytest.raises(ValueError):
-        _wiezen_core.auction_outcomes_fast(
-            sorted(hand), 3, "D2", [], "auction", [0, 1, 2, 3], 50, 7, False
+        _wiezen_core.evaluate(
+            strategy.Observation(
+                hand=sorted(hand), dealer=3, turned_card="D2", bids=[]
+            ),
+            strategy.SearchConfig(time_budget_ms=50, seed=7),
         )
 
 
@@ -130,8 +133,11 @@ def test_reject_invalid_auction_history(actions):
         rules.validate_auction(1, "D2", bids, "auction", [2, 3, 0, 1])
     if _wiezen_core is not None:
         with pytest.raises(ValueError):
-            _wiezen_core.auction_outcomes_fast(
-                sorted(_hand()), 1, "D2", actions, "auction", [2, 3, 0, 1], 50, 8, False
+            _wiezen_core.evaluate(
+                strategy.Observation(
+                    hand=sorted(_hand()), dealer=1, turned_card="D2", bids=actions
+                ),
+                strategy.SearchConfig(time_budget_ms=50, seed=8),
             )
 
 
@@ -165,19 +171,15 @@ def test_auction_declaration_constrains_deals(contract):
         strategy.auction_tree_advice(hand, base_partner=2, **kwargs)
     if _wiezen_core is not None:
         with pytest.raises(ValueError):
-            _wiezen_core.auction_outcomes_fast(
-                sorted(hand),
-                3,
-                "C2",
-                [],
-                "auction",
-                [0, 1, 2, 3],
-                50,
-                8,
-                True,
-                contract,
-                0,
-                2,
+            _wiezen_core.evaluate(
+                strategy.Observation(
+                    hand=sorted(hand),
+                    dealer=3,
+                    turned_card="C2",
+                    bids=[],
+                    declaration=(contract, 0, 2),
+                ),
+                strategy.SearchConfig(time_budget_ms=50, seed=8),
             )
 
 
@@ -198,28 +200,26 @@ def test_pre_exchange_ace_counts_apply_to_public_constraints():
 def test_native_play_respects_turned_card_and_forced_opening():
     if _wiezen_core is None:
         pytest.skip("Native extension not installed")
-    rows = _wiezen_core.recommend_fast(
+    rows = strategy.recommend(
         sorted(_hand()),
         [],
         [],
         [],
         [0] * 4,
         0,
-        3,
-        "C2",
         0,
         "H",
         {},
-        "Troel",
-        8,
-        1,
-        0,
-        [],
-        1,
-        7,
-        100,
+        contract="Troel",
+        target=8,
+        declarer=1,
+        partner=0,
+        dealer=3,
+        turned_card="C2",
+        time_budget_seconds=0.1,
+        seed=7,
     )
-    assert [row[0] for row in rows] == ["HA"]
+    assert [row["card"] for row in rows] == ["HA"]
 
 
 @native

@@ -1,5 +1,5 @@
 use super::{Card, Hand, PlayerId, Rank, Suit};
-use rand::{rngs::StdRng, seq::SliceRandom, Rng};
+use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::collections::HashMap;
 
 // Exact constrained deal sampling.  For each suit, enumerate how many cards go
@@ -501,6 +501,19 @@ impl DealSampler {
         self.assign(draw, false, rng)
     }
 
+    /// Enumerate all compatible deals, or none if the limit would truncate
+    /// them. Indexed assignment consumes no randomness, including for voids.
+    pub(super) fn enumerate(
+        &self,
+        limit: u128,
+    ) -> Option<impl Iterator<Item = Result<[Hand; 4], String>> + '_> {
+        if self.total > limit {
+            return None;
+        }
+        let mut rng = StdRng::seed_from_u64(0);
+        Some((0..self.total).map(move |i| self.assign(i, true, &mut rng)))
+    }
+
     pub(super) fn stratified(
         &self,
         index: u8,
@@ -518,6 +531,9 @@ impl DealSampler {
                 continue;
             }
             let mut hands = b.fixed;
+            if indexed && b.unseen.is_empty() {
+                return Ok(hands);
+            }
             if self.voids == [0; 4] {
                 if indexed {
                     unrank(&mut hands, &b.unseen, b.needs, b.weight, draw)?;
@@ -780,7 +796,6 @@ mod tests {
     #[test]
     fn indexed_sampling_covers_each_exact_deal_once() {
         use std::collections::BTreeSet;
-        let mut rng = StdRng::seed_from_u64(125);
         // Seat zero holds all spades. Opponents need 1, 1, 2 cards.
         // The unknown ace belongs to the last player in 6 of 12 deals.
         let missing = [12u8, 13, 26, 27];
@@ -821,8 +836,11 @@ mod tests {
                 }
             }
             assert_eq!(sampler.total, expected.len() as u128);
-            let actual: BTreeSet<_> = (0..sampler.total)
-                .map(|i| sampler.assign(i, true, &mut rng).unwrap().map(|h| h.0))
+            assert!(sampler.enumerate(sampler.total - 1).is_none());
+            let actual: BTreeSet<_> = sampler
+                .enumerate(sampler.total)
+                .unwrap()
+                .map(|deal| deal.unwrap().map(|h| h.0))
                 .collect();
             assert_eq!(actual, expected);
             if voids == [0; 4] {
@@ -1159,25 +1177,14 @@ mod tests {
             DealSampler::new(known, &[], [0; 4], Some(("Troel", 0, Some(1))), None, true).unwrap();
         assert_eq!(sampler.branches.len(), 1);
         let hands = sampler.draw(&mut StdRng::seed_from_u64(17)).unwrap();
-        let validate = |card| {
-            crate::validate_candidate(
-                hands,
-                Card::parse(card).unwrap(),
-                PlayerId(1),
-                &crate::Trick::default(),
-                [0; 4],
-                Some(Suit::Clubs),
-                PlayerId(0),
-                Some(PlayerId(1)),
-                crate::ContractKind::Troel,
-            )
-        };
-        validate("CA").unwrap();
-        assert!(validate("C2").is_err());
         let spec = crate::ContractSpec::new(0, Some(1), "Troel", 8, Some(Suit::Clubs), 1)
             .unwrap()
             .with_forced_lead(Card::parse("CA").unwrap())
             .unwrap();
+        let pos = crate::search::Position::new(spec, [0; 4], &crate::Trick::default());
+        let legal = pos.legal(hands[1]);
+        assert!(legal.contains(Card::parse("CA").unwrap()));
+        assert!(!legal.contains(Card::parse("C2").unwrap()));
         let won = crate::tree::Tree::default().contract(hands, spec).unwrap();
         assert_eq!(won, [0, 13, 0, 0]);
     }

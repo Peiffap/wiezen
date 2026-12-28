@@ -100,7 +100,20 @@ def test_review_each_bid_without_future_information(simulations):
     )
     assert "posthoc_analysis" not in original
     assert [entry["bid_index"] for entry in new["posthoc_auction"]] == [0, 4]
-    assert [kw["bids"] for _, kw in simulations[:-1]] == [[], original["bids"][:4]]
+    assert [kw["bids"] for _, kw in simulations[:-1]] == [
+        [],
+        [],
+        original["bids"][:4],
+        original["bids"][:4],
+    ]
+    for (_, public), (_, known) in zip(
+        simulations[:4:2], simulations[1:4:2], strict=True
+    ):
+        assert "fixed_hands" not in public
+        assert known["fixed_hands"] == {
+            p: sorted(s + r for r in rules.RANKS) for p, s in enumerate(rules.SUITS)
+        }
+    assert all(item["hindsight_ranking"] for item in new["posthoc_auction"])
     assert all(kw["time_budget"] == 120 for _, kw in simulations[:-1])
     assert simulations[-1] == (original["hand"], 30)
     assert [p[:2] for p in progress] == [(0, 15), (1, 15), (2, 15), (15, 15)]
@@ -131,8 +144,12 @@ def test_pre_exchange_hand_and_vraag_decision(simulations):
         pre_exchange_hand=record["hand"],
         hand=["S2" if c == "H2" else c for c in record["hand"]],
     )
+    record["played_records"][0][1], record["played_records"][3][1] = "S2", "H2"
     game_review.deep_review(record, 1, 1, lambda *_: None)
     assert simulations[0][0] == record["pre_exchange_hand"]
+    fixed = simulations[1][1]["fixed_hands"]
+    assert fixed[0] == sorted(record["pre_exchange_hand"])
+    assert "S2" in fixed[3] and "H2" not in fixed[3]
     assert simulations[-1][0] == record["hand"]
     assert "exchange" not in simulations[0][1]
     record = game()
@@ -166,6 +183,38 @@ def test_exports_include_context_personal_points_and_separate_hindsight(simulati
     assert game_review.PROMPT in report
 
 
+def test_timed_hindsight_uses_personal_points_and_reports_search_uncertainty():
+    rows = [
+        dict(
+            card=card,
+            expected_score=score,
+            expected_value=score / 3,
+            positive_probability=0.64,
+            success_probability=0.36,
+            samples=8,
+            effective_samples=8,
+            pruned_early=False,
+            standard_error=1.25,
+            elapsed_ms=85.211,
+            tree_visits=42,
+        )
+        for card, score in (("H2", 3), ("H3", 9))
+    ]
+    reviewed = dict(
+        game(),
+        review_settings={"fixed_deal": True},
+        posthoc_analysis=[
+            dict(trick_number=1, chosen_card="H2", hindsight_ranking=rows)
+        ],
+    )
+    report = game_review.export_markdown(reviewed)
+    assert "Trick 1 | H2 | H3 | 6.00 | points" in report
+    assert "H3 | +9.00 | 64.0% | 36.0%" in report
+    assert "SE (points) | Elapsed (ms) | Tree visits" in report
+    assert "1.250 | 85.2 | 42" in report
+    assert "Tricks by seat" not in report
+
+
 @pytest.mark.parametrize(
     "contract,partner,expected",
     [
@@ -189,6 +238,22 @@ def test_native_review_full_deal():
     record = game_review.deep_review(game(), 1.0, 0.1, lambda *_: None)
     assert len(record["posthoc_auction"]) == 2
     assert len(record["posthoc_analysis"]) == 13
+    assert record["review_settings"]["fixed_deal"]
+    assert all(item["hindsight_ranking"] for item in record["posthoc_auction"])
+    assert all(
+        "expected_score" in move["hindsight_ranking"][0]
+        for move in record["posthoc_analysis"]
+    )
+    for row in (
+        record["posthoc_auction"][0]["hindsight_ranking"][0],
+        record["posthoc_analysis"][0]["hindsight_ranking"][0],
+    ):
+        assert {
+            "positive_probability",
+            "elapsed_ms",
+            "tree_visits",
+            "standard_error",
+        } <= row.keys()
     assert "Full-deal hindsight" in game_review.export_markdown(record)
     assert len(json.loads(game_review.export_json(record))["played_records"]) == 52
 
@@ -265,6 +330,8 @@ def test_short_deep_review_uses_only_recorded_turns():
     assert updates[-1][:2] == (2, 2)
     assert len(result["posthoc_analysis"]) == 1
     assert not result["posthoc_analysis"][0]["hindsight_ranking"]
+    assert not result["review_settings"]["fixed_deal"]
+    assert all("hindsight_ranking" not in item for item in result["posthoc_auction"])
     report = game_review.export_markdown(result)
     assert "Full-deal hindsight is unavailable" in report
     assert "## Full-deal hindsight" not in report

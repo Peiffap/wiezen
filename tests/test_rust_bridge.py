@@ -39,9 +39,9 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
         def __init__(self):
             self.args = None
 
-        def recommend_fast(self, *args):
+        def evaluate(self, *args):
             self.args = args
-            return [("HA", 1.25, 0.75, 12, 10.5, 0.1, 14, False, None)]
+            return [dict(card="HA", expected_score=3.75, positive_probability=0.75)]
 
     fake = FakeRust()
     monkeypatch.setattr(strategy, "require_native", lambda: fake)
@@ -70,9 +70,12 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
     assert rows[0]["expected_score"] == 3.75
     assert rows[0]["positive_probability"] == 0.75
     assert fake.args is not None
-    assert fake.args[15] == [(0, "Abondance 9", "H")]
-    assert 0 < fake.args[18] <= 100
-    assert fake.args[-2:] == (True, None)
+    observation, config, profile = fake.args
+    assert observation.bids == [(0, "Abondance 9", None, "H")]
+    assert observation.play.played_records == []
+    assert 0 < config.time_budget_ms <= 100
+    assert config.contract_ranks and config.fixed_hands is None
+    assert profile is None
 
 
 def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
@@ -80,16 +83,20 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
         def __init__(self):
             self.args = None
 
-        def auction_outcomes_fast(self, *args):
+        def evaluate(self, *args):
             self.args = args
             return [
-                (
-                    ("Vraag", "H", 1.5, 0.7, 5.2, 20),
-                    0.8,
-                    0.75,
-                    2.0,
-                    16,
-                    (None, 20, None, 20.0),
+                dict(
+                    action="Vraag",
+                    trump="H",
+                    expected_score=1.5,
+                    positive_probability=0.7,
+                    samples=20,
+                    stands_probability=0.8,
+                    contract_probability=0.75,
+                    contract_expected_score=2.0,
+                    contract_samples=16,
+                    confirmed=None,
                 )
             ]
 
@@ -111,8 +118,11 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     assert rows[0]["contract_expected_score"] == 2.0
     assert rows[0]["contract_samples"] == 16
     assert fake.args is not None
-    assert 0 < fake.args[6] <= 100
-    assert fake.args[-2:] == (True, None)
+    observation, config, _ = fake.args
+    assert observation.play is None
+    assert observation.dealer == 3
+    assert 0 < config.time_budget_ms <= 100
+    assert config.contract_ranks and config.fixed_hands is None
 
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
@@ -147,14 +157,14 @@ def test_production_simulation_requires_the_current_engine(monkeypatch, core):
 def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
     calls = []
 
-    def recommend_fast(*args):
+    def evaluate(*args):
         calls.append(args)
-        return [("HA", 14.0, 0.75, 12, 10.5, 0.1, 14, False, None)]
+        return [dict(card="HA", expected_score=14.0, positive_probability=0.75)]
 
     monkeypatch.setattr(
         strategy,
         "require_native",
-        lambda: SimpleNamespace(recommend_fast=recommend_fast),
+        lambda: SimpleNamespace(evaluate=evaluate),
     )
     rows = strategy.recommend(
         strategy.DECK[:13],
@@ -175,55 +185,14 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         refused=[["C2", 1]],
     )
     assert len(calls) == 1
-    assert calls[0][19:] == (
-        None,
-        [3, 1],
-        None,
-        ("D2", "S2", 2),
-        [("C2", 1)],
-        False,
-        False,
-        None,
-    )
+    observation, config, _ = calls[0]
+    assert observation.play.miserie_players == [3, 1]
+    assert observation.play.exchange == ("D2", "S2", 2)
+    assert observation.play.refused == [("C2", 1)]
+    assert not config.exhaust_candidates
+    assert config.fixed_hands is None
     assert rows[0]["expected_score"] == 14
     assert rows[0]["positive_probability"] == 0.75
-
-
-def test_native_hindsight_batches_all_candidates_in_one_deal(monkeypatch):
-    calls = []
-
-    def evaluate_candidates_fast(*args):
-        calls.append(args)
-        return [[[5, 2, 4, 2], [4, 3, 4, 2]]]
-
-    monkeypatch.setattr(
-        strategy,
-        "require_native",
-        lambda: SimpleNamespace(
-            evaluate_candidates_fast=evaluate_candidates_fast,
-        ),
-    )
-    hands = {p: strategy.DECK[p * 13 + 11 : p * 13 + 13] for p in range(4)}
-    prefix = [(p, s + r) for r in strategy.RANKS[:11] for p, s in enumerate("HCDS")]
-    review = (prefix, 3, "S2", None, None, [], 74)
-    rows = strategy._hindsight_ranking(
-        hands,
-        ["HK", "HA"],
-        [],
-        [4, 2, 3, 2],
-        0,
-        "D",
-        0,
-        None,
-        "Vraag alleen",
-        5,
-        (),
-        review,
-    )
-    assert len(calls) == 1
-    assert calls[0][:3] == ([{p: sorted(h) for p, h in hands.items()}], ["HK", "HA"], 0)
-    assert calls[0][-2:] == (None, review)
-    assert [(r["utility"], r["score"]) for r in rows] == [(2, 6), (-4, -12)]
 
 
 def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypatch):
@@ -244,32 +213,35 @@ def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypa
 
 
 def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
-    core = strategy._rust_core
-    if core is None:
-        pytest.skip("Needs native review")
     seen = []
 
-    def observe(*args):
-        prefix, dealer, turned, declaration, exchange, refused, seed = args[-1]
+    def evaluate(observation, config, profile):
+        prefix = observation.play.played_records
         assert prefix == plays[: len(prefix)]
-        assert (dealer, turned, declaration, exchange, refused) == (
-            3,
-            "S2",
-            None,
-            None,
-            [],
-        )
-        assert seed == 100 + len(prefix)
-        seen.append(len(prefix))
-        return core.evaluate_candidates_fast(*args)
+        assert (
+            observation.dealer,
+            observation.turned_card,
+            observation.declaration,
+            observation.play.exchange,
+            observation.play.refused,
+        ) == (3, "S2", None, None, [])
+        assert config.seed == 100 + len(prefix)
+        assert 0 < config.time_budget_ms <= 650
+        assert config.exhaust_candidates
+        if config.fixed_hands is not None:
+            assert seen[-1] == (observation, False)
+            for p in range(4):
+                assert set(config.fixed_hands[p]) == {
+                    card for seat, card in plays[len(prefix) :] if seat == p
+                }
+        seen.append((observation, config.fixed_hands is not None))
+        return [
+            dict(card=card, expected_score=75.0, positive_probability=1.0)
+            for card in observation.hand
+        ]
 
-    monkeypatch.setattr(strategy, "recommend", lambda *a, **k: [])
     monkeypatch.setattr(
-        strategy,
-        "require_native",
-        lambda: SimpleNamespace(
-            evaluate_candidates_fast=observe,
-        ),
+        strategy, "require_native", lambda: SimpleNamespace(evaluate=evaluate)
     )
     plays = [(p, suit + r) for r in strategy.RANKS for p, suit in enumerate("HCDS")]
     rows = strategy.analyse_recorded_game(
@@ -283,7 +255,9 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
         ),
         seed=100,
     )
-    assert seen == list(range(0, 52, 4))
+    assert [len(obs.play.played_records) for obs, fixed in seen if fixed] == list(
+        range(0, 52, 4)
+    )
     assert all(row["chosen_hindsight_score"] == 75 for row in rows)
 
 
