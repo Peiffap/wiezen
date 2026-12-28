@@ -341,7 +341,7 @@ impl Evidence<'_> {
 
 /// Compare keeping the card with each legal request on dealer-private deals.
 /// As in the comparison tournament, a co-declarer refuses a request.
-fn request(
+pub(crate) fn request(
     hand: Hand,
     dealer: u8,
     turned: Card,

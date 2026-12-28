@@ -73,7 +73,7 @@ impl World {
 
 /// One reply policy per actor and outer deal. All alternatives see the same
 /// private draws. A score cache never crosses an actor or outer deal.
-struct Bidder {
+pub(crate) struct Bidder {
     seat: u8,
     worlds: Vec<World>,
     scores: Vec<(Standing, f64)>,
@@ -90,7 +90,7 @@ impl Bidder {
         Self::sample(seat, hand, state, declaration, seed, search::effort())
     }
 
-    fn sample(
+    pub(crate) fn sample(
         seat: u8,
         hand: Hand,
         state: AuctionState,
@@ -132,7 +132,7 @@ impl Bidder {
 
     /// The value of actually playing the standing contract. The unjoined
     /// asker's choice to decline is evaluated separately, on their own view.
-    fn standing_value(&mut self, state: AuctionState) -> Result<f64, String> {
+    pub(crate) fn standing_value(&mut self, state: AuctionState) -> Result<f64, String> {
         if state.primary.is_none() {
             return Ok(0.0);
         }
@@ -232,7 +232,7 @@ impl Bidder {
         Ok(total / self.worlds.len() as f64)
     }
 
-    fn choose(&mut self, state: AuctionState) -> Result<Bid, String> {
+    pub(crate) fn choose(&mut self, state: AuctionState) -> Result<Bid, String> {
         self.rank(state, None).map(|(bid, _)| bid)
     }
 
@@ -296,6 +296,7 @@ fn evidence_weight(
 #[derive(Default)]
 pub(crate) struct AuctionWork {
     pub prune: bool,
+    pub full: u64,
     pub draws: u64,
     pub confirmations: u64,
     pub eliminated: u64,
@@ -587,38 +588,95 @@ pub(super) fn assess(
             history.push((prefix, seat, bid));
         }
     }
+    let plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 120_000), seed);
+    let results = py
+        .allow_threads(|| evaluate(state, known, declaration, &history, alone, plan, work, None))
+        .map_err(PyValueError::new_err)?;
+    Ok(results
+        .into_iter()
+        .map(|r| {
+            let root = r.bid;
+            let st = r.stats;
+            let played = r.played;
+            let name = if alone {
+                "Vraag alleen"
+            } else {
+                root.action.label()
+            };
+            (
+                (
+                    name.to_owned(),
+                    root.trump.map(|s| s.symbol().to_string()),
+                    st.mean(),
+                    st.wins_w / st.sum_w,
+                    None,
+                    st.n as usize,
+                ),
+                (root.action != BidAction::Pass || pass_on_declaration(state, root))
+                    .then_some(played.sum_w / st.sum_w),
+                (played.n > 0).then_some(played.wins_w / played.sum_w),
+                (played.n > 0).then_some(played.mean()),
+                played.n as usize,
+                (r.initial, r.initial_count, r.finalist, st.effective_n()),
+            )
+        })
+        .collect())
+}
+
+pub(super) struct BidResult {
+    pub bid: Bid,
+    pub stats: OnlineStats,
+    played: OnlineStats,
+    initial: Option<f64>,
+    initial_count: usize,
+    finalist: Option<bool>,
+}
+
+/// Seat zero owns the private hand. The only other known card is the turn.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn evaluate(
+    state: AuctionState,
+    known: [Hand; 4],
+    declaration: Declaration<'_>,
+    history: &[Observation],
+    alone: bool,
+    plan: budget::Plan,
+    work: &mut AuctionWork,
+    mut audit: Option<&mut decision::Comparison>,
+) -> Result<Vec<BidResult>, String> {
+    debug_assert!(audit.is_none() || (plan.review && !work.prune));
+    let contract_ranks = state.contract_ranks;
+    let seed = plan.seed;
     let roots = if alone {
         if state.next_bidder().is_some()
             || state.primary != Some(0)
             || state.bid.action != BidAction::Vraag
         {
-            return Err(PyValueError::new_err(
-                "expected a completed, unjoined Vraag by seat zero",
-            ));
+            return Err("expected a completed, unjoined Vraag by seat zero".into());
         }
         vec![state.bid]
     } else {
         if state.next_bidder() != Some(0) {
-            return Err(PyValueError::new_err("seat zero is not the next bidder"));
+            return Err("seat zero is not the next bidder".into());
         }
         state.legal_bids()
     };
-    let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let mut budget = budget::Budget::new(started, time_budget_ms.clamp(1, 120_000));
+    let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
+    let mut budget = plan.budget();
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
     let mut active: Vec<usize> = (0..roots.len()).collect();
     let mut sample_index = 0u64;
-    let batch_size = rayon::current_num_threads().min(16);
+    let batch_size = plan.width();
     let prune = work.prune;
     let mut screen = (prune && roots.len() > 4).then(|| BidScreen::new(roots.len()));
     let mut confirmation = None;
     while budget.available() {
         if !alone
+            && !plan.review
             && confirmation.is_none()
             && stats[0].n >= 8
-            && started.elapsed().as_millis() * 2 >= u128::from(time_budget_ms)
+            && plan.halfway(stats[0].n)
         {
             active = finalists(&roots, &stats, &active);
             screen = None;
@@ -628,66 +686,70 @@ pub(super) fn assess(
             ));
             budget.deepen();
         }
-        let batch_results = py
-            .allow_threads(|| {
-                budget.batch(
-                    &sampler,
-                    seed,
-                    sample_index,
-                    batch_size,
-                    |deal, sweep_seed| {
-                        let mut rows = Vec::with_capacity(active.len());
-                        let mut private_skips = 0;
-                        // Identical terminal contracts share the full trajectory,
-                        // never the private information used to reach the bid.
-                        let mut outcomes = Vec::new();
-                        let weight = evidence_weight(&history, deal, declaration, sweep_seed)?;
-                        let mut streams = StdRng::seed_from_u64(sweep_seed);
-                        let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
-                        let play_seed = streams.gen();
+        let batch_results = budget.batch(
+            &sampler,
+            seed,
+            sample_index,
+            batch_size,
+            |deal, sweep_seed| {
+                let mut rows = Vec::with_capacity(active.len());
+                let mut private_skips = 0;
+                // Identical terminal contracts share the full trajectory,
+                // never the private information used to reach the bid.
+                let mut outcomes = Vec::new();
+                let weight = evidence_weight(history, deal, declaration, sweep_seed)?;
+                let mut streams = StdRng::seed_from_u64(sweep_seed);
+                let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
+                let play_seed = streams.gen();
 
-                        for &i in &active {
-                            search::check_time()?;
-                            // Reset common random numbers for every root, including
-                            // the full game after the auction has resolved.
-                            let mut rng = StdRng::seed_from_u64(play_seed);
-                            let (spec, stands) = if let Some(reply) = &mut replies {
-                                auction_terminal(deal, state, roots[i], reply)?
-                            } else {
-                                (state.resolve(deal)?, true)
-                            };
-                            if let Some(spec) = spec {
-                                let won = if let Some((_, won)) =
-                                    outcomes.iter().find(|(contract, _)| *contract == spec)
-                                {
-                                    *won
-                                } else {
-                                    let won = search::play_contract(
-                                        *deal,
-                                        spec,
-                                        state.dealer,
-                                        state.turned,
-                                        declaration,
-                                        &mut rng,
-                                        contract_ranks,
-                                        prune.then_some(&mut private_skips),
-                                    )?;
-                                    outcomes.push((spec, won));
-                                    won
-                                };
-                                let value = score_for_seat(won, spec, 0)?;
-                                rows.push((i, value, stands, weight));
-                            } else {
-                                rows.push((i, 0.0, false, weight));
-                            }
-                        }
-                        Ok((rows, private_skips))
-                    },
-                )
-            })
-            .map_err(PyValueError::new_err)?;
+                for &i in &active {
+                    search::check_time()?;
+                    // Reset common random numbers for every root, including
+                    // the full game after the auction has resolved.
+                    let mut rng = StdRng::seed_from_u64(play_seed);
+                    let (spec, stands) = if let Some(reply) = &mut replies {
+                        auction_terminal(deal, state, roots[i], reply)?
+                    } else {
+                        (state.resolve(deal)?, true)
+                    };
+                    if let Some(spec) = spec {
+                        let won = if let Some((_, won)) =
+                            outcomes.iter().find(|(contract, _)| *contract == spec)
+                        {
+                            *won
+                        } else {
+                            let won = search::play_contract(
+                                *deal,
+                                spec,
+                                state.dealer,
+                                state.turned,
+                                declaration,
+                                &mut rng,
+                                contract_ranks,
+                                prune.then_some(&mut private_skips),
+                            )?;
+                            outcomes.push((spec, won));
+                            won
+                        };
+                        let value = score_for_seat(won, spec, 0)?;
+                        rows.push((i, value, stands, weight));
+                    } else {
+                        rows.push((i, 0.0, false, weight));
+                    }
+                }
+                Ok((rows, private_skips))
+            },
+        )?;
         for (result, private_skips) in batch_results {
             work.private_skips += private_skips;
+            work.full += result.len() as u64;
+            if let Some(audit) = audit.as_deref_mut() {
+                let mut values = [0.; 28];
+                for &(i, points, _, _) in &result {
+                    values[i] = points;
+                }
+                audit.record(&values[..if alone { 2 } else { roots.len() }], result[0].3);
+            }
             if confirmation.is_some() {
                 work.confirmations += 1;
             } else {
@@ -718,9 +780,7 @@ pub(super) fn assess(
         sample_index += batch_size as u64;
     }
     if stats.iter().all(|stat| stat.n == 0) {
-        return Err(PyValueError::new_err(
-            "bid budget expired before a complete comparison",
-        ));
+        return Err("bid budget expired before a complete comparison".into());
     }
     let mut output = Vec::new();
     for (i, root) in roots.iter().enumerate() {
@@ -736,45 +796,24 @@ pub(super) fn assess(
         if st.n == 0 {
             continue;
         }
-        let name = if alone {
-            "Vraag alleen"
-        } else {
-            root.action.label()
-        };
-        let row = (
-            name.to_owned(),
-            root.trump.map(|s| s.symbol().to_string()),
-            st.mean(),
-            st.wins_w / st.sum_w,
-            None,
-            st.n as usize,
-        );
-        output.push((
-            row,
-            (root.action != BidAction::Pass || pass_on_declaration(state, *root))
-                .then_some(played.sum_w / st.sum_w),
-            (played.n > 0).then_some(played.wins_w / played.sum_w),
-            (played.n > 0).then_some(played.mean()),
-            played.n as usize,
-            (
-                checked.map(|_| stats[i].mean()),
-                stats[i].n as usize,
-                finalist,
-                st.effective_n(),
-            ),
-        ));
+        output.push(BidResult {
+            bid: *root,
+            stats: st,
+            played,
+            initial: checked.map(|_| stats[i].mean()),
+            initial_count: stats[i].n as usize,
+            finalist,
+        });
     }
     output.sort_by(|left, right| {
-        let a = &left.0;
-        let b = &right.0;
-        let promoted = right.5 .2.cmp(&left.5 .2);
+        let promoted = right.finalist.cmp(&left.finalist);
         if !promoted.is_eq() {
             return promoted;
         }
-        if a.2 == 0.0 && b.2 == 0.0 {
-            (b.0 == "Pass").cmp(&(a.0 == "Pass"))
+        if left.stats.mean() == 0. && right.stats.mean() == 0. {
+            (right.bid.action == BidAction::Pass).cmp(&(left.bid.action == BidAction::Pass))
         } else {
-            b.2.total_cmp(&a.2)
+            right.stats.mean().total_cmp(&left.stats.mean())
         }
     });
     Ok(output)

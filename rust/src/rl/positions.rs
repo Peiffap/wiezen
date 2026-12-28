@@ -1,0 +1,385 @@
+//! Reproducible benchmark decisions. Only the harness sees the seed and
+//! replay path. The sampled position is always from the original deal.
+use super::{
+    game::{bid_id, Game, Phase, ACCEPT, DECLINE, KEEP},
+    race::evidence,
+};
+use crate::{auction::Bidder, search::Tree};
+use pyo3::{exceptions::PyValueError, prelude::*};
+use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+
+type View = (Vec<usize>, u8, Vec<usize>, String, String, usize, String);
+
+pub(super) fn replay(seed: u64, prefix: &[usize]) -> Result<Game, String> {
+    let mut g = Game::deal(seed);
+    for (i, &id) in prefix.iter().enumerate() {
+        g.step(id)
+            .map_err(|why| format!("illegal replay action {i} ({id}): {why}"))?;
+    }
+    g.actor().ok_or("finished replay")?;
+    Ok(g)
+}
+
+/// Stable FNV-1a checksum, independent of platform word size. Supplement the
+/// feature vector with the absolute seat and complete ordered public record:
+/// older tricks and repeated passes are compressed in the neural features.
+pub(super) fn fingerprint(g: &Game) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    let mut add = |value: usize| {
+        for byte in (value as u64).to_le_bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+    };
+    add(g.actor().unwrap_or(4) as usize);
+    let features = g.features();
+    add(features.len());
+    for id in features {
+        add(id);
+    }
+    add(g.bids.len());
+    for &(seat, bid) in &g.bids {
+        add(seat as usize);
+        add(bid_id(bid));
+    }
+    add(g.records.len());
+    for &(seat, card) in &g.records {
+        add(seat as usize);
+        add(card.index() as usize);
+    }
+    add(g.exchange.map_or(52, |x| x.requested.index() as usize));
+    for &(card, seat) in &g.refused {
+        add(seat as usize);
+        add(card.index() as usize);
+    }
+    format!("{hash:016x}")
+}
+
+fn view(seed: u64, prefix: Vec<usize>) -> Result<View, String> {
+    let g = replay(seed, &prefix)?;
+    let phase = match g.phase {
+        Phase::Auction => "bid",
+        Phase::Alone => "alone",
+        Phase::Exchange => "exchange",
+        Phase::Play => "play",
+        Phase::Done => return Err("no decision at settlement".into()),
+    };
+    Ok((
+        prefix,
+        g.actor().unwrap(),
+        g.legal(),
+        phase.into(),
+        g.contract().into(),
+        g.records.len(),
+        fingerprint(&g),
+    ))
+}
+
+#[pyfunction]
+pub(super) fn position_view(seed: u64, prefix: Vec<usize>) -> PyResult<View> {
+    view(seed, prefix).map_err(PyValueError::new_err)
+}
+
+// Ordinary histories use the native private reply bidder and card player.
+// Alternate bounded search effort and consecutive-rank grouping across deals.
+fn choose(g: &Game, grouped: bool, rng: &mut StdRng) -> Result<usize, String> {
+    let actor = g.actor().ok_or("no actor")?;
+    let hand = g.hands[actor as usize];
+    let mut state = g.auction;
+    state.contract_ranks = grouped;
+    match g.phase {
+        Phase::Auction | Phase::Alone => {
+            let count = if grouped { 12 } else { 8 };
+            let mut bidder = Bidder::sample(actor, hand, state, g.declaration, rng.gen(), count)?;
+            if g.phase == Phase::Alone {
+                Ok(if bidder.standing_value(state)? > 0. {
+                    ACCEPT
+                } else {
+                    DECLINE
+                })
+            } else {
+                bidder.choose(state).map(bid_id)
+            }
+        }
+        Phase::Exchange => Ok(crate::search::request(
+            hand,
+            actor,
+            state.turned,
+            g.spec.ok_or("missing contract")?,
+            grouped,
+            rng,
+        )?
+        .map_or(KEEP, |c| c.index() as usize)),
+        Phase::Play => {
+            let visible = g.public.iter().fold(0, |mask, h| mask | h.0);
+            let mut tree = Tree::new(grouped, visible);
+            let card = evidence(g).choose(g.position(), hand, &mut tree, rng)?;
+            Ok(card.index() as usize)
+        }
+        Phase::Done => Err("cannot play a settled deal".into()),
+    }
+}
+
+const PASS: usize = 52;
+const ASK: usize = 53;
+const JOIN: usize = 54;
+const PICCOLO: usize = 55;
+const CLOSED: usize = 72;
+const OPEN: usize = 73;
+
+// Script only the required auction and preparatory actions. A compulsory
+// declaration cannot be added to or deleted from the generated shuffle.
+fn script(g: &Game, scenario: &str, rng: &mut StdRng) -> Result<Option<Vec<usize>>, String> {
+    let declaration = g.declaration.map(|d| d.0);
+    let turned = g.auction.turned.suit as usize;
+    let independent = *[PICCOLO, CLOSED, OPEN].choose(rng).unwrap();
+    let mut path = vec![PASS; rng.gen_range(0..4)];
+    match scenario {
+        "ordinary_bid" | "ordinary_play" => return Ok(Some(vec![])),
+        "declaration" => return Ok(declaration.map(|_| path)),
+        "troel" | "troela" | "forced_open" => {
+            let matches = declaration.is_some_and(|name| {
+                scenario == "forced_open" || name.eq_ignore_ascii_case(scenario)
+            });
+            return Ok(matches.then(|| vec![PASS; 4]));
+        }
+        "opening" => path.clear(),
+        "join" => {
+            path.clear();
+            path.push(ASK);
+            path.extend(vec![PASS; rng.gen_range(0..3)]);
+        }
+        "reopened" => {
+            // The current actor passed before the Vraag, so it must have
+            // crossed the dealer since the start of this auction.
+            let passes = rng.gen_range(1..4);
+            path = vec![PASS; passes];
+            path.push(ASK);
+            path.extend(vec![PASS; rng.gen_range((3 - passes)..3)]);
+        }
+        "overcall" => {
+            path.extend([ASK, JOIN, independent, PASS]);
+            if rng.gen() {
+                path.push(PASS);
+            }
+        }
+        "suit_raise" => {
+            let other = (turned + rng.gen_range(1..4)) % 4;
+            path.push(56 + 4 * rng.gen_range(0..4) + other);
+            path.extend(vec![PASS; rng.gen_range(0..3)]);
+        }
+        "simultaneous" => path.extend(vec![independent; rng.gen_range(1..=2)]),
+        "alone" => path.extend([ASK, PASS, PASS, PASS]),
+        "exchange" | "swapped" | "refused" => {
+            let reply = if scenario == "refused" { CLOSED } else { PASS };
+            path = vec![PASS, PASS, PASS, CLOSED, reply, PASS, PASS];
+        }
+        "early" | "middle" | "late" | "defend" | "void" | "forced" => {
+            if declaration.is_some() {
+                return Ok(Some(vec![PASS; 4]));
+            }
+            if rng.gen_ratio(1, 3) {
+                path.extend([ASK, PASS, PASS, PASS, ACCEPT]);
+            } else {
+                let mut responses = [JOIN, PASS, PASS];
+                responses.shuffle(rng);
+                path.push(ASK);
+                path.extend(responses);
+            }
+        }
+        "piccolo" | "closed" | "open" | "multi" | "abondance" | "solo" => {
+            let bidder = (g.auction.dealer as usize + 1 + path.len()) % 4;
+            let mut length = [0; 4];
+            for c in g.hands[bidder].cards() {
+                length[c.suit as usize] += 1;
+            }
+            let suit = (0..4).max_by_key(|&s| length[s]).unwrap();
+            let bid = match scenario {
+                "piccolo" => PICCOLO,
+                "closed" => CLOSED,
+                "open" => OPEN,
+                "multi" => independent,
+                "abondance" => 56 + 4 * rng.gen_range(0..4) + suit,
+                _ => *[74 + suit, 78, 79].choose(rng).unwrap(),
+            };
+            path.push(bid);
+            if bid != 79 {
+                let mut replies = [PASS; 3];
+                if scenario == "multi" {
+                    replies[..rng.gen_range(1..=2)].fill(bid);
+                    replies.shuffle(rng);
+                }
+                path.extend(replies);
+            }
+        }
+        _ => return Err(format!("unknown position scenario {scenario}")),
+    }
+    Ok(declaration.is_none().then_some(path))
+}
+
+fn eligible(g: &Game, scenario: &str, actor: u8, choices: usize) -> bool {
+    if scenario == "ordinary_bid" {
+        return g.bidding() && choices > 1;
+    }
+    if g.phase != Phase::Play {
+        return false;
+    }
+    let n = g.records.len();
+    if scenario == "forced" {
+        return choices == 1 && (1..48).contains(&n);
+    }
+    if choices < 2 {
+        return false;
+    }
+    match scenario {
+        "early" => n < 16,
+        "middle" => (16..32).contains(&n),
+        "late" => n >= 32,
+        "defend" => {
+            let spec = g.spec.unwrap();
+            actor != spec.declarer.0 && spec.partner.map(|s| s.0) != Some(actor)
+        }
+        "void" => {
+            g.voids.iter().any(|&v| v != 0)
+                && g.trick
+                    .lead_suit()
+                    .is_some_and(|suit| g.hands[actor as usize].cards().all(|c| c.suit != suit))
+        }
+        _ => true,
+    }
+}
+
+pub(super) fn generate(seed: u64, scenario: &str) -> Result<Option<View>, String> {
+    let mut g = Game::deal(seed);
+    let mut rng = StdRng::seed_from_u64(seed ^ 0xf0f0_0282_450d_47be);
+    let Some(mut prefix) = script(&g, scenario, &mut rng)? else {
+        return Ok(None);
+    };
+    for &id in &prefix {
+        g.step(id)?;
+    }
+    let ordinary = matches!(scenario, "ordinary_bid" | "ordinary_play");
+    if (!ordinary && g.bidding()) || matches!(scenario, "forced_open" | "exchange") {
+        return view(seed, prefix).map(Some);
+    }
+    if matches!(scenario, "swapped" | "refused") {
+        // Request a low missing card without consulting its holder. Keep
+        // refusal examples only when a co-declarer actually refused.
+        let mut options = g.legal();
+        options.retain(|&id| id != KEEP && id % 13 < 4);
+        let Some(&request) = options.choose(&mut rng) else {
+            return Ok(None);
+        };
+        g.step(request)?;
+        prefix.push(request);
+        if scenario == "refused" && g.refused.is_empty() {
+            return Ok(None);
+        }
+    }
+
+    // Sample one decision uniformly within this deal. Finish the game
+    // without consulting the sampled index or any future settlement.
+    let grouped = rng.gen();
+    let mut candidates = Vec::new();
+    while let Some(actor) = g.actor() {
+        let legal = g.legal();
+        if eligible(&g, scenario, actor, legal.len()) {
+            candidates.push(prefix.len());
+        }
+        let action = if let [only] = legal.as_slice() {
+            *only
+        } else {
+            choose(&g, grouped, &mut rng)?
+        };
+        g.step(action)?;
+        prefix.push(action);
+    }
+    let Some(&end) = candidates.choose(&mut rng) else {
+        return Ok(None);
+    };
+    prefix.truncate(end);
+    view(seed, prefix).map(Some)
+}
+
+#[pyfunction]
+pub(super) fn position_case(seed: u64, scenario: &str) -> PyResult<Option<View>> {
+    generate(seed, scenario).map_err(PyValueError::new_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replay_checks_every_action_and_requires_an_unsettled_decision() {
+        assert!(replay(1, &[usize::MAX]).is_err());
+        let seed = (0..100)
+            .find(|&s| Game::deal(s).declaration.is_none())
+            .unwrap();
+        assert!(replay(seed, &[PASS; 4]).is_err());
+        assert!(replay(seed, &[ASK, PASS, PASS, PASS, ACCEPT, PASS]).is_err());
+        assert!(generate(seed, "unknown").is_err());
+    }
+
+    #[test]
+    fn cases_replay_and_survive_redrawing_private_opponents() {
+        let mut rng = StdRng::seed_from_u64(42);
+        for scenario in [
+            "opening",
+            "join",
+            "reopened",
+            "overcall",
+            "suit_raise",
+            "simultaneous",
+            "declaration",
+            "alone",
+            "exchange",
+            "ordinary_bid",
+            "ordinary_play",
+            "early",
+            "middle",
+            "late",
+            "defend",
+            "void",
+            "piccolo",
+            "closed",
+            "open",
+            "multi",
+            "swapped",
+            "refused",
+            "troel",
+            "troela",
+            "forced",
+            "forced_open",
+            "abondance",
+            "solo",
+        ] {
+            let (seed, row) = (0..4096)
+                .find_map(|s| generate(s, scenario).unwrap().map(|r| (s, r)))
+                .unwrap_or_else(|| panic!("no case for {scenario}"));
+            assert_eq!(view(seed, row.0.clone()).unwrap(), row);
+            assert_eq!(
+                row.2.len() == 1,
+                matches!(scenario, "forced" | "forced_open")
+            );
+            let g = replay(seed, &row.0).unwrap();
+            let other = g.sample(&mut rng).unwrap();
+            assert_eq!(fingerprint(&other), row.6);
+            assert_eq!(other.legal(), row.2);
+            let decide = |game| choose(game, false, &mut StdRng::seed_from_u64(7)).unwrap();
+            assert_eq!(decide(&other), decide(&g));
+            match scenario {
+                "opening" => assert_ne!(other.hands, g.hands),
+                "reopened" => {
+                    assert!(g.bids.iter().any(|&(p, b)| p == row.1 && bid_id(b) == PASS));
+                    assert!(row.2.contains(&JOIN));
+                }
+                "refused" => assert_eq!(g.refused.len(), 1),
+                "swapped" => assert!(g.exchange.is_some()),
+                "forced_open" => assert_eq!(row.5, 0),
+                "late" => assert!(row.5 >= 32),
+                "ordinary_play" => assert_eq!(generate(seed, scenario).unwrap().unwrap(), row),
+                _ => {}
+            }
+        }
+    }
+}

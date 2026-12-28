@@ -15,6 +15,7 @@ pub(super) struct Work {
     pub contract_ranks: bool,
     pub grouped_cards: u64,
     pub estimate: Option<f64>,
+    pub positive: Option<f64>,
     pub auction: crate::auction::AuctionWork,
     pub bids: u64,
     pub bid_us: u64,

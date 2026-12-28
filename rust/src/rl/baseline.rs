@@ -1,245 +1,227 @@
-//! Adapt a benchmark position to the same Rust A entry points used at the table.
-use super::game::{self, Game, Phase};
-use crate::{Bid, BidAction, Card, ContractKind, ContractSpec, Hand, ObservedBid, Suit};
-use pyo3::prelude::*;
+//! A validated Game already contains typed facts. Only pass the actor's
+//! private hand and the public history to the shared decision kernels.
+use super::{
+    game::{self, Game, Phase},
+    race::{evidence, Work},
+};
+use crate::{
+    auction,
+    budget::Plan,
+    decision::{self, Comparison},
+    AuctionState, DealSampler, Hand, PlayerId,
+};
+use rand::{rngs::StdRng, SeedableRng};
+use std::time::Instant;
 
-fn cards(hand: Hand) -> Vec<String> {
-    hand.cards().map(Card::text).collect()
+#[derive(Default)]
+pub(super) struct Review {
+    pub pairs: Comparison,
+    pub actions: Vec<(usize, f64, usize, f64)>,
+    pub effective: f64,
 }
 
-fn suit(trump: Option<Suit>) -> Option<String> {
-    trump.map(|s| s.symbol().to_string())
+fn auction(
+    g: &Game,
+    actor: u8,
+    plan: Plan,
+    work: &mut Work,
+    mut review: Option<&mut Review>,
+) -> Result<usize, String> {
+    // The shared auction kernel uses relative seats. Keep the same rotation
+    // and order of hidden draws as live advice for a nonzero seat.
+    let rotate = |p: u8| (p + 4 - actor) % 4;
+    let dealer = rotate(g.auction.dealer);
+    let declaration = g.declaration.map(|(label, p, _)| (label, rotate(p), None));
+    let mut state = AuctionState::new(PlayerId(dealer), g.auction.turned, &[], declaration)?;
+    state.contract_ranks = work.contract_ranks;
+    let mut history = Vec::with_capacity(g.bids.len());
+    for &(seat, bid) in &g.bids {
+        let p = rotate(seat);
+        if p != 0 {
+            history.push((state, p, bid));
+        }
+        state.advance(p, bid);
+    }
+    let mut known = [Hand::default(); 4];
+    known[dealer as usize].insert(state.turned)?;
+    known[0] = g.hands[actor as usize];
+    let alone = g.phase == Phase::Alone;
+    let results = auction::evaluate(
+        state,
+        known,
+        declaration,
+        &history,
+        alone,
+        plan,
+        &mut work.auction,
+        review.as_deref_mut().map(|r| &mut r.pairs),
+    )?;
+    let best = results.first().ok_or("missing bid")?;
+    let points = best.stats.mean();
+    let positive = best.stats.wins_w / best.stats.sum_w;
+    work.positive = Some(if alone && points <= 0. { 0. } else { positive });
+    if let Some(review) = review {
+        review.effective = best.stats.effective_n();
+        if alone {
+            let n = best.stats.n as usize;
+            review.actions = vec![
+                (game::ACCEPT, points, n, positive),
+                (game::DECLINE, 0., n, 0.),
+            ];
+        } else {
+            review.actions = results
+                .iter()
+                .map(|r| {
+                    (
+                        game::bid_id(r.bid),
+                        r.stats.mean(),
+                        r.stats.n as usize,
+                        r.stats.wins_w / r.stats.sum_w,
+                    )
+                })
+                .collect();
+        }
+    }
+    work.estimate = Some(if alone { points.max(0.) } else { points });
+    Ok(if alone {
+        if points > 0. {
+            game::ACCEPT
+        } else {
+            game::DECLINE
+        }
+    } else {
+        game::bid_id(best.bid)
+    })
 }
 
-fn declarers(spec: &ContractSpec) -> Vec<u8> {
-    let first = spec.declarer.0;
-    let mut seats = vec![first];
-    seats.extend((0..4).filter(|&p| p != first && spec.independent[p as usize]));
-    seats
+fn play(
+    g: &Game,
+    actor: u8,
+    plan: Plan,
+    work: &mut Work,
+    mut review: Option<&mut Review>,
+) -> Result<usize, String> {
+    let pos = g.position();
+    let mut ev = evidence(g);
+    ev.contract_ranks = work.contract_ranks;
+    let mut known = g.public;
+    known[actor as usize] = g.hands[actor as usize];
+    let sampler = DealSampler::with_exchange(
+        known,
+        &g.records,
+        g.voids,
+        g.declaration,
+        ev.opening,
+        true,
+        g.exchange,
+    )?;
+    let cards = pos.legal(known[actor as usize]).cards().collect();
+    let rows = decision::cards(
+        pos,
+        ev,
+        &sampler,
+        cards,
+        1,
+        plan,
+        review.as_deref_mut().map(|r| &mut r.pairs),
+    )?;
+    let best = rows.first().ok_or("missing card")?;
+    work.estimate = Some(best.points);
+    work.positive = Some(best.positive);
+    if let Some(review) = review {
+        review.effective = best.effective;
+        review.actions = rows
+            .iter()
+            .map(|r| (r.card.index() as usize, r.points, r.samples, r.positive))
+            .collect();
+    }
+    let mut draws = 0;
+    for row in &rows {
+        if row.alias.is_some() {
+            work.grouped_cards += 1;
+            continue;
+        }
+        draws = draws.max(row.samples as u64);
+        work.full += row.samples as u64;
+        work.eliminated += u64::from(row.pruned);
+    }
+    work.draws += draws;
+    Ok(best.card.index() as usize)
 }
 
-// Match the four-player tournament. Retry once with identical inputs only
-// when the deadline interrupted the first comparison, never to improve a result.
-fn timed<T>(py: Python<'_>, mut search: impl FnMut() -> PyResult<T>) -> Result<T, String> {
-    match search() {
+pub(super) fn select(
+    g: &Game,
+    plan: Plan,
+    work: &mut Work,
+    review: Option<&mut Review>,
+) -> Result<usize, String> {
+    let actor = g.actor().ok_or("cannot advise a finished deal")?;
+    let legal = g.legal();
+    if let [only] = legal.as_slice() {
+        return Ok(*only);
+    }
+    let choice = match g.phase {
+        Phase::Auction | Phase::Alone => auction(g, actor, plan, work, review)?,
+        Phase::Play => play(g, actor, plan, work, review)?,
+        Phase::Exchange => crate::search::request(
+            g.hands[actor as usize],
+            actor,
+            g.auction.turned,
+            g.spec.ok_or("exchange requires a contract")?,
+            work.contract_ranks,
+            &mut StdRng::seed_from_u64(plan.seed),
+        )?
+        .map_or(game::KEEP, |c| c.index() as usize),
+        Phase::Done => return Err("cannot advise a finished deal".into()),
+    };
+    if !legal.contains(&choice) {
+        return Err(format!("illegal search action {choice} for seat {actor}"));
+    }
+    Ok(choice)
+}
+
+pub(super) fn choose(g: &Game, millis: u64, seed: u64, work: &mut Work) -> Result<usize, String> {
+    let ms = millis.clamp(1, if g.bidding() { 120_000 } else { 30_000 });
+    let mut run = || select(g, Plan::timed(Instant::now(), ms, seed), work, None);
+    // Retry an interrupted first sweep once, as in live tournaments.
+    match run() {
         Err(e)
             if matches!(
-                e.value(py).to_string().as_str(),
+                e.as_str(),
                 "card budget expired before a complete comparison"
                     | "bid budget expired before a complete comparison"
             ) =>
         {
-            search().map_err(|e| e.to_string())
+            run()
         }
-        result => result.map_err(|e| e.to_string()),
+        result => result,
     }
-}
-
-fn auction(
-    py: Python<'_>,
-    g: &Game,
-    actor: u8,
-    millis: u64,
-    seed: u64,
-    work: &mut super::race::Work,
-) -> Result<usize, String> {
-    // The live auction API always advises seat zero. Rotate every public
-    // seat, including the original asker and any anonymous declaration.
-    let rotate = |p: u8| (p + 4 - actor) % 4;
-    let asker = g
-        .bids
-        .iter()
-        .find(|(_, b)| b.action == BidAction::Vraag)
-        .map(|&(p, _)| rotate(p));
-    let alone = matches!(g.phase, Phase::Alone);
-    let rows = timed(py, || {
-        crate::auction::assess(
-            py,
-            cards(g.hands[actor as usize]),
-            rotate(g.auction.dealer),
-            Some(&g.auction.turned.text()),
-            g.bids
-                .iter()
-                .map(|&(seat, bid)| {
-                    let joins = if bid.action == BidAction::Meegaan {
-                        asker
-                    } else {
-                        None
-                    };
-                    (
-                        rotate(seat),
-                        bid.action.label().to_owned(),
-                        joins,
-                        suit(bid.trump),
-                    )
-                })
-                .collect(),
-            if alone { "ask_alone" } else { "auction" },
-            Vec::new(), // Default clockwise order from the rotated dealer.
-            millis,
-            seed,
-            g.declaration.is_some(),
-            g.declaration.map(|d| d.0),
-            g.declaration.map(|d| rotate(d.1)),
-            None,
-            work.contract_ranks,
-            &mut work.auction,
-        )
-    })?;
-    let best = &rows.first().ok_or("Rust A returned no bid")?.0;
-    work.estimate = Some(if alone { best.2.max(0.0) } else { best.2 });
-    if alone {
-        // strategy.auction_tree_advice puts the zero-point redeal first on ties.
-        return Ok(if best.2 > 0.0 {
-            game::ACCEPT
-        } else {
-            game::DECLINE
-        });
-    }
-    Ok(game::bid_id(Bid {
-        action: BidAction::parse(&best.0)?,
-        trump: crate::parse_trump(best.1.as_deref())?,
-    }))
-}
-
-fn play(
-    py: Python<'_>,
-    g: &Game,
-    actor: u8,
-    millis: u64,
-    seed: u64,
-    work: &mut super::race::Work,
-) -> Result<usize, String> {
-    let spec = g.spec.as_ref().ok_or("play requires a resolved contract")?;
-    let players = declarers(spec);
-    let rows = timed(py, || {
-        let visible = (spec.kind == ContractKind::MiserieOnTable).then(|| {
-            players
-                .iter()
-                .map(|&p| (p, cards(g.public[p as usize])))
-                .collect()
-        });
-        crate::recommend_fast(
-            py,
-            cards(g.hands[actor as usize]),
-            g.records.iter().map(|(_, c)| c.text()).collect(),
-            g.records.iter().map(|&(p, c)| (p, c.text())).collect(),
-            g.trick
-                .plays
-                .iter()
-                .map(|p| (p.player.0, p.card.text()))
-                .collect(),
-            g.won.to_vec(),
-            actor,
-            Some(g.auction.dealer),
-            Some(&g.auction.turned.text()),
-            g.leader,
-            suit(spec.trump).as_deref(),
-            Default::default(), // play_history infers voids from all records.
-            spec.kind.label(),
-            spec.target,
-            spec.declarer.0,
-            spec.partner.map(|p| p.0),
-            g.bids
-                .iter()
-                .map(|&(p, bid)| {
-                    ObservedBid::Suited((p, bid.action.label().to_owned(), suit(bid.trump)))
-                })
-                .collect(),
-            1,
-            seed,
-            millis,
-            g.declaration.map(|(name, d, p)| (name.to_owned(), d, p)),
-            None,
-            (players.len() > 1).then(|| players.clone()),
-            visible,
-            g.exchange
-                .map(|x| (x.turned.text(), x.requested.text(), x.owner.0)),
-            Some(g.refused.iter().map(|&(c, p)| (c.text(), p)).collect()),
-            false,
-            work.contract_ranks,
-        )
-    })?;
-    let best = rows.first().ok_or("Rust A returned no card")?;
-    // The bridge reports contract units for a lone declarer.
-    let lone = players.len() == 1 && spec.partner.is_none() && actor == spec.declarer.0;
-    work.estimate = Some(if lone { best.1 * 3.0 } else { best.1 });
-    count_cards(work, &rows);
-    Ok(Card::parse(&best.0)?.index() as usize)
-}
-
-fn count_cards(work: &mut super::race::Work, rows: &[crate::CardRow]) {
-    let mut draws = 0;
-    for row in rows {
-        // The UI expands the estimate to each equivalent legal card.
-        if row.8.is_some() {
-            work.grouped_cards += 1;
-            continue;
-        }
-        draws = draws.max(row.3 as u64);
-        work.full += row.3 as u64;
-        work.eliminated += u64::from(row.7);
-    }
-    work.draws += draws;
 }
 
 #[test]
 fn expanded_cards_do_not_duplicate_rollouts_or_eliminations() {
-    let mut work = super::race::Work::default();
-    let rows = [
-        ("H2".into(), 0., 0., 40, 0., 0., 0, true, None),
-        ("H3".into(), 0., 0., 40, 0., 0., 0, true, Some("H2".into())),
-        ("H5".into(), 0., 0., 80, 0., 0., 0, false, None),
-    ];
-    count_cards(&mut work, &rows);
-    assert_eq!((work.draws, work.full), (80, 120));
-    assert_eq!((work.eliminated, work.grouped_cards), (1, 1));
-}
-
-pub(super) fn choose(
-    game: &Game,
-    millis: u64,
-    seed: u64,
-    work: &mut super::race::Work,
-) -> Result<usize, String> {
-    let actor = game.actor().ok_or("cannot advise a finished deal")?;
-    let legal = game.legal();
-    if let [only] = legal.as_slice() {
-        return Ok(*only);
+    let mut g = (0..)
+        .map(Game::deal)
+        .find(|g| g.declaration.is_none())
+        .unwrap();
+    for a in [53, 54, 52, 52] {
+        g.step(a).unwrap();
     }
-    let choice = Python::with_gil(|py| match game.phase {
-        Phase::Auction | Phase::Alone => auction(py, game, actor, millis, seed, work),
-        Phase::Exchange => {
-            let spec = game.spec.as_ref().ok_or("exchange requires a contract")?;
-            let request = crate::search::exchange_request_fast(
-                cards(game.hands[actor as usize]),
-                game.auction.dealer,
-                &game.auction.turned.text(),
-                declarers(spec),
-                seed,
-                work.contract_ranks,
-            )
-            .map_err(|e| e.to_string())?;
-            match request {
-                Some(card) => Ok(Card::parse(&card)?.index() as usize),
-                None => Ok(game::KEEP),
-            }
-        }
-        Phase::Play => play(py, game, actor, millis, seed, work),
-        Phase::Done => Err("cannot advise a finished deal".into()),
-    })?;
-    if !legal.contains(&choice) {
-        return Err(format!(
-            "Rust A chose illegal action {choice} for seat {actor}"
-        ));
-    }
-    Ok(choice)
+    let mut w = Work {
+        contract_ranks: true,
+        ..Default::default()
+    };
+    let mut plan = Plan::timed(Instant::now(), 1000, 1234);
+    plan.fixed = 2;
+    select(&g, plan, &mut w, None).unwrap();
+    assert!(w.grouped_cards > 0);
+    assert_eq!(w.full, (13 - w.grouped_cards) * w.draws);
+    assert_eq!(w.eliminated, 0);
 }
 
 #[test]
 #[ignore = "one real 15-second auction, run separately with one Rayon thread"]
 fn incumbent_auction_smoke() {
-    pyo3::prepare_freethreaded_python();
     let g = (0..)
         .map(Game::deal)
         .find(|g| g.declaration.is_none())

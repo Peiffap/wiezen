@@ -1,9 +1,11 @@
 //! Shared search, practice table and PyTorch self-play environment.
 mod baseline;
+mod benchmark;
 mod curriculum;
 mod game;
 mod incumbent;
 mod network;
+mod positions;
 mod practice;
 mod race;
 mod search;
@@ -504,16 +506,8 @@ fn rl_recheck(
     millis: u64,
     search_seed: u64,
 ) -> PyResult<(u8, usize, Option<f64>)> {
-    let mut game = Game::deal(seed);
-    for action in prefix {
-        if !game.legal().contains(&action) {
-            return Err(PyValueError::new_err("illegal replay action"));
-        }
-        game.step(action).map_err(PyValueError::new_err)?;
-    }
-    let actor = game
-        .actor()
-        .ok_or_else(|| PyValueError::new_err("finished replay"))?;
+    let game = positions::replay(seed, &prefix).map_err(PyValueError::new_err)?;
+    let actor = game.actor().unwrap();
     if !(1..=120000).contains(&millis) {
         return Err(PyValueError::new_err("invalid replay clock"));
     }
@@ -543,6 +537,9 @@ fn rl_predict(
 }
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(positions::position_case, m)?)?;
+    m.add_function(wrap_pyfunction!(positions::position_view, m)?)?;
+    m.add_function(wrap_pyfunction!(benchmark::position_search, m)?)?;
     m.add_class::<practice::PracticeTable>()?;
     m.add("AUCTION_RULES", "clockwise_reopen_v1")?;
     m.add_function(wrap_pyfunction!(rl_recheck, m)?)?;

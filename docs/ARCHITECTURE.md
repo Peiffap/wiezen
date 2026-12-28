@@ -239,6 +239,25 @@ or withdraw. Practice scores are session-local. The ordinary app wheel
 includes the Rust `rl` feature. PyTorch training stays in the isolated
 environment. The manual assistant still uses Rust A.
 
+## Shared decision path
+
+The public advice wrappers parse and validate manual input. Native
+tables already have a validated `Game`. In `rust/src/rl/baseline.rs`
+they select the actor's hand and public observations directly, rotating
+auction seats so the actor is zero. Both paths use `auction::evaluate`
+and `decision::cards`. Tables avoid serializing cards, acquiring the
+Python interpreter lock and reparsing history for each decision.
+Keep settlements in seat points inside Rust. The manual card API converts
+a single declarer's return to units per opponent for its existing callers.
+
+`budget::Plan` controls the shared clock, deterministic fixed work or an
+all-action review. `rl/positions.rs` generates and replays private cases.
+`rl/benchmark.rs` times a single search and exports work counters.
+Timed candidates use the table selector. Review collects paired moments
+and all action values separately. Python schedules independent calls,
+checks metadata, persists logs and renders the [dashboard](EVALUATION.md#private-position-benchmark).
+Keep sampling, move choice and all simulated play in Rust.
+
 ## Native boundary
 
 Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the

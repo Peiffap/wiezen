@@ -21,6 +21,10 @@ pub(super) fn record_visits(count: u64) {
     VISITS.with(|n| n.set(n.get() + count));
 }
 
+pub(super) fn reset_visits() {
+    VISITS.with(|n| n.set(0));
+}
+
 /// Read from the same Python thread immediately after a timed decision.
 #[pyo3::pyfunction]
 pub(super) fn last_tree_visits() -> u64 {
@@ -40,7 +44,51 @@ const MIN_EFFORT: usize = 4;
 pub(super) const MAX_EFFORT: usize = 32;
 const EXPIRED: &str = "search budget consumed";
 
+/// A clock for real decisions, or a deterministic number of matched
+/// sweeps for implementation comparisons. Review searches price every action.
+#[derive(Clone, Copy)]
+pub(super) struct Plan {
+    pub started: Instant,
+    pub millis: u64,
+    pub seed: u64,
+    pub fixed: usize,
+    pub review: bool,
+}
+impl Plan {
+    pub fn timed(started: Instant, millis: u64, seed: u64) -> Self {
+        Self {
+            started,
+            millis,
+            seed,
+            fixed: 0,
+            review: false,
+        }
+    }
+    pub fn budget(self) -> Budget {
+        let mut clock = Budget::new(self.started, self.millis);
+        if self.fixed > 0 {
+            clock.remaining = Some(self.fixed);
+        }
+        clock
+    }
+    pub fn width(self) -> usize {
+        if self.fixed > 0 {
+            1
+        } else {
+            rayon::current_num_threads().min(16)
+        }
+    }
+    pub fn halfway(self, completed: u64) -> bool {
+        if self.fixed > 0 {
+            completed * 2 >= self.fixed as u64
+        } else {
+            self.started.elapsed().as_millis() * 2 >= u128::from(self.millis)
+        }
+    }
+}
+
 pub(super) struct Budget {
+    remaining: Option<usize>,
     end: Instant,
     target: Duration,
     cost: Duration,
@@ -49,7 +97,7 @@ pub(super) struct Budget {
 
 impl Budget {
     pub(super) fn new(start: Instant, millis: u64) -> Self {
-        VISITS.with(|n| n.set(0));
+        reset_visits();
         let span = Duration::from_millis(millis);
         // Include scheduling jitter and the return to Python in the margin.
         let reserve = (span / 10).min(Duration::from_millis(15));
@@ -58,6 +106,7 @@ impl Budget {
         // per simulated actor. Measure the actual cost on this position.
         let rounds = (2. * (millis as f64).sqrt()).max(8.) as u32;
         Self {
+            remaining: None,
             end: start + active,
             target: active / rounds,
             cost: Duration::ZERO,
@@ -71,7 +120,10 @@ impl Budget {
     }
 
     pub(super) fn available(&self) -> bool {
-        self.end.saturating_duration_since(Instant::now()) > self.cost / 2
+        self.remaining.map_or_else(
+            || self.end.saturating_duration_since(Instant::now()) > self.cost / 2,
+            |n| n > 0,
+        )
     }
     pub(super) fn observe(&mut self, elapsed: Duration) {
         self.cost = if self.cost.is_zero() {
@@ -102,7 +154,7 @@ impl Budget {
         }
         let _restore = Guard(LIMIT.with(|v| {
             v.replace(Limit {
-                end: Some(self.end),
+                end: self.remaining.is_none().then_some(self.end),
                 effort: self.effort,
             })
         }));
@@ -156,7 +208,11 @@ impl Budget {
                 })
                 .collect()
         };
-        self.observe(tick.elapsed());
+        if let Some(n) = &mut self.remaining {
+            *n -= width;
+        } else {
+            self.observe(tick.elapsed());
+        }
         Ok(rows.into_iter().flatten().collect())
     }
 }

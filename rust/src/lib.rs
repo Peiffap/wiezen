@@ -19,6 +19,7 @@ type CardRow = (
 );
 mod auction;
 mod budget;
+mod decision;
 mod open_miserie;
 #[cfg(feature = "rl")]
 mod rl;
@@ -2548,8 +2549,8 @@ fn recommend_fast(
         BidAction::parse(&label).map_err(PyValueError::new_err)?;
         parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
     }
-    let mut budget = budget::Budget::new(started, time_budget_ms.clamp(1, 30_000));
     if position.settled() {
+        budget::reset_visits();
         // Validate the position and legal cards first. No sampled worlds
         // are needed to report a known settlement, even in a replay.
         let points = score_for_seat(won, spec, seat.0).map_err(PyValueError::new_err)?;
@@ -2569,124 +2570,43 @@ fn recommend_fast(
             .map(|card| (card.text(), value, success, 0, 0., elapsed, 0, false, None))
             .collect());
     }
-    let batch_size = rayon::current_num_threads().min(16);
-
-    let multiplier = if !multi && partner.is_none() && seat == declarer {
-        3.
-    } else {
-        1.
-    };
-    // Search one representative, then expand the original legal cards in
-    // display order. Never merge across a public card or a suit boundary.
-    let all = candidates;
-    let visible = public.iter().fold(0, |mask, h| mask | h.0);
-    let legal_bits = Hand(all.iter().fold(0, |mask, c| mask | (1 << c.index())));
-    let kept = legal_bits.representatives(if contract_ranks { !visible } else { 0 });
-    let candidates: Vec<_> = kept.cards().collect();
-    let mut estimates = vec![search::CardEstimate::default(); candidates.len()];
-    let mut stats = vec![OnlineStats::default(); candidates.len()];
-    let mut pruned = vec![false; candidates.len()];
-    let mut attempts = 0usize;
-    let mut accepted = 0u64;
-    let result: Result<(), String> = py.allow_threads(|| {
-        while budget.available() {
-            let width = if accepted == 0 {
-                min_samples.clamp(1, batch_size)
-            } else {
-                batch_size
-            };
-            let evaluated: Vec<Vec<CardSample>> =
-                budget.batch(&sampler, seed, attempts as u64, width, |deal, stream| {
-                    let mut rows = Vec::with_capacity(candidates.len());
-                    for (i, candidate) in candidates.iter().enumerate() {
-                        if pruned[i] {
-                            continue;
-                        }
-                        search::check_time()?;
-                        let totals = evidence.play(
-                            position,
-                            *deal,
-                            Some(*candidate),
-                            &mut StdRng::seed_from_u64(stream),
-                            true,
-                        )?;
-                        rows.push((i, totals));
-                    }
-                    Ok(rows)
-                })?;
-            attempts += width;
-            accepted += evaluated.len() as u64;
-            for row in evaluated {
-                for (i, totals) in row {
-                    let value = estimates[i].record(position, totals)? / multiplier;
-                    // Independent contracts report personal profit probability.
-                    // Ordinary contracts report the declarer's chance of success.
-                    let success = (value > 0.0) == (multi || declaring);
-                    stats[i].add(value, success, 1.);
-                }
-            }
-            if !exhaust_candidates && accepted >= 120 && stats.len() > 1 {
-                let best_lower = stats
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, s)| !pruned[*i] && s.n > 0)
-                    .map(|(_, s)| s.card_bounds().0)
-                    .fold(f64::NEG_INFINITY, f64::max);
-                for i in 0..stats.len() {
-                    if !pruned[i] && stats[i].n > 0 && stats[i].card_bounds().1 < best_lower {
-                        pruned[i] = true;
-                    }
-                }
-                if pruned.iter().all(|v| *v) {
-                    let best = stats
-                        .iter()
-                        .enumerate()
-                        .max_by(|a, b| {
-                            a.1.mean()
-                                .partial_cmp(&b.1.mean())
-                                .unwrap_or(std::cmp::Ordering::Equal)
-                        })
-                        .map(|(i, _)| i)
-                        .unwrap();
-                    pruned[best] = false;
-                }
-            }
-            if candidates.len() == 1 && accepted > 0 {
-                break;
-            }
-        }
-        if accepted == 0 {
-            return Err("card budget expired before a complete comparison".into());
-        }
-        Ok(())
-    });
-    result.map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let mut plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 30_000), seed);
+    plan.review = exhaust_candidates;
+    let results = py
+        .allow_threads(|| {
+            decision::cards(
+                position,
+                evidence,
+                &sampler,
+                candidates,
+                min_samples,
+                plan,
+                None,
+            )
+        })
+        .map_err(PyValueError::new_err)?;
     let elapsed = started.elapsed().as_secs_f64();
-    let mut order: Vec<_> = (0..candidates.len()).filter(|&i| stats[i].n > 0).collect();
-    order.sort_by(|&a, &b| estimates[a].order(estimates[b]));
-    let mut output = Vec::with_capacity(all.len());
-    for i in order {
-        let st = stats[i];
-        let representative = candidates[i];
-        for &card in all
-            .iter()
-            .skip_while(|&&c| c != representative)
-            .take_while(|&&c| c == representative || !kept.contains(c))
-        {
-            output.push((
-                card.text(),
-                estimates[i].mean() / multiplier,
-                st.wins_w / st.sum_w,
-                st.n as usize,
-                st.effective_n(),
+    let multiplier = decision::multiplier(position);
+    Ok(results
+        .into_iter()
+        .map(|r| {
+            (
+                r.card.text(),
+                r.points / multiplier,
+                if declaring || multi {
+                    r.positive
+                } else {
+                    1. - r.positive
+                },
+                r.samples,
+                r.effective,
                 elapsed,
-                attempts,
-                pruned[i],
-                (card != representative).then(|| representative.text()),
-            ));
-        }
-    }
-    Ok(output)
+                r.attempts,
+                r.pruned,
+                r.alias.map(Card::text),
+            )
+        })
+        .collect())
 }
 
 #[pyfunction]

@@ -43,6 +43,7 @@ pub(super) fn choose(
     let mut active: Vec<_> = (0..legal.len()).collect();
     let mut gaps = [[Gap::default(); 13]; 13];
     let mut totals = [0.; 13];
+    let mut wins = [0u64; 13];
     let mut draws = 0;
     let pos = g.position();
     let actor = pos.next;
@@ -95,6 +96,7 @@ pub(super) fn choose(
         for &i in &active {
             let points = row[i].unwrap();
             totals[i] += points;
+            wins[i] += u64::from(points > 0.);
             for &j in &active {
                 gaps[i][j] = gaps[i][j].add(points - row[j].unwrap());
             }
@@ -111,6 +113,7 @@ pub(super) fn choose(
     }
     work.draws += draws as u64;
     work.estimate = Some(totals[active[0]] / draws as f64);
+    work.positive = Some(wins[active[0]] as f64 / draws as f64);
     Ok(legal[active[0]])
 }
 
