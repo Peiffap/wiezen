@@ -1594,3 +1594,48 @@ at 16 sweeps on the first stream of each scenario except exchange.
 Local extension SHA-256 prefixes were `9d5249751605` and `e12b82a8ac64`.
 The 18.8% reduction is in split weight calculations on this mix of
 positions. Throughput and playing strength remain unmeasured.
+
+## Recheck payouts after a trick closes
+
+**Exact work reduction from 2cc0917.** With the contract fixed, both
+tricks won and `ceil(cards left / 4)` stay constant between trick
+boundaries. Check settlement on entry even in a partial trick, then
+only after each fourth card. The outer rollout applies any forced root
+card before its first check. A score-only private trial can stop before
+that card. Full trials still finish the deal and cancellation checks
+stay in place.
+
+Temporary counters recorded calls to `Position::settled` in the two
+loops. Each row includes both search streams and all nested decisions.
+
+| Searches | Checks before | After | Saved |
+| --- | ---: | ---: | ---: |
+| 32 ordinary bids | 116,785,620 | 33,802,814 | 82,982,806 |
+| 64 ordinary cards | 50,663,298 | 13,808,379 | 36,854,919 |
+| 100 targeted searches | 95,302,476 | 27,063,244 | 68,239,232 |
+| Total | 262,751,394 | 74,674,437 | 188,076,957 |
+
+For zero-based scenario i, scan from `s = (252 << 56) + (i << 32)`.
+Use the first eligible `position_case` results with multiple choices.
+The scenarios in order were ordinary_bid (16, excluding alone),
+ordinary_play (32), simultaneous (4), multi (6), then four each of
+piccolo, closed, open, solo, abondance, late, troel, troela, swapped
+and alone. Use `s + (j << 56) + n` for zero-based position n within
+each scenario, j = 1, 2 and 32 fixed Rust A sweeps on one worker.
+
+The 98 positions included 56 partial tricks and seven with multiple
+independent declarers. All choices, value and positive probability bits,
+work and early exits matched, including 254,471,028 tree visits,
+2,804,697 private draws and ordered checksums of 713,168 reply seeds.
+Of the checks saved, 187,549,313 came from private trials and 527,644
+from the outer rollout. No generated root was already settled. A separate
+settled open Misérie fixture covered all four offsets in a trick. Both
+builds made the same 16 entry checks, consumed no reply seeds and
+returned identical trick counts for each requested mode.
+
+The uninstrumented extensions (SHA-256 prefixes `e12b82a8ac64` and
+`88e6806129f7`) matched on all 280 observations and non-time results,
+including the six additional modes from #27 at 16 sweeps on the first
+stream of the first position in each scenario. The 71.6% reduction
+measures payout checks on this mix. Throughput and playing strength
+remain unmeasured.

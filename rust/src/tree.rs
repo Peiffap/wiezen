@@ -235,7 +235,7 @@ impl Tree {
         let mut parent = 0;
         let mut forced = first;
         let mut iteration = self.edges[0].visits as usize;
-        while pos.left > 0 && !(scores_only && pos.settled()) {
+        while pos.left > 0 && !(scores_only && pos.settled_on_turn(len == 0)) {
             let hand = &mut hands[pos.next as usize];
             let legal = pos.legal(*hand);
             let choices = if let Some(card) = forced.take() {
