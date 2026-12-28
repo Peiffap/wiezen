@@ -4,6 +4,10 @@ Keep independent changes separate. Record the hypothesis here before tuning.
 Use [the evaluation guide](EVALUATION.md) for running and auditing duplicate
 matches. Keep raw deals in ignored tournament output and commit summary results.
 
+Before using ordered bids to weight unseen hands, follow the
+[independent validation protocol](ORDERED_AUCTION_VALIDATION.md) for
+teacher depth, calibration, downstream decisions and compute budgets.
+
 ## Current baseline
 
 1. Draw a legal deal once, and compare every legal bid or card on that deal.
