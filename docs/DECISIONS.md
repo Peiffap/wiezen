@@ -214,6 +214,13 @@ exports and manual deep analysis on the same selection. Browsing older
 manual entries must leave both histories unchanged. Coaching flags belong
 to individual decisions.
 
+Store new personal reviews for both tables in SQLite through the shared
+review queue. Keep prior manual reports and live estimates in the original
+JSON log. Show the selected result in replay and project it into the
+existing Markdown and JSON downloads. Preserve earlier results while a
+recalculation runs or after a failure. A personal review changes only the
+human estimates. Opponent estimates stay with the original review.
+
 In Assist, a terminal card creates a session-only preview. Applying the
 score confirms the result and queues analysis once. Until then the player
 can undo through the opening lead, including across completed tricks.

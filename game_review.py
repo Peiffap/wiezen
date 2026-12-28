@@ -1,10 +1,9 @@
-"""On-demand review and portable exports of a single completed deal."""
+"""Saved manual estimates and portable exports for a selected replay."""
 
 import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 import streamlit as st
 
@@ -74,15 +73,6 @@ When a record ends early, keep unobserved cards unknown. Use a complete
 deal only in a separate hindsight section."""
 
 
-def _bid_turns(game):
-    bids = game.get("bids") or []
-    for i, bid in enumerate(bids):
-        if bid["seat"] == 0:
-            yield i, "auction"
-    if bids and game.get("contract") == "Vraag alleen" and game.get("declarer") == 0:
-        yield len(bids), "ask_alone"
-
-
 def _declaration(game):
     if game.get("declaration"):
         return game["declaration"][:2]
@@ -92,80 +82,6 @@ def _declaration(game):
     if game.get("contract") in ("Troel", "Troela"):
         return game["contract"], game["declarer"]
     return None, None
-
-
-def deep_review(game, bid_seconds, move_seconds, progress):
-    """Return a replacement record only after every requested simulation succeeds."""
-    strategy.require_native()
-    turns = list(_bid_turns(game))
-    nplays = len(game.get("played_records", [])) // 4
-    seed = 20261226
-    auction = []
-    remaining = strategy.review_remaining(game)
-    known = remaining is not None or len(game["played_records"]) == 52
-    if turns:
-        dealer = game["dealer"]
-        hand = game.get("pre_exchange_hand")
-        if game.get("exchange") and not hand:
-            raise ValueError("The original bidding hand is missing from this exchange.")
-        if not game.get("turned_card"):
-            raise ValueError("Auction review requires the dealer's turned card.")
-        contract, caller = _declaration(game)
-        fixed = strategy.review_hands(
-            game["played_records"],
-            remaining,
-            0,
-            dealer=dealer,
-            undo_exchange=game.get("exchange"),
-        )
-        for done, (i, phase) in enumerate(turns):
-            progress(
-                done, len(turns) + nplays, f"Reviewing bid {done + 1} of {len(turns)}"
-            )
-            inputs = dict(
-                dealer=dealer,
-                turned_card=game["turned_card"],
-                bids=game["bids"][:i],
-                phase=phase,
-                bid_order=[(dealer + n) % 4 for n in range(1, 5)],
-                time_budget=bid_seconds,
-                seed=seed + i,
-                troel_overcall=bool(contract),
-                base_contract=contract,
-                base_declarer=caller,
-                base_partner=None,
-            )
-            original = hand or game["hand"]
-            advice = strategy.auction_tree_advice(original, **inputs)
-            bid = dict(bid_index=i, phase=phase, advice=advice)
-            if fixed is not None:
-                bid["hindsight_ranking"] = strategy.auction_tree_advice(
-                    original, **inputs, fixed_hands=fixed
-                )
-            auction.append(bid)
-
-    def play_progress(done, total):
-        progress(
-            len(turns) + done, len(turns) + total, f"Reviewed {done} of {total} plays"
-        )
-
-    play_progress(0, nplays)
-    plays = strategy.analyse_recorded_game(
-        game, time_budget_per_move=move_seconds, seed=seed, progress=play_progress
-    )
-    return {
-        **game,
-        "posthoc_analysis": plays,
-        "posthoc_perspective": "actor",
-        "posthoc_auction": auction,
-        "review_settings": dict(
-            bid_seconds=bid_seconds,
-            move_seconds=move_seconds,
-            fixed_deal=known,
-            seed=seed,
-            completed_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        ),
-    }
 
 
 def _text(value):
@@ -597,67 +513,13 @@ def export_json(game):
     )
 
 
-def _run_control(game, index, state, persist):
-    st.subheader("Review settings")
-    count = len(game.get("played_records") or [])
-    nplays = count // 4
-    if len(game.get("hand") or []) != 13 or not 0 < count <= 52 or count % 4:
-        st.caption(
-            "Review requires your 13 cards and complete tricks through settlement."
-        )
-        return game
-    try:
-        strategy.require_native()
-    except RuntimeError as exc:
-        st.caption(f"Simulation unavailable. {exc}")
-        return game
-    turns = len(list(_bid_turns(game)))
-    left, right = st.columns(2)
-    bid_seconds = left.slider(
-        "Seconds per bid", 1, 120, 45, disabled=not turns, key="review_bid_seconds"
-    )
-    move_seconds = right.slider(
-        "Seconds per play",
-        1,
-        30,
-        strategy.REVIEW_CARD_SECONDS,
-        key="review_play_seconds",
-    )
-    known = count == 52 or strategy.review_remaining(game) is not None
-    minutes, seconds = divmod(
-        (turns * bid_seconds + nplays * move_seconds) * (2 if known else 1), 60
-    )
-    st.caption(
-        f"Bids {turns} · Plays {nplays} · About {minutes} min {seconds} s plus overhead. "
-        + (
-            "Each decision gets separate searches for your original perspective and the actual deal. "
-            if known
-            else ""
-        )
-        + "A completed review replaces any earlier deep estimates for this game. Live estimates stay intact."
-    )
-    if not st.button("Run deep review", type="primary", key=f"posthoc_{index}"):
-        return game
-    bar = st.progress(0)
-
-    def progress(done, total, message):
-        bar.progress(done / total, text=message)
-
-    try:
-        reviewed = deep_review(game, bid_seconds, move_seconds, progress)
-    except Exception as exc:
-        st.error(f"Review failed. No changes were saved. {exc}")
-        return game
-    finally:
-        bar.empty()
-    updated = list(state.game_history)
-    updated[index] = reviewed
-    if persist(updated):
-        st.success(
-            f"Saved the review of {turns} bidding decisions and {len(reviewed['posthoc_analysis'])} plays."
-        )
-        return reviewed
-    return game
+def replay_view(record):
+    """Recover earlier declaration fields without changing the historical import ID."""
+    if not record.get("declaration"):
+        declaration = _declaration(record)
+        if declaration[0]:
+            record = dict(record, declaration=declaration)
+    return practice_review.manual_view(record)
 
 
 def manual_entries(history):
@@ -693,12 +555,15 @@ def manual_entries(history):
         yield key or f"log-{index}", index, label
 
 
-def advanced(index, persist):
-    state = st.session_state
-    game = state.game_history[index]
-    with st.expander("Advanced manual analysis"):
-        game = _run_control(game, index, state, persist)
-        for heading, group in _reviews(game).items():
+def saved_estimates(game):
+    groups = _reviews(game)
+    if not groups:
+        return
+    with st.expander("Original manual estimates"):
+        st.caption(
+            "Saved at the table or in an earlier manual review. Selecting a replay leaves these estimates unchanged."
+        )
+        for heading, group in groups.items():
             st.subheader(heading)
             st.caption(_note(heading, game))
             st.markdown(_overview(group))
@@ -709,7 +574,6 @@ def advanced(index, persist):
                     st.markdown(d.explanation)
                     st.markdown(d.table)
         st.markdown(GUIDE)
-    return game
 
 
 def legacy(stem, record):
@@ -814,7 +678,7 @@ def personal_report(game, run, raw):
     """Project the selected personal run onto the existing manual export fields."""
     auction, plays = [], []
     for turn, saved in zip(practice_review.decisions(game), raw, strict=True):
-        fixed = saved.get("fixed", [])
+        fixed = saved.get("fixed") or []
         if turn.card:
             row = strategy._review_decision(
                 len(turn.inputs["played_records"]), turn.chosen, saved["rows"], fixed

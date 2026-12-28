@@ -104,7 +104,11 @@ def _events(game):
             round=f"Bidding {number}",
         )
     dealer = game["dealer"]
-    standing = rules.standing_contract(bids, dealer, game["turned"])
+    standing = (
+        rules.standing_contract(bids, dealer, game["turned"])
+        if game["turned"]
+        else None
+    )
     if standing and standing["contract"] == "Vraag alleen":
         yield dict(
             kind="bid",
@@ -233,14 +237,149 @@ _poll = st.components.v2.component(
 )
 
 
-def render(persist=None):
+def _run_label(run):
+    scope = "My decisions" if run["scope"] == "personal" else "Original review"
+    date = (run["completed_utc"] or "")[:19].replace("T", " ")
+    return f"{scope} · {run['bid_seconds']} s per bid · {run['move_seconds']} s per play · {date} UTC"
+
+
+def _saved_reviews(key, snapshot, choices):
+    """Offer the original and completed personal results without changing the replay cursor."""
+    runs = {run["run"]: run for run in snapshot["runs"]}
+    original = next((i for i, run in runs.items() if run["scope"] == "all"), 0)
+    labels = {original: "Original review"}
+    for i, run in runs.items():
+        if run["state"] == "done":
+            labels[i] = _run_label(run)
+    selected = snapshot["selected"]
+    # Keep the displayed report until a new request has finished. An explicit
+    # selection during the search takes precedence over following that request.
+    requested = st.session_state.setdefault("requested_reviews", {})
+    target = requested.get(key)
+    if target in labels and runs[target]["state"] == "done":
+        choices[key] = requested.pop(key)
+        if selected != target:
+            st.rerun()
+    if len(labels) > 1:
+        widget = f"saved_review_{key}"
+
+        def select():
+            requested.pop(key, None)
+            choices[key] = st.session_state[widget]
+
+        st.session_state[widget] = selected
+        st.selectbox(
+            "Saved review",
+            list(labels),
+            format_func=labels.get,
+            key=widget,
+            on_change=select,
+        )
+    elif selected in runs and runs[selected]["state"] == "done":
+        st.caption(labels[selected])
+    return runs.get(selected), runs.get(snapshot["active"])
+
+
+def _personal_controls(key, snapshot, game, payload, choices):
+    bids = sum(e["kind"] == "bid" and e["seat"] == 0 for e in payload["events"])
+    cards = sum(e["kind"] == "card" and e["seat"] == 0 for e in payload["events"])
+    if not bids + cards:
+        return
+    with st.expander("Recalculate my decisions"):
+        left, right = st.columns(2)
+        bid = left.slider(
+            "Seconds per bid",
+            1,
+            120,
+            review.BID_SECONDS,
+            disabled=not bids,
+            key="review_bid_seconds",
+        )
+        play = right.slider(
+            "Seconds per play",
+            1,
+            30,
+            review.CARD_SECONDS,
+            disabled=not cards,
+            key="review_play_seconds",
+        )
+        cost = (bid * bids + play * cards) * (2 if payload["available"] else 1)
+        minutes, seconds = divmod(cost, 60)
+        scope = (
+            "Player view and actual deal"
+            if payload["available"]
+            else "Player view only"
+        )
+        st.caption(
+            f"{scope} · About {minutes} min {seconds} s before rechecks. "
+            "Your previous reviews stay available. Other seats keep their original estimates."
+        )
+        match = review.matching_run(snapshot, bid, play) if snapshot else None
+        if match is not None and any(
+            r["run"] == match and r["state"] == "done" for r in snapshot["runs"]
+        ):
+            if match == snapshot["selected"]:
+                st.caption(
+                    "Already showing this review. Change a time to calculate another."
+                )
+            elif st.button("Show saved review"):
+                st.session_state.requested_reviews.pop(key, None)
+                choices[key] = match
+                st.rerun()
+        elif st.button("Start personal review", type="primary"):
+            requested = review.request_review(
+                review.HISTORY, key, bid, play, view=None if snapshot else game
+            )
+            st.session_state.setdefault("requested_reviews", {})[key] = requested
+            st.rerun()
+
+
+def _controls(key, snapshot, game, payload, choices):
+    status = snapshot["status"] if snapshot else ""
+    selected, job = _saved_reviews(key, snapshot, choices) if snapshot else (None, None)
+    if status in ("queued", "running"):
+        label = "In queue" if status == "queued" else "Reviewing"
+        if job:
+            count = f"{job['done']} of {job['total']} estimates"
+            if job["scope"] == "personal":
+                label += " · My decisions"
+        else:
+            done = sum("analysis" in e for e in payload["events"])
+            count = f"{done} of {payload['turns']} seat estimates"
+            if payload["available"]:
+                count += f" · {sum(bool(e.get('fixed')) for e in payload['events'])} using the actual deal"
+        st.caption(f"{label} · {count} · You can keep playing")
+        return selected
+    interrupted = status.startswith(("error", "paused"))
+    if interrupted:
+        st.warning(
+            f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
+        )
+    try:
+        strategy.require_native()
+    except RuntimeError as exc:
+        st.caption(f"Simulation unavailable. {exc}")
+        return selected
+    try:
+        if interrupted or (not status and not payload["complete"]):
+            resume = interrupted or (snapshot and snapshot["results"])
+            if st.button("Resume review" if resume else "Analyze this deal"):
+                if snapshot:
+                    review.resume(review.HISTORY, [key])
+                else:
+                    review.enqueue(review.HISTORY, key, game)
+                if job and job["scope"] == "personal":
+                    st.session_state.requested_reviews[key] = job["run"]
+                st.rerun()
+        _personal_controls(key, snapshot, game, payload, choices)
+    except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
+        st.error(f"Could not start review. {exc}")
+    return selected
+
+
+def render():
     state = st.session_state
-
-    def active(status):
-        return status in ("queued", "running")
-
-    def poll():
-        _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
+    choices = state.setdefault("saved_review_choices", {})
 
     # Keep the selector out of the polling fragment. Its labels only depend
     # on the immutable deal, never on a background estimate.
@@ -273,18 +412,10 @@ def render(persist=None):
         "Saved deals", list(labels), format_func=labels.get, key="review_key"
     )
     state.last_review_key = key
-    # Resolve any deep run before exporting, but show replay first.
-    area = st.container()
     preview = pending is not None and key == pending["review_key"]
     record = pending if preview else None
     if key in linked:
-        index = linked[key]
-        try:
-            record = game_review.advanced(index, persist)
-        except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
-            st.warning(f"Log entry {index + 1} is incomplete or invalid. {exc}")
-            if key not in games:
-                return
+        record = state.game_history[linked[key]]
     if preview:
         stem = "wiezen-pending"
     else:
@@ -296,15 +427,16 @@ def render(persist=None):
 
     @st.fragment
     def library():
-        status = ""
+        snapshot = None
+        personal = None
         if key in games:
-            status = review.status(review.HISTORY, key).get(key, "")
-            game, results = review.load_deal(review.HISTORY, key)
+            snapshot = review.selected(review.HISTORY, key, choices.get(key))
+            game, results = snapshot["game"], snapshot["results"]
             payload = replay(game, results)
         else:
             # Preview an old entry without changing either archive.
             try:
-                game = review.manual_view(record)
+                game = game_review.replay_view(record)
                 results = []
                 payload = replay(game, results)
             except (KeyError, TypeError, IndexError, ValueError, AttributeError):
@@ -317,28 +449,10 @@ def render(persist=None):
             st.caption(
                 "Pending score · Return to Assist to correct a card or apply the score and start analysis."
             )
-        elif active(status):
-            label = "In queue" if status == "queued" else "Reviewing"
-            done = sum("analysis" in e for e in payload["events"])
-            count = f"{done} of {payload['turns']} seat estimates"
-            if payload["available"]:
-                count += f" · {sum(bool(e.get('fixed')) for e in payload['events'])} using the actual deal"
-            st.caption(f"{label} · {count} · You can keep playing")
-        elif status.startswith("error"):
-            st.error(
-                f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
-            )
-        if not preview and not active(status) and not payload["complete"]:
-            if st.button("Resume review" if results or status else "Analyze this deal"):
-                try:
-                    strategy.require_native()
-                    if key in games:
-                        review.resume(review.HISTORY, [key])
-                    else:
-                        review.enqueue(review.HISTORY, key, game)
-                    st.rerun()  # Refresh the selector too after a manual import.
-                except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
-                    st.error(f"Could not start review. {exc}")
+        else:
+            run = _controls(key, snapshot, game, payload, choices)
+            if run and run["scope"] == "personal" and run["state"] == "done":
+                personal = run
 
         payload.update(
             key=sha256(key.encode()).hexdigest()[:20],
@@ -352,15 +466,25 @@ def render(persist=None):
                         f"{SEATS[seat]} · {name} · {bid / 1000:g} s per bid · {card / 1000:g} s per card"
                     )
         st.caption(
-            f"Rust review budgets · You {review.BID_SECONDS} s per bid and {review.CARD_SECONDS} s per card · "
-            f"Others {review.OPPONENT_BID_SECONDS} s per bid and {review.OPPONENT_CARD_SECONDS} s per card. "
             "Revisit marks personal choices with the same better alternative on two searches. "
             "Gaps are estimates for overlapping decisions and cannot be added."
         )
 
-        game_review.downloads(stem, record, game, results, payload)
-        if active(status):
-            poll()
+        game_review.downloads(
+            stem,
+            record,
+            game,
+            results,
+            payload,
+            run=personal,
+            raw=snapshot["raw"] if personal else (),
+        )
+        if snapshot and snapshot["status"] in ("queued", "running"):
+            _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
-    with area:
-        library()
+    library()
+    if record and not preview:
+        try:
+            game_review.saved_estimates(record)
+        except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
+            st.warning(f"Could not display the original manual estimates. {exc}")

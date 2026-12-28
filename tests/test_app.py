@@ -349,7 +349,7 @@ def test_open_miserie_replaces_closed_and_exposes_every_declarer():
     }
 
 
-def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(monkeypatch):
+def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers():
     game = dict(
         game_no=1,
         dealer=3,
@@ -374,14 +374,12 @@ def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(monkey
     app.segmented_control(key="practice_page").select("Review").run()
     assert any("+2.50" in row.value for row in app.markdown)
     assert len(app.warning) == 1
-    monkeypatch.setattr(strategy, "analyse_recorded_game", lambda *args, **kwargs: [])
-    app.button(key="posthoc_1").click().run()
-    assert not app.exception
+    assert len(app.get("download_button")) == 2
     app.selectbox(key="review_key").select("log-0").run()
     assert any("-20.00" in row.value for row in app.markdown)
     first, second, _ = game_history.load_history()
     assert "posthoc_analysis" not in first
-    assert second["posthoc_analysis"] == []
+    assert "posthoc_analysis" not in second
     assert game_history.leaderboard([legacy, current], ["D", "a", "B", "C"]) == [
         -4,
         12,
@@ -625,7 +623,9 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert app.selectbox(key="draft_dealer").value == 1
     click(app, "Review last deal")
     assert app.selectbox(key="review_key").value == key
-    assert len(app.selectbox[0].options) == 1 and app.button(key="posthoc_0")
+    assert len(app.selectbox[0].options) == 1 and not any(
+        b.label == "Run deep review" for b in app.button
+    )
     assert len(app.get("download_button")) == 2
 
 

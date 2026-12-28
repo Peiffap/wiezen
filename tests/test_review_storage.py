@@ -123,13 +123,13 @@ def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch):
     for key in ["first", "second"]:
         review.save(path, key, redeal())
     calls = []
-    load = review.load_deal
+    load = review.selected
 
-    def track(db, key):
+    def track(db, key, run=None):
         calls.append(key)
-        return load(db, key)
+        return load(db, key, run)
 
-    monkeypatch.setattr(review, "load_deal", track)
+    monkeypatch.setattr(review, "selected", track)
     monkeypatch.setattr(
         review, "history", lambda *_args, **_kw: pytest.fail("Read the entire archive")
     )
@@ -208,4 +208,6 @@ def test_completed_replay_reconstructs_each_seat_once(tmp_path, monkeypatch):
     ).run()
     assert not app.exception
     assert seats == [0, 1, 2, 3]
-    assert not app.button
+    assert not any(
+        b.label in ("Analyze this deal", "Resume review") for b in app.button
+    )
