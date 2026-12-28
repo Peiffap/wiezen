@@ -149,9 +149,15 @@ fn review_depth() {
 }
 
 fn block(start: u64, vary: bool) {
+    cases(start, 32, 48, |g, tag, n, seed| {
+        check(g, tag, n, seed, vary)
+    })
+}
+
+fn cases(start: u64, bids: u64, cards: u64, visit: impl Fn(&Game, u64, u64, u64)) {
     for (tag, scenario, count) in [
-        (start, "ordinary_bid", 32),
-        (start + 6, "ordinary_play", 48),
+        (start, "ordinary_bid", bids),
+        (start + 6, "ordinary_play", cards),
     ] {
         let mut n = 0;
         for seed in tag << 56.. {
@@ -165,7 +171,7 @@ fn block(start: u64, vary: bool) {
             assert_eq!(fingerprint(&g), obs);
             assert!(g.legal().len() > 1);
             assert_eq!(g.phase == Phase::Auction, scenario == "ordinary_bid");
-            check(&g, tag, n, seed, vary);
+            visit(&g, tag, n, seed);
             n += 1;
             if n == count {
                 break;
