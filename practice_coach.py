@@ -449,7 +449,14 @@ def render():
                 game = game_review.replay_view(record)
                 results = []
                 payload = replay(game, results)
-            except (KeyError, TypeError, IndexError, ValueError, AttributeError):
+            except (
+                KeyError,
+                TypeError,
+                IndexError,
+                ValueError,
+                AttributeError,
+                RuntimeError,
+            ):
                 st.caption(
                     "This manual log lacks the details needed for interactive replay."
                 )

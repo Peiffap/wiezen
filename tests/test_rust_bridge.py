@@ -30,7 +30,7 @@ def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
             return 123
 
     fake = FakeRust()
-    monkeypatch.setattr(strategy, "_rust_core", fake)
+    monkeypatch.setattr(strategy, "require_native", lambda: fake)
     assert strategy.contract_utility("Abondance 10", 10, 10, 10) == 123
     assert fake.args == ("Abondance", 10, 10, 10)
 
@@ -134,7 +134,7 @@ def test_native_score_wrapper_preserves_zero_sum_contract(monkeypatch):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
             return 2, [6, -2, -2, -2]
 
-    monkeypatch.setattr(strategy, "_rust_core", FakeRust())
+    monkeypatch.setattr(strategy, "require_native", FakeRust)
     monkeypatch.setattr(
         strategy,
         "payouts_fixed",
@@ -195,23 +195,6 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
     assert config.fixed_hands is None
     assert rows[0]["expected_score"] == 14
     assert rows[0]["positive_probability"] == 0.75
-
-
-def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypatch):
-    monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=4))
-    assert strategy.score_game("Vraag alleen", 5, [5, 3, 3, 2], 0)["score_changes"] == [
-        6,
-        -2,
-        -2,
-        -2,
-    ]
-    assert strategy.score_game("Piccolo", 1, [1, 0, 6, 6], 0, miserie_players=[0, 1])[
-        "score_changes"
-    ] == [20, -20, 0, 0]
-    with pytest.raises(
-        RuntimeError, match="loaded Rust API 4.*restart the Streamlit server"
-    ):
-        strategy.require_native()
 
 
 def test_deep_review_supplies_only_public_history_to_future_actors(
@@ -275,7 +258,7 @@ def test_validation_consumes_decision_time(monkeypatch):
     assert strategy._remaining_ms(10, 0.25) == 125
 
 
-def test_replaced_same_api_binary_requires_restart_and_keeps_standings(
+def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
     tmp_path, monkeypatch
 ):
     import wiezen_core
@@ -304,60 +287,10 @@ def test_replaced_same_api_binary_requires_restart_and_keeps_standings(
     replacement.replace(path)
     with pytest.raises(RuntimeError, match="Restart the Streamlit server"):
         strategy.require_native()
-    assert strategy.score_game("Solo", 13, [13, 0, 0, 0], 0)["score_changes"] == [
-        75,
-        -25,
-        -25,
-        -25,
-    ]
+    with pytest.raises(RuntimeError, match="Restart the Streamlit server"):
+        strategy.score_game("Solo", 13, [13, 0, 0, 0], 0)
     path.unlink()
     assert wiezen_core.binary_changed()
-
-
-def test_broken_binary_preserves_manual_scoring_and_surfaces_loader_error(tmp_path):
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    # Exercise a fresh import without touching the actual extension or module cache.
-    (tmp_path / "wiezen_core.py").write_text('raise ImportError("bad local ABI")')
-    root = Path(strategy.__file__).parent
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            f"""
-import sys
-sys.path.insert(1, {str(root)!r})
-import strategy
-assert strategy.contract_utility("Piccolo", 1, 1, 1) == 5
-try:
-    strategy.require_native()
-except RuntimeError as error:
-    assert "bad local ABI" in str(error) and isinstance(error.__cause__, ImportError)
-else:
-    raise AssertionError("Simulation allowed with a broken extension")
-""",
-        ],
-        cwd=tmp_path,
-        check=True,
-    )
-
-
-def test_partial_api_cannot_disable_manual_scoring(monkeypatch):
-    monkeypatch.setattr(
-        strategy,
-        "_rust_core",
-        SimpleNamespace(API_VERSION=strategy._NATIVE_API_VERSION),
-    )
-    assert strategy.score_game("Solo", 13, [0, 1, 0, 0], 0)["score_changes"] == [
-        -75,
-        25,
-        25,
-        25,
-    ]
-    with pytest.raises(RuntimeError, match="uv sync"):
-        strategy.require_native()
 
 
 def test_review_differences_require_support_and_keep_hindsight_separate():

@@ -3,8 +3,8 @@
 ## Table rules and settlement
 
 Follow the [IWWA rules and scoring table with the agreed extensions](RULES.md).
-Check manual and native scoring against the same table. Recorded seat changes are data.
-Compute missing results from complete contract and trick information.
+Use Rust to score both tables. Recorded seat changes are data.
+Only the engine may reconstruct missing results from contract and trick information.
 Extend the published shortfall progression to zero tricks. Piccolo sits
 between Abondance 9 and 10 and pays five points per opponent for exactly one
 trick. It shares the three-declarer limit and settlement mechanics of Miserie.
@@ -51,12 +51,12 @@ when a configured directory is unavailable.
 
 ## Python and native execution
 
-Require Rust for simulation in the app. Use Python for manual input, display,
-storage, exports and scorekeeping even with a missing or broken extension.
-Run every simulator in Rust, including offline tournaments. Direct engine
-imports surface loader failures. The manual app reports them when checking
-simulation availability. Require a server restart after binary replacement,
-including rebuilds with the same API number.
+Require a compatible Rust extension for Play, Assist, scoring and analysis.
+Use one native payout table. Python owns input, display, storage and
+exports. Permit reading recorded scores and downloading saved data when
+the extension fails to load. Leave unavailable derived values blank.
+Require a server restart after binary replacement, including rebuilds
+with the same API number.
 Let maturin configure extension linking during wheel builds. Cargo tests
 use ordinary interpreter linking. Support Python 3.12–3.15. Keep the
 native wheel independent of the app and RL dependency groups so both

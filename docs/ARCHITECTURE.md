@@ -286,8 +286,8 @@ uncertainty margin and its limitations. The position control
 `fixed_shortlist` keeps the earlier three non-Pass slots and Pass.
 The other named experiments retain their original auction allocation.
 Record `build.rust_a_auction` and `build.paired_review` from the loaded
-binary. The app checks both markers before simulation. Manual entry and
-scoring remain available with a stale extension. Previously saved
+binary. The app checks both markers before play, scoring and simulation.
+A stale extension blocks both live modes. Previously saved
 results keep their original interpretation.
 
 Initial-only alternatives stay visible separately. If no fresh sweep
@@ -444,7 +444,7 @@ Python interpreter lock and reparsing history for each decision.
 `rust/src/scoring.rs` owns the native contract table, payout cutoff
 and four seat changes. A settled Game computes the vector once, a search
 reads the actor's entry and PyO3 also returns per-opponent units where
-defined. The Python-only implementation remains independently usable.
+defined. Python has no alternative scoring table.
 The manual card API converts
 a single declarer's return to units per opponent for its existing callers.
 
@@ -477,14 +477,14 @@ the `rl` feature and a locked Cargo graph. Maturin sets
 still link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A direct import of a broken binary still
 raises its loader error. `strategy` retains that error for
-`require_native()` so manual entry, scoring, archive access and export
-remain available. All interactive simulations require API 14 and callable
-entry points. Practice additionally checks for `PracticeTable`.
+`require_native()`. Only saved records and downloads remain accessible
+without an engine. A missing historical score cannot be reconstructed
+and scoring guides require Rust. Play, Assist, scoring and simulations
+require API 14 and callable entry points. Practice additionally checks for `PracticeTable`.
 
 The wrapper records the binary's device, inode, size and modification time
-on the loaded module. Replacement or deletion blocks new simulations in
-that process, even at the same API number. Manual scoring uses Python when
-its native method is unavailable or the file changed. This check cannot
+on the loaded module. Replacement or deletion blocks play, scoring and
+new simulations even at the same API number. This check cannot
 identify an old binary already on disk at startup or detect every in-place
 change. Rebuild and restart the process after a native update.
 
@@ -576,7 +576,7 @@ uv run --no-sync python -m experiments.duplicate --boards 1 --workers 1 --clocks
 
 The [CI workflow](../.github/workflows/native-engine.yml) also runs a fresh
 checkout without the binary. Use `uv sync --locked --no-install-project`
-followed by `uv run --no-sync python -m pytest -q` there. A binary already
+followed by `uv run --no-sync python -m pytest -q tests/test_native_required.py` there. A binary already
 present in the source directory remains importable even without installing the
 project. See [coverage and limitations](ROADMAP.md) and the [experiment
 commands](../README.md).

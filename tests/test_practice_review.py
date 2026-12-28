@@ -399,9 +399,9 @@ def test_idle_archive_never_requests_native_resume(monkeypatch):
     app.query_params["mode"] = "practice"
     app.run()
     assert not app.exception
-    warnings = [w.value for w in app.warning]
-    assert len(warnings) == 1 and "loaded Rust API 4" in warnings[0]
-    assert "resume" not in warnings[0]
+    assert not app.warning
+    assert len(app.error) == 1 and "loaded Rust API 4" in app.error[0].value
+    assert "resume" not in app.error[0].value
     assert review.status(review.HISTORY) == {}
 
 

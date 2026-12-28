@@ -291,8 +291,8 @@ def assist():
             start_new_deal(rotate=False)
             st.rerun()
 
-        analysis_enabled = live_advice.search_controls()
-        live_advice.reconcile(state, active=analysis_enabled)
+        live_advice.search_controls()
+        live_advice.reconcile(state, active=True)
         if state.get("latest_manual"):
             st.button(
                 "Review last deal",
@@ -512,7 +512,7 @@ def assist():
             state.bids.append({"seat": seat, "action": action, **detail})
             st.rerun()
 
-        if seat == 0 and analysis_enabled:
+        if seat == 0:
             live_advice.auction_adviser(state)
 
     if state.phase == "ask_alone":
@@ -530,7 +530,7 @@ def assist():
             start_new_deal(rotate=True)
             st.rerun()
 
-        if asker == 0 and analysis_enabled:
+        if asker == 0:
             live_advice.auction_adviser(state)
 
     # Resolve contract
@@ -711,7 +711,7 @@ def assist():
             except ValueError as exc:
                 st.error(str(exc))
 
-        if expected == 0 and remaining and not forced and analysis_enabled:
+        if expected == 0 and remaining and not forced:
             live_advice.play_adviser(state, remaining, open_hands)
 
     # Automatic scoring and next game
@@ -824,7 +824,7 @@ def assist():
                 start_new_deal(scored=True)
                 st.rerun()
 
-    return state.get("advice_job") if analysis_enabled else None
+    return state.get("advice_job")
 
 
 def reference():
@@ -861,9 +861,18 @@ def main():
     if page != "Assist":
         live_advice.reconcile(state, active=False)
         live_advice.panel(None)
+    if page != "Review":
+        try:
+            native = strategy.require_native()
+        except RuntimeError as exc:
+            live_advice.reconcile(state, active=False)
+            with table:
+                st.error(str(exc))
+                st.info("Open Review to read saved results and download games.")
+            return
     if page == "Play":
         with table:
-            practice.render()
+            practice.render(native)
         return
 
     if "game_history" not in state:

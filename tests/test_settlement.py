@@ -18,9 +18,7 @@ import strategy
         ("Miserie op tafel", 0, [1, 1, 0, 0], [0, 1]),
     ],
 )
-def test_settled_prefix_matches_all_extreme_finishes(
-    monkeypatch, name, target, won, players
-):
+def test_settled_prefix_matches_all_extreme_finishes(name, target, won, players):
     def score(totals):
         return strategy.score_game(name, target, totals, 0, miserie_players=players)[
             "score_changes"
@@ -31,8 +29,6 @@ def test_settled_prefix_matches_all_extreme_finishes(
         finish = won.copy()
         finish[p] += 13 - sum(won)
         assert score(finish) == points
-    monkeypatch.setattr(strategy, "_rust_core", None)
-    assert score(won) == points
 
 
 @pytest.mark.parametrize(
@@ -60,7 +56,6 @@ def test_unsettled_short_record_rejected(name, target, won, partner, players):
 def test_partial_review_checks_settlement_and_keeps_unknown_cards_hidden(
     monkeypatch, review_report
 ):
-    monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", lambda *a, **kw: [])
     record = dict(
         contract="Miserie",

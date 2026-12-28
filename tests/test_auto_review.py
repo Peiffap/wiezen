@@ -412,7 +412,6 @@ def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(
         calls.append(kwargs)
         return []
 
-    monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", observe)
     monkeypatch.setattr(strategy, "auction_tree_advice", lambda **kw: [])
     review_report(record)

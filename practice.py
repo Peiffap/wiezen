@@ -253,15 +253,9 @@ def hints(view):
             st.caption("Rust ranks by expected points. " + live_advice.PRECISION_NOTE)
 
 
-def render():
-    try:
-        native = strategy.require_native()
-        if not hasattr(native, "PracticeTable"):
-            raise RuntimeError(
-                "Rebuild the extension and restart Streamlit to enable practice."
-            )
-    except RuntimeError as exc:
-        st.warning(str(exc))
+def render(native):
+    if not hasattr(native, "PracticeTable"):
+        st.error("Rebuild the extension and restart Streamlit to enable practice.")
         return
     with st.sidebar:
         assist = st.toggle("Play with assistant", key="practice_help")

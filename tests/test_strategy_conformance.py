@@ -1,4 +1,4 @@
-"""Manual and native scoring vectors, simulation invariants and replay."""
+"""Independent scoring vectors, simulation invariants and replay."""
 
 import random
 
@@ -11,15 +11,6 @@ from wiezen_core import _wiezen_core
 native = pytest.mark.skipif(
     _wiezen_core is None, reason="Native extension not installed"
 )
-
-
-@pytest.fixture(params=["manual", "native"])
-def engine(request, monkeypatch):
-    if request.param == "native" and _wiezen_core is None:
-        pytest.skip("Compiled Wiezen extension unavailable")
-    monkeypatch.setattr(
-        strategy, "_rust_core", _wiezen_core if request.param == "native" else None
-    )
 
 
 # Independent score vectors indexed by the final number of declaring-side tricks.
@@ -41,7 +32,7 @@ EXPECTED = {
 
 
 @pytest.mark.parametrize("name", EXPECTED)
-def test_all_score_boundaries_and_seat_changes(engine, name):
+def test_all_score_boundaries_and_seat_changes(name):
     partner = 3 if name in ("Vraag + meegaan", "Troel", "Troela") else None
     target = rules.TARGETS[name]
     for n, u in enumerate(EXPECTED[name]):
@@ -71,7 +62,7 @@ def test_all_score_boundaries_and_seat_changes(engine, name):
         ("Piccolo", [0, 1, 2], [1, 1, 2, 9], [15, 15, -25, -5]),
     ],
 )
-def test_simultaneous_settlement(engine, contract, players, won, expected):
+def test_simultaneous_settlement(contract, players, won, expected):
     result = strategy.score_game(
         contract, rules.TARGETS[contract], won, players[0], miserie_players=players
     )
@@ -142,7 +133,7 @@ def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch, review_re
     assert seen == [((1, 2, 3), False), ((1, 2, 3), True)] * 13
 
 
-def test_history_preserves_exact_scores_and_reconstructs_missing_settlements(engine):
+def test_history_preserves_exact_scores_and_reconstructs_missing_settlements():
     game = dict(
         contract="Troela", target=9, tricks_won=[7, 6, 0, 0], declarer=0, partner=1
     )
@@ -163,7 +154,7 @@ def test_history_preserves_exact_scores_and_reconstructs_missing_settlements(eng
         ("Piccolo", 1, None, [1.5, 4.5, 4, 3]),
     ],
 )
-def test_invalid_settlements_fail_before_scoring(engine, name, target, partner, won):
+def test_invalid_settlements_fail_before_scoring(name, target, partner, won):
     with pytest.raises(ValueError):
         strategy.score_game(name, target, won, 0, partner)
 
@@ -674,15 +665,9 @@ def test_bystander_probability_requires_strictly_positive_settlement(
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
-def test_native_replay_including_exchange_has_no_python_simulation(
-    monkeypatch, review_report
-):
+def test_native_replay_including_exchange_has_no_python_simulation(review_report):
     assert strategy.require_native() is _wiezen_core
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Unexpected Python simulation")
-
-    monkeypatch.setattr(strategy, "_individual_changes", forbidden)
     records = [(p, s + r) for r in rules.RANKS for p, s in enumerate(rules.SUITS)]
     game = dict(
         hand=strategy.DECK[:13],
@@ -846,11 +831,10 @@ def test_open_miserie_hindsight_uses_exact_settled_result():
     )
 
 
-def test_every_partial_settlement_against_final_score_vectors(monkeypatch):
+def test_every_partial_settlement_against_final_score_vectors():
     """Check all four-seat totals without using either implementation's cutoff."""
     from itertools import combinations_with_replacement
 
-    monkeypatch.setattr(strategy, "_rust_core", None)
     for name, vector in EXPECTED.items():
         partner = 0 if name in ("Vraag + meegaan", "Troel", "Troela") else None
         groups = [None]
@@ -883,14 +867,10 @@ def test_every_partial_settlement_against_final_score_vectors(monkeypatch):
                     assert strategy.payouts_fixed(*args[:4], players) == (
                         result is not None
                     )
-                    if result is not None:
+                    if result is None:
+                        with pytest.raises(ValueError, match="change settlement"):
+                            strategy.score_game(*args)
+                    else:
                         assert strategy.score_game(*args)["score_changes"] == list(
                             result
                         )
-                    if _wiezen_core is not None:
-                        try:
-                            _, actual = _wiezen_core.score_game_fast(*args)
-                        except ValueError as exc:
-                            assert result is None and "change settlement" in str(exc)
-                        else:
-                            assert tuple(actual) == result

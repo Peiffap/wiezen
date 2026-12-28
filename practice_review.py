@@ -65,7 +65,7 @@ def manual_view(record):
 
 
 def archive_manual(key, view):
-    """Preserve the replay even on a manual-only installation."""
+    """Preserve the scored replay if the engine changed after settlement."""
     try:
         strategy.require_native()
     except RuntimeError:

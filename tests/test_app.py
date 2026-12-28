@@ -33,7 +33,6 @@ class Token:
 def stub_advice(monkeypatch):
     make_token = strategy.search_cancel_token
     monkeypatch.setattr(strategy, "search_cancel_token", Token)
-    monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", lambda *args, **kwargs: [])
     return make_token
 
@@ -488,25 +487,6 @@ def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews():
         app.selectbox(key="review_key").select(key).run()
         assert app.selectbox(key="review_key").value == key
         assert len(app.get("download_button")) == 2 and not app.exception
-
-
-def test_manual_entry_disables_analysis_without_native(monkeypatch):
-    def missing():
-        raise RuntimeError("Rebuild Rust")
-
-    monkeypatch.setattr(strategy, "require_native", missing)
-    monkeypatch.setattr(
-        strategy, "recommend", lambda *a, **k: pytest.fail("Python analysis")
-    )
-    app = ordinary_auction()
-    for _ in range(3):
-        bid(app, "Pass")
-    assert not any(b.label.startswith("Analyse auction") for b in app.button)
-    bid(app, "Solo slim")
-    assert app.session_state["phase"] == "play"
-    assert any("Rebuild Rust" in w.value for w in app.warning)
-    play(app, "HA")
-    assert app.session_state["played"] == ["HA"]
 
 
 def test_user_auction_search_and_unjoined_choice(monkeypatch, stub_advice):

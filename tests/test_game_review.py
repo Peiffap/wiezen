@@ -301,7 +301,6 @@ def test_log_only_personal_request_uses_selected_deal_and_clocks(monkeypatch):
         calls.append((key, bid, move, view))
         raise RuntimeError("Archive busy")
 
-    monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(practice_review, "request_review", request)
     app = _app()
     assert not app.exception and not calls
@@ -354,7 +353,6 @@ def test_short_deep_review_uses_only_recorded_turns(review_report):
 def test_shared_archive_links_imports_and_only_queues_on_request(monkeypatch):
     import hashlib
 
-    monkeypatch.setattr(strategy, "require_native", lambda: None)
     first = practice_review.manual_view(game())
     key = (
         "import-"
