@@ -97,13 +97,13 @@ impl PracticeTable {
         } else if action == WITHDRAW {
             let spec = g.spec.as_mut().ok_or("missing contract")?;
             // An opening passer may match after the dealer. Preserve bid order.
-            spec.declarer = g
+            let players: Vec<_> = g
                 .bids
                 .iter()
-                .find_map(|&(seat, bid)| {
-                    (seat != 0 && bid.action == BidAction::Miserie).then_some(PlayerId(seat))
-                })
-                .ok_or("missing co-declarer")?;
+                .filter_map(|&(seat, bid)| (bid.action == BidAction::Miserie).then_some(seat))
+                .collect();
+            let remaining = crate::bidding::withdrawal(g.auction.bid.action, &players, 0)?;
+            spec.declarer = PlayerId(*remaining.first().ok_or("missing co-declarer")?);
             spec.independent[0] = false;
             g.auction.standing[0] = false;
             g.auction.primary = Some(spec.declarer.0);

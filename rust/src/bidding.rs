@@ -24,7 +24,7 @@ impl BidAction {
             .map(|(a, _)| *a)
             .ok_or_else(|| format!("unsupported auction action: {label}"))
     }
-    const ACTIONS: [(Self, &'static str); 14] = [
+    pub(super) const ACTIONS: [(Self, &'static str); 14] = [
         (Self::SoloSlim, "Solo slim"),
         (Self::Solo, "Solo"),
         (Self::MiserieOpTafel, "Miserie op tafel"),
@@ -47,7 +47,7 @@ impl BidAction {
             .expect("known bid")
             .1
     }
-    fn priority(self) -> u8 {
+    pub(super) fn priority(self) -> u8 {
         match self {
             Self::Pass => 0,
             Self::Vraag | Self::Meegaan => 1,
@@ -121,6 +121,109 @@ pub(super) struct Bid {
     pub(super) trump: Option<Suit>,
 }
 
+impl Bid {
+    fn invitation(self, count: usize) -> Option<BidAction> {
+        use BidAction::*;
+        match self.action {
+            Vraag => Some(Meegaan),
+            a @ (Piccolo | Miserie | MiserieOpTafel) if count < 3 => Some(a),
+            _ => None,
+        }
+    }
+
+    /// A matching declaration consumes a turn just like Pass.
+    pub(super) fn respond(self, count: usize, action: BidAction, remaining: &mut u8) -> bool {
+        if action == BidAction::Pass || self.invitation(count) == Some(action) {
+            *remaining = remaining.saturating_sub(1);
+            false
+        } else {
+            *remaining = if action == BidAction::SoloSlim { 0 } else { 3 };
+            true
+        }
+    }
+
+    pub(super) fn choices(self, count: usize, turned: Option<Suit>) -> Vec<Bid> {
+        use BidAction::*;
+        let current = self.action;
+        let invitation = self.invitation(count);
+        let level = current.priority();
+        let mut bids = Vec::new();
+        for (action, _) in BidAction::ACTIONS {
+            let same = action == current;
+            let legal = match action {
+                Pass => true,
+                Troel | Troela => false,
+                Vraag => level == 0,
+                Meegaan => invitation == Some(Meegaan),
+                Piccolo | Miserie | MiserieOpTafel if same => invitation == Some(action),
+                Abondance(_) if same => self.trump != turned,
+                _ => action.priority() > level,
+            };
+            if !legal {
+                continue;
+            }
+            let mut add = |trump| bids.push(Bid { action, trump });
+            match action {
+                Vraag | SoloSlim => add(turned),
+                Abondance(_) if same => add(turned),
+                Abondance(_) | Solo => {
+                    for i in 0..4 {
+                        add(Some(Suit::from_index(i)));
+                    }
+                    if action == Solo {
+                        add(None);
+                    }
+                }
+                _ => add(None),
+            }
+        }
+        bids
+    }
+
+    pub(super) fn ordinary_contract(
+        self,
+        d: u8,
+        standing: [bool; 4],
+        dealer: u8,
+        turned: Option<Suit>,
+    ) -> Result<ContractSpec, String> {
+        use BidAction::*;
+        let left = (dealer + 1) % 4;
+        let action = self.action;
+        match action {
+            Pass | Troel | Troela => Err("expected an ordinary contract".into()),
+            Vraag => ContractSpec::new(d, None, "Vraag alleen", 5, turned, left),
+            Meegaan => {
+                let partner = (0..4)
+                    .find(|&p| p != d && standing[p as usize])
+                    .ok_or("missing Vraag partner")?;
+                ContractSpec::new(d, Some(partner), "Vraag + meegaan", 8, turned, left)
+            }
+            Piccolo | Miserie | MiserieOpTafel => {
+                let mut spec = ContractSpec::new(
+                    d,
+                    None,
+                    action.label(),
+                    u8::from(action == Piccolo),
+                    None,
+                    left,
+                )?;
+                spec.independent = standing;
+                Ok(spec)
+            }
+            Abondance(n) => ContractSpec::new(d, None, action.label(), n, self.trump, d),
+            Solo | SoloSlim => ContractSpec::new(d, None, action.label(), 13, self.trump, d),
+        }
+    }
+}
+
+pub(super) fn withdrawal(action: BidAction, players: &[u8], dealer: u8) -> Result<Vec<u8>, String> {
+    if action != BidAction::Miserie || !players.contains(&dealer) {
+        return Err("Only a dealer playing closed Miserie may withdraw".into());
+    }
+    Ok(players.iter().copied().filter(|&p| p != dealer).collect())
+}
+
 /// Responses are contiguous clockwise. A pass or match uses one turn.
 /// A fresh bid gives all three other seats a new turn, even after a pass.
 #[derive(Clone, Copy, Debug)]
@@ -169,62 +272,39 @@ impl AuctionState {
         })
     }
 
+    pub(super) fn roots(&self, alone: bool) -> Result<Vec<Bid>, String> {
+        Ok(if alone {
+            if self.next_bidder().is_some()
+                || self.primary != Some(0)
+                || self.bid.action != BidAction::Vraag
+            {
+                return Err("expected a completed, unjoined Vraag by seat zero".into());
+            }
+            vec![self.bid]
+        } else {
+            if self.next_bidder() != Some(0) {
+                return Err("seat zero is not the next bidder".into());
+            }
+            self.legal_bids()
+        })
+    }
+
+    pub(super) fn after(seat: u8) -> u8 {
+        (seat + 1) % 4
+    }
+
     pub(super) fn next_bidder(&self) -> Option<u8> {
         (self.remaining > 0).then_some(self.cursor)
     }
 
-    fn invitation(&self) -> Option<BidAction> {
-        use BidAction::*;
-        match self.bid.action {
-            Vraag => Some(Meegaan),
-            a @ (Piccolo | Miserie | MiserieOpTafel)
-                if self.standing.iter().filter(|v| **v).count() < 3 =>
-            {
-                Some(a)
-            }
-            _ => None,
-        }
-    }
-
     pub(super) fn legal_bids(&self) -> Vec<Bid> {
-        use BidAction::*;
         if self.remaining == 0 {
             return Vec::new();
         }
-        let current = self.bid.action;
-        let invitation = self.invitation();
-        let level = current.priority();
-        let mut bids = Vec::new();
-        for (action, _) in BidAction::ACTIONS {
-            let same = action == current;
-            let legal = match action {
-                Pass => true,
-                Troel | Troela => false,
-                Vraag => level == 0,
-                Meegaan => invitation == Some(Meegaan),
-                Piccolo | Miserie | MiserieOpTafel if same => invitation == Some(action),
-                Abondance(_) if same => self.bid.trump != Some(self.turned.suit),
-                _ => action.priority() > level,
-            };
-            if !legal {
-                continue;
-            }
-            let mut add = |trump| bids.push(Bid { action, trump });
-            match action {
-                Vraag | SoloSlim => add(Some(self.turned.suit)),
-                Abondance(_) if same => add(Some(self.turned.suit)),
-                Abondance(_) | Solo => {
-                    for i in 0..4 {
-                        add(Some(Suit::from_index(i)));
-                    }
-                    if action == Solo {
-                        add(None);
-                    }
-                }
-                _ => add(None),
-            }
-        }
-        bids
+        self.bid.choices(
+            self.standing.iter().filter(|v| **v).count(),
+            Some(self.turned.suit),
+        )
     }
 
     pub(super) fn replay(
@@ -259,18 +339,13 @@ impl AuctionState {
     pub(super) fn advance(&mut self, seat: u8, bid: Bid) {
         use BidAction::*;
         debug_assert_eq!(self.next_bidder(), Some(seat));
-        self.cursor = (seat + 1) % 4;
-        if bid.action == Pass {
-            self.remaining -= 1;
-            return;
-        }
-        if self.invitation() == Some(bid.action) {
-            self.remaining -= 1;
-        } else {
-            // Includes an equal Abondance improved to the turned suit.
+        self.cursor = Self::after(seat);
+        let count = self.standing.iter().filter(|v| **v).count();
+        if self.bid.respond(count, bid.action, &mut self.remaining) {
             self.standing = [false; 4];
             self.primary = Some(seat);
-            self.remaining = if bid.action == SoloSlim { 0 } else { 3 };
+        } else if bid.action == Pass {
+            return;
         }
         self.standing[seat as usize] = true;
         self.bid = bid;
@@ -292,46 +367,23 @@ impl AuctionState {
         let Some(d) = self.primary else {
             return Ok(None);
         };
-        let left = (self.dealer + 1) % 4;
-        let turned = Some(self.turned.suit);
         let action = self.bid.action;
-        let spec = match action {
-            Pass => return Ok(None),
-            Vraag => ContractSpec::new(d, None, "Vraag alleen", 5, turned, left)?,
-            Meegaan => {
-                let partner = (0..4)
-                    .find(|&p| p != d && self.standing[p as usize])
-                    .ok_or("missing Vraag partner")?;
-                ContractSpec::new(d, Some(partner), "Vraag + meegaan", 8, turned, left)?
-            }
-            Piccolo | Miserie | MiserieOpTafel => {
-                let mut spec = ContractSpec::new(
-                    d,
-                    None,
-                    action.label(),
-                    u8::from(action == Piccolo),
-                    None,
-                    left,
-                )?;
-                spec.independent = self.standing;
-                spec
-            }
-            Abondance(n) => ContractSpec::new(d, None, action.label(), n, self.bid.trump, d)?,
-            Solo | SoloSlim => ContractSpec::new(d, None, action.label(), 13, self.bid.trump, d)?,
-            Troel | Troela => {
-                let (p, card) = (0..4)
-                    .find_map(|p| troel_forced_card(deal, action.label(), d, p).map(|c| (p, c)))
-                    .ok_or("deal contradicts declaration")?;
-                ContractSpec::new(
-                    d,
-                    Some(p),
-                    action.label(),
-                    if action == Troel { 8 } else { 9 },
-                    Some(card.suit),
-                    p,
-                )?
-                .with_forced_lead(card)?
-            }
+        let spec = if matches!(action, Troel | Troela) {
+            let (p, card) = (0..4)
+                .find_map(|p| troel_forced_card(deal, action.label(), d, p).map(|c| (p, c)))
+                .ok_or("deal contradicts declaration")?;
+            ContractSpec::new(
+                d,
+                Some(p),
+                action.label(),
+                if action == Troel { 8 } else { 9 },
+                Some(card.suit),
+                p,
+            )?
+            .with_forced_lead(card)?
+        } else {
+            self.bid
+                .ordinary_contract(d, self.standing, self.dealer, Some(self.turned.suit))?
         };
         Ok(Some(spec))
     }

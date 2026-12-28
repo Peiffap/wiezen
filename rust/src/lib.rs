@@ -16,6 +16,7 @@ mod likelihoods;
 #[cfg(all(test, feature = "rl"))]
 mod ordered;
 mod profile;
+mod public_auction;
 mod rules_api;
 mod sampling;
 mod scoring;
@@ -524,6 +525,7 @@ mod tests {
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     rules_api::register(m)?;
+    public_auction::register(m)?;
     m.add("PAIRED_REVIEW", 1)?;
     m.add("API_VERSION", 14)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;

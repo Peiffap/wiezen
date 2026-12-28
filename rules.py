@@ -130,81 +130,49 @@ def forced_card(hands, contract, declarer, partner):
 MULTI = {"Piccolo", "Miserie", "Miserie op tafel"}
 
 
-def _invitation(standing):
-    if standing:
-        action = standing[0]["action"]
-        if action == "Vraag" and len(standing) == 1:
-            return "Meegaan"
-        if action in MULTI and len(standing) < 3:
-            return action
-    return None
+def _native():
+    # strategy imports the display vocabulary above even for read-only archives.
+    from strategy import require_native
+
+    return require_native()
 
 
-def _auction(bids, *, starts=None):
-    """Each fresh bid starts one clockwise lap. Joining uses one turn."""
-    standing, remaining = [], 4
-    for index, bid in enumerate(bids):
-        action = bid["action"]
-        if action == "Pass":
-            remaining -= 1
-        elif action == _invitation(standing):
-            standing.append(bid)
-            remaining -= 1
-        else:
-            if starts is not None and index:
-                starts.append(index)
-            standing = [bid]
-            remaining = 0 if action == "Solo slim" else 3
-    return standing, remaining
+def bid_records(bids):
+    return [
+        (b.get("seat", 0), b["action"], b.get("joins"), b.get("trump"))
+        for b in bids or ()
+    ]
+
+
+def auction_view(bids, turned_card=None, base_contract=None, preview=None):
+    """Project the recorded prefix without inferring missing bids or hidden hands."""
+    return _native().auction_view(
+        bid_records(bids), turned_card, base_contract, preview
+    )
 
 
 def bidding_rounds(bids):
-    """Opening passes form their own row. A new offer resets responses."""
-    starts = [0]
-    _auction(bids, starts=starts)
-    for number, (start, end) in enumerate(zip(starts, [*starts[1:], len(bids)]), 1):
-        for index in range(start, end):
-            yield number, bids[index]
+    return zip(auction_view(bids)["rounds"], bids, strict=True)
 
 
 def next_bidder(dealer, bids):
-    """The next clockwise seat that owes a response, or None at closure."""
     _seats(dealer)
-    _, remaining = _auction(bids)
-    last = bids[-1]["seat"] if bids else dealer
-    return (last + 1) % 4 if remaining > 0 else None
+    return _native().auction_view(bid_records(bids), dealer=dealer)["next"]
+
+
+def bid_options(bids, turned_card, base_contract=None):
+    options = {}
+    for action, suit in auction_view(bids, turned_card, base_contract)["choices"]:
+        options.setdefault(action, []).append(suit)
+    return options
 
 
 def legal_actions(bids, turned_card, base_contract=None):
-    standing, remaining = _auction(bids)
-    if remaining <= 0:
-        return []
-    top = standing[0]["action"] if standing else base_contract or "Pass"
-    actions = ["Pass"]
-    if top == "Pass":
-        actions.append("Vraag")
-    if invitation := _invitation(standing):
-        actions.append(invitation)
-    if top.startswith("Abondance") and standing[0]["trump"] != turned_card[0]:
-        actions.append(top)
-    actions.extend(
-        a
-        for a, n in PRIORITY.items()
-        if n > max(1, PRIORITY[top]) and a not in ("Troel", "Troela")
-    )
-    return actions
+    return list(bid_options(bids, turned_card, base_contract))
 
 
 def bid_suits(action, bids, turned_card):
-    if action.startswith("Abondance"):
-        if any(b["action"] == action for b in bids):
-            return [turned_card[0]]
-        return list(SUITS)
-    if action == "Solo":
-        return [*SUITS, None]
-    if action in ("Solo slim", "Vraag"):
-        return [turned_card[0]]
-    return [None]
+    return bid_options(bids, turned_card).get(action, [])
 
 
 def validate_auction(
@@ -219,9 +187,9 @@ def validate_auction(
 ):
     """Validate an advice prefix from the perspective of the next bidder, seat 0."""
     _seats(dealer)
-    if phase not in ("auction", "ask_alone") or list(bid_order) != [
-        (dealer + i) % 4 for i in range(1, 5)
-    ]:
+    bid_order = list(bid_order)
+    _seats(*bid_order)
+    if phase not in ("auction", "ask_alone") or len(bid_order) != 4:
         raise ValueError(
             "Auction order must start left of the dealer and proceed clockwise"
         )
@@ -235,94 +203,46 @@ def validate_auction(
             raise ValueError("Invalid Troel/Troela declaration")
     elif base_declarer is not None:
         raise ValueError("Unexpected declarer")
-    asker = None
-    for i, b in enumerate(bids):
-        _seats(b.get("seat"))
-        prefix = bids[:i]
-        if next_bidder(dealer, prefix) != b["seat"]:
-            raise ValueError("Bid is out of turn")
-        a = b.get("action")
-        if a not in legal_actions(prefix, turned_card, base_contract):
-            raise ValueError(f"Illegal bid: {a}")
-        if a == "Vraag":
-            asker = b["seat"]
-        if b.get("joins") != (asker if a == "Meegaan" else None):
-            raise ValueError("Meegaan must name the current asker")
-        suit = b.get("trump")
-        if suit is None and a in ("Vraag", "Solo slim"):
-            continue
-        if suit not in bid_suits(a, prefix, turned_card):
-            raise ValueError("Invalid trump for bid")
-    if phase == "ask_alone":
-        final = standing_contract(bids, dealer, turned_card)
-        if (
-            next_bidder(dealer, bids) is not None
-            or not final
-            or final["contract"] != "Vraag alleen"
-            or final["declarer"] != 0
-        ):
-            raise ValueError("Expected a completed, unjoined Vraag by seat zero")
-    elif next_bidder(dealer, bids) != 0:
-        raise ValueError("Seat zero is not the next bidder")
+    for bid in bids:
+        _seats(bid.get("seat"))
+        if bid.get("joins") is not None:
+            _seats(bid["joins"])
+    _native().validate_auction(
+        dealer,
+        turned_card,
+        bid_records(bids),
+        phase == "ask_alone",
+        bid_order,
+        (base_contract, base_declarer, None) if base_contract else None,
+    )
 
 
 def resolve(
     bids, dealer, turned_card, base_contract=None, base_declarer=None, base_partner=None
 ):
     """Close bidding only when nobody still owes a response."""
-    if next_bidder(dealer, bids) is not None:
-        raise ValueError("Auction still needs a response")
-    return standing_contract(
-        bids, dealer, turned_card, base_contract, base_declarer, base_partner
+    view = auction_view(
+        bids, turned_card, base_contract, (dealer, base_declarer, base_partner)
     )
+    if view["remaining"]:
+        raise ValueError("Auction still needs a response")
+    return view.get("contract")
 
 
 def standing_contract(
     bids, dealer, turned_card, base_contract=None, base_declarer=None, base_partner=None
 ):
-    """Preview the current contract without deciding whether bidding is over."""
-    standing, _ = _auction(bids)
-    leader = (dealer + 1) % 4
-    partner = None
-    if not standing:
-        if not base_contract:
-            return None
-        contract = base_contract
-        declarer = base_declarer
-        leader = partner = base_partner
-        trump = "H" if contract == "Troela" else None
-    else:
-        best = standing[0]
-        contract = best["action"]
-        declarer = best["seat"]
-        trump = best.get("trump")
-        if contract == "Vraag":
-            partner = standing[1]["seat"] if len(standing) > 1 else None
-            contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
-            trump = turned_card[0]
-        if contract == "Solo slim":
-            trump = turned_card[0]
-        if contract in ("Solo", "Solo slim") or contract.startswith("Abondance"):
-            leader = declarer
-    result = dict(
-        contract=contract,
-        target=TARGETS[contract],
-        declarer=declarer,
-        partner=partner,
-        trump=trump,
-        leader=leader,
-    )
-    if contract in MULTI and len(standing) > 1:
-        result["miserie_players"] = [b["seat"] for b in standing]
-    return result
+    """Preview a contract even if the closing passes were never recorded."""
+    return auction_view(
+        bids, turned_card, base_contract, (dealer, base_declarer, base_partner)
+    ).get("contract")
 
 
 def withdraw_dealer(spec, dealer):
     _seats(dealer)
-    players = list(spec.get("miserie_players") or [spec["declarer"]])
-    if spec["contract"] != "Miserie" or dealer not in players:
-        raise ValueError("Only a dealer playing closed Miserie may withdraw")
-    players.remove(dealer)
+    group = spec.get("miserie_players") or [spec["declarer"]]
+    _seats(*group)
+    players = _native().withdraw_dealer(spec["contract"], group, dealer)
     if not players:
         return None
     result = dict(spec, declarer=players[0])

@@ -268,6 +268,9 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         trick_winner=lambda: None,
         play_prefix=lambda: None,
         payouts_fixed=lambda: None,
+        auction_view=lambda: None,
+        validate_auction=lambda: None,
+        withdraw_dealer=lambda: None,
         score_game_fast=lambda *args: pytest.fail("Used a stale binary"),
         contract_utility_fast=lambda *args: pytest.fail("Used a stale binary"),
     )

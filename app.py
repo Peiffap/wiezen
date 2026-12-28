@@ -480,17 +480,15 @@ def assist():
             state.phase = "resolve"
             st.rerun()
         idx = len(state.bids)
-        options = rules.legal_actions(
-            state.bids, state.turned_card, state.base_contract
-        )
+        options = rules.bid_options(state.bids, state.turned_card, state.base_contract)
         clicked = practice.manual_table(state, seat, bids=options)
         with st.expander("Enter bid with dropdowns"):
             action = st.selectbox(
-                "Action", options, key=f"bid_action_{state.game_no}_{idx}"
+                "Action", list(options), key=f"bid_action_{state.game_no}_{idx}"
             )
             suit = None
             if action.startswith("Abondance") or action == "Solo":
-                choices = rules.bid_suits(action, state.bids, state.turned_card)
+                choices = options[action]
                 chosen = st.selectbox(
                     "Choose trump",
                     [s or "No trump" for s in choices],
@@ -836,13 +834,14 @@ def assist():
 def reference():
     # General rules / priority reference
     with st.expander("Contract priority at this table"):
-        ranks = sorted(set(rules.PRIORITY.values()) - {rules.PRIORITY["Pass"]})
+        priority_table = dict(strategy.require_native().BID_PRIORITIES)
+        ranks = sorted(set(priority_table.values()) - {priority_table["Pass"]})
         st.write(
             "Lower to higher — "
             + " → ".join(
                 " / ".join(
                     name
-                    for name, priority in rules.PRIORITY.items()
+                    for name, priority in priority_table.items()
                     if priority == rank
                 )
                 for rank in ranks

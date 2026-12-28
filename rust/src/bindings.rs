@@ -6,7 +6,7 @@ use pyo3::{exceptions::PyValueError, types::PyDict};
 
 type Hands = HashMap<u8, Vec<String>>;
 type Rows = Vec<Py<PyDict>>;
-type Action = (u8, String, Option<u8>, Option<String>);
+use public_auction::Action;
 
 #[derive(FromPyObject)]
 pub(super) struct Observation {

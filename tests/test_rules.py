@@ -337,7 +337,9 @@ def test_reachable_auction_states_terminate_and_never_lower_the_bid():
     seen, path = set(), set()
 
     def visit(bids, base):
-        standing, remaining = rules._auction(bids)
+        view = rules.auction_view(bids)
+        standing = [bids[i] for i in view["standing"]]
+        remaining = view["remaining"]
         seat = rules.next_bidder(3, bids)
         group = tuple((b["seat"], b["action"], b["trump"]) for b in standing)
         key = base, group, remaining, seat
@@ -368,3 +370,16 @@ def test_reachable_auction_states_terminate_and_never_lower_the_bid():
 
     for base in (None, "Troel", "Troela"):
         visit([], base)
+
+
+def test_public_preview_keeps_matching_order_and_anonymous_overcalls():
+    bids = [dict(seat=s, action="Miserie") for s in (3, 0, 1)]
+    spec = rules.standing_contract(bids, 2, "S3")
+    assert spec["miserie_players"] == [3, 0, 1]
+    assert rules.withdraw_dealer(spec, 0)["miserie_players"] == [3, 1]
+    solo = [dict(seat=3, action="Solo")]
+    assert rules.standing_contract(solo, 2, None, "Troel", 1)["partner"] is None
+    with pytest.raises(ValueError, match="response"):
+        rules.resolve(solo, 2, "D2")
+    with pytest.raises(ValueError, match="anonymous"):
+        rules.validate_auction(3, "D2", [], "auction", [0, 1, 2, 3], "Troel", 1, 2)

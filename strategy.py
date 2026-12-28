@@ -52,6 +52,9 @@ def require_native():
         "trick_winner",
         "play_prefix",
         "payouts_fixed",
+        "auction_view",
+        "validate_auction",
+        "withdraw_dealer",
     )
     loaded = getattr(_rust_core, "API_VERSION", None)
     if loaded is not None and loaded != _NATIVE_API_VERSION:
@@ -459,12 +462,6 @@ class SearchConfig:
     fixed_hands: dict[int, list[str]] | None = None
 
 
-def _bids(bids):
-    return [
-        (b["seat"], b["action"], b.get("joins"), b.get("trump")) for b in bids or ()
-    ]
-
-
 def _remaining_ms(started, seconds):
     """Charge validation and argument preparation to the same decision clock."""
     return max(1, int((seconds - (time.perf_counter() - started)) * 1000))
@@ -619,7 +616,7 @@ def recommend(
         hand=sorted(hand),
         dealer=dealer,
         turned_card=turned_card,
-        bids=_bids(bids),
+        bids=rules.bid_records(bids),
         phase="play",
         declaration=declaration,
         play=PlayState(
@@ -950,7 +947,7 @@ def auction_tree_advice(
         hand=sorted(hand),
         dealer=dealer,
         turned_card=turned_card,
-        bids=_bids(bids),
+        bids=rules.bid_records(bids),
         phase=phase,
         declaration=base if troel_overcall else None,
     )
