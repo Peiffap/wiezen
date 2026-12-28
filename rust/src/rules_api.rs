@@ -106,11 +106,8 @@ fn play_prefix(
             .map(|i| SUITS[i])
             .collect()
     });
-    let lead = records
-        .chunks_exact(4)
-        .remainder()
-        .first()
-        .map_or(pos.next, |p| p.0);
+    let (_, trick) = records.as_chunks::<4>();
+    let lead = trick.first().map_or(pos.next, |p| p.0);
     Ok((pos.won.map(u32::from), lead, pos.next, suits))
 }
 

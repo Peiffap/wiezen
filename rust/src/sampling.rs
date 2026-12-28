@@ -341,31 +341,29 @@ impl DealSampler {
         declarations_complete: bool,
         exchange: Option<Exchange>,
     ) -> Result<Self, String> {
-        let mut played = [Hand::default(); 4];
-        let mut inferred = [0u8; 4];
-        for trick in records.chunks(4) {
-            let lead = trick[0].1.suit;
-            for (offset, &(p, card)) in trick.iter().enumerate() {
-                if p != (trick[0].0 + offset as u8) % 4 {
-                    return Err("plays must be clockwise within a trick".into());
-                }
-                let seat = p as usize;
-                if inferred[seat] & (1 << card.suit as u8) != 0 {
-                    return Err(format!(
-                        "seat {seat} played {} after showing void",
-                        card.text()
-                    ));
-                }
-                // A void applies only after the player failed to follow suit.
-                if card.suit != lead {
-                    inferred[seat] |= 1 << lead as u8;
-                }
-                played[seat].insert(card)?;
-            }
-        }
+        let played = crate::play_history(records, &mut voids)?;
+        Self::from_history(
+            known,
+            played,
+            voids,
+            declaration,
+            opening,
+            declarations_complete,
+            exchange,
+        )
+    }
+
+    pub(super) fn from_history(
+        known: [Hand; 4],
+        played: [Hand; 4],
+        voids: [u8; 4],
+        declaration: Option<(&str, u8, Option<u8>)>,
+        opening: Option<Card>,
+        declarations_complete: bool,
+        exchange: Option<Exchange>,
+    ) -> Result<Self, String> {
         let mut seen = 0;
         for i in 0..4 {
-            voids[i] |= inferred[i];
             for h in [known[i], played[i]] {
                 if seen & h.0 != 0 {
                     return Err("duplicate known or played card".into());

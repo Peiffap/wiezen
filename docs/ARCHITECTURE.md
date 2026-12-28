@@ -11,7 +11,7 @@ completion test as the full 13-card check at submission.
 The [auction diagram](RULES.md#auction-state-diagram) follows the live
 phases. Reveal the dealer's last card before declarations. Before play,
 resolve the surviving contract's partner, exchange or exposed hands.
-Assist checkpoints the lead, trump, trick, counts, voids and advice log
+Assist checkpoints the next seat, lead, trump, trick, counts, voids and advice log
 length before accepting each validated play. Undo restores those facts and
 increments the component revision. A different play clears the redo list.
 The pending result can be replayed in memory. Persist the score before

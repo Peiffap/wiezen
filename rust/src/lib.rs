@@ -672,24 +672,32 @@ impl OnlineStats {
 }
 
 fn play_history(records: &[(u8, Card)], void_mask: &mut [u8; 4]) -> Result<[Hand; 4], String> {
-    let mut observed = [0u8; 4];
-    let mut played_by = [Hand::default(); 4];
+    let mut played = [Hand::default(); 4];
+    let mut inferred = [0u8; 4];
     for trick in records.chunks(4) {
         let lead = trick[0].1.suit;
-        for &(p, card) in trick {
-            if observed[p as usize] & (1 << card.suit as u8) != 0 {
-                return Err("Played a card after showing void in its suit".into());
+        for (offset, &(p, card)) in trick.iter().enumerate() {
+            if p != (trick[0].0 + offset as u8) % 4 {
+                return Err("plays must be clockwise within a trick".into());
             }
-            played_by[p as usize].0 |= 1 << card.index();
-            if lead != card.suit {
-                observed[p as usize] |= 1 << lead as u8;
+            let seat = p as usize;
+            if inferred[seat] & (1 << card.suit as u8) != 0 {
+                return Err(format!(
+                    "seat {seat} played {} after showing void",
+                    card.text()
+                ));
             }
+            // A void applies only after the player failed to follow suit.
+            if card.suit != lead {
+                inferred[seat] |= 1 << lead as u8;
+            }
+            played[seat].insert(card)?;
         }
     }
-    for (mask, seen) in void_mask.iter_mut().zip(observed) {
+    for (mask, seen) in void_mask.iter_mut().zip(inferred) {
         *mask |= seen;
     }
-    Ok(played_by)
+    Ok(played)
 }
 
 #[cfg(test)]
