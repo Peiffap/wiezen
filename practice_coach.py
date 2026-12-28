@@ -296,6 +296,7 @@ def render(page):
         def pattern_list():
             nonlocal jobs, games
             latest = review.status(review.HISTORY)
+            new_deals = latest.keys() - games.keys() if jobs is not None else set()
             if jobs is None:
                 games = review.history(review.HISTORY, human_only=True)
             else:
@@ -304,19 +305,17 @@ def render(page):
                 for k, status in latest.items():
                     if status == "running" or status != jobs.get(k):
                         games[k] = review.load_deal(review.HISTORY, k, human_only=True)
-                if latest.keys() - jobs.keys():
-                    # Preserve the selector's newest-first order on new arrivals.
-                    games = {
-                        k: games[k]
-                        for k in review.summaries(review.HISTORY)
-                        if k in games
-                    }
             jobs = latest
             if not games:
                 st.info(
                     "Finish a deal in practice or the manual assistant to review it here."
                 )
                 return
+            if new_deals:
+                # Match archive numbering even when several jobs arrive together.
+                games = {
+                    k: games[k] for k in review.summaries(review.HISTORY) if k in games
+                }
             patterns(games)
             pending = [
                 k
