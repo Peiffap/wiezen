@@ -193,7 +193,7 @@ fn play(
         true,
         g.exchange,
     )?;
-    let cards = pos.legal(known[actor as usize]).cards().collect();
+    let cards = decision::CardChoices::new(pos.legal(known[actor as usize]), &ev, None);
     let rows = decision::cards(
         pos,
         ev,

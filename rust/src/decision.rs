@@ -32,27 +32,84 @@ impl CardResult {
     }
 }
 
-// A representative and its private neighbours have identical outcomes.
-// Keep every legal card selectable, but charge only one search per run.
-fn expand(rows: Vec<CardResult>, all: &[Card], kept: Hand) -> Vec<CardResult> {
-    if rows.len() == all.len() {
-        return rows;
+/// Only completed tricks can be skipped in rank order. Even a losing
+/// card in the current trick stays in the sequence. A public card or
+/// any other live rank outside the private choices interrupts the run.
+fn review_representatives(legal: Hand, evidence: &Evidence<'_>, records: &[(u8, Card)]) -> Hand {
+    let mut live = Hand((1 << 52) - 1);
+    for &(_, card) in &records[..records.len() / 4 * 4] {
+        live.remove(card);
     }
-    let mut output = Vec::with_capacity(all.len());
-    for r in rows {
-        for &card in all
-            .iter()
-            .skip_while(|&&c| c != r.card)
-            .take_while(|&&c| c == r.card || !kept.contains(c))
-        {
-            output.push(CardResult {
-                card,
-                alias: (card != r.card).then_some(r.card),
-                ..r
-            });
+    // The declaration constrains aces even after an overcall. A forced
+    // Troela lead also identifies every higher heart in the caller's hand.
+    let distinguished = |card: Card| {
+        evidence.public.iter().any(|h| h.contains(card))
+            || (evidence.declaration.is_some() && card.rank == Rank::Ace)
+            || (matches!(evidence.declaration, Some(("Troela", ..)))
+                && card.suit == Suit::Hearts
+                && evidence.opening.is_some_and(|lead| card.rank > lead.rank))
+    };
+    let mut kept = legal;
+    let mut run = None;
+    for card in live.cards() {
+        if legal.contains(card) && !distinguished(card) {
+            if run == Some(card.suit) {
+                kept.remove(card);
+            }
+            run = Some(card.suit);
+        } else {
+            run = None;
         }
     }
-    output
+    kept
+}
+
+/// Keep every legal card selectable, but charge only one search per run.
+#[derive(Clone, Copy)]
+pub(super) struct CardChoices {
+    legal: Hand,
+    pub kept: Hand,
+}
+
+impl CardChoices {
+    pub(super) fn new(
+        legal: Hand,
+        evidence: &Evidence<'_>,
+        review_history: Option<&[(u8, Card)]>,
+    ) -> Self {
+        let kept = if evidence.contract_ranks {
+            // Experimental policy uses strict adjacency throughout search.
+            let visible = evidence.public.iter().fold(0, |mask, h| mask | h.0);
+            legal.representatives(!visible)
+        } else if let Some(records) = review_history {
+            review_representatives(legal, evidence, records)
+        } else {
+            legal
+        };
+        Self { legal, kept }
+    }
+
+    pub(super) fn expand(self, rows: Vec<CardResult>) -> Vec<CardResult> {
+        if self.legal == self.kept {
+            return rows;
+        }
+        let mut output = Vec::with_capacity(self.legal.len() as usize);
+        for r in rows {
+            for card in self
+                .legal
+                .cards()
+                .skip_while(|&c| c != r.card)
+                .take_while(|&c| c == r.card || !self.kept.contains(c))
+            {
+                output.push(CardResult {
+                    card,
+                    alias: (card != r.card).then_some(r.card),
+                    ..r
+                });
+            }
+        }
+        output
+    }
 }
 
 /// Prove a single actor payout without assuming any policy for later players.
@@ -139,26 +196,18 @@ pub(super) fn cards(
     position: Position,
     evidence: Evidence<'_>,
     sampler: &DealSampler,
-    candidates: Vec<Card>,
+    choices: CardChoices,
     min_samples: usize,
     plan: budget::Plan,
     mut audit: Option<&mut Comparison>,
 ) -> Result<Vec<CardResult>, String> {
     debug_assert!(audit.is_none() || (plan.review && !evidence.contract_ranks));
     let mut budget = plan.budget();
-    // In a game review group only the real choice at this turn. Leave the
-    // policy used by later actors untouched. A paired benchmark or profiler
-    // must keep its requested actions and sample accounting intact.
     let timed = plan.fixed == 0 && plan.profile.is_none() && audit.is_none();
-    let group = evidence.contract_ranks || (plan.review && timed);
-    let all = candidates;
-    let visible = evidence.public.iter().fold(0, |mask, h| mask | h.0);
-    let legal_bits = Hand(all.iter().fold(0, |mask, c| mask | (1 << c.index())));
-    let kept = legal_bits.representatives(if group { !visible } else { 0 });
-    let candidates: Vec<_> = kept.cards().collect();
+    let candidates: Vec<_> = choices.kept.cards().collect();
     if timed && !evidence.contract_ranks {
         if let Some(Some(results)) = budget.run(|| exact_cards(position, sampler, &candidates))? {
-            return Ok(expand(results, &all, kept));
+            return Ok(choices.expand(results));
         }
     }
     let batch_size = plan.width();
@@ -289,7 +338,7 @@ pub(super) fn cards(
             }
         })
         .collect();
-    Ok(expand(rows, &all, kept))
+    Ok(choices.expand(rows))
 }
 
 #[test]
@@ -328,7 +377,7 @@ fn compulsory_card_is_exact_but_fixed_work_still_runs_every_review_sweep() {
             pos,
             evidence,
             &sampler,
-            vec![Card::parse("HA").unwrap()],
+            CardChoices::new(remaining[0], &evidence, None),
             1,
             plan,
             None,

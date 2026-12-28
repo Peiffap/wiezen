@@ -582,8 +582,9 @@ def recommend(
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
     Set exhaust_candidates for review. It disables pruning and shares the
-    root estimate across consecutive private cards. The experimental contract_ranks
-    option shares estimates across adjacent private ranks of the same suit.
+    root estimate across consecutive private cards of one suit after ignoring
+    completed tricks. The experimental contract_ranks option uses strict
+    adjacency throughout search.
     All legal cards are returned. Only representatives count as evaluations.
     For postgame review only, fixed_hands supplies each seat's actual remaining
     cards. Future actors still search from their own information.

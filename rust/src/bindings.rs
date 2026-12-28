@@ -458,13 +458,14 @@ fn cards(
     if position.next != seat.0 {
         return Err(PyValueError::new_err("acting player is not next in trick"));
     }
-    let candidates: Vec<_> = position.legal(private).cards().collect();
-    if candidates.is_empty() {
+    let legal = position.legal(private);
+    if legal.len() == 0 {
         return Ok(Vec::new());
     }
+    let settled = position.settled();
     let evidence = search::Evidence {
         belief: None,
-        contract_ranks: contract_ranks && !fixed,
+        contract_ranks: contract_ranks && !fixed && !settled,
         public,
         played: played_by,
         voids: void_mask,
@@ -479,19 +480,27 @@ fn cards(
         BidAction::parse(&label).map_err(PyValueError::new_err)?;
         parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
     }
-    let results = if position.settled() {
+    // Group only the real review decision. The public prefix is identical
+    // for player-view and actual-deal review. Profilers need all actions.
+    let history =
+        (plan.review && plan.profile.is_none() && plan.fixed == 0).then_some(records.as_slice());
+    let choices = decision::CardChoices::new(legal, &evidence, history);
+    let results = if settled {
         let points = score_for_seat(position.won, spec, seat.0).map_err(PyValueError::new_err)?;
-        candidates
-            .into_iter()
-            .map(|card| decision::CardResult::exact(card, points))
-            .collect()
+        choices.expand(
+            choices
+                .kept
+                .cards()
+                .map(|card| decision::CardResult::exact(card, points))
+                .collect(),
+        )
     } else {
         py.detach(|| {
             decision::cards(
                 position,
                 evidence,
                 &sampler,
-                candidates,
+                choices,
                 min_samples,
                 plan,
                 None,

@@ -121,10 +121,11 @@ your bid missed the shortlist, compare the initial estimates above the table.
 
 Rust uses up to 60 seconds per bid and 30 seconds per card on your decisions
 in each available view. The other seats follow at 5 seconds per bid and
-3 seconds per card when the hands are known. In a review, consecutive
-private cards of the same suit share an estimate. For example, with
-♣2 and ♣4 through ♣8, the higher five cards share one search. The
-missing ♣3 keeps ♣2 separate. A public card also breaks a run. Equivalent
+3 seconds per card when the hands are known. In a review, private cards
+of one suit share an estimate when no live rank separates them. For
+example, ♥5 and ♥7 share one search if ♥6 was played in a completed
+trick. If ♥6 is still in a hand or on the table this trick, they stay
+separate. Publicly identified cards also break a run. Equivalent
 cards share one row in the comparison. Gold marks the played card and green
 outlines mark other cards in the engine’s preferred group.
 An exact payout needs no simulations. Earlier saved estimates keep their

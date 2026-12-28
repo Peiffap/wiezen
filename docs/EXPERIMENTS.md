@@ -72,7 +72,7 @@ Systematic forecast gaps on rare bids remain a separate problem.
 
 | Experiment | Hypothesis and checks |
 | --- | --- |
-| Wider rank grouping | Consider gaps containing only publicly played cards after validating the adjacent-rank experiment. |
+| Wider rank grouping | Game review now skips ranks in completed tricks at the root. [Search-wide grouping](#relative-ranks-inside-the-rust-search) remains experimental. |
 | Perfect-information continuation | Test a research player that gives simulated actors the sampled deal. Keep root observations identical. Compare at both budgets. Distinguish seeing the deal from solving it exactly. Test small endgames by exhaustive search. |
 | Private search effort | Vary private trials while measuring the cost in complete outer deals. Check whether more time should improve actor decisions, root precision or both. |
 | Statistical stopping | Compare paired score differences on shared draws. Require enough observations and uncertainty bounds valid under repeated inspection. Measure false eliminations against exhaustive candidate runs, including rare large swings. |

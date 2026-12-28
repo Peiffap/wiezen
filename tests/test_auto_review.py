@@ -469,6 +469,44 @@ def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
     assert turn.seconds == 30
 
 
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
+def test_completed_six_shares_five_and_seven_in_both_replay_views():
+    # Solo fails on trick two. The defender can follow with either heart.
+    plays = "H10 H3 H6 H4 H2 H7 H8 H9".split()
+    hand = "H3 H5 H7 C2 C3 C4 C5 C6 C7 C8 C9 C10 CJ".split()
+    other = sorted(set(strategy.DECK) - set(hand) - set(plays))
+    remaining = {p: other[p - 1 :: 3] for p in (1, 2, 3)}
+    remaining[0] = sorted(set(hand) - set(plays))
+    record = dict(
+        solo(),
+        dealer=2,
+        turned_card=remaining[2][0],
+        declarer=3,
+        hand=hand,
+        bids=[dict(seat=p, action="Solo" if p == 3 else "Pass") for p in (3, 0, 1, 2)],
+        played_records=[((i + 3) % 4, c) for i, c in enumerate(plays)],
+        remaining=remaining,
+        score_changes=[25, 25, 25, -75],
+    )
+    game = review.manual_view(record)
+    turn = next(t for t in review.decisions(game) if t.chosen == "H7")
+    for view in (turn, review._fixed_turn(game, turn)):
+        options = review.search(view, card_seconds=0.15)
+        assert [o["name"] for o in options] == ["H5", "H7"]
+        assert {o["representative"] for o in options} == {"H5"}
+        assert review.compare(options, "H7")["best"] == "H7"
+        assert review.compare(options, "H7")["gap"] == 0
+
+    _, result = strategy.analyse_recorded_game(record, time_budget_per_move=0.15)
+    assert result["best_card"] == "H7"
+    assert result["score_gap"] == result["hindsight_gap"] == 0
+    for rows in (result["recommendations"], result["hindsight_ranking"]):
+        low, high = rows
+        assert low["representative"] == high["representative"] == "H5"
+        assert low["evaluated_samples"] == low["samples"] > 0
+        assert high == dict(low, card="H7", evaluated_samples=0)
+
+
 def test_resume_orders_persisted_sources_and_preserves_old_job_positions(
     local_worker, monkeypatch
 ):
