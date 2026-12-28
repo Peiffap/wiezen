@@ -38,7 +38,7 @@ function bidStage(o) {
 }
 
 // Replay stays entirely in the component. Only a new analysis changes the data.
-export default function ({ parentElement, data }) {
+export default function ({ parentElement, data, setTriggerValue }) {
   const root = parentElement.querySelector("#review");
   // A queue poll often has no new results. Leave focus and scroll alone.
   const snapshot = JSON.stringify(data);
@@ -58,6 +58,8 @@ export default function ({ parentElement, data }) {
     state = { key: data.key, revision: data.revision, i: flagged[0] ?? own[0] ?? 0, fixed: false };
   }
   root.view = state;
+  if (!data.available) state.fixed = false;
+  if (root.request?.token !== data.token) root.request = null;
   const pct = (n) => (Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "—");
   const estimate = (e) => (state.fixed ? e.fixed : e.analysis);
   const picked = (e) => estimate(e)?.options?.find((o) => o.name === e.action);
@@ -148,6 +150,20 @@ export default function ({ parentElement, data }) {
       <small>Your choices only · Select a dot to jump to that decision.</small></section>`;
   }
 
+  function positionControl(e, i) {
+    const p = e.position;
+    if (!p) return "";
+    const saved = p.saved ? `<small>Saved analysis · ${p.saved}s per view</small>` : "";
+    if (data.read_only) return saved;
+    if (p.state === "queued" || p.state === "running")
+      return saved + `<p role="status">${p.state === "queued" ? "Queued" : "Analyzing"} · ${p.done}/2 views · ${p.seconds}s per view</p>`;
+    if (!p.requestable) return saved;
+    const retry = p.error ? `<p>Analysis paused. ${esc(p.error)}</p>` : "";
+    const waiting = root.request?.index === i;
+    return saved + retry + `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · Player view and actual deal · up to <b>${p.seconds}s per view</b></p>
+      <button data-position="${i}" data-token="${data.token}" ${root.request ? "disabled" : ""}>${waiting ? "Requesting…" : "Analyze this position"}</button>`;
+  }
+
   function coaching(e, i, groups, top) {
     if (e.kind === "end") {
       const total = scores[0];
@@ -171,21 +187,26 @@ export default function ({ parentElement, data }) {
     const equivalent = match && top.actions.length > 1;
     const contender = (o) => o.contender && o.paired !== false;
     const challengers = groups.filter((g) => !g.top && contender(g.row));
-    let status = data.read_only ? "Read-only" : "Pending";
+    let status = data.read_only ? "Read-only" : e.position ? "On request" : "Pending";
     if (e.forced) status = "Forced";
     else if (groups.length) {
       if (state.fixed) status = "Hindsight";
       else if (equivalent) status = "Equivalent top choice";
       else if (match) status = challengers.length ? "Top estimate · unresolved" : "Top estimate";
       else if (r.unresolved || r.paired === false) status = "Unresolved";
-      else if (revisit(r)) status = "Revisit";
+      else if (e.seat === 0 && revisit(r)) status = "Revisit";
       else status = e.seat === 0 ? "Uncertain" : "Alternative";
     }
     html += `<div class="summary"><span class="badge ${status === "Revisit" ? "warn" : ""}">${status}</span> ${esc(e.context)}</div>`;
-    if (e.seat !== 0)
+    if (e.seat !== 0 && groups.length)
       html += `<p>Expected points and gain chances are for <b>${player}</b>. The graph tracks your own choices.</p>`;
     if (e.forced) html += "<p>Only one legal action. Excluded from coaching.</p>";
-    if (!groups.length) return html + "<p>No estimate saved for this turn.</p>";
+    html += positionControl(e, i);
+    if (!groups.length) {
+      if (Number.isFinite(r?.actual)) return html + `<p>${pts(r.actual)} pts expected · Saved summary</p>`;
+      if (e.position && !data.read_only && !e.analysis && !e.fixed) return html;
+      return html + "<p>No estimate saved for this turn in this view.</p>";
+    }
 
     const chosen = picked(e);
     const gain = (o) => r.initial ? "" : `<small>${pct(o?.positive)} chance of gaining points</small>`;
@@ -267,7 +288,7 @@ export default function ({ parentElement, data }) {
           .map((e, k) => {
             const name = e.seat === null ? "" : names[e.seat];
             const mark =
-              !state.fixed && revisit(e.analysis) ? '<span aria-label="Revisit" class="warning">!</span>' : "";
+              !state.fixed && e.seat === 0 && revisit(e.analysis) ? '<span aria-label="Revisit" class="warning">!</span>' : "";
             return go(
               first + k,
               `<small>${esc(name)}</small> ${move(e.action)}${mark}`,
@@ -329,7 +350,8 @@ export default function ({ parentElement, data }) {
     root.lastMode = state.fixed;
     if (inside) {
       let destination = root;
-      if (focusArea?.matches("nav, .switch, .moveset")) {
+      if (sameMove && focus.hasAttribute?.("data-position")) destination = root.querySelector("[data-position]");
+      else if (focusArea?.matches("nav, .switch, .moveset")) {
         const selector = focusArea.matches("nav") ? "nav" : "." + focusArea.className;
         destination = root.querySelectorAll(selector + " button")[focusIndex];
       } else if (focusArea?.matches(".options")) destination = options;
@@ -345,6 +367,16 @@ export default function ({ parentElement, data }) {
   root.onclick = (event) => {
     const button = event.target.closest("button, .round");
     if (!button || button.disabled) return;
+    if (button.dataset.position != null) {
+      const index = Number(button.dataset.position);
+      if (root.request || root.view !== state || index !== state.i || !events[index].position?.requestable ||
+          !data.token || data.token !== button.dataset.token || data.read_only) return;
+      root.request = { token: data.token, index };
+      button.disabled = true;
+      button.textContent = "Requesting…";
+      setTriggerValue("position", root.request);
+      return;
+    }
     const jump = button.closest?.(".moveset, .graph");
     if (button.dataset.mode) state.fixed = button.dataset.mode === "fixed" && data.available;
     else state.i = Number(button.dataset.to);
