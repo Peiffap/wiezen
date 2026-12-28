@@ -903,3 +903,135 @@ Neither estimate measures equal-clock strength.
 
 **Status.** Correctness fix for opt-in research policies only. No
 promotion or timed nomination. No match or holdout case entered the test.
+
+## Private replies with two cards left
+
+**Hypothesis.** Four private draws may miss a guaranteed payout on a
+reply as well as a lead. More generally, if each action's personal
+settlement is fixed within each possible deal, we can compute its
+uniform expected value exactly even when different deals pay different
+amounts. This always applies to fourth hand on trick twelve. The three
+other players each have one remaining card, so there are at most six
+assignments and only forced moves after the current choice.
+
+Test every unforced action on trick twelve of fresh development games.
+Measure mistakes and points separately for guaranteed payouts and
+deal-dependent expectations. Compare the number of compatible deals
+with the private draw budget. Keep actual-deal checks separate and
+resample by game. Require independent replication before recommending
+implementation. An improvement to a simulated actor need not improve
+the root player's decisions.
+
+### What the acting player can prove
+
+For each legal card and compatible deal, enumerate the minimum and
+maximum personal payouts over **all** legal continuations. Keep three
+questions separate.
+
+1. Does one card guarantee the highest attainable payout across all
+   compatible deals? This is a strong sufficient condition.
+2. Does one card weakly dominate the other? In **each** deal, compare
+   its minimum with the other card's maximum on that same deal. Require
+   the minimum to be at least as high in every deal and exclude symmetric
+   ties. Payoffs can vary between deals. This proof survives any
+   reweighting of compatible deals.
+3. Is every action's minimum equal to its maximum within each deal?
+   If so, average across deals to obtain exact values under **uniform**
+   sampling. Keep the sampled choice on an exact tie. Bid and card
+   evidence may favour a different distribution.
+
+The three sets overlap. Never add their gains. The second test is
+particularly useful with common draws. When the second legal card
+dominates, it can lose the sampled comparison only by tying and losing
+the deterministic tie break. When the first dominates, the second
+must never be selected. The Rust probe checks this on every trial.
+
+### Two independent development blocks
+
+Start at consecutive deal seeds from tag × 2⁵⁶. Keep the first 1,024
+games reaching trick twelve per block. Use the ungrouped private
+bidder and card player at their default eight draws, skipping forced
+moves. Use the deal seed XOR ((tag + 1) × 2⁵⁶) for this trajectory.
+Check all positions with two legal cards, including replies, using
+eight matched streams at each effort. The original game continues
+unchanged. No rated or holdout game enters this experiment.
+
+| Observation | Tag 119 | Tag 123 |
+|---|---:|---:|
+| Unforced positions | 3,408 | 3,429 |
+| Unique guaranteed maximum | 233 | 234 |
+| One card weakly dominates | 509 | 463 |
+| Both uniform values exact | 2,087 | 2,214 |
+| Exact uniform preference excluding ties | 249 | 244 |
+| Fourth-hand positions | 770 | 794 |
+| Total compatible deals at fourth hand | 2,192 | 2,342 |
+
+The table below gives missed choices across eight trials per position.
+The first two columns of results count different proof criteria. The
+last two give the hindsight gain from enforcing dominance alone.
+
+| Private draws | Missed guarantee 119 / 123 | Missed dominance 119 / 123 | Gain 119 | Gain 123 |
+|---|---:|---:|---:|---:|
+| 4 | 94 / 71 | 361 / 259 | +0.0190 | +0.0295 |
+| 8 | 34 / 21 | 149 / 101 | +0.0039 | +0.0093 |
+| 16 | 9 / 3 | 47 / 38 | +0.0002 | 0 |
+| 32 | 1 / 1 | 15 / 9 | 0 | 0 |
+
+For hindsight, compare both cards on the original development deal
+using 16 common bounded continuations after selection. Average the eight
+search trials within position, then sum the local acting players' gains
+within each game. These are **isolated decisions**, potentially from
+opposing seats on the same trick. They do not form one playable
+trajectory or measure points per seat. Resample whole games 2,000 times
+with seed 20261228. At four draws the 95% intervals are approximately
+[+0.008,+0.033] and [+0.008,+0.064]. In tag 123, Piccolo game 80
+contributed 14.06 of 30.25 total points. The estimate is sensitive to
+rare, high-value choices.
+
+Enforcing exact uniform preferences instead gave estimated uniform
+gains of +0.0182 and +0.0253 per game at four draws. Hindsight gave
+−0.0004 and +0.0122. On tag 119 game 853 the second card in third hand
+was worth +1.67 more points across six compatible deals in Piccolo.
+It paid ten fewer points on the actual deal. A single observed outcome
+cannot establish that the choice based on the actor's information was
+wrong.
+
+### Is a bounded proof worthwhile?
+
+For each card, the number of terminal paths is at most the number
+of compatible deals times two raised to the number of players still
+to act on this trick. Require that upper bound to fit within the
+ordinary draw count per card. At four draws this conservative rule
+admitted 876 and 881 positions. It corrected only 18 and 11 of the
+dominance misses, recovering 2.25 and 2.875 points across the two
+respective 1,024-game blocks. A path count omits the cost of building
+the sampler, checking the bound and falling back on unresolved positions.
+Fourth hand alone averaged fewer than three assignments, so direct
+evaluation there could save repeated work at higher effort. This is
+a work estimate without a throughput measurement.
+
+**Decision.** Keep Rust A and its effort schedule. Doubling effort
+everywhere is difficult to justify from these small local gains. The
+next useful check is the share of total work spent on forced final
+tricks inside private trees, including bid rollouts. A policy-preserving
+shortcut there would avoid changing how later actors choose. No timing
+request or promotion.
+
+### Reproduce the private reply checks
+
+Run `uv run python -m experiments.endgame_audit` from the repository
+root with Git history through `785ea8c`. The [runner](../experiments/endgame_audit.py)
+adds the [Rust test](../experiments/endgame_probe.rs) to a temporary
+archive of that revision, with one build job and one test thread.
+It prints the source revision, probe hash and local test executable
+hash separately. It does not import the installed extension. On macOS
+x86-64 the first verification run used test executable SHA-256
+`74b639c307a138034583588984dcfd3f3e3f9c14fd858ddfd0d724beacdb9936`.
+Build paths and toolchains can affect binary identity.
+
+For zero-based eligible game index `n` and order `s` within the trick,
+the decision seeds start at `((tag + 2) << 56) + 32*n + 8*s`.
+Hindsight seeds start at `((tag + 3) << 56) + 64*n + 16*s`.
+The engine enumerates feasible allocations from observed plays,
+public cards, voids, declarations, exchanges and the acting hand.
+Only the separate hindsight replay uses the actual other hands.
