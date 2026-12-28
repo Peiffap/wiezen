@@ -142,3 +142,74 @@ def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch):
     assert not app.exception and calls == ["second"]
     app.selectbox(key="review_key").select("first").run()
     assert not app.exception and calls == ["second", "first"]
+
+
+def test_pattern_projection_preserves_progress_and_ignores_hindsight(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "reviews.db"
+
+    def result(turn):
+        return dict(options=[dict(name="Vraag")], best="Vraag", gap=1.5, flag=True)
+
+    monkeypatch.setattr(review, "review", result)
+    for key in ("first", "second", "third"):
+        review.save(path, key, redeal())
+        review.review_deal(path, key)
+    full = review.history(path)
+    compact = review.pattern_history(path)
+    assert review.patterns(compact) == review.patterns(full)
+    assert review.patterns(compact)[0]["count"] == 3
+    assert review.pattern_history(path, "first") == {"first": compact["first"]}
+    assert "others" not in compact["first"][0]
+    assert full["first"][1][0]["options"] and full["first"][1][0]["fixed"]
+    assert compact["first"][1][0]["options"] is None
+    assert compact["first"][1][0]["fixed"] is None
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE estimates SET result='bad JSON' WHERE fixed=1")
+        db.execute("DELETE FROM estimates WHERE id='third' AND fixed=1")
+    latest = review.pattern_history(path)
+    assert review.patterns(latest) == review.patterns(full)
+    assert review.complete(*latest["first"])
+    assert not review.complete(*latest["third"])
+
+
+def test_missing_deal_read_never_creates_archive(tmp_path):
+    path = tmp_path / "absent.db"
+    with pytest.raises(KeyError):
+        review.load_deal(path, "missing")
+    assert not path.exists()
+
+
+def test_inline_progress_and_forced_placeholders_survive_projection(tmp_path):
+    path = tmp_path / "legacy.db"
+    game = redeal()
+    game.update(
+        contract="Solo",
+        side=[0],
+        trump=None,
+        hand=[],
+        remaining=None,
+        bids=[(0, "Solo", None), *game["bids"][1:]],
+        records=[
+            (p, suit + rank)
+            for rank in rules.RANKS
+            for p, suit in enumerate(rules.SUITS)
+        ],
+        scores=[75, -25, -25, -25],
+    )
+    inline = [dict(flag=False, options=[1], fixed={"best": "Pass"}) for _ in range(13)]
+    inline.append(dict(forced=True))
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE deals(id TEXT PRIMARY KEY, game TEXT, results TEXT)")
+        db.execute(
+            "INSERT INTO deals VALUES ('game',?,?)",
+            (json.dumps(game), json.dumps(inline)),
+        )
+    saved, rows = review.pattern_history(path)["game"]
+    assert rows[:-1] == [dict(flag=False, options=None, fixed=None)] * 13
+    assert rows[-1] == dict(forced=True)
+    assert not review.complete(saved, rows)
+    rows[-1].update(options=None, fixed=None)
+    assert review.complete(saved, rows)
+    assert review.load_deal(path, "game")[1] == inline

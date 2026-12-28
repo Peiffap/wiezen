@@ -285,13 +285,13 @@ def render(page):
             nonlocal jobs, games
             latest = review.status(review.HISTORY)
             if jobs is None:
-                games = review.history(review.HISTORY, human_only=True)
+                games = review.pattern_history(review.HISTORY)
             else:
                 # The fragment keeps the other deals between ticks. Refresh a
                 # job once more when it finishes so the last decision counts.
                 for k, status in latest.items():
                     if status == "running" or status != jobs.get(k):
-                        games[k] = review.load_deal(review.HISTORY, k, human_only=True)
+                        games.update(review.pattern_history(review.HISTORY, k))
             jobs = latest
             if not games:
                 st.info(

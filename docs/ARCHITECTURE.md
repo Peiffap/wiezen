@@ -265,8 +265,12 @@ Practice scores are session-local. The ordinary wheel includes the Rust
 
 ## Automatic review
 
-`practice_review.py` archives settled games and redeals in
-`practice_history.sqlite3` on the local server. Manual records link by ID
+`review_store.py` owns SQLite transactions, snapshot encoding, archive
+queries and estimate checkpoints in `practice_history.sqlite3`.
+`practice_review.py` owns the worker, job transitions, turn reconstruction
+and coaching rules. Its existing archive imports remain available to the
+app and offline tools. The store imports neither Streamlit nor the engine.
+Manual records link by ID
 and keep their separate standings. Older manual entries can be imported
 from `game_review.py`. Only after settlement may `completed_hands()` supply
 the remaining bot-table cards. The archive can contain private hands.
@@ -280,8 +284,13 @@ checkpoints each estimate and resumes incomplete jobs after interruption.
 SQLite keys each new result by deal, seat, turn and perspective.
 Inserts preserve earlier results. Readers overlay checkpoints on older
 inline archives in one transaction. The selector reads summary fields
-once and replay polls only the chosen deal. Patterns read human estimates
-and refresh active or changed jobs. The archive is readable without Rust. Errors preserve completed work.
+once and replay polls only the chosen deal. Patterns use
+`pattern_history(path, key=None)` for the full list or one changed job.
+This projection keeps human coaching fields. The presence of `options`
+and `fixed` records progress, with null values in place of their payloads.
+Use `load_deal` for replay and `history(human_only=True)` for complete
+human estimates. The archive is readable without Rust. Errors preserve
+completed work.
 `practice_coach.py` polls only the relevant review fragment while work is
 pending. `review.js` handles keyboard and click navigation locally and
 preserves the selected turn when results arrive. Each review row groups

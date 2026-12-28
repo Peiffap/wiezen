@@ -72,6 +72,11 @@ standings independent. Prioritize the human seat and write results after
 each search so another game can start immediately. Preserve the replay
 cursor when the background worker reports progress.
 
+Keep the SQLite schema and inline legacy records readable without migration.
+Pattern summaries need the human decision and its coaching result. Only the
+presence of a hindsight checkpoint matters for progress. Leave full option
+lists and actual-deal estimates in the archive until replay needs them.
+
 Group consecutive private ranks at the review root. Independent estimates
 of interchangeable cards can produce false coaching flags. Preserve public
 card identities and use ordinary search for future decisions.
