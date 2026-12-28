@@ -1860,3 +1860,99 @@ auction [−0.16, +0.44], falling to +0.01 without that opening.
 sweep 120. Visits fell from 126,584,028 to 125,823,196 (0.6%). No choice
 changed. The two reviews disagreed on 13 plays. On 12, each strictly
 preferred its own choice. Keep card elimination unchanged.
+
+### Can the shortlist drop a competitive rare bid?
+
+**Yes, in a selected stress case.** At `b06dfd4` both independent
+reviews priced two excluded Solo bids above every current finalist on
+one deal. The variable rule from [the first check](#what-did-the-bid-shortlist-miss)
+kept all 82 review favorites across 41 auctions. Its estimated benefit
+changed sign without that deal, and it used more visits on this panel.
+Keep the current policy. Neither the panel mix nor these bounded values
+estimate playing strength.
+
+**Selection before scoring.** Use one worker. For row i from zero,
+scan natural `Game::deal` seeds from `t << 48`, where `t = 0xeb01 + 8*i`.
+Use only public facts and the actor's hand. The first three groups
+open without a declaration. In the last, script two passes over an
+anonymous Troel or Troela and exclude the caller as acting bidder.
+Require the following holdings and run an independent all-action pilot
+of 12 sweeps at four private draws, seed `((t+1)<<48)+p` for zero-based
+pilot p. Accept a target within eight seat points of the pilot leader.
+For the last group require Pass to win and open Misérie to trail by
+at most 28. Stop at 12 acceptances, 80 pilots or 20 million deals.
+
+| Target | Private filter | Deals scanned | Pilots | Accepted | Target wins in pilot / reviews |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Any Abondance | ≥6 in one suit headed AKQ and two aces total | 3,421 | 19 | 12 | 6/12, 12/24 |
+| Open Misérie | No card above ten, ≥3 twos | 141,280 | 55 | 12 | 4/12, 2/24 |
+| Solo including slim | Two suits, both headed AK, ≥1 queen | 20,000,000 | 59 | 5 | 5/5, 6/10 |
+| Open Misérie over a declaration | No card above queen, ≥2 twos | 4,636 | 40 | 12 | 0/12, 0/24 |
+
+Freeze the manifest before scoring. For zero-based accepted index n
+within each group, seed `((t+2)<<48)+n` prices the current shortlist,
+every bid and the unchanged variable rule on identical streams. Use
+16 screening sweeps at four private draws, then 16 fresh sweeps at
+eight. No reinvestment. All retained confirmation prices matched the
+all-action run. All 41 current decisions matched every non-time field
+of the uninstrumented extension `51e06620ec0e` built at `de51f07`
+(only the experiment log differs from `b06dfd4`). Two independent
+all-action reviews use offsets 3 and 4, each 48 sweeps at eight draws.
+
+**Points represented.** On each review choose the best legal bid and
+the best retained bid. Price both against Pass on the opposite review,
+then average directions. A tied maximum counts as covered. The last
+column instead prices the actual 16-sweep confirmation choice on both
+reviews. All numbers are mean seat points relative to Pass except loss,
+which is the full-set value minus the retained value.
+
+| Confirmation set | Finalists | Strict misses / 82 reviews | Retained value | Exclusion loss | Actual choice value |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All legal | 879 | 0 | +5.93 | 0 | +5.73 |
+| Pass plus three | 164 | 6 | +5.82 | +0.12 | +5.62 |
+| Variable | 177 | 0 | +5.93 | 0 | +5.73 |
+
+The current list missed three Abondance and three Solo favorites on
+five deals. Pricing on the selecting review suggested a loss of 0.57.
+The two opposite-review estimates were +0.66 and −0.43, averaging
++0.12 [−0.45, +0.96], or −0.24 without the largest case. Reviewers
+picked different actions on 11 deals, including one numerical tie
+within 1e−10. In four cases both preferred the same alternative to the
+current decision even though it survived screening. Intervals are
+95% percentiles from 10,000 resamples of whole deals within group
+(seed 20261231). Zero misses give no useful bootstrap bound.
+
+**Three changed decisions.** Variable confirmation chose the same bid
+as confirming everything on all 41 deals. The changes from current
+confirmation illustrate both the cost of exclusion and the risk of
+choosing a noisy winner. Indices start at zero.
+
+| Case | Current → variable | Review 1 change | Review 2 change |
+| --- | --- | ---: | ---: |
+| Abondance 6 | Abondance 10 ♠ → 11 ♠ | −2.00 | +3.25 |
+| Solo 3 | Abondance 11 ♥ → Solo ♦ | +4.63 | +27.04 |
+| Solo 4 | Abondance 11 ♠ → Solo ♦ | −5.83 | −18.25 |
+
+On Solo 3 the three non-Pass slots all went to Abondance in hearts.
+Solo ♦ screened at +9.38 against +22.13 for Abondance 11 ♥, with
+19.34 points of paired standard error. Both reviews favored Solo ♦
+and Solo without trumps over every retained action. On Solo 4 a fresh
++46.88 confirmation for Solo ♦ fell to +15.63 and +3.13 on review.
+Across the panel the change averaged +0.11 [−0.87, +1.17], falling
+to −0.29 without Solo 3. Five selected Solo cases give weak evidence
+about the frequency of either outcome.
+
+**Pass alone and work.** Only the declaration group produced Pass-only
+lists (nine deals, 63 excluded bids). Both reviews preferred Pass on
+all nine. Even the nearest excluded bid trailed by 21.82 on its own
+review. Choosing the best excluded bid on one review and pricing it on
+the other gave −30.05 [−32.31, −27.70] versus Pass. This leaves close
+Pass-only exclusions untested.
+
+The variable list shrank 20 times and grew 14 times. At confirmation
+it required 2,832 evaluations versus 2,624, including 399 versus 243
+reused plays. Across both stages it needed 2,018,650 private draws
+versus 1,930,238 and 191,617,548 visits versus 184,171,380, a visit
+increase of 4.0% [−2.2%, +11.4%]. This excludes the cost of 168,240
+paired updates. A future study should separate shortlist coverage from
+the reliability of final comparisons under a common work budget.
