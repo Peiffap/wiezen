@@ -1,0 +1,213 @@
+import json
+
+import pytest
+
+from experiments.position_report import compare, render
+
+
+def write(path, rows):
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def case(i, **kwargs):
+    return (
+        dict(
+            id=i,
+            seed=100 + i,
+            phase="bid",
+            source="ordinary",
+            split="dev",
+            legal=[0, 1],
+            observation="hidden",
+        )
+        | kwargs
+    )
+
+
+def result(i, choice):
+    return dict(
+        id=i, choice=choice, ms=100, elapsed_ms=120, visits=240, draws=36, full=12
+    )
+
+
+def review(i, choice=0):
+    return dict(
+        id=i,
+        choice=choice,
+        ms=500,
+        elapsed_ms=480,
+        visits=960,
+        actions=[[0, 1.5, 50], [1, 0.5, 50]],
+    )
+
+
+def test_review_only_and_interrupted_tail(tmp_path):
+    assert "0 cases" in render(tmp_path)
+    write(tmp_path / "cases.jsonl", [case(1), case(2)])
+    path = tmp_path / "reviews.jsonl"
+    write(path, [review(1)])
+    with path.open("ab") as stream:
+        stream.write(b'{"id":2,"note":"\xe2')
+    html = render(tmp_path)
+    assert 'http-equiv="refresh"' in html
+    assert "Reviews<strong>1 / 2" in html
+    assert "Confirmations<strong>0 / 2" in html
+    assert "hidden" not in html
+    assert "Search work and timing" in html
+    assert "Against deeper review" not in html
+    with path.open("ab") as stream:
+        stream.write(b"\n")
+    with pytest.raises(ValueError):
+        render(tmp_path)
+
+
+def test_missing_values_are_unresolved_and_baselines_paired():
+    cases = [case(i) for i in range(4)]
+    reviews = {0: review(0), 1: review(1), 2: review(2, 1)}
+    reviews[1]["actions"].pop()
+    run = {i: result(i, 1) for i in range(4)}
+    assert compare(cases, reviews, run) == (
+        2,
+        2,
+        "-0.50 [-1.48, +0.48]",
+        "1/2 (50%)",
+        "1/3 (33%)",
+    )
+    previous = {0: result(0, 0), 3: result(3, 0)}
+    assert compare(cases, reviews, run, previous) == (
+        1,
+        1,
+        "-1.00 [—]",
+        "1/1 (100%)",
+        "0/2 (0%)",
+    )
+    cases[2]["seed"] = cases[0]["seed"]
+    assert compare(cases, reviews, run)[2] == "-0.50 [—]"
+
+
+def test_live_report_separates_groups_confirms_and_escapes(tmp_path):
+    cases = [
+        case(0),
+        case(1, phase="play", split="holdout", source="constructed"),
+        case(2, phase="exchange", source="diagnostic", split="diagnostic"),
+        case(3, phase="alone"),
+        case(4, phase="play", legal=[0]),
+    ]
+    write(tmp_path / "cases.jsonl", cases)
+    write(tmp_path / "reviews.jsonl", [review(i) for i in range(5)])
+    write(tmp_path / "confirmations.jsonl", [review(0, 1)])
+    for i, name in enumerate(["First", "Second <script>"]):
+        run = tmp_path / "runs" / str(i)
+        run.mkdir(parents=True)
+        (run / "settings.json").write_text(json.dumps({"name": name}))
+        write(run / "results.jsonl", [result(k, i if k != 4 else 0) for k in range(5)])
+    html = render(tmp_path)
+    assert "Development · Ordinary deals" in html
+    assert "Holdout · Constructed cases" in html
+    assert "Diagnostics · Diagnostic cases" in html
+    assert "Review vs confirmation" in html and "Change from first matching run" in html
+    assert "Second &lt;script&gt;" in html and "<script>" not in html
+    assert "Unjoined Vraag" in html and "Forced card" in html and "Exchange" in html
+    assert "2,000</td><td>300</td><td>100" in html
+    assert (
+        "Forced card" not in html.split("Against deeper review")[1].split("Coverage")[0]
+    )
+
+
+def test_performance_and_bias_use_matched_cases_and_workload(tmp_path):
+    write(tmp_path / "cases.jsonl", [case(1, legal=[52, 53]), case(2, legal=[52, 53])])
+    write(
+        tmp_path / "reviews.jsonl",
+        [
+            dict(
+                review(1, 52),
+                value=3.0,
+                actions=[[53, 2.95, 80], [52, 3.0, 80]],
+                effective=70,
+                positive=0.8,
+                gap_se=[0.1, 0],
+                positive_actions=[0.4, 0.8],
+                wall_ms=490,
+                draws=80,
+                full=160,
+            )
+        ],
+    )
+    for i, name in enumerate(["Fixed", "Base", "New"]):
+        run = tmp_path / "runs" / str(i)
+        run.mkdir(parents=True)
+        (run / "settings.json").write_text(
+            json.dumps(dict(name=name, split="dev", limit=1, fixed=i == 0))
+        )
+        write(
+            run / "results.jsonl",
+            [
+                dict(
+                    result(1, 53),
+                    value=4,
+                    positive=0.6,
+                    wall_ms=140,
+                    fixed=16 if i == 0 else 0,
+                    ms=0 if i == 0 else 100,
+                    visits=240 if i != 2 else 480,
+                )
+            ],
+        )
+    html = render(tmp_path)
+    assert "New<strong>1 / 1" in html
+    assert "480 visits · 36 draws" in html
+    assert "16 draws</td><td>120.00</td><td>140.00" in html
+    assert "Vraag 1" in html
+    assert "+4.00</td><td>+2.95</td><td>+3.00</td><td>+1.05" in html
+    assert "60.0%</td><td>40.0%</td><td>80.0%</td><td>100%</td><td>100%" in html
+    paired = html.split("Matched work · player ÷ comparison")[1].split(
+        "Against deeper review"
+    )[0]
+    assert "Fixed" not in paired
+    assert "New</td><td>Base" in paired and "2.00×" in paired
+
+
+def test_frequency_counts_opportunities_once_per_level(tmp_path):
+    legal = [52, 56, 57, 60, 65, 68, 74, 78, 79]
+    write(tmp_path / "cases.jsonl", [case(1, legal=legal + [54]), case(2, legal=legal)])
+    write(tmp_path / "reviews.jsonl", [review(1, 54), review(2, 78)])
+    (tmp_path / "confirmations.json").write_text('{"total":1}')
+    (tmp_path / "confirmations.jsonl").write_text(json.dumps(review(1, 54)))
+    html = render(tmp_path)
+    assert "Confirmations<strong>0 / 1" in html
+    assert "Join 1/1 (100%)" in html
+    assert "Solo 1/2 (50%)" in html and "Solo slim 0/2 (0%)" in html
+    assert all(f"Abondance {level} 0/2 (0%)" in html for level in range(9, 13))
+
+
+def test_choice_bias_uses_same_cases_and_distinguishes_builds(tmp_path):
+    write(tmp_path / "cases.jsonl", [case(i, legal=[52, 53]) for i in range(3)])
+    write(tmp_path / "reviews.jsonl", [review(0, 52), review(1, 53)])
+    for name in ("typed", "adapter"):
+        run = tmp_path / "runs" / name
+        run.mkdir(parents=True)
+        (run / "settings.json").write_text(
+            json.dumps({"name": "Full", "engine": "rust_a"})
+        )
+        write(run / "results.jsonl", [result(0, 53), result(2, 52)])
+    html = render(tmp_path)
+    matched = html.split("Choices on the same positions")[1].split("Choice patterns")[0]
+    assert "Full · typed" in matched and "Full · adapter" in matched
+    assert "Vraag 1/1" in matched and "Vraag 0/1" in matched and "/2" not in matched
+
+
+def test_confirmation_rescores_original_choices_without_reselecting(tmp_path):
+    write(tmp_path / "cases.jsonl", [case(1)])
+    write(tmp_path / "reviews.jsonl", [review(1, 0)])
+    # Fresh evidence reverses the order. The player can beat the frozen reviewer.
+    write(
+        tmp_path / "confirmations.jsonl",
+        [dict(review(1, 1), actions=[[0, 0.4, 10], [1, 0.9, 10]])],
+    )
+    folder = tmp_path / "runs" / "test"
+    folder.mkdir(parents=True)
+    (folder / "settings.json").write_text('{"name":"Full"}')
+    write(folder / "results.jsonl", [result(1, 1)])
+    page = render(tmp_path)
+    assert "-1.00 [—]" in page.split("Original choices rescored")[0]
+    assert "+0.50 [—]" in page.split("Original choices rescored")[1]

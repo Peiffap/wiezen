@@ -87,3 +87,20 @@ the [backlog](EXPERIMENTS.md) for separate optimization experiments.
    would need explicit identity and storage decisions.
 
 Keep performance tuning and new gameplay variants separate from this baseline.
+
+## Follow-up from the private decision audit
+
+1. Compare closed Miserie forecasts from `auction::Trials::points`
+   against `search::play_contract` with the dealer's exchange decision.
+   The provisional evaluation can skip the exchange. Isolate that effect
+   on private test positions before changing bidding behavior.
+2. Share exchange and exposure transitions between the table and
+   simulated continuations. Compare `Game::play` and `Evidence::record`
+   after every card, especially on voids and public hands. Keep private
+   facts out of the shared public state.
+3. Check completed and partial manual histories against the same opening
+   leader rules. Test trick reconstruction with inferred Troel trump.
+   Preserve manual scoring and validation when the extension is absent.
+4. Distinguish exchange actions from card plays by phase in neural
+   data processing. Inspect closed Miserie exclusions in
+   `rl/overnight.py` before restarting any training.

@@ -1,0 +1,334 @@
+"""Generate and benchmark independent private Wiezen decisions using native Rust."""
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+from experiments.position_report import render
+from rl.player_names import LABELS
+from wiezen_core import _wiezen_core as native
+
+# One decision per deal. Preserve the unconditioned sample as a separate group.
+BIDS = dict(
+    ordinary_bid=400,
+    opening=120,
+    join=100,
+    reopened=100,
+    overcall=60,
+    suit_raise=40,
+    simultaneous=40,
+    declaration=40,
+    alone=100,
+)
+CARDS = dict(
+    ordinary_play=1000,
+    early=140,
+    middle=130,
+    late=120,
+    defend=60,
+    void=60,
+    piccolo=80,
+    closed=60,
+    open=60,
+    multi=60,
+    swapped=30,
+    refused=30,
+    troel=50,
+    troela=20,
+    abondance=60,
+    solo=40,
+)
+DIAGNOSTICS = dict(forced=16, forced_open=16, exchange=16)
+ENGINES = ("rust_a", "contract_ranks", "incumbent_v1", "incumbent_v2")
+FIELDS = ("prefix", "actor", "legal", "phase", "contract", "played", "observation")
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write(path, text):
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def history(path):
+    """Only the writer may recover an interrupted final line on resume."""
+    if not path.exists():
+        return {}
+    data = {}
+    with path.open("rb+") as f:
+        while line := f.readline():
+            if not line.endswith(b"\n"):
+                f.truncate(f.tell() - len(line))
+                break
+            row = json.loads(line)
+            if row["id"] in data:
+                raise ValueError(f"Duplicate result in {path}")
+            data[row["id"]] = row
+    return data
+
+
+def schedule():
+    # Allocate exactly one third across strata without rounding every small
+    # stratum in the same direction. Put a sweep of each scenario up front.
+    rng = random.Random(92043)
+    pools = {"dev": [], "holdout": [], "diagnostic": []}
+    count = 0
+    for key, n in (BIDS | CARDS | DIAGNOSTICS).items():
+        for j in range(n):
+            split = (
+                "diagnostic"
+                if key in DIAGNOSTICS
+                else ("holdout" if count % 3 == 2 else "dev")
+            )
+            pools[split].append(key)
+            count += 1
+    for split, keys in pools.items():
+        rng.shuffle(keys)
+        order = list(dict.fromkeys(keys))
+        for key in order:
+            keys.remove(key)
+        for key in order + keys:
+            yield split, key
+
+
+def generate(directory, start):
+    directory.mkdir(parents=True, exist_ok=False)
+    seen = set()
+    seed = start
+    cases = []
+    for i, (split, scenario) in enumerate(schedule()):
+        for _ in range(5000):
+            seed += 1
+            view = native.position_case(seed, scenario)
+            if view is not None and view[-1] not in seen:
+                break
+        else:
+            raise RuntimeError(f"No valid position for {scenario}")
+        seen.add(view[-1])
+        source = (
+            "ordinary"
+            if scenario.startswith("ordinary_")
+            else ("diagnostic" if split == "diagnostic" else "constructed")
+        )
+        case = dict(
+            id=i,
+            seed=seed,
+            source=source,
+            split=split,
+            scenario=scenario,
+            **dict(zip(FIELDS, view, strict=True)),
+        )
+        verify(case)
+        cases.append(case)
+        if len(cases) % 100 == 0:
+            print(f"Generated and replayed {len(cases)} cases", flush=True)
+    file = directory / "cases.jsonl"
+    write(file, "".join(json.dumps(c) + "\n" for c in cases))
+    manifest = dict(
+        auction=native.AUCTION_RULES,
+        generator=digest(native.__file__),
+        library=digest(file),
+        seed=start,
+        last_seed=seed,
+    )
+    write(directory / "manifest.json", json.dumps(manifest, indent=2))
+    write(directory / "index.html", render(directory))
+
+
+def verify(case):
+    view = native.position_view(case["seed"], case["prefix"])
+    if tuple(case[key] for key in FIELDS) != view:
+        raise ValueError(f"Changed private view for position {case['id']}")
+
+
+def search(case, engine, kind, fixed):
+    verify(case)
+    # Independent of the actual deal. Candidate builds share streams.
+    stream = {"review": 41, "confirm": 42, "run": 43}[kind] * (1 << 56) + case["id"]
+    bid = case["phase"] in ("bid", "alone")
+    ms = (15000 if bid else 1000) if kind == "run" else (60000 if bid else 10000)
+    started = time.perf_counter()
+    result = native.position_search(
+        case["seed"], case["prefix"], case["observation"], engine, ms, stream, fixed
+    )
+    wall = (time.perf_counter() - started) * 1000
+    measured = case["phase"] != "exchange" and len(case["legal"]) > 1
+    if result["choice"] not in case["legal"]:
+        raise ValueError("Invalid native decision")
+    if measured and engine == "review":
+        rows = result["actions"]
+        if (
+            [a for a, _, _ in rows] != case["legal"]
+            or len({n for _, _, n in rows}) != 1
+            or rows[0][2] <= 0
+        ):
+            raise ValueError("Incomplete matched review")
+    return dict(
+        id=case["id"],
+        search_seed=stream,
+        ms=ms if measured and not fixed else 0,
+        fixed=fixed,
+        wall_ms=wall,
+        **result,
+    )
+
+
+def needs_confirmation(row):
+    # Recheck an unconditional sample and a bounded subset of consequential
+    # close calls. Keep these out of the original labels.
+    if not row.get("actions"):
+        return False
+    if row["id"] % 10 == 0:
+        return True
+    if row["id"] % 4:
+        return False
+    return any(
+        0.1 < row["value"] - value <= 1.96 * se
+        for (_, value, _), se in zip(row["actions"], row["gap_se"], strict=True)
+        if se
+    )
+
+
+def benchmark(args):
+    d = args.directory
+    data = d / "cases.jsonl"
+    manifest = json.loads((d / "manifest.json").read_text())
+    if (
+        native.AUCTION_RULES != manifest["auction"]
+        or digest(data) != manifest["library"]
+    ):
+        raise ValueError("Changed rules or position library")
+    kind = args.task
+    cases = [json.loads(line) for line in data.read_text().splitlines()]
+    engine = args.engine if kind == "run" else "review"
+    name = LABELS[engine] if kind == "run" else "Deep review"
+    if kind == "run":
+        folder = d / "runs" / args.name
+        folder.mkdir(parents=True, exist_ok=True)
+        target, settings = folder / "results.jsonl", folder / "settings.json"
+        if args.fixed:
+            name += f" · {args.fixed} draws"
+    else:
+        target = d / ("reviews.jsonl" if kind == "review" else "confirmations.jsonl")
+        settings = target.with_suffix(".json")
+    if args.split != "all":
+        cases = [c for c in cases if c["split"] == args.split]
+    if kind == "confirm":
+        available = {
+            r["id"]
+            for r in map(json.loads, (d / "reviews.jsonl").read_text().splitlines())
+            if needs_confirmation(r)
+        }
+        cases = [c for c in cases if c["id"] in available]
+    cases = cases[: args.limit]
+    config = dict(
+        library=manifest["library"],
+        engine=engine,
+        name=name,
+        native=digest(native.__file__),
+        fixed=args.fixed,
+        workers=args.workers,
+        split=args.split,
+        limit=args.limit,
+        total=len(cases),
+    )
+    if settings.exists():
+        if json.loads(settings.read_text()) != config:
+            raise ValueError(f"Incompatible run at {settings}, use a fresh name")
+    elif target.exists():
+        raise ValueError("Results without settings")
+    else:
+        write(settings, json.dumps(config, indent=2))
+    # Only one writer may resume a particular log. An interrupted writer
+    # releases its advisory lock, leaving complete rows available on disk.
+    import fcntl
+
+    with target.open("a", encoding="utf-8") as out:
+        fcntl.flock(out, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run_cases(args, cases, engine, target, out)
+
+
+def run_cases(args, cases, engine, target, out):
+    d = args.directory
+    kind = args.task
+    done = history(target)
+    pending = [c for c in cases if c["id"] not in done]
+    print(f"{engine} · {len(done)} complete · {len(pending)} pending", flush=True)
+    last = 0.0
+    with ThreadPoolExecutor(args.workers) as pool:
+        futures = {pool.submit(search, c, engine, kind, args.fixed): c for c in pending}
+        try:
+            for future in as_completed(futures):
+                c = futures[future]
+                row = future.result()
+                print(json.dumps(row, allow_nan=False), file=out, flush=True)
+                done[row["id"]] = row
+                print(
+                    f"{len(done)}/{len(cases)} #{c['id']} {c['scenario']} → {row['choice']} · {row['visits']:,} visits · {row['elapsed_ms']:.1f} ms · {row['value']} pts",
+                    flush=True,
+                )
+                if time.monotonic() - last > 10:
+                    write(d / "index.html", render(d))
+                    last = time.monotonic()
+        finally:
+            for future in futures:
+                future.cancel()
+            write(d / "index.html", render(d))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("task", choices=["generate", "review", "confirm", "run", "report"])
+    p.add_argument("directory", type=Path)
+    p.add_argument("--seed", type=int, default=1 << 60)
+    p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--split", choices=["all", "dev", "holdout", "diagnostic"])
+    p.add_argument("--name")
+    p.add_argument("--engine", choices=ENGINES, default="rust_a")
+    p.add_argument(
+        "--fixed",
+        type=int,
+        default=0,
+        help="Matched draws per decision for implementation checks",
+    )
+    p.add_argument("--limit", type=int)
+    args = p.parse_args(argv)
+    if args.task == "report":
+        write(args.directory / "index.html", render(args.directory))
+        return
+    if not hasattr(native, "position_search"):
+        p.error("Rebuild the native extension with the rl feature")
+    if args.workers < 1 or (args.limit is not None and args.limit < 1):
+        p.error("Expected positive workers and limit")
+    if args.task == "generate":
+        generate(args.directory, args.seed)
+        return
+    if args.task == "run" and (
+        not args.name or Path(args.name).name != args.name or args.name == ".."
+    ):
+        p.error("Provide a distinct --name for each candidate")
+    if args.fixed and (
+        args.task != "run"
+        or args.engine.startswith("incumbent")
+        or not 1 <= args.fixed <= 4096
+    ):
+        p.error(
+            "Fixed work requires full rollouts or rank grouping with 1 to 4096 draws"
+        )
+    args.split = args.split or ("dev" if args.task == "run" else "all")
+    if os.environ.get("RAYON_NUM_THREADS", "1") != "1":
+        p.error("Use a single Rayon thread for each independent position")
+    os.environ["RAYON_NUM_THREADS"] = "1"
+    benchmark(args)
+
+
+if __name__ == "__main__":
+    main()

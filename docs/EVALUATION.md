@@ -613,7 +613,7 @@ means, representing two different hands. Game 34 made 13/32 with mean
 They cannot establish whether those same hands should have asked in
 the first place or what an unchosen Pass would have earned.
 
-## Position benchmark design
+## Private position benchmark
 
 Use the same private decisions to screen changes before paying for a full
 match. Keep [duplicate boards](#new-candidate-comparisons) for Elo and for
@@ -641,29 +641,78 @@ both choices, even when the final selection uses a second search. This
 small, constructed sample illustrates why exact agreement alone can
 mislead. Exclude these deals from future confirmation sets.
 
-### Proposed library
+### Reproducible position library
 
-Start with 3,000 decisions from separate deals, with 1,000 bids and
-2,000 card choices. Reserve one third of each group for confirmation on
-unseen deals. Keep two views of the results.
+Run from the root with the app wheel installed. Use a fresh directory
+for generation. Review and candidate jobs can run concurrently in
+separate processes. Open the directory's self-refreshing `index.html`.
+For a paused job repeat its command with the original build and settings.
 
-- Sample ordinary positions from fresh legal games played by several
-  versions. Preserve the observed frequencies in this sample.
-- Deliberately cover unusual and difficult situations separately.
-  Include opening and reopened bids, joining, playing alone, suit raises,
-  overcalls, simultaneous contracts, private and public cards, refusals,
-  voids, compulsory openings, leading and following, and defending.
-  Balance early, middle and late play. Report forced choices separately
-  as correctness and latency checks. Keep exchange decisions separate
-  when their search uses a fixed budget.
+```sh
+export RAYON_NUM_THREADS=1
+D=tournament_results/positions-001
+uv run --no-sync python -m experiments.positions generate "$D"
+uv run --no-sync python -m experiments.positions review "$D" --workers 2
+uv run --no-sync python -m experiments.positions confirm "$D" --workers 2
+uv run --no-sync python -m experiments.positions run "$D" --workers 1 --name full --limit 150
+uv run --no-sync python -m experiments.positions run "$D" --workers 1 --name grouped --engine contract_ranks --limit 150
+uv run --no-sync python -m experiments.positions report "$D"
+```
 
-Save the rules and deal generator revisions, actor, legal actions, decision
-type, contract, trick and a fingerprint of the actor's observation. Only
-the harness sees the original deal seed and replay prefix. Rebuild through
-Rust and verify the actor, observation and legal set before timing. Use
-an independent search seed. Changing unseen cards while preserving the
-observation must leave fixed-work results unchanged. Exclude rating games,
-training data and personal history.
+- The library has 1,000 bidding decisions including unjoined Vraag and
+  2,000 card choices, each from its own deal. The first 2,000 mixed cases
+  are for development. Reserve the other 1,000 for confirmation. The
+  reviewer may label them in advance. Candidates default to development.
+  Use a **new run name** with `--split holdout` for shortlisted changes.
+- Keep the 1,400 ordinary histories separate from 1,600 constructed
+  stress cases. Ordinary play uses a bounded Rust policy and a legal
+  decision filter, so its contract mix need not mirror human tables.
+  Constructed cases exercise reopened auctions, suit raises, simultaneous
+  contracts, swaps, refusals, voids, exposed hands, defense and rare bids.
+  The first cases cover every scenario before shuffled sampling continues.
+  Use `--split diagnostic` for 32 forced moves and 16 exchanges. These
+  test correctness and timing without a score label.
+- Rust replays the prefix, verifies the observation and searches from the
+  acting seat. Python checks the actor, legal actions and other metadata.
+  Only the harness sees the original deal seed. Candidate streams are
+  paired by case and independent of the deal, review and confirmation.
+  Archive `manifest.json`, `cases.jsonl`, settings and outputs together.
+  A resume rejects a changed library, auction version, native binary or
+  configuration. Preserve the actual wheel for long runs. The writer lock
+  uses POSIX flock. Completed JSON lines survive interruption.
+- Run confirmation after the first review finishes. It repeats every
+  tenth case plus a subset of close calls on separate draws. Keep both
+  estimates. The fresh-deal comparison fixes the original player and
+  reviewer choices and values both on confirmation draws. This reduces
+  the advantage of choosing the highest noisy review estimate. The
+  confirmation subset overrepresents close calls. The reviewer prices
+  all legal actions on common hidden deals without root elimination or bid shortlisting. These estimates
+  share the engine's model assumptions and have sampling error.
+- To isolate implementation costs use `--fixed 16` with `rust_a` or
+  `contract_ranks` on both builds. Set distinct names. Timed runs can
+  also use `incumbent_v1` or `incumbent_v2`. Fixed work disables the
+  clock and controls the maximum number of draws. Forced and resolved
+  situations can use less. Check decisions, values and counts for parity.
+
+### Reading the dashboard
+
+Visits count inner card positions, including repeated states and work
+interrupted at the deadline. Draws count completed outer samples, shared
+across actions. Evaluations count completed action searches. Search
+rates divide totals by summed native search seconds. Wall time includes
+the native replay and Python call. Compare matched cases because late
+play and settled outcomes can have very different costs per sample.
+A speedup can also come from searching fewer positions per decision.
+
+EV is expected settlement for the acting seat. P+ is its probability of
+gaining points, which differs from declarer success. Optimism compares
+the player's estimate to deeper review **for that same move**. The
+decision gap instead uses the reviewer's values for both moves. A small
+gap can make a disagreement unimportant. The noise check uses 1.96
+paired standard errors on shared draws. It is descriptive after selecting
+the winner. Bid frequencies divide choices by legal opportunities, once
+per level even with several legal suits. Compare on matching scenarios.
+Record realized points and Elo separately in duplicate matches.
 
 ### Scoring a change
 
@@ -692,8 +741,35 @@ training data and personal history.
    and does not establish optimal play. Only label a decision solved when
    it has an exact proof from the actor's available information.
 
-The proposed first review costs about 22.2 single-worker hours at full
+The first review costs about 22.2 single-worker hours at full
 budgets. An equal-clock pass for one build costs about 4.7 hours. Reuse
 the frozen reviews across builds. First run a balanced subset for cheap
 screening, then evaluate the full set for promising changes. Measure
 actual throughput before estimating elapsed time under parallel load.
+
+### Three disagreements from the first development screen
+
+On library `bec929d7473b` with reviewer `b4e0113a1605`, we picked three
+unusually large gaps from the first 34 completed reviews and froze the
+full-rollout player's one-second choice and the reviewer's ten-second
+choice. We repeated the ten-second review with four independent streams
+(`62 * 2**56 + 1000 * repeat + id`, repeat 0 to 3). The table shows
+expected seat points for the player's card minus the original review
+card. Keep these exploratory repeats separate from the planned
+confirmation sample.
+
+| Case and decision | Player | Review | Initial | Four fresh gaps |
+|---|---|---|---:|---|
+| 25, open Miserie declarer follows ♣8 and ♣9 | ♣7 | ♣4 | −6.77 | +4.91, −4.64, −1.74, +3.67 |
+| 23, defense after a refused swap | ♦4 | ♦7 | −0.95 | +0.69, −0.44, +0.50, −0.25 |
+| 0, defender leads trick three in Piccolo | ♥J | ♦2 | −0.67 | −0.32, −0.12, −0.32, −0.23 |
+
+In case 25 the exposed hand holds ♣4 through ♣7. All four lose to
+the current trick and no opponent holds a rank between them. The
+original review had only 211 hidden draws and picked the highest
+estimate among six options. The four repeat picks were ♣7, ♣6, ♣5
+and ♣5. Inspect rank-dependent exploration and sample variance before
+attributing any point loss to the original move. In Piccolo the
+reviewer's original card consistently outscored the player's on fresh
+draws, though none of the repeats ranked it first. These cases were
+selected for disagreement, so they cannot measure a population effect.
