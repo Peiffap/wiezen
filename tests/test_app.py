@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.util import patch_config_options
 
 import game_history
 import rules
@@ -198,6 +199,9 @@ def test_unjoined_vraag_and_all_pass(decision):
     assert not app.session_state["bids"]
 
 
+# The two full deals rerun app.py for every card. All output is explicit, so
+# skip Streamlit's rewrite of bare expressions during these long sequences.
+@patch_config_options({"runner.magicEnabled": False})
 def test_three_miseries_preserve_defender_and_individual_scores(monkeypatch):
     observed = []
 
@@ -228,6 +232,7 @@ def test_three_miseries_preserve_defender_and_individual_scores(monkeypatch):
     assert app.session_state["scores"] == game["score_changes"]
 
 
+@patch_config_options({"runner.magicEnabled": False})
 def test_complete_deal_restart_and_preserve_turn_on_rejection():
     app = ordinary_auction()
     for action in ("Vraag", "Meegaan", "Pass", "Pass"):
