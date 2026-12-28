@@ -1,5 +1,5 @@
 //! One settlement table for manual scoring, native games and search.
-use crate::{ContractKind, ContractSpec, PlayerId};
+use crate::{Card, ContractKind, ContractSpec, Hand, PlayerId, Rank};
 
 /// Shared by running searches and the scoring boundary. A partial trick
 /// stays winnable until the fourth card determines its owner.
@@ -162,6 +162,24 @@ impl ContractSpec {
     /// bids settle separately, so include even opposing contracts. Ignore
     /// feasibility of simultaneous extremes for a conservative range.
     pub(super) fn seat_range(self, actor: u8) -> Result<(f64, f64), String> {
+        self.range_through(actor, 13)
+    }
+
+    /// Only for a bidder's own full hand before a standing contract starts.
+    /// When a lone declarer lacks the trump ace, a defender must win its
+    /// trick. This says nothing about the value of a bid after overcalls.
+    pub(super) fn standing_ceiling(self, actor: u8, hand: Hand) -> Result<f64, String> {
+        let cannot_sweep = self.declarer.0 == actor
+            && self.partner.is_none()
+            && hand.len() == 13
+            && self
+                .trump
+                .is_some_and(|s| !hand.contains(Card::new(s, Rank::Ace)));
+        let last = if cannot_sweep { 12 } else { 13 };
+        Ok(self.range_through(actor, last)?.1)
+    }
+
+    fn range_through(self, actor: u8, last: u8) -> Result<(f64, f64), String> {
         let unit = |n| contract_utility_value(self.kind, self.target, n, n);
         if self.kind.independent() {
             let shares: i32 = (0..4)
@@ -171,7 +189,7 @@ impl ContractSpec {
             let limit = f64::from(shares * unit(self.target)?);
             return Ok((-limit, limit));
         }
-        let (loss, win) = (f64::from(unit(0)?), f64::from(unit(13)?));
+        let (loss, win) = (f64::from(unit(0)?), f64::from(unit(last)?));
         if self.declarer.0 == actor && self.partner.is_none() {
             Ok((3. * loss, 3. * win))
         } else if self.declarer.0 == actor || self.partner.is_some_and(|p| p.0 == actor) {
