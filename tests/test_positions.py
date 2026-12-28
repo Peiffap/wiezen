@@ -385,16 +385,20 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
             assert row["gap"] > row["threshold"] and row["screen_ess"] >= 16
             assert row["confirm_n"] == 0 and row["confirm_ev"] is None
         else:
-            assert row["confirm_n"] == trial["confirmations"]
             assert row["screen_n"] == 96 - trial["confirmations"]
+            if row["reason"] == "rank":
+                assert row["confirm_n"] == 0
+            else:
+                assert row["confirm_n"] == trial["confirmations"]
+    assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
-    assert native.AUCTION_POLICY == "paired_screen_v1"
+    assert native.AUCTION_POLICY == "paired_screen_v2"
     assert run("rust_a") == plain
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)
     assert sum(bool(r["confirm_n"]) for r in control_rows) == 4
-    # More than four bids can survive. Compare screening separately.
+    # More than four bids can survive. Only the capped list is confirmed.
     assert sum(r["screen_n"] for r in trace) < sum(r["screen_n"] for r in control_rows)
     review = run("review")
     assert review["full"] == 96 * len(legal)
@@ -425,3 +429,74 @@ def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
     profile = native.SearchProfile()
     name, caller = native.position_search(*args, profile=profile)["declaration"]
     assert name == "Troel" and caller in range(4)
+
+
+@compiled
+def test_final_leader_uses_each_common_prefix_and_focus_cannot_win_by_recheck():
+    view = native.position_view(0, [])
+    args = 0, [], view[-1], "adaptive_auction", 1, 20261228, 96
+    ordinary = native.position_search(*args, comparisons=True, trace_bids=True)
+    assert ordinary["allocation"] == "paired"
+    focus = next(r["action"] for r in ordinary["bid_trace"] if r["reason"] == "rank")
+    extra = native.position_search(
+        *args, comparisons=True, trace_bids=True, focus=focus
+    )
+    assert (ordinary["choice"], ordinary["value"]) == (extra["choice"], extra["value"])
+    i = view[2].index(focus)
+    assert extra["bid_trace"][i]["reason"] == "focus"
+    assert extra["comparisons"][i]["paired_stage"] == "confirm"
+    assert extra["comparisons"][i]["paired_samples"] == extra["full"] - ordinary["full"]
+    assert sum(r["reason"] == "confirmed" for r in extra["bid_trace"]) == 4
+    for trace, gap in zip(ordinary["bid_trace"], ordinary["comparisons"], strict=True):
+        assert gap["paired_samples"] == (trace["confirm_n"] or trace["screen_n"])
+        assert gap["paired_stage"] == ("confirm" if trace["confirm_n"] else "screen")
+    cut = next(i for i, t in enumerate(ordinary["bid_trace"]) if t["reason"] == "gap")
+    gap = ordinary["comparisons"][cut]
+    oracle = native.position_search(
+        0, [], view[-1], "review", 1, 20261228, gap["paired_samples"], comparisons=True
+    )
+    assert oracle["allocation"] == "exhaustive"
+    winner = view[2].index(ordinary["choice"])
+    assert gap["paired_gap"] == pytest.approx(
+        oracle["actions"][winner][1] - oracle["actions"][cut][1]
+    )
+    with pytest.raises(ValueError, match="illegal focus"):
+        native.position_search(*args, focus=0)
+
+
+@compiled
+def test_paired_card_cut_matches_replay_at_overlap_and_preserves_equivalence():
+    # Frozen synthetic history keeps the test independent of future generators.
+    prefix = list(
+        map(
+            int,
+            (
+                "52 52 53 52 52 52 80 0 7 2 3 21 23 25 14 10 1 8 9 44 49 39 42 11 4 "
+                "46 6 26 27 38 29 24 16 17 18 34 37 32 31 51 28 43 47 40 22 45 50 12 5 19 41"
+            ).split(),
+        )
+    )
+    view = native.position_view(2, prefix)
+    args = 2, prefix, view[-1]
+    row = native.position_search(*args, "adaptive_auction", 1, 20261228, 160, focus=36)
+    production = native.position_search(*args, "rust_a", 1, 20261228, 160, focus=36)
+    assert production["comparisons"] == row["comparisons"]
+    assert production["choice"] == row["choice"]
+    best, other = row["actions"]
+    gap = row["comparisons"][1]
+    assert row["choice"] == best[0] == 20
+    assert 0 < gap["paired_samples"] == other[2] < best[2] == 160
+    assert gap["paired_stage"] == "play" and not gap["contender"]
+    assert row["full"] == best[2] + other[2]
+    oracle = native.position_search(*args, "review", 1, 20261228, other[2])
+    assert gap["paired_gap"] == pytest.approx(oracle["value"] - other[1])
+    assert gap["paired_gap"] != pytest.approx(best[1] - other[1])
+    assert gap["paired_se"] == pytest.approx(oracle["gap_se"][1])
+    prefix = [79, 30]
+    v = native.position_view(15, prefix)
+    row = native.position_search(
+        15, prefix, v[-1], "adaptive_auction", 1, 789, 3, focus=34
+    )
+    a, b = row["comparisons"]
+    assert a == b and a["paired_gap"] == a["paired_se"] == 0
+    assert a["paired_samples"] == row["full"] == 3

@@ -515,9 +515,10 @@ mod tests {
 // Register the CPU-bound kernels. Rayon parallelizes independent deals.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("PAIRED_REVIEW", 1)?;
     m.add("API_VERSION", 14)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;
-    m.add("AUCTION_POLICY", "paired_screen_v1")?;
+    m.add("AUCTION_POLICY", "paired_screen_v2")?;
     #[cfg(feature = "rl")]
     table::register(m)?;
     m.add_class::<profile::SearchProfile>()?;

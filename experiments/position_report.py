@@ -18,8 +18,9 @@ METHODS = {
         "In bidding it narrows the field to Pass and up to three leading bids.",
     ),
     "fixed_shortlist": (
-        "Bidding control",
-        "Confirms Pass and up to three leading non-Pass bids after screening the full menu.",
+        "Original allocation",
+        "Confirms Pass and up to three leading non-Pass bids after screening the full menu. "
+        "Card pruning uses separate errors for each move.",
     ),
     "contract_ranks": (
         "Speed experiment",
@@ -84,12 +85,12 @@ def method(engine, build):
     role, description = METHODS.get(
         engine, ("Recorded player", "This run has no saved search description.")
     )
-    if engine == "rust_a" and build.get("rust_a_auction") == "paired_screen_v1":
+    if engine == "rust_a" and build.get("rust_a_auction") == "paired_screen_v2":
         description = (
             "Full rollouts estimate the acting seat's final points. "
             "Bidding compares bids on shared deals, drops clear losers and "
-            "rechecks all survivors including Pass on fresh deals. "
-            "Card search can also drop clear losers."
+            "rechecks Pass and up to three survivors on fresh deals. "
+            "Card pruning uses paired differences on shared deals."
         )
     if build.get("rank_grouping") == "completed_tricks_v1" and engine in (
         "rust_a",

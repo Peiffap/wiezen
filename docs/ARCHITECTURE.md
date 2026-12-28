@@ -272,21 +272,28 @@ of unseen cards a distinct index. It spreads samples across this index
 space and keeps the auction evidence weights unchanged. Private searches
 inside each sampled deal and the live assistant use the ordinary sampler.
 
-With native `AUCTION_POLICY="paired_screen_v1"`, Rust A screens bids
+With native `AUCTION_POLICY="paired_screen_v2"`, Rust A screens bids
 on paired points, always retaining Pass. After half the bidding budget
-and at least eight completed comparisons, the engine rechecks all survivors
-on deeper fresh common draws. Even Pass alone gets a new estimate. The
+and at least eight completed comparisons, recheck Pass and up to three
+surviving alternatives on fresh common draws with deeper replies.
+Even Pass alone gets a new estimate. The
 [screening rule](EXPERIMENTS.md#adaptive-auction-screening) describes the
 uncertainty margin and its limitations. The position control
 `fixed_shortlist` keeps the earlier three non-Pass slots and Pass.
 The other named experiments retain their original auction allocation.
-Record `build.rust_a_auction` from the loaded binary. Previously saved
+Record `build.rust_a_auction` and `build.paired_review` from the loaded
+binary. The app checks both markers before simulation. Manual entry and
+scoring remain available with a stale extension. Previously saved
 results keep their original interpretation.
 
 Initial-only alternatives stay visible separately. If no fresh sweep
 completes, use the initial estimates of surviving bids. An unjoined
-asker compares the weighted solo estimate directly with zero. Full
-reviews continue to compare every legal option on every draw.
+asker compares the weighted solo estimate directly with zero.
+Card search compares paired losses with the contract's payout range.
+Review follows this allocation and can keep the played option in the
+comparison without enlarging the eligible list. Compare against the final
+winner on actual shared draws. Only the explicit validation oracle prices
+all legal options on every draw.
 
 The private three-hidden-hand sampler groups cards by eligible seats and
 counts subsets with a binomial lookup table. Impossible suit allocations get
@@ -356,8 +363,10 @@ A running manual review finishes uninterrupted by other arrivals.
 SQLite keys each new result by deal, seat, turn and perspective.
 Inserts preserve earlier results. Readers overlay checkpoints on older
 inline archives in one transaction. The selector reads summary fields
-once and replay polls only the chosen deal. The archive is readable without Rust. Errors preserve
-completed work.
+once and replay polls only the chosen deal. Replay checks for missing
+estimates while reconstructing each seat's turns, using the worker's
+criteria for forced moves and actual-deal results. The archive is readable
+without Rust. Errors preserve completed work.
 `practice_coach.py` polls only the relevant review fragment while work is
 pending. `review.js` handles keyboard and click navigation locally and
 preserves the selected turn when results arrive. Each review row groups

@@ -443,28 +443,20 @@ def _fixed_turn(game, turn):
     return replace(turn, inputs=dict(turn.inputs, fixed_hands=fixed))
 
 
-def complete(game, results, seat=0):
-    turns = list(decisions(game, seat))
-    return len(turns) == len(results) and all(
-        (not t.forced or "options" in r) and (not fixed_available(game) or "fixed" in r)
-        for t, r in zip(turns, results)
-    )
-
-
-def all_complete(game, results):
-    return complete(game, results) and (
-        not fixed_available(game)
-        or all(complete(game, game.get("others", {}).get(p, []), p) for p in (1, 2, 3))
-    )
+def missing_estimates(turn, saved, available):
+    """Which views still need work? Old forced moves may be placeholders."""
+    player = not saved or (turn.forced and "options" not in saved)
+    return player, available and "fixed" not in saved
 
 
 def _updates(game, seat, results):
-    """Yield each missing estimate independently, including old forced placeholders."""
+    available = fixed_available(game)
     for i, turn in enumerate(decisions(game, seat)):
         prior = results[i] if i < len(results) else {}
-        if not prior or (turn.forced and "options" not in prior):
+        player, fixed = missing_estimates(turn, prior, available)
+        if player:
             yield i, False, turn
-        if fixed_available(game) and "fixed" not in prior:
+        if fixed:
             yield i, True, _fixed_turn(game, turn)
 
 

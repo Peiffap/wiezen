@@ -11,7 +11,7 @@ use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::time::Instant;
 
 #[pyfunction]
-#[pyo3(signature=(seed,prefix,observation,engine,ms,search_seed,fixed=0,profile=None,*,trace_bids=false))]
+#[pyo3(signature=(seed,prefix,observation,engine,ms,search_seed,fixed=0,profile=None,*,trace_bids=false,comparisons=false,focus=None))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn position_search<'py>(
     py: Python<'py>,
@@ -24,6 +24,8 @@ pub(super) fn position_search<'py>(
     fixed: usize,
     profile: Option<&crate::profile::SearchProfile>,
     trace_bids: bool,
+    comparisons: bool,
+    focus: Option<usize>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let g = positions::replay(seed, &prefix).map_err(PyValueError::new_err)?;
     if positions::fingerprint(&g) != observation || search_seed == seed {
@@ -33,6 +35,17 @@ pub(super) fn position_search<'py>(
     }
     let legal = g.legal();
     let review = engine == "review";
+    let details_requested = ((review && legal.len() > 1) || comparisons || focus.is_some())
+        && g.phase != Phase::Exchange;
+    let focus = focus
+        .map(|a| {
+            legal
+                .iter()
+                .position(|&id| id == a)
+                .filter(|_| g.phase != Phase::Exchange)
+                .ok_or_else(|| PyValueError::new_err("illegal focus action"))
+        })
+        .transpose()?;
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let policy = match engine {
         "review" => Policy::RustA,
@@ -52,9 +65,9 @@ pub(super) fn position_search<'py>(
     let (choice, elapsed) = py
         .detach(|| -> Result<_, String> {
             let start = Instant::now();
-            let choice = if legal.len() == 1 {
+            let choice = if legal.len() == 1 && !details_requested {
                 legal[0]
-            } else if review || fixed > 0 || stratified || profile.is_some() {
+            } else if details_requested || fixed > 0 || stratified || profile.is_some() {
                 let plan = Plan {
                     cancel: None,
                     started: start,
@@ -62,14 +75,20 @@ pub(super) fn position_search<'py>(
                     seed: search_seed,
                     fixed,
                     review,
+                    focus,
                     stratified,
                     profile,
                 };
-                baseline::select(&g, plan, &mut counters, review.then_some(&mut details))?
+                baseline::select(
+                    &g,
+                    plan,
+                    &mut counters,
+                    details_requested.then_some(&mut details),
+                )?
             } else {
                 baseline::choose(&g, ms, search_seed, &mut counters)?
             };
-            if legal.len() > 1 && g.phase != Phase::Exchange {
+            if (legal.len() > 1 || details_requested) && g.phase != Phase::Exchange {
                 visits = budget::last_tree_visits();
             }
             Ok((choice, start.elapsed().as_secs_f64() * 1000.))
@@ -137,25 +156,41 @@ pub(super) fn position_search<'py>(
         }
         out.set_item("bid_trace", rows)?;
     }
-    if review && legal.len() > 1 && g.phase != Phase::Exchange {
-        // Paired moments index the unsorted legal actions, not the ranking.
-        let actions = legal
+    if details_requested {
+        let indices = legal
             .iter()
             .map(|id| {
                 details
                     .actions
                     .iter()
-                    .find(|row| row.0 == *id)
-                    .copied()
-                    .ok_or_else(|| PyValueError::new_err("review missed a legal action"))
+                    .position(|r| r.0 == *id)
+                    .ok_or_else(|| PyValueError::new_err("comparison missed a legal action"))
             })
             .collect::<PyResult<Vec<_>>>()?;
-        let best = legal
-            .iter()
-            .position(|&a| a == choice)
-            .ok_or_else(|| PyValueError::new_err("illegal choice"))?;
-        let means: Vec<_> = actions.iter().map(|r| r.1).collect();
-        out.set_item("gap_se", details.pairs.errors(&means, best))?;
+        let actions: Vec<_> = indices.iter().map(|&i| details.actions[i]).collect();
+        let gaps: Vec<_> = indices.iter().map(|&i| details.gaps[i]).collect();
+        out.set_item("gap_se", gaps.iter().map(|g| g.se).collect::<Vec<_>>())?;
+        if comparisons || focus.is_some() {
+            out.set_item(
+                "allocation",
+                if review {
+                    "exhaustive"
+                } else if counters.auction.adaptive {
+                    "paired"
+                } else {
+                    "original"
+                },
+            )?;
+            let rows = gaps
+                .iter()
+                .map(|g| {
+                    let row = PyDict::new(py);
+                    crate::bindings::comparison(&row, *g)?;
+                    Ok(row)
+                })
+                .collect::<PyResult<Vec<_>>>()?;
+            out.set_item("comparisons", rows)?;
+        }
         out.set_item("effective", details.effective)?;
         out.set_item(
             "positive_actions",
@@ -246,6 +281,7 @@ mod tests {
                     fixed: 3,
                     profile: None,
                     review: true,
+                    focus: None,
                     stratified,
                 };
                 let id = baseline::select(game, plan, &mut work, Some(&mut review)).unwrap();
@@ -333,20 +369,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn paired_gap_tracks_the_winner_in_original_order() {
-        let mut pairs = crate::decision::Comparison::default();
-        pairs.record(&[0., 3., 5.], 1.);
-        pairs.record(&[4., 7., 5.], 1.);
-        assert_eq!(
-            pairs.errors(&[2., 5., 5.], 2),
-            [Some(2.), Some(2.), Some(0.)]
-        );
-        assert_eq!(
-            pairs.errors(&[2., 5., 5.], 1),
-            [Some(0.), Some(0.), Some(2.)]
-        );
     }
 }

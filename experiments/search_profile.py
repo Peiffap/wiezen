@@ -98,6 +98,19 @@ def saved_turn(turn, clocks, stream):
         labels=labels,
         frames=frames,
     )
+    # Practice review rotates the actor to seat zero for search. Restore
+    # table seats for display, retaining only publicly announced facts.
+    if "bids" in inputs:
+        result["public_bids"] = [
+            ((bid["seat"] + turn.actor) % 4, practice_review.bid_label(bid))
+            for bid in inputs["bids"]
+        ]
+        declaration = inputs.get("declaration")
+        if inputs.get("base_contract"):
+            declaration = inputs["base_contract"], inputs["base_declarer"]
+        result["declaration"] = (
+            (declaration[0], (declaration[1] + turn.actor) % 4) if declaration else None
+        )
     if turn.card and not turn.forced and labels:
         # Advice is ranked by EV. Profile frames follow the legal menu.
         reps = {r["card"]: strategy.DECK.index(r["representative"]) for r in advice}
@@ -163,11 +176,26 @@ def summarize(row):
     return rows
 
 
+def public_bids(row):
+    """Only clockwise bids before this decision. Stop before exchanges or play."""
+    if "prefix" not in row:
+        return row.get("public_bids")
+    bids = []
+    for action in row["prefix"]:
+        if not 52 <= action <= 79:
+            break
+        seat = (row["dealer"] + 1 + len(bids)) % 4
+        bids.append((seat, action_name(action, "bid")))
+    return bids
+
+
 def render(results):
     if len({r.get("build") for r in results}) > 1:
         raise ValueError("Mixed native builds in search profile")
     template = Path(__file__).with_suffix(".html").read_text()
-    report = [dict(r, options=summarize(r)) for r in results]
+    report = [
+        dict(r, public_bids=public_bids(r), options=summarize(r)) for r in results
+    ]
     return template.replace(
         "__DATA__", json.dumps(report, allow_nan=False).replace("<", "\\u003c")
     )

@@ -194,10 +194,13 @@ def test_review_shares_card_estimates_in_legal_order_and_counts_work_once(monkey
 
 def test_auction_description_uses_the_recorded_reference():
     old = provenance(SimpleNamespace())
-    new = provenance(SimpleNamespace(AUCTION_POLICY="paired_screen_v1"))
+    new = provenance(
+        SimpleNamespace(AUCTION_POLICY="paired_screen_v2", PAIRED_REVIEW=1)
+    )
+    assert new["paired_review"] == 1
     assert "rust_a_auction" not in old
     assert "three leading" in position_report.method("rust_a", old)[1]
-    assert "all survivors" in position_report.method("rust_a", new)[1]
+    assert "up to three survivors" in position_report.method("rust_a", new)[1]
     assert "three leading" in position_report.method("fixed_shortlist", new)[1]
     assert "every legal" in position_report.method("review", new)[1]
 

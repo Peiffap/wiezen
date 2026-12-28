@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import practice_coach as coach
 import practice_review as review
 import rules
 import strategy
@@ -155,10 +156,10 @@ def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeyp
     review.review_deal(path, "manual")
     review.review_deal(path, "manual")
     game, rows = review.history(path)["manual"]
-    assert review.complete(game, rows)
+    assert not list(review._updates(game, 0, rows))
     assert len(rows) == 14 and len(calls) == 4 * 2 * len(rows)
-    assert review.all_complete(game, rows)
-    assert not review.all_complete(dict(game, others={}), rows)
+    assert coach.replay(game, rows)["complete"]
+    assert not coach.replay(dict(game, others={}), rows)["complete"]
     assert set(game["others"]) == {1, 2, 3}
     for seat, other in game["others"].items():
         assert len(other) == len(rows)
@@ -218,10 +219,10 @@ def test_exchange_reversed_only_for_bidding_and_resume_skips_saved_work(
         review.review_deal(path, "practice")
     game, saved = review.history(path)["practice"]
     assert game["source"] == "practice"
-    assert saved == [{"actual": 1}] and not review.complete(game, saved)
+    assert saved == [{"actual": 1}] and list(review._updates(game, 0, saved))
     review.review_deal(path, "practice")
     game, saved = review.history(path)["practice"]
-    assert review.complete(game, saved) and saved[0]["actual"] == 1
+    assert not list(review._updates(game, 0, saved)) and saved[0]["actual"] == 1
     assert seen.count(("Bid 1", False)) == 1
 
 
@@ -592,7 +593,9 @@ def test_manual_arrivals_yield_only_at_durable_practice_checkpoints(
     order = [key for key, *_ in calls]
     assert order[order.index("other bot") :] == ["other bot"] * order.count("bot")
     assert set(review.status(path).values()) == {"done"}
-    assert all(review.all_complete(*saved) for saved in review.history(path).values())
+    assert all(
+        coach.replay(*saved)["complete"] for saved in review.history(path).values()
+    )
 
 
 def test_malformed_snapshot_fails_only_its_own_job(local_worker, monkeypatch):

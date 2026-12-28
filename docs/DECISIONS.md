@@ -237,9 +237,9 @@ points. Hindsight has no coaching flags. Preserve the stored estimates.
 
 ## Reference bidding
 
-On builds marked `paired_screen_v1`, use the same paired auction screen
-for live advice, Rust A at the table and Rust A in benchmarks. Keep
-all-action review separate from screening. Identify the allocation by
+On builds marked `paired_screen_v2`, use the same paired screening for
+bidding and play in advice, bots, reviews and Rust A benchmarks.
+Only the validation oracle disables pruning. Identify the allocation by
 the recorded native build. Preserve the earlier shortlist as an explicit
 position control and leave archived estimates intact.
 
@@ -269,3 +269,13 @@ when the player makes a legal move, corrects the deal, changes the clock
 for this decision, refreshes the analysis or leaves Assist. Check for
 completed advice when accepting the move, even between panel updates.
 Only the advice panel should refresh while the player is entering a move.
+
+### Shared search and focused review
+
+Use the same decision policy for advice, table play and review. Hindsight
+changes the outer information set only. Keep every legal estimate, focus
+comparisons on the played action and plausible alternatives, and reserve
+exhaustive allocation for explicit validation. Compare only on shared
+draws against the final recommendation, indicating missing support.
+Preserve existing saved estimates. The paired allocation candidate and
+the reference switch are reviewed separately.

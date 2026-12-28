@@ -176,17 +176,22 @@ def replay(game, results):
     names = list(game.get("players") or SEATS)
     names[0] = "You"
     available = review.fixed_available(game)
+    complete = True
     for seat in range(4 if available else 1):
         estimates = game.get("others", {}).get(seat, []) if seat else results
         turns = review.decisions(game, seat)
         moves = [
             e for e in events if e["seat"] == seat and e["kind"] in ("bid", "card")
         ]
+        if len(estimates) != len(moves):
+            complete = False
         for i, (event, turn) in enumerate(zip(moves, turns, strict=True)):
             if (event["label"], event["action"]) != (turn.label, turn.chosen):
                 raise ValueError("A saved analysis does not match the recorded move.")
             event.update(context=turn.context, forced=turn.forced)
             if i < len(estimates):
+                if any(review.missing_estimates(turn, estimates[i], available)):
+                    complete = False
                 personal = estimates[i].copy()
                 event["fixed"] = personal.pop("fixed", None)
                 event["analysis"] = personal
@@ -209,6 +214,7 @@ def replay(game, results):
             for cards in hands
         ],
         available=available,
+        complete=complete,
         turns=sum("context" in e for e in events),
     )
 
@@ -322,11 +328,7 @@ def render(persist=None):
             st.error(
                 f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
             )
-        if (
-            not preview
-            and not active(status)
-            and not review.all_complete(game, results)
-        ):
+        if not preview and not active(status) and not payload["complete"]:
             if st.button("Resume review" if results or status else "Analyze this deal"):
                 try:
                     strategy.require_native()

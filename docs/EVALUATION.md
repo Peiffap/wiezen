@@ -503,6 +503,21 @@ decisions** links directly to individual runs. The dashboard updates on
 disk after each decision. Refresh to see newly completed positions.
 Regenerate it from a timing log with `--report path/to/timing.jsonl`.
 
+For bids, **Screen** counts completed evaluations per bid in the initial
+search. **Recheck** counts fresh evaluations and shows a dash before that
+stage begins. **Samples** adds the two. A zero recheck alone tells you
+nothing about when a bid stopped receiving samples in the first stage.
+Compare its screen count with the longest running bid on the same hand.
+Grouping adds evaluations across suits that may share a sampled deal.
+Use individual rows to inspect close bids or rare alternatives.
+
+The hand belongs to the acting seat. Seats in the dashboard start at
+one. Read the public Troel or Troela declaration and its caller separately
+from the clockwise bids preceding the decision. A declaration can restrict
+the opening menu before anyone bids. Older profiles without that field
+show “Declaration unrecorded”. Never infer it from the winning contract
+or fill in a partner using the full deal.
+
 A Rust `SearchProfile` records inclusive time and inner tree visits per
 root option. Each frame stores elapsed milliseconds, a recheck flag and
 one row per label in engine order. The six fields are completed samples,

@@ -215,8 +215,9 @@ def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypa
 def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
     seen = []
 
-    def evaluate(observation, config, profile):
+    def evaluate(observation, config, profile, *, focus):
         prefix = observation.play.played_records
+        assert focus == plays[len(prefix)][1]
         assert prefix == plays[: len(prefix)]
         assert (
             observation.dealer,
@@ -227,7 +228,7 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
         ) == (3, "S2", None, None, [])
         assert config.seed == 100 + len(prefix)
         assert 0 < config.time_budget_ms <= 1000 * strategy.REVIEW_CARD_SECONDS
-        assert config.exhaust_candidates
+        assert not config.exhaust_candidates
         if config.fixed_hands is not None:
             assert seen[-1] == (observation, False)
             for p in range(4):
@@ -241,7 +242,9 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
         ]
 
     monkeypatch.setattr(
-        strategy, "require_native", lambda: SimpleNamespace(evaluate=evaluate)
+        strategy,
+        "require_native",
+        lambda: SimpleNamespace(evaluate=evaluate, PAIRED_REVIEW=1),
     )
     plays = [(p, suit + r) for r in strategy.RANKS for p, suit in enumerate("HCDS")]
     rows = strategy.analyse_recorded_game(
@@ -276,6 +279,8 @@ def test_replaced_same_api_binary_requires_restart_and_keeps_standings(
     core = SimpleNamespace(
         API_VERSION=strategy._NATIVE_API_VERSION,
         __file__=str(path),
+        AUCTION_POLICY="paired_screen_v2",
+        PAIRED_REVIEW=1,
         _loaded_stamp=wiezen_core._stamp(path),
         evaluate=lambda: None,
         score_game_fast=lambda *args: pytest.fail("Used a stale binary"),
@@ -284,6 +289,10 @@ def test_replaced_same_api_binary_requires_restart_and_keeps_standings(
     monkeypatch.setattr(wiezen_core, "_wiezen_core", core)
     monkeypatch.setattr(strategy, "_rust_core", core)
     assert strategy.require_native() is core
+    core.AUCTION_POLICY = "paired_screen_v1"
+    with pytest.raises(RuntimeError, match="Rebuild.*uv sync"):
+        strategy.require_native()
+    core.AUCTION_POLICY = "paired_screen_v2"
     replacement = tmp_path / "rebuilt"
     replacement.write_bytes(b"new")
     replacement.replace(path)
@@ -343,3 +352,21 @@ def test_partial_api_cannot_disable_manual_scoring(monkeypatch):
     ]
     with pytest.raises(RuntimeError, match="uv sync"):
         strategy.require_native()
+
+
+def test_review_differences_require_support_and_keep_hindsight_separate():
+    best = dict(card="H3", representative="H3", expected_score=10)
+    other = dict(card="H5", expected_score=1, contender=False)
+    for extra in ({}, {"paired_gap": None}, {"paired_gap": 4, "paired_samples": 0}):
+        row = strategy._review_decision(1, "H5", [best, {**other, **extra}], [])
+        assert row["score_gap"] == 9 and not row["paired"] and row["unresolved"]
+    chosen = dict(other, paired_gap=4, paired_samples=12)
+    row = strategy._review_decision(1, "H5", [best, chosen], [best, other])
+    assert row["score_gap"] == 4 and row["paired"] and row["unresolved"]
+    assert row["hindsight_gap"] == 9 and not row["hindsight_paired"]
+    exact = dict(other, paired_gap=9, exact=True, paired_se=0)
+    assert not strategy.review_comparison(exact, best)["unresolved"]
+    alias = dict(other, representative="H3")
+    result = strategy._review_decision(1, "H5", [best, alias], [])
+    assert result["best_card"] == "H5" and result["score_gap"] == 0
+    assert result["paired"] and not result["unresolved"]

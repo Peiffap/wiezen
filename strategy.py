@@ -62,6 +62,13 @@ def require_native():
         not callable(getattr(_rust_core, name, None)) for name in required
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
+    if (
+        getattr(_rust_core, "AUCTION_POLICY", None) != "paired_screen_v2"
+        or getattr(_rust_core, "PAIRED_REVIEW", None) != 1
+    ):
+        raise RuntimeError(
+            f"Rebuild the engine for paired decisions. {_BUILD_INSTRUCTIONS}"
+        )
     return _rust_core
 
 
@@ -80,9 +87,14 @@ def _check_cancel(cancel):
         raise SearchCancelled("search cancelled")
 
 
-def _evaluate(observation, config, profile, cancel, *, adaptive_auction=None):
-    evaluate = require_native().evaluate
+def _evaluate(
+    observation, config, profile, cancel, *, adaptive_auction=None, focus=None
+):
+    native = require_native()
+    evaluate = native.evaluate
     options = {} if cancel is None else {"cancel": cancel}
+    if focus is not None:
+        options["focus"] = focus
     if adaptive_auction is not None:
         options["adaptive_auction"] = adaptive_auction
     return evaluate(observation, config, profile, **options)
@@ -572,6 +584,7 @@ def recommend(
     profile=None,
     *,
     cancel=None,
+    focus=None,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -582,7 +595,8 @@ def recommend(
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
-    Set exhaust_candidates for review to disable pruning. Throughout Rust A
+    Pass focus as the played card in review, including forced moves.
+    Set exhaust_candidates only for all-action validation. Throughout Rust A
     the lowest equivalent private card represents each same-suit run after
     skipping completed tricks. Public cards and the current trick stay distinct.
     The experimental contract_ranks option uses strict adjacency instead.
@@ -704,7 +718,7 @@ def recommend(
         contract_ranks=contract_ranks,
         fixed_hands=fixed_hands,
     )
-    rows = _evaluate(observation, config, profile, cancel)
+    rows = _evaluate(observation, config, profile, cancel, focus=focus)
     # Compatibility with single-game exports that used per-opponent values.
     multiplier = _actor_multiplier(seat, declarer, partner, multi)
     for row in rows:
@@ -793,6 +807,28 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
             won[trick_winner(records[i - 3 : i + 1], trump)] += 1
 
 
+def review_comparison(row, best):
+    """Describe uncertainty against the recommendation on common draws only."""
+    same = row is best or (
+        row.get("representative") is not None
+        and row["representative"] == best.get("representative")
+    )
+    gap = 0 if same else row.get("paired_gap")
+    count = row.get("paired_samples") or 0
+    se = 0 if same else row.get("paired_se")
+    paired = same or (gap is not None and (count > 0 or bool(row.get("exact"))))
+    contender = same or row.get("contender", True)
+    return dict(
+        paired_gap=gap,
+        paired_samples=count,
+        paired_se=se,
+        paired_stage=row.get("paired_stage"),
+        paired=paired,
+        contender=contender,
+        unresolved=not same and (not paired or contender or se is None),
+    )
+
+
 def _review_decision(index, card, ranked, hindsight):
     """Keep simulated public estimates separate from revealed-deal comparisons."""
     best = ranked[0] if ranked else {}
@@ -804,7 +840,18 @@ def _review_decision(index, card, ranked, hindsight):
     fixed = next((row for row in hindsight if row["card"] == card), {})
     played_score = fixed.get("expected_score")
     best_score = hindsight[0]["expected_score"] if hindsight else None
-    gap = best["expected_score"] - chosen["expected_score"] if chosen else None
+
+    def difference(rows, played, comparison):
+        if not played:
+            return None
+        if comparison["paired"]:
+            return comparison["paired_gap"]
+        # Older estimates give only a descriptive difference.
+        return rows[0]["expected_score"] - played["expected_score"]
+
+    comparison = review_comparison(chosen, best)
+    gap = difference(ranked, chosen, comparison)
+    known = review_comparison(fixed, hindsight[0]) if fixed else {}
     return {
         "record_index": index,
         "trick_number": index // 4 + 1,
@@ -819,10 +866,13 @@ def _review_decision(index, card, ranked, hindsight):
         "chosen_positive_probability": chosen.get("positive_probability"),
         "best_positive_probability": best.get("positive_probability"),
         "score_gap": gap,
+        **comparison,
         "hindsight_ranking": hindsight,
         "chosen_hindsight_score": played_score,
         "best_hindsight_score": best_score,
-        "hindsight_gap": best_score - played_score if fixed else None,
+        "hindsight_gap": difference(hindsight, fixed, known),
+        "hindsight_paired": known.get("paired", False),
+        "hindsight_unresolved": known.get("unresolved", True),
     }
 
 
@@ -955,7 +1005,7 @@ def analyse_recorded_game(
             samples=1,
             seed=seed + index,
             time_budget_seconds=time_budget_per_move,
-            exhaust_candidates=True,
+            focus=card,
         )
         ranked = recommend(**search)
         fixed = review_hands(records, leftovers, index)
@@ -986,12 +1036,13 @@ def auction_tree_advice(
     cancel=None,
     exhaust_candidates=False,
     adaptive_auction=None,
+    focus=None,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
-    exhaust_candidates keeps all legal bids on the same deals throughout.
-    Fixed-hand review always does so. By default use the native reference.
-    adaptive_auction=False selects the fixed shortlist for comparisons.
+    focus is the played label including trump, e.g. "Solo NT".
+    exhaust_candidates is reserved for exhaustive validation. Use the same
+    native default for either view. adaptive_auction=False selects the old shortlist.
     For postgame review only, fixed_hands supplies all four pre-exchange hands.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
@@ -1034,10 +1085,16 @@ def auction_tree_advice(
         fixed_hands=fixed_hands,
     )
     results = _evaluate(
-        observation, config, profile, cancel, adaptive_auction=adaptive_auction
+        observation,
+        config,
+        profile,
+        cancel,
+        adaptive_auction=adaptive_auction,
+        focus=focus,
     )
     if phase == "ask_alone":
-        # Declining is always worth zero for this deal, without simulation.
+        # Decline has zero standalone cost and shares every acceptance draw.
+        paired = results[0].pop("decline_comparison", {})
         results.insert(
             0,
             dict(
@@ -1061,11 +1118,13 @@ def auction_tree_advice(
                 contract_probability=None,
                 contract_expected_score=None,
                 contract_samples=0,
+                confirmation_samples=0,
+                **paired,
             ),
         )
-    results.sort(
-        key=lambda x: (x.get("confirmed") is not False, x["expected_score"]),
-        reverse=True,
-    )
+        # Native bidding already returns the policy ranking. Only this
+        # deterministic option is added here. Decline wins a zero tie.
+        if results[1]["expected_score"] > 0:
+            results.reverse()
     _check_cancel(cancel)
     return results

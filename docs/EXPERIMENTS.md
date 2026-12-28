@@ -2000,8 +2000,9 @@ and tail risk are provisional engineering choices. Repeated looks, a
 selected leader, changing inner effort and importance weights preclude
 a calibrated confidence claim.
 
-At halfway, after at least eight completed screening sweeps, the surviving
-set is fixed for fresh confirmation. No quota or family-specific ranking.
+At halfway, after at least eight completed screening sweeps, take Pass
+and at most the three highest surviving non-Pass bids by screening EV.
+Never restore a cut action to fill the list.
 Even if only Pass survives, it gets deeper confirmation at halfway.
 A failed first confirmation sweep leaves the screening decision intact.
 Eliminated rows stay analyzable and cannot displace a surviving option.
@@ -2014,7 +2015,7 @@ the saving automatically.
 
 Use the native `position_search` call with the original synthetic
 observation, distinct search seed, `fixed=N` and `trace_bids=True`.
-Compare `fixed_shortlist` and `rust_a` on builds marked `paired_screen_v1`
+Compare `fixed_shortlist` and `rust_a` on builds marked `paired_screen_v2`
 (or `rust_a` and `adaptive_auction` in the candidate PR), then use independent `review`
 streams for all-action repricing. Use a new `SearchProfile` for each
 instrumented call. Frames retain the entire legal order. Time and visits
@@ -2030,20 +2031,21 @@ separately, retain repeat disagreements and group uncertainty by deal.
   `confirm_` fields are stage-specific. Unsupported stages have zero
   samples and null value. The deterministic decline of unjoined Vraag
   costs no evaluations. Only its acceptance is priced.
-- `reason` is `gap` for a statistical cut, `rank` for a fixed shortlist
-  exclusion, `confirmed` for fresh work or `screen` for initial work only.
+- `reason` is `gap` for a statistical cut, `rank` for a shortlist
+  exclusion, `confirmed` for finalists, `focus` for comparison-only
+  fresh work or `screen` for initial work only.
   On a cut, `screen_n` is the last completed sweep for that bid. `witness`,
   `gap` (witness minus bid), `gap_se` and `threshold` use the last shared
-  prefix. Unsupported comparisons are null. A zero gap is a tie. Reference
+  prefix. Unsupported comparisons are null. A zero gap is a tie. Control
   traces expose the hypothetical comparison without applying the cut.
 
 Profiles also include `declaration` as a pair of name and zero-based
 public caller, or null. No partner or forced opening is added.
 
-For advice use the native default for Rust A or `adaptive_auction=False`
-for the earlier shortlist. Both `exhaust_candidates=True` and supplying fixed hands disable
-screening and confirmation. Known hands bypass the outer evidence only.
-The benchmark and review paths do not change app defaults or saved data.
+For advice use the native Rust A default or `adaptive_auction=False`
+for the earlier bid control. Only `exhaust_candidates=True` disables
+narrowing for validation.
+Known hands bypass the outer evidence only.
 
 **Initial fixed-work check.** With synthetic seed 0, empty prefix,
 search seed 20261228 and 96 sweeps, both policies selected Vraag.
@@ -2055,3 +2057,50 @@ speed, seat-point gains or the frequency of missed rare contracts.
 The first checkpoint `cbc7432` also kept a sole Pass at shallow effort
 for the whole search. The revised path deepens that estimate at halfway
 without bringing excluded bids back.
+
+### Capped confirmation and paired precision
+
+On the same opening the capped candidate selected Vraag after 1,265
+root evaluations and 11,000,264 visits. Eleven bids left early, another
+twelve missed the cap. The four finalists each received 48 new draws.
+Focusing the first rank exclusion gave it 41 extra draws before it
+separated, for 1,306 total evaluations. The winner and its EV held.
+This illustrates accounting only. Verify rank exclusions independently
+on fresh development positions, including competitive rare contracts.
+Early and final estimates can differ due to both random samples and
+continuation depth. A small paired error cannot correct policy bias.
+
+Rust A (also named `adaptive_auction` for direct comparisons) now uses
+paired card pruning as well. The card leader and all active challengers share draws.
+Compare against the current leader after complete batches with the same
+effective count and margin as bidding. Replace 180 with the maximum actor
+payout swing for the standing contract, derived from settlement including
+every independent declarer. Keep all aliases together. Once dropped, a
+card's stale EV cannot win. A focused card uses the same paired loss test
+as all challengers. A forced or single-class review still estimates the
+settlement unless Rust can prove it. The original control uses its earlier
+separate marginal bounds.
+
+Use `position_search(..., comparisons=True)` with either policy or the
+exhaustive `review` oracle. Optional `focus` is a legal action ID and
+implies comparisons. The output adds `allocation` and `comparisons`
+parallel to legal IDs. Only the public estimates and comparison statistics
+are returned. The native API marker is `PAIRED_REVIEW=1`. Advice
+accepts the played label for `focus`, including suit or NT for Solo
+and Abondance, or the physical card. A rank exclusion in focus may
+receive fresh draws alongside finalists until its loss clears the
+paired margin. It cannot change the finalist list or win via those
+extra draws. `confirmed` indicates eligibility. `confirmation_samples`
+counts fresh work, including comparison-only work.
+
+Each option has its own EV, positive probability and sample count.
+`paired_gap` is final winner minus option in seat points. `paired_se`
+uses squared-weight residuals centered on that same gap, with the
+original weight denominator. `paired_samples` counts overlapping
+deals. `paired_stage` identifies `confirm` if both received fresh draws,
+otherwise `screen` for bids, `play` for cards, `exact` for proved results
+or `unpaired` if unavailable. No pooling. `bid_trace.gap` remains a
+different comparison against the screening witness. `contender` keeps
+unresolved alternatives visible even at zero observed variance.
+A zero gap for the winner or an alias establishes only equivalence to
+that row. Missing pairs give descriptive standalone differences only.
