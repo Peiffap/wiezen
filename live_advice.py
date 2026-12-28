@@ -136,8 +136,9 @@ def log_bid(state):
 
 
 def play_adviser(state, remaining, open_hands):
-    # A deal only advances. Its cached ranking is reset on a new hand or refresh.
-    key = (len(state.played_records), state.play_seconds)
+    # Rewinding and playing a different card can revisit the same turn number.
+    key = (state.play_revision, len(state.played_records), state.play_seconds)
+    automatic = state.auto_cards and not state.redo_cards
     legal = strategy.legal_cards(remaining, state.trick, state.trump)
     if len(legal) == 1:
         state.recommendations = []
@@ -146,14 +147,14 @@ def play_adviser(state, remaining, open_hands):
     cached = state.recommendation_position_key == key
     label = (
         "Refresh analysis"
-        if cached or state.auto_cards
+        if cached or automatic
         else f"Analyse cards ({state.play_seconds}s)"
     )
     run = st.button(label, key="refresh_live_analysis")
     if run or not cached:
         state.recommendations = []
         state.recommendation_position_key = None
-        if not (run or state.auto_cards):
+        if not (run or automatic):
             return
         try:
             strategy.require_native()

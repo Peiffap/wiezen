@@ -190,8 +190,14 @@ Use one selector for Play (bots), Review (both tables) and Assist (manual).
 Keep the live tables and any pending score in session while browsing.
 Show each saved deal once, including earlier manual imports. Keep replay,
 exports and manual deep analysis on the same selection. Browsing older
-manual entries must leave both histories unchanged. Automatic review
-continues at settlement and coaching flags belong to individual decisions.
+manual entries must leave both histories unchanged. Coaching flags belong
+to individual decisions.
+
+In Assist, a terminal card creates a session-only preview. Applying the
+score confirms the result and queues analysis once. Until then the player
+can undo through the opening lead, including across completed tricks.
+Discard later advice and redo choices when the recorded line changes.
+Bot results and redeals still enter the queue immediately.
 
 ## Reading automatic reviews
 

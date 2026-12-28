@@ -250,6 +250,14 @@ def render(persist=None):
     for k, index, label in game_review.manual_entries(state.get("game_history", [])):
         linked[k] = index
         labels.setdefault(k, label)
+    pending = state.get("pending_manual")
+    if pending:
+        labels = {
+            pending[
+                "review_key"
+            ]: f"Pending · Manual · Game {pending['game_no']} · {pending['contract']}",
+            **labels,
+        }
     if not labels:
         st.info("Finish a deal in Play or Assist to review it here.")
         return
@@ -261,7 +269,8 @@ def render(persist=None):
     state.last_review_key = key
     # Resolve any deep run before exporting, but show replay first.
     area = st.container()
-    record = None
+    preview = pending is not None and key == pending["review_key"]
+    record = pending if preview else None
     if key in linked:
         index = linked[key]
         try:
@@ -270,7 +279,14 @@ def render(persist=None):
             st.warning(f"Log entry {index + 1} is incomplete or invalid. {exc}")
             if key not in games:
                 return
-    stem = f"wiezen-game-{linked[key] + 1}" if record else f"wiezen-deal-{numbers[key]}"
+    if preview:
+        stem = "wiezen-pending"
+    else:
+        stem = (
+            f"wiezen-game-{linked[key] + 1}"
+            if record
+            else f"wiezen-deal-{numbers[key]}"
+        )
 
     @st.fragment
     def library():
@@ -291,7 +307,11 @@ def render(persist=None):
                 )
                 game_review.legacy(stem, record)
                 return
-        if active(status):
+        if preview:
+            st.caption(
+                "Pending score · Return to Assist to correct a card or apply the score and start analysis."
+            )
+        elif active(status):
             label = "In queue" if status == "queued" else "Reviewing"
             done = sum("analysis" in e for e in payload["events"])
             count = f"{done} of {payload['turns']} seat estimates"
@@ -302,7 +322,11 @@ def render(persist=None):
             st.error(
                 f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
             )
-        if not active(status) and not review.all_complete(game, results):
+        if (
+            not preview
+            and not active(status)
+            and not review.all_complete(game, results)
+        ):
             if st.button("Resume review" if results or status else "Analyze this deal"):
                 try:
                     strategy.require_native()

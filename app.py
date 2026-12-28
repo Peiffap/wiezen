@@ -65,6 +65,7 @@ def start_new_deal(*, rotate=False, scored=False):
                 exchange=None,
             )
         )
+    state.pop("pending_manual", None)
     if rotate or scored:
         state.dealer = next_seat(state.dealer)
     if scored:
@@ -75,6 +76,9 @@ def start_new_deal(*, rotate=False, scored=False):
         your_hand=[],
         played=[],
         played_records=[],
+        undo_plays=[],
+        redo_cards=[],
+        play_revision=0,
         trick=[],
         tricks_won=[0] * 4,
         voids={i: set() for i in range(4)},
@@ -581,6 +585,23 @@ with st.container():
                 state.phase = "play"
                 st.rerun()
 
+    # Corrections stop at the start of play or a confirmed settlement.
+    redo = False
+    if state.phase in ("play", "score") and (state.played or state.redo_cards):
+        undo_col, redo_col = st.columns(2)
+        if state.played:
+            seat, last = state.played_records[-1]
+            undo_col.button(
+                f"Undo {pname(seat)} · {card_name(last)}",
+                key="undo_card",
+                on_click=practice.undo_play,
+            )
+        if state.redo_cards:
+            seat, card = state.redo_cards[-1]
+            redo = redo_col.button(
+                f"Redo {pname(seat)} · {card_name(card)}", key="redo_card"
+            )
+
     # Play phase
     if state.phase == "play":
         contract = state.contract
@@ -613,13 +634,14 @@ with st.container():
                 f"Card played by {pname(expected)}", placeholder="H9", max_chars=3
             )
             submitted = st.form_submit_button("Record card")
-        if submitted or clicked:
+        if submitted or clicked or redo:
             try:
-                cards = parse_cards(clicked or raw)
+                cards = parse_cards(state.redo_cards[-1][1] if redo else clicked or raw)
                 if len(cards) != 1:
                     raise ValueError("Enter exactly one card.")
                 card = cards[0]
                 practice.validate_manual_card(state, expected, card)
+                practice.remember_play(state, expected, card)
                 if state.trick and card[0] != state.trick[0][1][0]:
                     state.voids[expected].add(state.trick[0][1][0])
                 if forced:
@@ -659,6 +681,13 @@ with st.container():
     # Automatic scoring and next game
     if state.phase == "score":
         st.subheader("Review settlement")
+        st.write(
+            "Last trick · "
+            + " → ".join(
+                f"{pname(seat)} {card_name(card)}"
+                for seat, card in state.played_records[-4:]
+            )
+        )
         tricks = list(state.tricks_won)
         if sum(tricks) < 13:
             st.info(
@@ -744,18 +773,18 @@ with st.container():
             "scoring_version": 4,
             "advice_perspective": "actor",
         }
-        archive_review(practice_review.manual_view(record))
-        if state.get("latest_manual") == state.manual_key:
-            st.button(
-                "Review this deal",
-                on_click=practice_coach.open_deal,
-                args=(state.manual_key,),
-            )
-            st.caption(
-                "Saved to Review. You can apply the score and keep playing while analysis runs."
-            )
+        state.pending_manual = record
+        st.button(
+            "Review this deal",
+            on_click=practice_coach.open_deal,
+            args=(state.manual_key,),
+        )
+        st.caption(
+            "Check the last trick before applying the score. You can still undo cards. Applying saves the deal and starts review."
+        )
         if st.button("Apply calculated score and start next game", type="primary"):
             if persist([*state.game_history, record]):
+                archive_review(practice_review.manual_view(record))
                 start_new_deal(scored=True)
                 st.rerun()
 

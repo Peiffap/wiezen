@@ -44,8 +44,8 @@ presentation and navigation. They provide no evidence of playing strength.
 ## Remaining work and integration notes
 
 - The picker can only test consistency. An opponent’s revoke can surface
-  several plays later. A correction workflow would need to invalidate
-  dependent moves and cached advice. There is no undo in this change.
+  several plays later. Undo back to the mistake and enter the corrected
+  sequence before applying the score.
 - On small screens the manual text form, help and standings can still
   require scrolling. Long auctions and several open hands deserve more
   testing with real players. Streamlit

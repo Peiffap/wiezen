@@ -71,8 +71,10 @@ totals. Practice never writes your manual game log.
 
 Open **Review** or `/?mode=review` to browse bot and manual games together.
 Switching between **Play**, **Review** and **Assist** keeps your live table,
-analysis clocks and pending manual score in this session. At settlement,
-including a redeal, the app archives the game locally and queues analysis.
+analysis clocks and pending manual score in this session. Bot results and
+redeals enter the review queue immediately. A manual settlement stays in
+this session for correction until you apply the score. That saves the
+record and queues the confirmed plays.
 You can start another deal immediately. Select **Review this deal** or pick
 a game from **Saved deals**. **Review last deal** in Assist opens the most
 recent manual settlement in the session.
@@ -159,8 +161,11 @@ Choose **Assist** for manual entry. This is the default when you open the app.
    still rule out a play later. Each simulated player searches from
    their own information. The search uses observed outcomes to guide later
    choices in the tree. Even high probabilities are estimates.
-4. **Save the result.** Once all payouts are fixed, verify the changes and apply
-   the score. The sidebar tracks cumulative points. The dealer rotates left
+4. **Check and save.** Undo a card to return to the previous turn, even
+   across a trick boundary or after the last card. Redo restores the play.
+   Entering a different card clears the redo list. While correcting, request
+   fresh advice explicitly. Review the pending result and apply the score
+   to finish. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
 5. **Review a manual game.** Select it in **Review**. Older entries open
    without writing to the archive. **Analyze this deal** queues a compatible
