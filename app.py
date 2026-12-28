@@ -356,8 +356,20 @@ with game_tab:
                 horizontal=True,
                 key=f"decl_{state.game_no}_{idx}",
             )
-            if st.button(f"Record {pname(seat)}'s declaration", type="primary"):
+            record = st.button(f"Record {pname(seat)}'s declaration", type="primary")
+            finish = (
+                idx < 3
+                and declaration == "No Troel"
+                and st.button(
+                    "All remaining players say No Troel"
+                    if idx
+                    else "Everyone says No Troel"
+                )
+            )
+            if record or finish:
                 declarations = {**state.declarations, seat: declaration}
+                if finish:
+                    declarations.update(dict.fromkeys(order[idx:], "No Troel"))
                 try:
                     rules.validate_declarations(
                         state.your_hand, declarations, state.dealer, state.turned_card
@@ -600,21 +612,7 @@ with game_tab:
                 if len(cards) != 1:
                     raise ValueError("Enter exactly one card.")
                 card = cards[0]
-                rules.validate_play(
-                    state.your_hand,
-                    state.played_records,
-                    expected,
-                    card,
-                    state.dealer,
-                    state.turned_card,
-                    contract,
-                    state.declarer,
-                    state.partner,
-                    declaration=state.declaration,
-                    open_hands=open_hands or None,
-                    exchange=state.exchange,
-                    refused=state.refused,
-                )
+                practice.validate_manual_card(state, expected, card)
                 if state.trick and card[0] != state.trick[0][1][0]:
                     state.voids[expected].add(state.trick[0][1][0])
                 if forced:
@@ -653,7 +651,7 @@ with game_tab:
 
     # Automatic scoring and next game
     if state.phase == "score":
-        st.subheader("7. Automatic game scoring")
+        st.subheader("Review settlement")
         tricks = list(state.tricks_won)
         if sum(tricks) < 13:
             st.info(

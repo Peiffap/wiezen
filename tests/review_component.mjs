@@ -269,3 +269,12 @@ test("replay shortcuts leave keyboard scrolling in the options table alone", () 
   root.onkeydown({ key: "End", target: { closest: () => true }, preventDefault: assert.fail });
   assert.equal(root.view.i, 0);
 });
+
+test("declarer targets appear after the auction and stay visible at settlement", () => {
+  const { root, click, key } = fixture({ target: 0 });
+  assert.doesNotMatch(root.innerHTML, /Declarer goal/);
+  click({ to: 4 });
+  assert.match(root.innerHTML, /Declarer goal .*No tricks/);
+  key("End");
+  assert.match(root.innerHTML, /Declarer goal .*No tricks/);
+});

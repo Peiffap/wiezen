@@ -188,3 +188,17 @@ initial-only and rechecked bids and compare on the initial draws if the
 chosen bid missed the shortlist. Keep standing probability, conditional
 success and conditional points separate from the overall chance of gaining
 points. Hindsight has no coaching flags. Preserve the stored estimates.
+
+## Live entry
+
+Keep the full hand visible while following suit. Only legal cards can
+send a play. For another seat at a manual table, offer all cards that
+pass the existing public validator and check the submitted card again.
+The picker describes possibilities, never actual hidden holdings. Keep
+typed entry and individual declarations available. A single action may
+record all remaining negative declarations after the table confirms them.
+
+Leave manual card advice automatic by default. Allow on-demand advice
+independently of automatic bid analysis. Neither choice changes the
+background review policy. Show the trick target from the shared rules
+once the contract is fixed.

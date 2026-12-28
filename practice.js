@@ -60,11 +60,10 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
     });
     if (done) return html;
     const choosing = playing && yourTurn;
-    const visible = choosing ? g.hand.filter((c) => legal.has(c)) : g.hand;
-    const limited = visible.length < g.hand.length;
-    html += holding(limited ? "Your legal cards" : "Your hand", visible, { legal: choosing ? legal : null });
-    if (limited)
-      html += `<details><summary>View all ${g.hand.length} cards</summary>${holding("Your hand", g.hand)}</details>`;
+    const limited = choosing && legal.size < g.hand.length;
+    html += holding(limited ? "Your hand · Select a highlighted card" : "Your hand", g.hand, {
+      legal: choosing ? legal : null,
+    });
     for (const [p, cards] of Object.entries(g.open ?? {})) {
       if (p !== "0") html += otherHand(g.names[p], cards);
     }
@@ -130,13 +129,20 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
       }[g.phase];
       if (g.pending) prompt = "Accept the exchange?";
       if (!yourTurn)
-        prompt = g.manual ? `Record ${player}’s ${playing ? "card" : "bid"}` : `${player} is thinking…`;
+        prompt = g.manual ? `Record ${player}’s ${playing ? "card" : g.phase === "Alone" ? "decision" : "bid"}` : `${player} is thinking…`;
       html = `<div class="summary" aria-live="polite"><span class="badge">${yourTurn ? "Your turn" : player}</span> ${stage}</div><h2>${prompt}</h2>`;
       if (g.pending)
         html += `<p>${names[g.dealer]} offers ${move(g.turned)} for your ${move(g.pending)}.</p>`;
-      if (playing && yourTurn)
-        html += `<p>${legal.size === 1 ? "Only one legal card." : "Select a legal card from your hand."}</p>`;
-      if (playing && g.manual && !yourTurn) html += "<p>Enter the card below the table.</p>";
+      if (playing && yourTurn && legal.size === 1) html += "<p>Only one legal card.</p>";
+      if (playing && g.manual && !yourTurn) {
+        html += "<p>Cards consistent with play so far. Select one or type its code below the table.</p>";
+        html += '<div class="record-cards">';
+        for (const suit of Object.keys(suits)) {
+          const cards = [...legal.keys()].filter((c) => c[0] === suit).sort((a, b) => order(a) - order(b));
+          if (cards.length) html += `<div>${cards.map((c) => card(c, "mini", legal.get(c))).join("")}</div>`;
+        }
+        html += "</div>";
+      }
       html += controls();
     }
     html += `<table><thead><tr><th>Seat</th><th>Tricks</th>${done ? "<th>Deal</th>" : ""}<th>Total</th></tr></thead><tbody>`;
@@ -145,7 +151,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
         const delta = g.scores?.[p] ?? 0;
         const player = g.picks?.[p - 1];
         const details = player
-          ? `<small title="${esc(player[0])}">${esc(player[0].split(" · ").slice(0, 2).join(" · "))} · ${player[1] / 1000}s / ${player[2] / 1000}s</small>`
+          ? `<small title="${esc(player[0])}">${esc(player[0].split(" · ").slice(0, 2).join(" · "))} · ${player[1] / 1000}s card · ${player[2] / 1000}s bid</small>`
           : "";
         return `<tr class="${g.actor === p ? "chosen" : ""}"><td data-team="${team(g, p)}">${name}${details}</td><td>${g.won[p]}</td>${done ? `<td>${pts(delta, 0)}</td>` : ""}<td>${pts(g.totals[p] + delta, 0)}</td></tr>`;
       })
