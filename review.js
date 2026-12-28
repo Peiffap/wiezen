@@ -26,7 +26,14 @@ function comparison(r, gap) {
   if (!r.paired) return `${pts(gap)} pts estimated gap`;
   if (r.paired_samples === 0) return `${pts(gap)} pts exact gap`;
   const se = Number.isFinite(r.paired_se) ? r.paired_se.toFixed(2) : "—";
-  return `${pts(gap)} pts paired gap · SE ${se} · ${esc(r.paired_samples)} shared deals`;
+  const stage = r.paired_stage === "confirm" ? " recheck" : r.paired_stage === "screen" ? " initial" : "";
+  return `${pts(gap)} pts paired gap · SE ${se} · ${esc(r.paired_samples)} shared${stage} deals`;
+}
+
+function bidStage(o) {
+  if (o.confirmation_samples > 0) return "Rechecked";
+  if (o.confirmation_samples === 0) return o.initial_samples ? "Initial only" : "";
+  return o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
 }
 
 // Replay stays entirely in the component. Only a new analysis changes the data.
@@ -161,7 +168,8 @@ export default function ({ parentElement, data }) {
     const player = esc(names[e.seat]);
     const match = top?.chosen;
     const equivalent = match && top.actions.length > 1;
-    const challengers = groups.filter((g) => !g.top && g.row.contender);
+    const contender = (o) => o.contender && o.paired !== false;
+    const challengers = groups.filter((g) => !g.top && contender(g.row));
     let status = "Pending";
     if (e.forced) status = "Forced";
     else if (groups.length) {
@@ -206,11 +214,11 @@ export default function ({ parentElement, data }) {
       html += "<p>Only one sample. The estimate can change substantially with more draws.</p>";
     if (groups.some((g) => g.actions.length > 1))
       html += "<small>Consecutive private cards in the same suit share one estimate per row.</small>";
-    const priority = (g) => g.top ? 0 : g.chosen ? 1 : g.row.contender ? 2 : 3;
+    const priority = (g) => g.top ? 0 : g.chosen ? 1 : contender(g.row) ? 2 : 3;
     if (r.paired != null) groups.sort((a, b) => priority(a) - priority(b));
     const options = groups.map(({ row: o, actions, chosen, top }) => {
-      const stage = o.pruned_early ? "Stopped early" : o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
-      const labels = [chosen && (e.kind === "bid" ? "Chosen" : "Played"), top ? "Top" : o.contender && "Contender", stage].filter(Boolean).join(" · ");
+      const stage = e.kind === "bid" ? bidStage(o) : o.pruned_early ? "Stopped early" : "";
+      const labels = [chosen && (e.kind === "bid" ? "Chosen" : "Played"), top ? "Top" : contender(o) && "Contender", stage].filter(Boolean).join(" · ");
       const error = !o.exact && o.samples !== 1 && Number.isFinite(o.standard_error)
         ? o.standard_error.toFixed(2)
         : "—";
@@ -221,7 +229,12 @@ export default function ({ parentElement, data }) {
       const detail = [];
       if (!top && o.paired != null) detail.push(comparison(o, o.paired_gap));
       if (e.kind === "bid") {
-        if (o.confirmed && Number.isFinite(o.initial)) detail.push(`Initial ${pts(o.initial)} pts` + (o.initial_samples ? ` on ${esc(o.initial_samples)} deals` : ""));
+        if (o.confirmation_samples > 0) {
+          if (o.initial_samples) detail.push(`${esc(o.initial_samples)} initial draws`);
+          detail.push(`${esc(o.confirmation_samples)} recheck draws`);
+        }
+        if ((o.confirmed || o.confirmation_samples > 0) && Number.isFinite(o.initial))
+          detail.push(`Initial ${pts(o.initial)} pts`);
         if (Number.isFinite(o.stands)) detail.push(`Stands ${pct(o.stands)}`);
         if (Number.isFinite(o.success)) detail.push(`If it stands, ${pct(o.success)} success and ${pts(o.standing_points)} pts on average`);
       }

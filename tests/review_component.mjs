@@ -256,6 +256,27 @@ test("screened bids keep initial comparison distinct from rechecked and conditio
   assert.doesNotMatch(aside, /NaN|undefined/);
 });
 
+test("a played bid outside the shortlist can have fresh comparisons", () => {
+  const { root, data, paint } = fixture();
+  const bid = data.events[0];
+  bid.action = "Vraag";
+  const pair = { paired: true, paired_samples: 3, paired_se: 0.1, paired_stage: "confirm" };
+  bid.analysis = {
+    ...pair, best: "Redeal", actual: -1, preferred: 0, gap: 1, unresolved: true,
+    options: [
+      { name: "Redeal", ev: 0, samples: 0, exact: true },
+      { name: "Vraag", ev: -1, samples: 3, confirmed: false, initial: null, initial_samples: 11,
+        confirmation_samples: 3, evaluated_samples: 14, ...pair, paired_gap: 1 },
+    ],
+  };
+  paint();
+  const aside = root.innerHTML.split("<aside")[1].split("</aside>")[0];
+  assert.match(aside, /Chosen · Rechecked/);
+  assert.match(aside, /3 shared recheck deals/);
+  assert.match(aside, /11 initial draws · 3 recheck draws/);
+  assert.doesNotMatch(aside, /Initial only|NaN|undefined|<td>14<\/td>/);
+});
+
 test("a new estimate preserves both scroll regions even when detached nodes reset", () => {
   const { root, data, paint } = fixture();
   let options = { scrollTop: 34, scrollLeft: 21 };
