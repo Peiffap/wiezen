@@ -80,7 +80,7 @@ function felt(data, { actor, trick, calls, won, scores, current, label, action, 
     const show = scores
       ? pts(scores[p], 0) + " pts"
       : won
-        ? won[p] + (won[p] === 1 ? " trick" : " tricks")
+        ? won[p] == null ? "—" : won[p] + (won[p] === 1 ? " trick" : " tricks")
         : move(calls.get(p) ?? "—");
     return `<span class="seat p${p} ${p === actor ? "active" : ""}" data-team="${won || scores ? team(data, p) : ""}"><b title="${esc(name)}">${esc(name)}${data.dealer === p ? '<sup title="Dealer">D</sup>' : ""}</b><span>${show}</span></span>`;
   };

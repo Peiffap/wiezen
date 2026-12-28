@@ -345,3 +345,12 @@ test("adaptive replay keeps standalone values, shared comparisons and challenger
   assert.match(aside(), /Top estimate · unresolved/);
   assert.doesNotMatch(aside(), /Equivalent top choice/);
 });
+
+test("read-only replay leaves missing trick totals blank and shows stored points", () => {
+  const { root, data, click } = fixture({ read_only: true });
+  data.events[4].won = data.events[5].won = [null, null, null, null];
+  click({ to: 4 });
+  assert.doesNotMatch(root.innerHTML, /null tricks|0 tricks|undefined tricks/);
+  click({ to: 5 });
+  assert.match(root.innerHTML, /<td>You<\/td><td>—<\/td><td>\+21<\/td>/);
+});

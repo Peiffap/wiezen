@@ -111,3 +111,108 @@ else:
         cwd=tmp_path,
         check=True,
     )
+
+
+@pytest.mark.parametrize("source", ["practice", "manual"])
+def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source):
+    from streamlit.delta_generator import DeltaGenerator
+
+    import practice_coach
+    import review_store
+    import rules
+
+    path = practice_review.HISTORY
+    record = dict(
+        review_key="saved",
+        players=["You", "B", "C", "D"],
+        game_no=1,
+        dealer=3,
+        hand=strategy.DECK[:13],
+        turned_card="S2",
+        contract="Vraag alleen",
+        declarer=0,
+        trump="S",
+        bids=[dict(seat=i, action="Pass" if i else "Vraag") for i in range(4)],
+        played_records=list(enumerate(["H2", "C2", "D2", "S2"])),
+        tricks_won=[0, 0, 0, 1],
+        score_changes=[-9, 3, 3, 3],
+        decision_log=[dict(trick_number=1, chosen_card="H2")],
+    )
+    if source == "manual":
+        game_history.save_history([], [record])
+    view = dict(practice_review.manual_view(record), source=source)
+    practice_review.save(path, "saved", view)
+
+    def estimates(*_):
+        for i, name in enumerate(("Vraag", "Vraag alleen", "H2")):
+            row = {
+                "card" if i == 2 else "action": name,
+                "expected_score": 2,
+                "samples": 5,
+            }
+            yield (
+                0,
+                i,
+                False,
+                dict(best=name, actual=2, preferred=2, gap=0, rows=[row], seed=10 + i),
+            )
+
+    run = practice_review.request_review(path, "saved", 4, 2)
+    review_store.checkpoint(path, "saved", estimates)
+    with review_store.write(path) as db:
+        review_store.publish(db, "saved")
+        db.execute("UPDATE jobs SET state='done'")
+    original = path.read_bytes()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("The archive invoked play rules")
+
+    monkeypatch.setattr(
+        strategy,
+        "_rust_core",
+        None if source == "manual" else SimpleNamespace(API_VERSION=4),
+    )
+    for module, names in (
+        (
+            strategy,
+            ("trick_winner", "legal_cards", "score_game", "validate_recorded_game"),
+        ),
+        (rules, ("bidding_rounds", "standing_contract")),
+        (practice_review, ("decisions", "resume", "request_review")),
+    ):
+        for name in names:
+            monkeypatch.setattr(module, name, forbidden)
+
+    files, views = {}, []
+
+    def collect(self, label, data, **kwargs):
+        files[kwargs["mime"]] = data
+
+    monkeypatch.setattr(DeltaGenerator, "download_button", collect)
+    monkeypatch.setattr(practice_coach, "viewer", lambda data, key: views.append(data))
+    app = AppTest.from_file(str(APP), default_timeout=20)
+    app.query_params["mode"] = "review"
+    app.run()
+    assert not app.exception and not app.error and not app.button and not app.slider
+    assert any("Read-only review" in c.value for c in app.caption)
+    assert app.selectbox[1].value == run
+    events = views[-1]["events"]
+    assert events[4]["label"] == "Unjoined Vraag"
+    assert events[5]["analysis"]["options"][0]["ev"] == 2
+    assert events[-2]["winner"] is None
+    assert events[-1]["won"] == (
+        record["tricks_won"] if source == "manual" else [None] * 4
+    )
+    data = json.loads(files["application/json"]())
+    assert data["posthoc_auction"][1]["phase"] == "ask_alone"
+    assert data["posthoc_analysis"][0]["chosen_card"] == "H2"
+    assert data["posthoc_analysis"][0]["seed"] == 12
+    if source == "manual":
+        assert data["decision_log"] == record["decision_log"]
+    markdown = files["text/markdown"]()
+    assert "Unjoined Vraag" in markdown and "H2" in markdown and "-9" in markdown
+    app.selectbox[1].select(0).run()
+    assert not app.exception and "posthoc_analysis" not in json.loads(
+        files["application/json"]()
+    )
+    assert path.read_bytes() == original
