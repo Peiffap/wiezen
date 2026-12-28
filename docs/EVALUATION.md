@@ -663,6 +663,9 @@ uv run --no-sync python -m experiments.positions report "$D"
   2,000 card choices, each from its own deal. The first 2,000 mixed cases
   are for development. Reserve the other 1,000 for confirmation. The
   reviewer may label them in advance. Candidates default to development.
+  To continue a capped development run, repeat its command with
+  `--extend` and a higher limit, or omit `--limit` to finish that split.
+  This preserves earlier results and requires identical builds and settings.
   Use a **new run name** with `--split holdout` for shortlisted changes.
 - Keep the 1,400 ordinary histories separate from 1,600 constructed
   stress cases. Ordinary play uses a bounded Rust policy and a legal

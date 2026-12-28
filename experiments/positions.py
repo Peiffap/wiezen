@@ -241,19 +241,29 @@ def benchmark(args):
         limit=args.limit,
         total=len(cases),
     )
-    if settings.exists():
-        if json.loads(settings.read_text()) != config:
-            raise ValueError(f"Incompatible run at {settings}, use a fresh name")
-    elif target.exists():
-        raise ValueError("Results without settings")
-    else:
-        write(settings, json.dumps(config, indent=2))
+    if not settings.exists() and (target.exists() or args.extend):
+        raise ValueError("Missing run settings")
     # Only one writer may resume a particular log. An interrupted writer
     # releases its advisory lock, leaving complete rows available on disk.
     import fcntl
 
     with target.open("a", encoding="utf-8") as out:
         fcntl.flock(out, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if settings.exists():
+            previous = json.loads(settings.read_text())
+            if previous != config:
+                # A larger prefix of the same split preserves every search seed.
+                if not (
+                    args.extend
+                    and previous["total"] < len(cases)
+                    and previous | {"limit": args.limit, "total": len(cases)} == config
+                ):
+                    raise ValueError(
+                        f"Incompatible run at {settings}, use a fresh name"
+                    )
+                write(settings, json.dumps(config, indent=2))
+        else:
+            write(settings, json.dumps(config, indent=2))
         run_cases(args, cases, engine, target, out)
 
 
@@ -301,7 +311,14 @@ def main(argv=None):
         help="Matched draws per decision for implementation checks",
     )
     p.add_argument("--limit", type=int)
+    p.add_argument(
+        "--extend",
+        action="store_true",
+        help="Increase an existing run's limit, or finish the same split if omitted",
+    )
     args = p.parse_args(argv)
+    if args.extend and args.task != "run":
+        p.error("--extend requires an existing player run")
     if args.task == "report":
         write(args.directory / "index.html", render(args.directory))
         return

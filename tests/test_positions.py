@@ -108,3 +108,29 @@ def test_driver_resumes_and_detects_changed_inputs(tmp_path, monkeypatch):
     (folder / "cases.jsonl").write_text("")
     with pytest.raises(ValueError, match="library"):
         bench.main(args)
+
+
+@compiled
+def test_extend_keeps_completed_rows_and_rejects_changed_settings(
+    tmp_path, monkeypatch
+):
+    folder = tmp_path / "longer"
+    monkeypatch.setattr(
+        bench,
+        "schedule",
+        lambda: iter([("dev", "opening"), ("dev", "late"), ("holdout", "open")]),
+    )
+    bench.main(["generate", str(folder)])
+    args = ["run", str(folder), "--name", "sample", "--workers", "1", "--fixed", "3"]
+    bench.main([*args, "--limit", "1"])
+    path = folder / "runs/sample/results.jsonl"
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="Incompatible"):
+        bench.main([*args, "--extend", "--engine", "contract_ranks"])
+    with pytest.raises(ValueError, match="Incompatible"):
+        bench.main(args)
+    bench.main([*args, "--extend"])
+    assert path.read_bytes().startswith(before)
+    assert list(bench.history(path)) == [0, 1]
+    with pytest.raises(ValueError, match="Incompatible"):
+        bench.main([*args, "--extend", "--limit", "1"])

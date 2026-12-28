@@ -2,6 +2,7 @@
 
 import json
 import math
+import time
 from collections import defaultdict
 from html import escape
 from pathlib import Path
@@ -50,7 +51,7 @@ METHODS = {
 }
 
 
-def _card(name, engine, rows, total, fixed=0):
+def _card(name, engine, rows, total, file, fixed=0):
     role, description = METHODS.get(
         engine, ("Recorded player", "This run has no saved search description.")
     )
@@ -64,11 +65,21 @@ def _card(name, engine, rows, total, fixed=0):
     counts = f"{visits:,} visits" if visits is not None else ""
     if draws is not None:
         counts += f" · {draws:,} draws"
+    if total is None:
+        status = "Waiting for deep review"
+    elif len(rows) >= total:
+        status = "Complete"
+    elif not file.exists():
+        status = "Waiting"
+    elif time.time() - file.stat().st_mtime < 120:
+        status = "Running"
+    else:
+        status = "No recent results"
     progress = "Sample pending" if total is None else f"{len(rows):,} / {total:,}"
     return f"""<article><div class="role">{role}</div>
 <div class="bar"><h3>{escape(name)}</h3><small>{clock}</small></div>
 <p>{description}</p>
-<footer><b>{progress}</b><span>{counts}</span></footer>
+<footer><b>{status} · {progress}</b><span>{counts}</span></footer>
 <progress aria-label="{escape(name)}" value="{len(rows)}" max="{max(1, total or 0)}"></progress></article>"""
 
 
@@ -520,7 +531,9 @@ def render(directory: Path) -> str:
         path = directory / filename
         spec = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         total = spec.get("total", len(cases) if engine == "review" else None)
-        scoring.append(_card(label, engine, list(rows.values()), total))
+        scoring.append(
+            _card(label, engine, list(rows.values()), total, path.with_suffix(".jsonl"))
+        )
     settings = sorted(
         (directory / "runs").glob("*/settings.json"),
         key=lambda p: (p.stat().st_mtime_ns, p),
@@ -546,6 +559,7 @@ def render(directory: Path) -> str:
                 spec.get("engine"),
                 list(data.values()),
                 spec.get("total", total),
+                path.parent / "results.jsonl",
                 fixed,
             )
         )
