@@ -44,6 +44,7 @@ def completed(games, target):
         return []
     first = games[0]
     fields = (
+        "auction_rules",
         "candidate",
         "reference",
         "candidate_mode",

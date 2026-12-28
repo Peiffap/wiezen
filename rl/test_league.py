@@ -47,3 +47,35 @@ def test_calibration_keeps_missed_wins_and_false_positives_separate():
 
     r = summarize([(-4, 3), (5, -1), (7, 2)])
     assert r["missed"] == r["false_positive"] == 1 and r["wins"] == 2
+
+
+def test_league_keeps_auction_versions_separate_within_and_across_matches(tmp_path):
+    old, new = tmp_path / "old.jsonl", tmp_path / "new.jsonl"
+    games = [json.loads(line) | dict(candidate_hash="abcdef") for line in board(1)]
+    old.write_text("".join(json.dumps(g) + "\n" for g in games))
+    for g in games:
+        g.update(seed=2, auction_rules="clockwise_reopen_v1")
+    new.write_text("".join(json.dumps(g) + "\n" for g in games))
+    with pytest.raises(ValueError, match="Different auction rules"):
+        collect([old, new])
+    games[-1].pop("auction_rules")
+    new.write_text("".join(json.dumps(g) + "\n" for g in games))
+    with pytest.raises(ValueError, match="Inconsistent paired match at game 4"):
+        collect([new])
+
+
+def test_direct_intervals_resample_whole_boards_only(tmp_path):
+    path = tmp_path / "games.jsonl"
+    with path.open("w") as out:
+        for i in range(3):
+            for line in board(5 + i, i):
+                g = json.loads(line)
+                if i == 2 and g["rotation"] == 3:
+                    break
+                if i == 1:
+                    g["scores"] = [-v for v in g["scores"]]
+                print(json.dumps(g | dict(candidate_hash="abcdef")), file=out)
+    page = render([path])
+    assert "ΔElo" in page and "2 paired boards" in page
+    assert "+0.00 [-10.00, +10.00]" in page
+    assert "+0.00 [-279.59, +279.59]" in page

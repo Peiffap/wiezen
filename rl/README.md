@@ -484,6 +484,10 @@ rematches. Sharing boards across different pairs is useful for diagnostic
 comparisons but correlates results. The approximate 95% ranges use the
 inverse curvature of the fit with a 350 Elo standard deviation prior and
 can understate uncertainty. Groups without an anchor path stay unranked.
+The comparison table also gives direct point and Elo differences for
+each match with 95% bootstrap intervals over complete boards. A match
+uses one auction version throughout. Keep logs without a version in a
+separate historical pool. The league rejects mixed versions.
 Four-different-player tournaments remain separate from this scale.
 
 Reserve most compute for training and development. Leave at least

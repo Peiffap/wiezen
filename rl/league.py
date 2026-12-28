@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import fmean
 
 import numpy as np
-from evaluate import ENGINES, RUST_ONLY, fingerprint
+from evaluate import ENGINES, RUST_ONLY, elo_delta, estimate, fingerprint
 from match_dashboard import LABELS, STYLE, completed, net
 from progress import rows
 
@@ -33,12 +33,16 @@ def player(g, side):
 
 def collect(paths):
     matches, seen, players = [], set(), {}
+    rules = set()
     for path in paths:
         games = list(rows(path))
         boards = completed(games, (len(games) + 3) // 4 or 1)
         if not boards:
             continue
         first = games[0]
+        rules.add(first.get("auction_rules"))
+        if len(rules) > 1:
+            raise ValueError(f"Different auction rules in one rating pool at {path}")
         if (
             first.get("simulations")
             or first["card_ms"] <= 0
@@ -136,12 +140,12 @@ def render(paths, watch=False, anchor=ANCHOR):
             f'<tr><td title="{escape(players[p])}">{name(p)}</td><td>{len(x)}</td><td>{w} / {t} / {len(x) - w - t}</td><td>{score}</td><td>{ci}</td></tr>'
         )
     page.append("""</table></div><p>Provisional Bradley–Terry ratings with a 350 Elo standard deviation prior and approximate model intervals. Small samples and repeated hands across opponents limit precision. Unlinked groups need a match to the anchor pool.</p>
-    <h2>Frozen comparisons</h2><p>Gap is candidate minus opponent in points per seat. Partial boards are excluded.</p>
-    <div><table><tr><th>Candidate</th><th>Opponent</th><th>Boards</th><th>Gap</th><th>Report</th></tr>""")
+    <h2>Frozen comparisons</h2><p>Each row compares the candidate directly with its opponent. Brackets show 95% intervals from resampling complete four-game boards. An interval is unavailable when the sample lacks variation. Results are provisional while games are running.</p>
+    <div><table><tr><th>Candidate</th><th>Opponent</th><th>Boards</th><th>Points per seat gap</th><th>ΔElo</th><th>Report</th></tr>""")
     for path, a, b, x in reversed(matches):
         report = escape(path.with_name("index.html").resolve().as_uri())
         page.append(
-            f'<tr><td>{name(a)}</td><td>{name(b)}</td><td>{len(x)}</td><td>{fmean(x):+.2f}</td><td><a href="{report}">Match</a></td></tr>'
+            f'<tr><td>{name(a)}</td><td>{name(b)}</td><td>{len(x)}</td><td>{estimate(x, fmean)}</td><td>{estimate(x, elo_delta)}</td><td><a href="{report}">Match</a></td></tr>'
         )
     page.append("</table></div><h2>Weights</h2>")
     for p, path in players.items():
