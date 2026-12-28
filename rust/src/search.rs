@@ -141,17 +141,19 @@ impl Evidence<'_> {
         );
     }
 
-    pub(crate) fn choose(
+    pub(crate) fn choose<R: std::borrow::BorrowMut<StdRng>>(
         self,
         pos: Position,
         hand: Hand,
         tree: &mut Tree,
-        rng: &mut StdRng,
+        private_rng: impl FnOnce() -> R,
     ) -> Result<Card, String> {
         let legal = tree.choices(pos.legal(hand));
         if legal.len() == 1 {
             return Ok(legal.cards().next().unwrap());
         }
+        let mut stream = private_rng();
+        let rng = stream.borrow_mut();
         let mut known = self.public;
         known[pos.next as usize] = hand;
         let mut totals = [CardEstimate::default(); 13];
@@ -213,12 +215,14 @@ impl Evidence<'_> {
             let card = match forced.take() {
                 Some(card) => card,
                 None => {
-                    let mut stream = StdRng::seed_from_u64(rng.random());
+                    // Reserve every reply's seed in play order, even when
+                    // a forced card needs no private generator.
+                    let seed = rng.random();
                     let view = Evidence {
                         belief: online.as_ref().or(self.belief),
                         ..self
                     };
-                    view.choose(pos, *hand, &mut tree, &mut stream)?
+                    view.choose(pos, *hand, &mut tree, || StdRng::seed_from_u64(seed))?
                 }
             };
             debug_assert!(pos.legal(*hand).contains(card));
@@ -401,6 +405,33 @@ mod tests {
     }
 
     #[test]
+    fn forced_replies_reserve_seeds_but_skip_private_generators() {
+        let (pos, info, hands) =
+            open_endgame([["C4", "SA"], ["C5", "S3"], ["C6", "S4"], ["C2", "S2"]]);
+        let lead = Card::parse("C4").unwrap();
+        let mut next = pos;
+        next.play(lead);
+        let card = info
+            .choose(next, hands[1], &mut Tree::default(), || -> StdRng {
+                panic!("a forced follow needs no private draws")
+            })
+            .unwrap();
+        assert_eq!(card.text(), "C5");
+
+        // The root lead has no seed. Every remaining turn is forced.
+        let mut actual = StdRng::seed_from_u64(79);
+        let mut expected = StdRng::seed_from_u64(79);
+        let won = info
+            .play(pos, hands, Some(lead), &mut actual, true)
+            .unwrap();
+        assert_eq!(won, [1, 4, 5, 3]);
+        for _ in 0..7 {
+            expected.random::<u64>();
+        }
+        assert_eq!(actual.random::<u64>(), expected.random::<u64>());
+    }
+
+    #[test]
     fn equal_point_estimates_keep_the_first_card_instead_of_discarding_the_ace() {
         // Defenders win either way. Duck now or win the ace and be
         // forced to return a low club to the declarer's ten next trick.
@@ -416,7 +447,7 @@ mod tests {
                     pos,
                     hands[1],
                     &mut Tree::new(info.contract_ranks, info.public[0].0),
-                    &mut StdRng::seed_from_u64(7),
+                    || StdRng::seed_from_u64(7),
                 )
                 .unwrap();
             assert_eq!(chosen.text(), "C4");
@@ -438,7 +469,7 @@ mod tests {
                         pos,
                         hands[3],
                         &mut Tree::new(info.contract_ranks, info.public[0].0),
-                        &mut StdRng::seed_from_u64(seed),
+                        || StdRng::seed_from_u64(seed),
                     )
                     .unwrap();
                 assert_eq!(card.text(), "C2");
@@ -465,7 +496,7 @@ mod tests {
                     pos,
                     hands[3],
                     &mut Tree::new(info.contract_ranks, info.public[0].0),
-                    &mut StdRng::seed_from_u64(seed),
+                    || StdRng::seed_from_u64(seed),
                 )
                 .unwrap();
             assert_eq!(choice.text(), "C4");
