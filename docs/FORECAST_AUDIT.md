@@ -52,7 +52,7 @@ more. Defender probabilities below refer to **declarer** success.
 | Miserie | Declarer | 21 | 59.5% | 9.5% |
 
 The auction weights possible deals using earlier actions. At play time
-`recommend_fast` validates bid labels and seats, then discards those records.
+the reference card search validates bid labels and seats without weighting hands by those bids.
 The live and simulated play samplers still enforce ownership, exposed
 hands, declarations, exchanges, past cards and void suits. They do not
 prefer hands that would plausibly have made the observed voluntary bids.

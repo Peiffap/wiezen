@@ -51,7 +51,9 @@ totals. Practice never writes your manual game log.
 Both modes share **Play**, **Deal review** and **Patterns**. At settlement,
 including a redeal, the app archives the game locally and queues analysis.
 You can start another deal immediately. Select **Review this deal** or pick
-a game from the library. Step through bids and cards, jump to a turn or
+a game from the library. Opening passes form a row. Each new offer starts
+another row with its responses. Joins and matching bids stay on that row.
+Select a row to jump to its start, click any bid or card, or
 select a point on the charts. Use the arrow keys to step, **My turn**
 to skip ahead or **Revisit** to find choices worth a second look. The player’s estimate of winning means
 the probability of scoring above zero. EV is the player’s expected final
@@ -64,9 +66,14 @@ points. Actual payouts appear at the end of the replay.
   their own hand and public facts. The difference between the two views
   can help explain a good decision that went badly.
 
-Rust spends 60 seconds per bid and 10 seconds per card on your decisions
+Rust uses up to 60 seconds per bid and 30 seconds per card on your decisions
 in each available view. The other seats follow at 5 seconds per bid and
-1 second per card when the hands are known. Exchanges and declarations
+3 seconds per card when the hands are known. In a review, consecutive
+private cards of the same suit share an estimate. For example, with
+♣2 and ♣4 through ♣8, the higher five cards share one search. The
+missing ♣3 keeps ♣2 separate. A public card also breaks a run.
+An exact payout needs no simulations. Earlier saved estimates keep their
+original search settings. Exchanges and declarations
 appear without estimates. Large personal gaps get an independent check in
 player view. The archive fills in as decisions finish. A recurring pattern
 requires the same issue on at least three different deals. Small gaps can
@@ -111,9 +118,10 @@ Nothing is uploaded.
    Use **Open interactive replay** to bring an older recorded game into
    the shared library. Under **Advanced export analysis**, the separate
    **Run deep review** command replays your bids and recorded plays using only the facts
-   available then. The default is 45 seconds per bid and 15 per play. One
-   bid and 13 plays take about four minutes. Every legal alternative stays
-   in the comparison. Full-deal hindsight is available only after all 13 tricks.
+   available then. The default is 45 seconds per bid and 30 per play.
+   One bid and 13 plays have a budget of 7 minutes 15 seconds per view.
+   When all four hands can be reconstructed, hindsight uses the same
+   budget again. Early settlements and exact payouts can save time.
    Successful reviews replace earlier deep estimates while preserving the
    original live advice. Download the Markdown report for a discussion or
    JSON for programmatic analysis. Both include the rules, payouts, choices,

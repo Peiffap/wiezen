@@ -72,7 +72,7 @@ own partner if Troel survives.
 - `strategy.analyse_recorded_game` verifies the record through settlement and rebuilds
   the public position at each user decision. Open hands are public from the
   opening lead. The separately labelled hindsight ranking uses actual
-  remaining hands only for 52-card logs. For shorter records validate that
+  remaining hands whenever the saved deal determines every card. For shorter records validate that
   the public position admits a legal completion and the score is final. Deep review uses `exhaust_candidates=True` to disable
   card pruning. Bid review reconstructs the bidding hand before any swap,
   strips the future partner and takes only the bids preceding each choice.
@@ -139,9 +139,9 @@ public information are the only effects on the outer game.
   Python and Rust both reject partial scores with unresolved payouts.
   The live bidder skips decided suffixes and omits expected trick counts.
 - **Review.** Hindsight fixes the actual outer deal. Its actors still receive
-  only the evidence available at their turn. Automatic
-  review repeats continuations on that deal. The optional manual export
-  uses a single continuation per candidate for its hindsight table.
+  only the evidence available at their turn. Automatic review and manual
+  export share `strategy.replay_cards`, reconstruct remaining hands from
+  the same prefix and run the same timed search per view.
 
 Before the first lead in open Miserie, enter all other open declarers' hands.
 The app reuses your own hand if you declare. All simulations expose those
@@ -153,7 +153,21 @@ the declaration stands. Closed Miserie and Piccolo never expose hands.
 
 The live slider defaults to nine seconds per turn. The app and tournament
 skip a forced card. A direct recommendation call, including review, can
-still evaluate the forced card for one batch to report an estimate.
+still estimate a forced card. Review spends its clock if the future
+payout depends on play. A timed decision can first prove an invariant
+payout across legal continuations. With up to eight cards left it can
+check up to 90 compatible deals. Longer endings need a unique deal
+and follow only compulsory replies outside the last three tricks.
+The proof is bounded by the decision clock and a node cap. If it cannot
+prove every option, normal search proceeds. Exact rows have zero samples.
+
+For review, the Rust root evaluates one representative of each run of
+consecutive private ranks. A missing rank, suit boundary or publicly
+identified card breaks a run. Every legal card keeps its own result row,
+but only the representative contributes evaluated samples. The other
+actors keep their normal search policy. Fixed-work benchmarks, profilers
+and paired audits retain their requested action sets. Each worker can
+reuse one empty tree allocation. No edge or visit survives a decision.
 
 1. For a choice, compare all active cards on one common hidden deal. Start
    each candidate with the same random stream. A worker completes the entire
@@ -263,11 +277,18 @@ analysis when ownership is incomplete.
 An immediate SQLite transaction serializes enqueue, worker claims and
 the final empty-queue check. One subprocess uses one Rayon thread. It
 checkpoints each estimate and resumes incomplete jobs after interruption.
-The archive is readable without Rust. Errors preserve completed work.
+SQLite keys each new result by deal, seat, turn and perspective.
+Inserts preserve earlier results. Readers overlay checkpoints on older
+inline archives in one transaction. The selector reads summary fields
+once and replay polls only the chosen deal. Patterns read human estimates
+and refresh active or changed jobs. The archive is readable without Rust. Errors preserve completed work.
 `practice_coach.py` polls only the relevant review fragment while work is
 pending. `review.js` handles keyboard and click navigation locally and
 preserves the selected turn when results arrive. Each review row groups
-one clockwise round of up to four bids or one trick in play order.
+one auction round or one trick in play order. The auction state machine
+starts a new row when a fresh offer resets responses, including an
+Abondance suit upgrade. Opening passes get their own row. Joins and
+matched bids continue the current row.
 Declarations, the unjoined decision, exchanges and settlement stay
 separate. Clicking the row label selects its first event. A bid or card
 selects that exact event.
@@ -281,8 +302,8 @@ still make private decisions. Both views report personal expected points
 and the chance of a positive settlement. Whether a bid stands and whether
 it succeeds when played are separate conditional statistics.
 
-The worker processes the human first (60 seconds per bid, 10 per card per
-view), then the other seats when known (5 and 1 seconds). A personal gap
+The worker processes the human first (60 seconds per bid, 30 per card per
+view), then the other seats when known (5 and 3 seconds). A personal gap
 of at least half a point gets a second private search with a new seed.
 Only the same preferred alternative clearing the threshold twice qualifies
 for coaching. Recurring patterns need three different deals. Forced moves
@@ -306,8 +327,8 @@ a single declarer's return to units per opponent for its existing callers.
 traces and reports results. The native table plays every matched game.
 
 `budget::Plan` controls the shared clock, deterministic fixed work or an
-all-action review. `rl/positions.rs` generates and replays private cases.
-`rl/benchmark.rs` times a single search and exports work counters.
+all-action review. `table/positions.rs` generates and replays private cases.
+`table/benchmark.rs` times a single search and exports work counters.
 Timed candidates use the table selector. Review collects paired moments
 and all action values separately. Python schedules independent calls,
 checks metadata, persists logs and renders the [dashboard](EVALUATION.md#private-position-benchmark).
@@ -319,29 +340,33 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 13 and its entry points.
+error. `strategy.require_native()` checks API version 14 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 
-The interface uses zero-based seats, cards such as `H10`, optional suit
-letters, ordered `(seat, card)` plays, seat-keyed hands and voids, and four
-integer trick counts. A declaration is `(contract, declarer, partner)`.
-During bidding and after an overcall the declaration partner is null.
-Auction bids cross as `(seat, action, joins, trump)`. Live advice uses
-`(seat, action, trump)` for bidding evidence. Rust checks and converts
-inputs to typed cards, hands and contracts. Bulk operations release the GIL
-and use Rayon. Python maps result tuples back to display dictionaries.
+The PyO3 adapter in `rust/src/bindings.rs` extracts named fields from
+`strategy.Observation` and `strategy.SearchConfig`. Observation contains
+the actor's hand, dealer, turned card, public declaration, phase, ordered
+`(seat, action, joins, trump)` bids and optional `PlayState`. The latter
+contains contract, exposures, exchange evidence, voids and ordered plays.
+The public wrapper checks caller-supplied totals, turn and trick against
+this prefix. Rust replays it with `Position::play` and derives legal cards
+with the same `Position::legal` as a native table. Search releases the GIL.
+
+Rust returns named options. `expected_score`, `positive_probability` and
+`standard_error` refer to the acting seat. Sampling error is unavailable
+for a single draw. `elapsed_ms` and `tree_visits` cover the whole search.
+Use `evaluated_samples` to count work without double-counting aliases.
+Conditional contract statistics use only bids that stand.
 
 | Rust entry points | Purpose |
 | --- | --- |
 | `contract_utility_fast`, `score_game_fast` | Contract units and individual seat settlements |
-| `auction_outcomes_fast` | Overall and conditional bid results |
-| `recommend_fast` | Card rankings with public evidence and independent declarers |
-| `evaluate_candidates_fast` | Manual export hindsight on recorded hands with public context |
+| `evaluate(observation, config, profile=None)` | Timed bid, unjoined Vraag or card search in player view or hindsight |
 | `last_tree_visits` | Positions visited by the latest timed call on this thread across Rayon workers |
 | `PracticeTable`, `four_clock_match`, `rl_duel` | Stateful practice and complete native matches with feature `rl` |
 
-The trailing `fixed_hands` argument to bid and card search is optional and
+The optional `SearchConfig.fixed_hands` setting is
 reserved for postgame analysis. Rust validates the holdings against the
 public constraints before searching. Its absence selects ordinary private
 sampling. See [evaluation](EVALUATION.md) for private position benchmarks.

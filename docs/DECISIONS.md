@@ -53,6 +53,13 @@ Piccolo or Miserie. Carry an ordered list of declarers through resolution, play,
 logs and replay. Native auction, play, scoring and hindsight support the full list.
 Pass pre-exchange ownership and public refusals consistently to Rust.
 
+Rust owns each search, the budget, game transitions and entire simulated
+matches. SQLite owns review transactions and uniqueness. Python launches
+the worker, schedules independent jobs and adapts storage to Streamlit.
+Keeping manual archives accessible without the engine avoids a second
+database implementation. A future standalone native service could take
+over that boundary if the app no longer needs independent access.
+
 Use one Rust full-rollout reference for advice, practice and review.
 Duplicate matches and practice share native game transitions and timed
 selection. Keep comparisons and the optional neural opponent behind
@@ -64,6 +71,10 @@ Archive both tables locally as soon as the score is fixed. Keep manual
 standings independent. Prioritize the human seat and write results after
 each search so another game can start immediately. Preserve the replay
 cursor when the background worker reports progress.
+
+Group consecutive private ranks at the review root. Independent estimates
+of interchangeable cards can produce false coaching flags. Preserve public
+card identities and use ordinary search for future decisions.
 
 Grade decisions with information available at the time. For a known deal,
 repeat searches with actual holdings to distinguish the effect of the deal
