@@ -33,6 +33,7 @@ def search_controls(*, practice=False):
     st.slider("Seconds per play", 1, 30, 9, key="play_seconds")
     if not practice:
         st.toggle("Analyse bids automatically", key="auto_bids")
+        st.toggle("Analyse cards automatically", value=True, key="auto_cards")
     return True
 
 
@@ -139,10 +140,18 @@ def play_adviser(state, remaining, open_hands):
         state.recommendations = []
         st.success(f"Only legal card · **{card_name(legal[0])}**")
         return
-    if st.button("Refresh analysis", key="refresh_live_analysis"):
-        state.recommendation_position_key = None
-    if state.recommendation_position_key != key:
+    cached = state.recommendation_position_key == key
+    label = (
+        "Refresh analysis"
+        if cached or state.auto_cards
+        else f"Analyse cards ({state.play_seconds}s)"
+    )
+    run = st.button(label, key="refresh_live_analysis")
+    if run or not cached:
         state.recommendations = []
+        state.recommendation_position_key = None
+        if not (run or state.auto_cards):
+            return
         try:
             strategy.require_native()
             with st.spinner("Comparing legal cards on shared hidden deals…"):

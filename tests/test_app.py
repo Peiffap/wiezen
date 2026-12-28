@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.util import patch_config_options
 
 import game_history
+import practice
 import practice_review
 import rules
 import strategy
@@ -166,7 +167,9 @@ def test_exchange_after_refusal_preserves_public_ownership(decision, monkeypatch
             "C3"
         }
     assert app.session_state["phase"] == "play"
+    assert "C2" in practice.possible_cards(app.session_state, 1)
     play(app, "D2")
+    assert "C2" not in practice.possible_cards(app.session_state, 2)
     play(app, "C2")
     assert app.error and app.session_state["played"] == ["D2"]
     play(app, "D3")
@@ -276,6 +279,7 @@ def test_open_miserie_reveal_and_public_ownership(monkeypatch):
     diamonds = ["D" + rank for rank in rules.RANKS]
     app.text_input[0].input(" ".join(diamonds))
     click(app, "Record exposed hands")
+    assert "D3" not in practice.possible_cards(app.session_state, 1)
     play(app, "D3")
     assert app.error and len(app.session_state["played"]) == 0
     for card in ("C3", "D3", "S3"):
@@ -507,3 +511,32 @@ def test_opening_passer_can_join_after_the_other_two_refuse():
     assert app.session_state["phase"] == "play"
     assert app.session_state["contract"] == "Vraag + meegaan"
     assert app.session_state["partner"] == 1
+
+
+def test_manual_shortcut_and_optional_card_advice(monkeypatch):
+    calls = []
+    monkeypatch.setattr(strategy, "recommend", lambda *a, **k: calls.append(a) or [])
+    app = deal()
+    app.toggle(key="auto_cards").set_value(False).run()
+    click(app, "Everyone says No Troel")
+    assert app.session_state["declarations"] == dict.fromkeys(range(4), "No Troel")
+    for action in ("Miserie", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    assert set(practice.possible_cards(app.session_state, 1)) == rules.DECK - set(
+        rules.HEARTS
+    )
+    play(app, "C2")
+    assert "C2" not in practice.possible_cards(app.session_state, 2)
+    play(app, "D2")
+    play(app, "S2")
+    assert not calls
+    click(app, "Analyse cards (9s)")
+    assert len(calls) == 1
+    assert app.session_state["played"] == ["C2", "D2", "S2"]
+
+
+def test_no_troel_shortcut_validates_before_recording():
+    app = deal("H2 H3 H4 H5 H6 H7 H8 H9 H10 HJ HA CA DA")
+    click(app, "Everyone says No Troel")
+    assert app.error and app.session_state["declarations"] == {}
+    assert app.session_state["phase"] == "troel"

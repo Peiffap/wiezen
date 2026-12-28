@@ -89,3 +89,16 @@ def test_refusals_and_swap_are_replayed_without_claiming_estimates():
     assert [e["seat"] for e in actions] == [3, 1, 3, 0]
     assert all(e["kind"] == "exchange" and "analysis" not in e for e in actions)
     assert record["events"][11]["action"] == "S2"
+
+
+def test_coaching_separates_disagreement_small_gaps_and_different_solo_stakes():
+    turn = review.Turn("Bid 1", "Solo NT", "Opening auction", {})
+    result = dict(best="Solo slim", flag=False, gap=1)
+    assert "different moves" in coach.describe(
+        turn, dict(result, repeat={"best": "Pass"})
+    )
+    assert "fell below" in coach.describe(
+        turn, dict(result, repeat={"best": "Solo slim"})
+    )
+    assert "tied" in coach.describe(turn, dict(result, gap=0))
+    assert "90 points" in coach.describe(turn, dict(result, flag=True))

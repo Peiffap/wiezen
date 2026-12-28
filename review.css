@@ -217,3 +217,64 @@ nav button:nth-of-type(-n + 4) {
     padding: 2px;
   }
 }
+.options {
+  margin-bottom: 8px;
+}
+.options td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.options .mini {
+  margin: 2px 0;
+}
+.options .leading {
+  background: #e9f4ed;
+}
+.options .conditional td {
+  color: #35564c;
+  text-align: left;
+  font-weight: 400;
+  padding-top: 3px;
+}
+.options tr:has(+ .conditional) td {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+@container (max-width: 430px) {
+  aside {
+    padding: 10px;
+  }
+  .options :is(td, th) {
+    padding-inline: 3px;
+  }
+}
+/* On a phone the decision follows the hand immediately. */
+@container (min-width: 821px) {
+  .workspace {
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .workspace aside {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .workspace .graph {
+    grid-column: 1;
+  }
+}
+.options:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: 2px;
+}
+@container (max-width: 430px) {
+  nav {
+    gap: 4px;
+    margin-bottom: 0;
+  }
+  nav button, nav button:nth-of-type(-n + 4) {
+    padding-inline: 8px;
+  }
+  .hand {
+    gap: 5px;
+  }
+}
