@@ -905,3 +905,119 @@ differ. Final Piccolo games fell from 136 to 106, redeals rose from 38 to
 66, and both played just one joined Vraag. Keep the existing default
 pending independent timed checks. These are calibration diagnostics
 outside the rating pool.
+
+### Sharper replies at match clocks
+
+On 24 separate bids and 24 plays, changing the reply distribution at
+2,500,032 deals changed one choice per phase. Both players had 15 seconds
+per bid and one second per card. The Rust A reviewer used 60 seconds and
+10 seconds. Mean estimated differences were +0.045 [0, +0.136] in bidding
+and +0.010 [0, +0.031] in play, with 95% resampling intervals. Use first
+stage bid values so the shortlist cannot censor either choice. One
+disagreement per phase is insufficient to change the reply policy.
+
+### Why does Piccolo displace Meegaan?
+
+Use the 2,700,032 checkpoint throughout. Replay 512 ordinary self-play
+deals starting at 2^54 + 4,610,000 with 192 bid trials and 48 card trials,
+including training noise. Ask a second search without noise at four
+times the budget to choose on exactly those histories. For comparison,
+replay all 12 legal prefixes leading to a join opportunity on each of
+192 fresh ordinary deals starting at 2^54 + 4,410,000. Reweight these
+controls by the frequency of each exact prefix in the natural sample.
+
+| Opportunity | Natural Piccolo choices | Piccolo on controls | Difference in percentage points [97.5%] |
+|---|---:|---:|---:|
+| Initial response | 126/984 (12.8%) | 13.0% | −0.2 [−3.9, +3.4] |
+| Returning after Pass | 61/82 (74.4%) | 33.4% | +41.0 [+27.6, +54.3] |
+
+The intervals resample both sets of deals separately 4,000 times. The
+hands that reach a second bid are highly selected. The change in legal
+history alone cannot explain this frequency. Meegaan was never the
+deeper favorite on the natural histories and won the search on only
+4/2,304 controls. A compulsory history says nothing about whether each
+player would have made those bids voluntarily.
+
+On the same 192 control deals, hold the second seat fixed. Compare an
+opening Vraag to three passes, Vraag by the dealer and one further pass.
+For each prefix compare Pass, Meegaan and Piccolo on the same 256 private
+worlds sampled from hard constraints. All seats sample the frozen policy
+using their own cards and public facts. Compare the first leaf forecast
+on 128 worlds with full settlement on the other 128.
+
+| Relative to passing | First forecast | Independent settlement | Forecast bias [97.5%] |
+|---|---:|---:|---:|
+| Meegaan on first response | −1.23 | −3.00 | +1.77 [+1.45, +2.09] |
+| Meegaan on return | −2.79 | −2.60 | −0.19 [−0.43, +0.06] |
+| Piccolo on first response | −2.56 | −2.71 | +0.14 [−0.24, +0.51] |
+| Piccolo on return | −0.67 | −2.17 | +1.50 [+1.08, +1.92] |
+
+A blanket bonus for joining would amplify the first-response error.
+One open question is how much information other players' choices provide
+about their hands. Uniform legal worlds ignore why the asker bid Vraag.
+
+### Action probabilities from search values
+
+[Grill et al., equation 8](https://arxiv.org/pdf/2007.12509#page=3)
+suggest replacing visit frequencies with the solution of a regularized
+policy optimization problem. On the 512 ordinary deals above, compute
+the alternative target from the same search statistics. Set the weight
+to `1.5 × sqrt(visits + 1) / (visits + legal actions)`. Use the root
+value for an unvisited action.
+Normalize by bisection. Compare the search prior with a second variant
+using the original network prior before adding exploration noise.
+No training or action sampling was changed.
+
+The original prior reduced mean Jensen–Shannon divergence from the deeper
+visit distribution by 0.0131 for bids and 0.0061 for cards. Check actual
+consequences separately. For each changed favorite, simulate both choices
+on 128 matched private worlds, drawing follow-up actions from the network
+on each seat's own observation. Count unchanged favorites as zero.
+Use the first maximum for ties, then repeat excluding tied visit counts.
+
+| Phase | Changed / total | Mean simulated point gain [97.5%] | Excluding ties |
+|---|---:|---:|---:|
+| Bid | 29 / 2,996 | −0.088 [−0.169, −0.030] | −0.089 [−0.169, −0.030] |
+| Card | 5,114 / 13,020 | +0.023 [+0.011, +0.035] | +0.017 [+0.006, +0.029] |
+
+In 13 changed bids the new favorite had at most three trials. At seed
+18014398514092232, one trial gave Solo in spades 82% of the alternative
+target after Pass, Vraag, Pass. Independent settlement put it 74.58
+points behind passing. The card signal merits another trial with
+single-sample estimates pulled toward the starting value in both phases.
+Keep the existing training targets. These estimates use correlated
+decisions, resampled by deal, and are outside Elo.
+
+### Testing whether bids and plays predict hidden cards
+
+Following [Rebstock et al.](https://arxiv.org/abs/1905.10911), generate
+128 hands consistent with the actor's public evidence and private cards
+at each decision. Replay the history on each sampled deal. Each other
+seat predicts its recorded actions using its own cards at that point.
+Multiply those probabilities, skipping forced actions and the observer's
+own choices. Compare equal weights, auction likelihood alone, full history
+likelihood and its square root. No actual hidden cards enter the weights.
+
+Use the 2,700,032 checkpoint on 1,024 separate training-style deals from
+2^54 + 5,210,000 at 192/48 trials. Take the first legal opportunity to
+join before and after the player's initial pass, plus the first choice
+from the start and after 16 and 32 plays. Skip continuations through an
+exchange. Score the probabilities of each unseen card's actual owner and
+average within each position. The table shows Brier score changes from
+equal weights. Lower is better. The last two columns use square-root
+weights and report 97.5% deal bootstrap intervals and median effective
+sample size out of 128.
+
+| Stage | Positions | Full likelihood | Square root | Effective draws |
+|---|---:|---:|---:|---:|
+| Initial response | 828 | −0.00028 | −0.00175 [−0.00243, −0.00110] | 113 |
+| Return | 189 | +0.00062 | −0.00108 [−0.00263, +0.00023] | 115 |
+| Early play | 720 | +0.00325 | −0.00291 [−0.00395, −0.00184] | 95 |
+| Middle play | 648 | +0.00302 | −0.01185 [−0.01400, −0.00975] | 72 |
+| Late play | 538 | −0.02821 | −0.03251 [−0.03662, −0.02852] | 82 |
+
+At midgame full weighting left a median of 33 effective samples.
+Tempering helped preserve diversity. The evidence is strongest during
+play. Returning bids remain uncertain. This test predicts a network's
+own behavior and spends extra time replaying actions. Check independent
+Rust opponents and fixed-clock seat gains before changing either sampler.
