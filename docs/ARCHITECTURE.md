@@ -42,7 +42,11 @@ release and environment available until the worker exits.
 contents before saving, serializes writes within a process and replaces the
 file from a temporary sibling. This is local single-process storage. In-flight
 deals live in session state. Redeals go to the replay archive only. On restart the app uses the
-last saved table and the next dealer. Totals follow trimmed, case-folded names.
+last saved table and the next dealer. A manual reset appends a
+`type: scoreboard_start` entry with the selected players and upcoming dealer.
+Count scores and game numbers only after the latest such entry. Review
+skips the markers while retaining original log indices for legacy IDs.
+Totals follow trimmed, case-folded names.
 `strategy.cumulative_scores` uses recorded deltas where present and applies
 the [current table](RULES.md#scoring) to complete unscored results.
 

@@ -105,7 +105,8 @@ def setup(native):
             "Deal a new table", type="primary", width="stretch"
         )
     st.caption(
-        "A new table resets practice scores. Next deal keeps them. Manual game history stays separate."
+        "**Deal a new table** starts Deal 1 with all Play scores at zero. "
+        "**Next deal** keeps them. Assist has its own scoreboard."
     )
     if st.button("Refresh checkpoints", key="reload_networks"):
         state.published_bots = checkpoints(data_paths.DATA_DIR / "tournament_results")

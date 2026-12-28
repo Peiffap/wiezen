@@ -403,6 +403,95 @@ def test_unreadable_or_stale_log_is_never_overwritten():
     assert game_history.load_history() == [{}]
 
 
+def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
+    old = dict(
+        game_no=12,
+        players=["A", "B", "C", "D"],
+        dealer=1,
+        score_changes=[3, -1, -1, -1],
+    )
+    game_history.save_history([], [old])
+    stale = AppTest.from_file(str(APP), default_timeout=15).run()
+    app = AppTest.from_file(str(APP), default_timeout=15).run()
+    assert app.session_state["game_no"] == 13
+    app.text_input(key="player_name_0").input(" b ")
+    click(app, "Start new scoreboard")
+    assert app.error and game_history.load_history() == [old]
+    app.text_input(key="player_name_1").input("A")
+    click(app, "Start new scoreboard")
+    assert app.session_state["phase"] == "hand"
+    saved = game_history.load_history()
+    assert saved[0] == old
+    for table in (app, AppTest.from_file(str(APP), default_timeout=15).run()):
+        assert table.session_state["scores"] == [0] * 4
+        assert table.session_state["game_no"] == 1
+        assert table.session_state["players"] == ["b", "A", "C", "D"]
+        assert table.session_state["dealer"] == 2
+    click(stale, "Start new scoreboard")
+    assert "another session" in stale.error[0].value
+    assert (
+        stale.session_state["game_no"] == 13
+        and stale.session_state["phase"] == "players"
+    )
+    assert game_history.load_history() == saved
+
+
+def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews():
+    app = AppTest.from_file(str(APP), default_timeout=15).run()
+    click(app, "Save players and continue")
+    keys = []
+    for _ in range(2):
+        app.selectbox(key="draft_dealer").select(0)
+        app.text_input(key="draft_hand").input(HEARTS)
+        if keys:
+            click(app, "Start new scoreboard")
+            assert app.session_state["scores"] == [0] * 4
+            assert app.session_state["game_no"] == 1
+            assert app.text_input(key="draft_hand").value == HEARTS
+            assert app.selectbox(key="draft_dealer").value == 0
+            assert game_history.next_table(game_history.load_history())[2] == 0
+        click(app, "Save hand and turn up dealer's card")
+        app.text_input[0].input("H2")
+        click(app, "Reveal trump and continue")
+        click(app, "Everyone says No Troel")
+        for action in ("Miserie", "Pass", "Pass", "Pass"):
+            bid(app, action)
+        assert not any(b.label == "Start new scoreboard" for b in app.button)
+        for suit in "CDSH":
+            play(app, suit + "2")
+        assert app.session_state["phase"] == "score"
+        assert not any(b.label == "Start new scoreboard" for b in app.button)
+        keys.append(app.session_state["manual_key"])
+        click(app, "Apply calculated score and start next game")
+        assert app.session_state["scores"] == [7, -21, 7, 7]
+        assert app.session_state["game_no"] == 2
+    assert keys[0] != keys[1]
+    assert practice_review.status(practice_review.HISTORY) == dict.fromkeys(
+        keys, "queued"
+    )
+    history = game_history.load_history()
+    assert [(g["review_key"], g["game_no"]) for g in history if "review_key" in g] == [
+        (key, 1) for key in keys
+    ]
+    assert game_history.leaderboard(history, [" left ", "You", "Right", "Across"]) == [
+        -21,
+        7,
+        7,
+        7,
+    ]
+    click(app, "Start new scoreboard")
+    app = AppTest.from_file(str(APP), default_timeout=15).run()
+    assert app.session_state["game_no"] == 1 and app.session_state["dealer"] == 1
+    assert app.session_state["scores"] == [0] * 4
+    app.segmented_control[0].select("Review").run()
+    assert not app.warning and not app.exception
+    assert len(app.selectbox(key="review_key").options) == 2
+    for key in keys:
+        app.selectbox(key="review_key").select(key).run()
+        assert app.selectbox(key="review_key").value == key
+        assert len(app.get("download_button")) == 2 and not app.exception
+
+
 def test_manual_entry_disables_analysis_without_native(monkeypatch):
     def missing():
         raise RuntimeError("Rebuild Rust")

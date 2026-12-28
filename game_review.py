@@ -664,6 +664,8 @@ def manual_entries(history):
     """Match the original manual import IDs, including log position for repeated games."""
     for index in reversed(range(len(history))):
         game = history[index]
+        if game_history.is_scoreboard_start(game):
+            continue
         names = game_history.player_names(game)
         if (
             not names
