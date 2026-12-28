@@ -82,6 +82,12 @@ impl Position {
             self.left.div_ceil(4),
         )
     }
+
+    /// The first check can be mid-trick. After that, only a completed
+    /// trick changes the win counts or the number of remaining tricks.
+    pub(super) fn settled_on_turn(self, first_check: bool) -> bool {
+        (first_check || self.left % 4 == 0) && self.settled()
+    }
 }
 
 /// The same actor utility and ordering apply at the table and inside a
@@ -202,9 +208,10 @@ impl Evidence<'_> {
         // root distribution or another candidate's view of earlier plays.
         let mut online = self.belief.filter(|b| b.follows.is_some()).cloned();
         let mut forced = first;
+        let mut first_reply = true;
         while pos.left > 0 {
             check_time()?;
-            if forced.is_none() && pos.settled() {
+            if forced.is_none() && pos.settled_on_turn(first_reply) {
                 return Ok(if scores_only {
                     pos.won
                 } else {
@@ -215,6 +222,7 @@ impl Evidence<'_> {
             let card = match forced.take() {
                 Some(card) => card,
                 None => {
+                    first_reply = false;
                     // Reserve every reply's seed in play order, even when
                     // a forced card needs no private generator.
                     let seed = rng.random();
@@ -501,6 +509,42 @@ mod tests {
                 .unwrap();
             assert_eq!(choice.text(), "C4");
         }
+    }
+
+    #[test]
+    fn settled_partial_trick_keeps_the_outer_root_and_skips_private_replies() {
+        let (mut pos, mut info, mut hands) =
+            open_endgame([["C4", "SA"], ["C5", "S3"], ["C6", "S4"], ["C2", "S2"]]);
+        pos.won = [1, 3, 4, 3]; // The sole declarer already lost.
+        let mut rng = StdRng::seed_from_u64(46);
+        for text in ["C4", "C5", "C6", "C2"] {
+            let card = Card::parse(text).unwrap();
+            let mut after = pos;
+            after.play(card);
+            // A private trial can stop before the forced card. The outer
+            // trajectory must apply it, even if it completes the trick.
+            let short = Tree::default().trial(pos, hands, Some(card), true).unwrap();
+            assert_eq!(short, pos.won);
+            assert_eq!(
+                info.play(pos, hands, None, &mut rng, true).unwrap(),
+                pos.won
+            );
+            assert_eq!(
+                info.play(pos, hands, Some(card), &mut rng, true).unwrap(),
+                after.won
+            );
+            assert_eq!(
+                info.play(pos, hands, Some(card), &mut rng, false).unwrap(),
+                [2, 3, 5, 3]
+            );
+            hands[pos.next as usize].remove(card);
+            info.record(pos, card);
+            pos = after;
+        }
+        assert_eq!(
+            rng.random::<u64>(),
+            StdRng::seed_from_u64(46).random::<u64>()
+        );
     }
 
     #[test]
