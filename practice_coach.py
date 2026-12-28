@@ -431,6 +431,12 @@ def render():
 
     @st.fragment
     def library():
+        # A timer queued before navigation can still reach this old callback.
+        if (
+            state.get("practice_page", "Review") != "Review"
+            or state.get("review_key") != key
+        ):
+            return
         snapshot = None
         personal = None
         if key in games:

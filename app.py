@@ -17,18 +17,6 @@ from manual_entry import parse_cards
 st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide")
 state = st.session_state
 
-page = practice.navigation()
-# Reserve the same two root blocks on every page. An in-flight fragment
-# update must never address a dropdown or message after navigation.
-content = st.container()
-if page != "Assist":
-    live_advice.reconcile(state, active=False)
-    live_advice.panel(None)
-if page == "Play":
-    with content:
-        practice.render()
-    st.stop()
-
 
 def next_seat(seat):
     return (seat + 1) % 4
@@ -169,6 +157,7 @@ def start_contract(result):
 
 
 def record_exchange():
+    players = state.players
     dealer = state.dealer
     st.subheader("Miserie · dealer's exchange")
     st.write(
@@ -241,30 +230,14 @@ def record_exchange():
         st.rerun()
 
 
-if "game_history" not in state:
-    try:
-        state.game_history = game_history.load_history()
-    except (OSError, ValueError) as exc:
-        st.error(f"Could not read the game log. Check the file before playing. {exc}")
-        if page == "Assist":
-            st.stop()
+def assist():
+    if "phase" not in state:
+        number, names, dealer = game_history.next_table(state.game_history)
+        state.update(game_no=number, players=names, dealer=dealer, phase="players")
 
-if page == "Review":
-    try:
-        with content:
-            practice_coach.render()
-    except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
-        st.error(f"Could not open reviews. {exc}")
-    st.stop()
+    players = state.players
+    state.scores = game_history.leaderboard(state.game_history, players)
 
-if "phase" not in state:
-    number, names, dealer = game_history.next_table(state.game_history)
-    state.update(game_no=number, players=names, dealer=dealer, phase="players")
-
-players = state.players
-state.scores = game_history.leaderboard(state.game_history, players)
-
-with content:
     # Persistent table setup
     if state.phase == "players":
         st.title("Wiezen Assistant")
@@ -422,7 +395,7 @@ with content:
                     )
                 except ValueError as exc:
                     st.error(str(exc))
-                    st.stop()
+                    return None
                 state.declarations = declarations
                 if len(declarations) == 4:
                     declarers = [
@@ -470,7 +443,7 @@ with content:
                 )
             except ValueError as exc:
                 st.error(str(exc))
-                st.stop()
+                return None
             state.troel_partner = partner
             state.phase = "resolve"
             st.rerun()
@@ -851,9 +824,10 @@ with content:
                 start_new_deal(scored=True)
                 st.rerun()
 
-live_advice.panel(state.get("advice_job") if analysis_enabled else None)
+    return state.get("advice_job") if analysis_enabled else None
 
-with st.container():
+
+def reference():
     # General rules / priority reference
     with st.expander("Contract priority at this table"):
         ranks = sorted(set(rules.PRIORITY.values()) - {rules.PRIORITY["Pass"]})
@@ -876,3 +850,45 @@ with st.container():
         - **Deals** counts sampled distributions of the hidden cards. Late in play, the same distribution can recur.
         - Simulated players search from their own information. They use the scores of earlier trials to guide later choices. Estimates can change with more samples.
         """)
+
+
+def main():
+    page = practice.navigation()
+    # Keep both fragment parents stable even if a refresh is already in flight.
+    # Return normally so Streamlit unregisters the previous page's fragments.
+    table = st.container()
+    archive = st.container()
+    if page != "Assist":
+        live_advice.reconcile(state, active=False)
+        live_advice.panel(None)
+    if page == "Play":
+        with table:
+            practice.render()
+        return
+
+    if "game_history" not in state:
+        try:
+            state.game_history = game_history.load_history()
+        except (OSError, ValueError) as exc:
+            st.error(
+                f"Could not read the game log. Check the file before playing. {exc}"
+            )
+            if page == "Assist":
+                return
+
+    if page == "Review":
+        try:
+            with archive:
+                practice_coach.render()
+        except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+            st.error(f"Could not open reviews. {exc}")
+        return
+
+    with table:
+        job = assist()
+    live_advice.panel(job)
+    with st.container():
+        reference()
+
+
+main()
