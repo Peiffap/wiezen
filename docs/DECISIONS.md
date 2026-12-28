@@ -173,3 +173,18 @@ are met, run both opponents on the same deals and keep separate relative
 rating curves. Keep the candidate clock fixed and verify that the challenger
 is harder on fresh boards. Report redeals alongside Elo so a tendency to
 pass is visible even if the player beats the initial weights.
+
+## Reading automatic reviews
+
+Show the actual result separately from each actor’s expected points. Use
+the saved representative in each perspective to display interchangeable
+cards together and count samples once. Leave rows without that evidence
+separate, even if estimates tie. Publicly identified cards and missing
+ranks can break a run. Keep the played card distinct within a top group.
+
+Show the standard error for an individual estimate where available. It
+does not measure uncertainty in the gap between correlated options. Label
+initial-only and rechecked bids and compare on the initial draws if the
+chosen bid missed the shortlist. Keep standing probability, conditional
+success and conditional points separate from the overall chance of gaining
+points. Hindsight has no coaching flags. Preserve the stored estimates.

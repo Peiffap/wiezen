@@ -117,7 +117,7 @@ test("opponents show their own estimates and cards but never drive the personal 
   Object.assign(data.events[1], { context: "Bidding", analysis: result });
   paint();
   click({ to: 1 });
-  assert.match(root.innerHTML, /Points and win chances below are for <b>Left/);
+  assert.match(root.innerHTML, /Expected points and gain chances are for <b>Left/);
   assert.match(root.innerHTML, /17\.0%/);
   assert.match(hand(), /3 of Spades/);
   assert.doesNotMatch(hand(), /5 of Hearts/);
@@ -192,4 +192,55 @@ test("unjoined decision does not merge into a partial bidding round", () => {
     ],
   });
   assert.match(root.innerHTML, /class="jump" data-to="1"[^>]+>Unjoined Vraag/);
+});
+
+test("one row and one sample count per explicit private group, including a played alias", () => {
+  const { root, data, click, paint } = fixture();
+  data.hands[0] = ["S2", "S3", "S4", "S5"];
+  const option = (name, representative) => ({
+    name, representative, samples: 123, ev: 1, positive: 0.6, standard_error: 0.25,
+  });
+  const result = {
+    actual: 1, best: "S3", preferred: 1, gap: 0,
+    options: [option("S2", "S2"), option("S3", "S2"), option("S4", "S4"), option("S5")],
+  };
+  Object.assign(data.events[4], { analysis: result });
+  paint();
+  click({ to: 4 });
+  const html = root.innerHTML;
+  assert.match(html, /Equivalent top choice/);
+  assert.match(html, /class="card best"[^>]+2 of Spades/);
+  assert.match(html, /class="card current"[^>]+3 of Spades/);
+  assert.doesNotMatch(html, /class="card best"[^>]+[45] of Spades/);
+  const rows = html.split("<tbody>")[1].split("</tbody>")[0];
+  assert.equal((rows.match(/<tr/g) || []).length, 3);
+  assert.equal((rows.match(/123/g) || []).length, 3);
+  assert.match(rows, /2 of Spades.*3 of Spades/s);
+  assert.match(rows, /0\.25/);
+  assert.doesNotMatch(html, /0\.00 pts difference|Revisit !/);
+  assert.equal(result.options.length, 4);
+  click({ mode: "fixed" });
+  assert.doesNotMatch(root.innerHTML, /Equivalent top choice|class="card best"/);
+});
+
+test("screened bids keep initial comparison distinct from rechecked and conditional estimates", () => {
+  const { root, data, paint } = fixture();
+  Object.assign(data.events[0].analysis, {
+    best: "Vraag", actual: -5, preferred: -2, initial: true, gap: 3, flag: true,
+    repeat: { best: "Vraag", gap: 1.5 },
+    options: [
+      { name: "Vraag", ev: 7, initial: -2, positive: 0.62, stands: 0.51, success: 0.77,
+        standing_points: 9, samples: 100, standard_error: 1.1, confirmed: true },
+      { name: "Miserie", ev: -5, initial: -5, positive: 0.25, samples: 1, confirmed: false },
+    ],
+  });
+  paint();
+  const aside = root.innerHTML.split("<aside")[1].split("</aside>")[0];
+  assert.match(aside, /Initial comparison/);
+  assert.match(aside, /-2\.00 pts/);
+  assert.match(aside, /Rechecked/);
+  assert.match(aside, /Initial only/);
+  assert.match(aside, /51\.0%.*77\.0%.*\+9\.00/s);
+  assert.match(aside, /Independent recheck/);
+  assert.doesNotMatch(aside, /NaN|undefined/);
 });

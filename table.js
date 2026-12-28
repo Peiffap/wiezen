@@ -48,12 +48,12 @@ function move(name) {
   return esc(name).replace(/ (H|C|D|S|NT)$/, (_, s) => " " + (glyph[s] || "· no trump"));
 }
 
-function holding(label, cards, { legal, current, best } = {}) {
+function holding(label, cards, { legal, current, best = [] } = {}) {
   const sorted = [...cards].sort((a, b) => order(a) - order(b));
   const html = sorted
     .map((c, i) => {
       const gap = i && sorted[i - 1][0] !== c[0] ? "suit-start " : "";
-      const style = c === current ? "current" : c === best ? "best" : "";
+      const style = c === current ? "current" : best.includes(c) ? "best" : "";
       return card(c, gap + style, legal?.get(c));
     })
     .join("");

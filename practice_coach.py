@@ -28,28 +28,23 @@ def describe(turn, result, names=SEATS):
     if chosen == best:
         return "Your choice had the highest estimated return."
     if not result.get("flag"):
-        return "The alternatives are close or the searches disagree. Treat this as an open question."
+        repeat = result.get("repeat")
+        if repeat and repeat["best"] != best:
+            return "The two searches preferred different moves. There is no consistent recommendation."
+        if repeat:
+            return "The same alternative led again, but its advantage fell below 0.50 points on the second search."
+        if result.get("gap") == 0:
+            return "These options tied on expected points. A tie alone does not establish that the moves are equivalent."
+        return "This difference has no independent confirmation. Small gaps can reflect sampling noise."
     if not turn.card:
         if turn.label == "Unjoined Vraag":
             return "A redeal earns exactly zero. Compare that with the expected score for playing alone after three passes."
         if "Pass" in (chosen, best):
-            bid = next(
-                o
-                for o in result["options"]
-                if o["name"] in (chosen, best) and o["name"] != "Pass"
-            )
-            text = (
-                "Passing can still earn or cost points through later bids and defense."
-            )
-            if all(
-                bid.get(k) is not None for k in ("success", "stands", "standing_points")
-            ):
-                text += (
-                    f" {display(bid['name'])} stood in {bid['stands']:.0%} of simulations. "
-                    f"When it stood, you gained points {bid['success']:.0%} of the time "
-                    f"and averaged {bid['standing_points']:+.2f} points."
-                )
-            return text
+            return "Passing can still earn or cost points through later bids and defense. Compare the bid’s overall return with its return when it stands."
+        if "Solo slim" in (chosen, best) and all(
+            action.startswith("Solo ") for action in (chosen, best)
+        ):
+            return "Both bids require all 13 tricks. Solo slim fixes the turned suit and puts 90 points at stake, compared with 75 for Solo."
         if chosen.rsplit(" ", 1)[0] == best.rsplit(" ", 1)[0] and chosen.startswith(
             ("Abondance", "Solo ")
         ):

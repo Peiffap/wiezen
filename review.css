@@ -217,3 +217,34 @@ nav button:nth-of-type(-n + 4) {
     padding: 2px;
   }
 }
+.options {
+  margin-bottom: 8px;
+}
+.options td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.options .mini {
+  margin: 2px 0;
+}
+.options .leading {
+  background: #e9f4ed;
+}
+.options .conditional td {
+  color: #35564c;
+  text-align: left;
+  font-weight: 400;
+  padding-top: 3px;
+}
+.options tr:has(+ .conditional) td {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+@container (max-width: 430px) {
+  aside {
+    padding: 10px;
+  }
+  .options :is(td, th) {
+    padding-inline: 3px;
+  }
+}
