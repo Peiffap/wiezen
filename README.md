@@ -17,8 +17,10 @@ uv run streamlit run app.py
 After editing Rust or pulling a change to the native interface, rebuild with
 `uv sync --locked --reinstall-package wiezen-assistant` and restart Streamlit.
 An existing server keeps its loaded version of Rust across page reloads.
-To preserve an in-progress hand on an older server, start the updated app
-on another available port with `uv run streamlit run app.py --server.port 8505`.
+Finish in-progress hands and queued reviews before changing that checkout.
+To test an update while playing, use a separate worktree with its own
+environment and histories on an unused port, for example
+`uv run streamlit run app.py --server.port 8505`.
 
 The sidebar confirms Rust is ready. Without the extension you can record
 and score games and export saved games. The app disables analysis until a
