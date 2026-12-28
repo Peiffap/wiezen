@@ -340,3 +340,85 @@ def test_aliases_share_paired_errors_but_never_charge_profile_work():
         assert stats[i][:4] == stats[j][:4]
         if card != reps[i]:
             assert stats[i][4:] == (0, 0)
+
+
+@compiled
+def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
+    seed, prefix = 0, []
+    _, _, legal, _, _, _, fingerprint = native.position_view(seed, prefix)
+
+    def run(engine, profile=None, trace=True):
+        result = native.position_search(
+            seed,
+            prefix,
+            fingerprint,
+            engine,
+            1,
+            20261228,
+            96,
+            profile,
+            trace_bids=trace,
+        )
+        result.pop("elapsed_ms")
+        return result
+
+    profile = native.SearchProfile()
+    trial = run("adaptive_auction", profile)
+    plain = run("adaptive_auction")
+    assert {k: trial[k] for k in plain} == plain
+    labels, frames = profile.read()
+    assert len(labels) == len(legal) == 27
+    first = next(values for _, confirm, values in reversed(frames) if not confirm)
+    last = frames[-1]
+    trace = trial["bid_trace"]
+    assert [r["action"] for r in trace] == legal
+    assert sum(r["screen_n"] + r["confirm_n"] for r in trace) == trial["full"]
+    assert trial["draws"] == 96
+    assert 0 < trial["eliminated"] == sum(r["reason"] == "gap" for r in trace)
+    assert min(r["screen_n"] for r in trace) < 48
+    for i, row in enumerate(trace):
+        assert first[i][0] == row["screen_n"]
+        assert (last[2][i][0] if last[1] else 0) == row["confirm_n"]
+        if row["reason"] == "gap":
+            assert row["action"] not in (52, trial["choice"])
+            assert row["gap"] > row["threshold"] and row["screen_ess"] >= 16
+            assert row["confirm_n"] == 0 and row["confirm_ev"] is None
+        else:
+            assert row["confirm_n"] == trial["confirmations"]
+            assert row["screen_n"] == 96 - trial["confirmations"]
+
+    control = run("rust_a")
+    control_rows = control.pop("bid_trace")
+    assert control == run("rust_a", trace=False)
+    assert sum(bool(r["confirm_n"]) for r in control_rows) == 4
+    # More than four bids can survive. Compare screening separately.
+    assert sum(r["screen_n"] for r in trace) < sum(r["screen_n"] for r in control_rows)
+    review = run("review")
+    assert review["full"] == 96 * len(legal)
+    assert all(r["screen_n"] == 96 and not r["confirm_n"] for r in review["bid_trace"])
+    for row, original in zip(trace, control_rows, strict=True):
+        if row["screen_n"] == original["screen_n"]:
+            assert row["screen_ev"] == original["screen_ev"]
+
+
+@compiled
+def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
+    prefix = [74, 52, 52]
+    view = native.position_view(0, prefix)
+    args = 0, prefix, view[-1], "adaptive_auction", 1, 7134, 96
+    row = native.position_search(*args, profile=native.SearchProfile(), trace_bids=True)
+    assert row["declaration"] is None
+    assert row["choice"] == 52 and row["confirmations"] == 48
+    slim, passed = row["bid_trace"]
+    assert slim["reason"] == "gap" and slim["confirm_n"] == 0
+    assert passed["confirm_n"] == passed["screen_n"] == 48
+    assert passed["confirm_ev"] == row["value"]
+    assert row["full"] == 96 + slim["screen_n"]
+
+    seed = (87 << 56) + 12
+    view = native.position_view(seed, [])
+    args = seed, [], view[-1], "adaptive_auction", 1, 922, 2
+    assert "declaration" not in native.position_search(*args)
+    profile = native.SearchProfile()
+    name, caller = native.position_search(*args, profile=profile)["declaration"]
+    assert name == "Troel" and caller in range(4)

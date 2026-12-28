@@ -129,6 +129,7 @@ def deep_review(game, bid_seconds, move_seconds, progress):
                 phase=phase,
                 bid_order=[(dealer + n) % 4 for n in range(1, 5)],
                 time_budget=bid_seconds,
+                exhaust_candidates=True,
                 seed=seed + i,
                 troel_overcall=bool(contract),
                 base_contract=contract,

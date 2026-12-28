@@ -80,11 +80,12 @@ def _check_cancel(cancel):
         raise SearchCancelled("search cancelled")
 
 
-def _evaluate(observation, config, profile, cancel):
+def _evaluate(observation, config, profile, cancel, *, adaptive_auction=False):
     evaluate = require_native().evaluate
-    if cancel is None:
-        return evaluate(observation, config, profile)
-    return evaluate(observation, config, profile, cancel=cancel)
+    options = {} if cancel is None else {"cancel": cancel}
+    if adaptive_auction:
+        options["adaptive_auction"] = True
+    return evaluate(observation, config, profile, **options)
 
 
 def legal_cards(hand, trick, trump):
@@ -983,9 +984,14 @@ def auction_tree_advice(
     profile=None,
     *,
     cancel=None,
+    exhaust_candidates=False,
+    adaptive_auction=False,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
+    exhaust_candidates keeps all legal bids on the same deals throughout.
+    Fixed-hand review always does so. adaptive_auction opts into screening
+    on live-style searches only. It never changes full review.
     For postgame review only, fixed_hands supplies all four pre-exchange hands.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
@@ -1024,9 +1030,12 @@ def auction_tree_advice(
         time_budget_ms=_remaining_ms(started, time_budget),
         seed=int(seed),
         contract_ranks=contract_ranks,
+        exhaust_candidates=exhaust_candidates,
         fixed_hands=fixed_hands,
     )
-    results = _evaluate(observation, config, profile, cancel)
+    results = _evaluate(
+        observation, config, profile, cancel, adaptive_auction=adaptive_auction
+    )
     if phase == "ask_alone":
         # Declining is always worth zero for this deal, without simulation.
         results.insert(
