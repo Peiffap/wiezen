@@ -46,7 +46,6 @@ def edit_setup(phase):
         declarations={},
         base_contract=None,
         troel_leader=None,
-        bid_advice=[],
     )
     state.play_revision += 1
 

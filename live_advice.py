@@ -1,5 +1,11 @@
 """Rust-backed advice panels for the current decision at the table."""
 
+import secrets
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
+from copy import deepcopy
+from dataclasses import dataclass
+from time import monotonic
+
 import streamlit as st
 
 import strategy
@@ -48,36 +54,174 @@ def _points(value):
     return "—" if value is None else f"{value:+.2f}"
 
 
-def auction_adviser(state):
-    """Run once per user turn. Recording any bid clears the cached result."""
-    alone = state.phase == "ask_alone"
-    seconds = state.bid_seconds
-    key = f"{state.phase}_{len(state.bids)}"
-    label = "Analyse Vraag alone vs redeal" if alone else "Analyse auction"
-    run = st.button(f"{label} ({seconds}s)", key=f"analyse_{key}")
-    if run or (state.auto_bids and not state.bid_advice):
+# Only the advice panel reruns. Removing the timer when the job settles
+# leaves no periodic reruns while the player considers the result.
+_tick = st.components.v2.component(
+    "wiezen_advice_tick",
+    js="""export default function ({setTriggerValue}) {
+        const timer = setTimeout(() => setTriggerValue("tick", true), 300);
+        return () => clearTimeout(timer);
+    }""",
+)
+
+
+@dataclass
+class _Job:
+    position: tuple
+    automatic: bool
+    token: object
+    future: Future
+
+    def cancel(self):
+        if not self.future.done():
+            self.token.cancel()
+
+    def rows(self):
+        if not self.future.done() or self.token.cancelled():
+            return []
         try:
-            strategy.require_native()
-            with st.spinner(
-                "Sampling hidden hands and playing out the possible contracts…"
-            ):
-                state.bid_advice = strategy.auction_tree_advice(
-                    state.your_hand,
-                    dealer=state.dealer,
-                    turned_card=state.turned_card,
-                    bids=state.bids,
-                    phase=state.phase,
-                    bid_order=state.bid_order,
-                    time_budget=seconds,
-                    troel_overcall=bool(state.base_contract),
-                    base_contract=state.base_contract,
-                    base_declarer=state.troel_leader,
-                )
+            return self.future.result()
+        except CancelledError:
+            return []
+
+
+# Streamlit releases the session resource on browser disconnect, even if
+# the tab reloads without sending another table event.
+@st.cache_resource(
+    scope="session", max_entries=1, on_release=_Job.cancel, show_spinner=False
+)
+def _start(request_id, _position, _automatic, _search, _args, _kwargs):
+    strategy.require_native()
+    token = strategy.search_cancel_token()
+    args, kwargs = deepcopy((_args, _kwargs))
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="assist")
+    try:
+        future = pool.submit(_search, *args, **kwargs, cancel=token)
+    finally:
+        pool.shutdown(wait=False)
+    return _Job(_position, _automatic, token, future)
+
+
+def _position(state):
+    seconds = state.play_seconds if state.phase == "play" else state.bid_seconds
+    return (
+        state.manual_key,
+        state.phase,
+        state.play_revision,
+        len(state.bids),
+        len(state.played),
+        seconds,
+    )
+
+
+def discard(state):
+    job = state.pop("advice_job", None)
+    if job:
+        job.cancel()
+
+
+def reconcile(state, *, active):
+    job = state.get("advice_job")
+    if not job:
+        return
+    if not active:
+        if not job.future.done():
+            discard(state)
+        return
+    auto = state.auto_cards if state.phase == "play" else state.auto_bids
+    if (
+        job.position != _position(state)
+        or job.token.cancelled()
+        or (job.automatic and not auto and not job.future.done())
+    ):
+        discard(state)
+
+
+def finish(state):
+    """Take a completed answer even if the move beat the next panel tick."""
+    job = state.pop("advice_job", None)
+    if not job:
+        return []
+    if job.position != _position(state) or not job.future.done():
+        job.cancel()
+        return []
+    try:
+        return job.rows()
+    except Exception:
+        # The panel reports analysis failures. Never block a legal move.
+        return []
+
+
+@st.fragment
+def panel(job):
+    state = st.session_state
+    if job is None or state.get("advice_job") is not job or job.token.cancelled():
+        return
+    if not job.future.done():
+        st.caption("Analysing… You can move now to stop the search.")
+        _tick(data=monotonic(), key="advice_tick", on_tick_change=lambda: None)
+        return
+    try:
+        rows = job.rows()
+    except Exception as exc:
+        st.error(f"Could not analyse this decision. {exc}")
+        return
+    if rows:
+        if state.phase == "play":
+            _show_cards(rows)
+        else:
+            _show_bids(rows)
+
+
+def _advise(state, label, automatic, search, *args, **kwargs):
+    job = state.get("advice_job")
+    position = _position(state)
+    key = f"analyse_{position}"
+    if job or automatic or state.get(key):
+        label = "Refresh analysis"
+    refresh = st.button(label, key=key)
+    if refresh or (automatic and not job):
+        discard(state)
+        try:
+            job = _start(
+                secrets.token_hex(12),
+                position,
+                automatic,
+                search,
+                args,
+                kwargs,
+            )
         except (ValueError, RuntimeError) as exc:
             st.error(f"Could not analyse this decision. {exc}")
-    rows = state.bid_advice
-    if not rows:
-        return
+            return
+        state.advice_job = job
+
+
+def auction_adviser(state):
+    label = (
+        "Analyse Vraag alone vs redeal"
+        if state.phase == "ask_alone"
+        else "Analyse auction"
+    )
+    _advise(
+        state,
+        f"{label} ({state.bid_seconds}s)",
+        state.auto_bids,
+        strategy.auction_tree_advice,
+        state.your_hand,
+        dealer=state.dealer,
+        turned_card=state.turned_card,
+        bids=state.bids,
+        phase=state.phase,
+        bid_order=state.bid_order,
+        time_budget=state.bid_seconds,
+        troel_overcall=bool(state.base_contract),
+        base_contract=state.base_contract,
+        base_declarer=state.troel_leader,
+    )
+
+
+def _show_bids(rows):
     top = rows[0]
     st.success(
         f"Suggested bid · **{bid_name(top)}** · {_points(top['expected_score'])} expected points for you"
@@ -124,72 +268,49 @@ def auction_adviser(state):
 
 
 def log_bid(state):
-    if state.bid_advice:
+    if rows := finish(state):
         state.auction_log.append(
-            {
-                "bid_index": len(state.bids),
-                "phase": state.phase,
-                "advice": state.bid_advice,
-            }
+            {"bid_index": len(state.bids), "phase": state.phase, "advice": rows}
         )
-        state.bid_advice = []
 
 
 def play_adviser(state, remaining, open_hands):
-    # Rewinding and playing a different card can revisit the same turn number.
-    key = (state.play_revision, len(state.played_records), state.play_seconds)
-    automatic = state.auto_cards and not state.redo_cards
     legal = strategy.legal_cards(remaining, state.trick, state.trump)
     if len(legal) == 1:
-        state.recommendations = []
         st.success(f"Only legal card · **{card_name(legal[0])}**")
         return
-    cached = state.recommendation_position_key == key
-    label = (
-        "Refresh analysis"
-        if cached or automatic
-        else f"Analyse cards ({state.play_seconds}s)"
+    _advise(
+        state,
+        f"Analyse cards ({state.play_seconds}s)",
+        state.auto_cards and not state.redo_cards,
+        strategy.recommend,
+        remaining,
+        state.played,
+        state.played_records,
+        state.trick,
+        state.tricks_won,
+        0,
+        state.lead,
+        state.trump,
+        state.voids,
+        contract=state.contract,
+        target=state.target,
+        declarer=state.declarer,
+        partner=state.partner,
+        samples=1,
+        bids=state.bids,
+        time_budget_seconds=state.play_seconds,
+        dealer=state.dealer,
+        turned_card=state.turned_card,
+        declaration=state.declaration,
+        open_hands=open_hands or None,
+        exchange=state.exchange,
+        refused=state.refused,
+        miserie_players=state.miserie_players,
     )
-    run = st.button(label, key="refresh_live_analysis")
-    if run or not cached:
-        state.recommendations = []
-        state.recommendation_position_key = None
-        if not (run or automatic):
-            return
-        try:
-            strategy.require_native()
-            with st.spinner("Comparing legal cards on shared hidden deals…"):
-                state.recommendations = strategy.recommend(
-                    remaining,
-                    state.played,
-                    state.played_records,
-                    state.trick,
-                    state.tricks_won,
-                    0,
-                    state.lead,
-                    state.trump,
-                    state.voids,
-                    contract=state.contract,
-                    target=state.target,
-                    declarer=state.declarer,
-                    partner=state.partner,
-                    samples=1,
-                    bids=state.bids,
-                    time_budget_seconds=state.play_seconds,
-                    dealer=state.dealer,
-                    turned_card=state.turned_card,
-                    declaration=state.declaration,
-                    open_hands=open_hands or None,
-                    exchange=state.exchange,
-                    refused=state.refused,
-                    miserie_players=state.miserie_players,
-                )
-            state.recommendation_position_key = key
-        except (ValueError, RuntimeError) as exc:
-            st.error(f"Could not analyse this turn. {exc}")
-    rows = state.recommendations
-    if not rows:
-        return
+
+
+def _show_cards(rows):
     top = rows[0]
     st.success(
         f"Suggested play · **{card_name(top['card'])}** · "

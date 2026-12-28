@@ -356,9 +356,7 @@ def undo_play():
     state.redo_cards.append(state.played_records.pop())
     state.played.pop()
     del state.decision_log[before.pop("decisions") :]
-    state.update(
-        **before, phase="play", recommendations=[], recommendation_position_key=None
-    )
+    state.update(**before, phase="play")
     state.play_revision += 1
     state.pop("pending_manual", None)
     for name in ("review_key", "last_review_key"):

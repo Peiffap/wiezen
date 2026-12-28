@@ -18,8 +18,15 @@ st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide
 state = st.session_state
 
 page = practice.navigation()
+# Reserve the same two root blocks on every page. An in-flight fragment
+# update must never address a dropdown or message after navigation.
+content = st.container()
+if page != "Assist":
+    live_advice.reconcile(state, active=False)
+    live_advice.panel(None)
 if page == "Play":
-    practice.render()
+    with content:
+        practice.render()
     st.stop()
 
 
@@ -32,6 +39,7 @@ def seat_order(start):
 
 
 def start_new_deal(*, rotate=False, scored=False):
+    live_advice.discard(state)
     if rotate:
         archive_review(
             dict(
@@ -96,9 +104,6 @@ def start_new_deal(*, rotate=False, scored=False):
         opening_leader=None,
         bids=[],
         decision_log=[],
-        recommendations=[],
-        recommendation_position_key=None,
-        bid_advice=[],
         auction_log=[],
     )
 
@@ -231,7 +236,8 @@ if "game_history" not in state:
 
 if page == "Review":
     try:
-        practice_coach.render(persist)
+        with content:
+            practice_coach.render(persist)
     except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
         st.error(f"Could not open reviews. {exc}")
     st.stop()
@@ -243,7 +249,7 @@ if "phase" not in state:
 players = state.players
 state.scores = game_history.leaderboard(state.game_history, players)
 
-with st.container():
+with content:
     # Persistent table setup
     if state.phase == "players":
         st.title("Wiezen Assistant")
@@ -294,6 +300,7 @@ with st.container():
             st.rerun()
 
         analysis_enabled = live_advice.search_controls()
+        live_advice.reconcile(state, active=analysis_enabled)
         if state.get("latest_manual"):
             st.button(
                 "Review last deal",
@@ -478,8 +485,6 @@ with st.container():
             state.bids, state.turned_card, state.base_contract
         )
         clicked = practice.manual_table(state, seat, bids=options)
-        if seat == 0 and analysis_enabled:
-            live_advice.auction_adviser(state)
         with st.expander("Enter bid with dropdowns"):
             action = st.selectbox(
                 "Action", options, key=f"bid_action_{state.game_no}_{idx}"
@@ -510,11 +515,12 @@ with st.container():
             state.bids.append({"seat": seat, "action": action, **detail})
             st.rerun()
 
+        if seat == 0 and analysis_enabled:
+            live_advice.auction_adviser(state)
+
     if state.phase == "ask_alone":
         asker = next(b["seat"] for b in state.bids if b["action"] == "Vraag")
         clicked = practice.manual_table(state, asker)
-        if asker == 0 and analysis_enabled:
-            live_advice.auction_adviser(state)
         with st.expander("Enter the asker's decision with buttons"):
             accept = st.button(f"Confirm {pname(asker)} plays Vraag alone")
             decline = st.button("Decline Vraag and redeal with the next dealer")
@@ -526,6 +532,9 @@ with st.container():
         if decline or clicked == "Pass & redeal":
             start_new_deal(rotate=True)
             st.rerun()
+
+        if asker == 0 and analysis_enabled:
+            live_advice.auction_adviser(state)
 
     # Resolve contract
     if state.phase == "resolve":
@@ -653,8 +662,6 @@ with st.container():
             if forced:
                 legal = [strategy._forced_opening(contract, 0, remaining, 0, [])]
         clicked = practice.manual_table(state, expected, cards=legal)
-        if expected == 0 and remaining and not forced and analysis_enabled:
-            live_advice.play_adviser(state, remaining, open_hands)
         with st.form("play_card_form", clear_on_submit=True):
             raw = st.text_input(
                 f"Card played by {pname(expected)}", placeholder="H9", max_chars=3
@@ -667,22 +674,22 @@ with st.container():
                     raise ValueError("Enter exactly one card.")
                 card = cards[0]
                 practice.validate_manual_card(state, expected, card)
+                recommendations = live_advice.finish(state)
                 practice.remember_play(state, expected, card)
                 if state.trick and card[0] != state.trick[0][1][0]:
                     state.voids[expected].add(state.trick[0][1][0])
                 if forced:
                     state.trump = card[0]
-                if expected == 0 and state.get("recommendations"):
+                if expected == 0 and recommendations:
                     state.decision_log.append(
                         {
                             "trick_number": sum(state.tricks_won) + 1,
                             "hand": list(remaining),
                             "trick": list(state.trick),
                             "chosen_card": card,
-                            "recommendations": list(state.recommendations),
+                            "recommendations": recommendations,
                         }
                     )
-                    state.recommendations = []
                 state.played.append(card)
                 state.played_records.append((expected, card))
                 state.trick.append((expected, card))
@@ -703,6 +710,9 @@ with st.container():
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))
+
+        if expected == 0 and remaining and not forced and analysis_enabled:
+            live_advice.play_adviser(state, remaining, open_hands)
 
     # Automatic scoring and next game
     if state.phase == "score":
@@ -814,6 +824,9 @@ with st.container():
                 start_new_deal(scored=True)
                 st.rerun()
 
+live_advice.panel(state.get("advice_job") if analysis_enabled else None)
+
+with st.container():
     # General rules / priority reference
     with st.expander("Contract priority at this table"):
         ranks = sorted(set(rules.PRIORITY.values()) - {rules.PRIORITY["Pass"]})

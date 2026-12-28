@@ -143,6 +143,13 @@ Nothing is uploaded.
 
 Choose **Assist** for manual entry. This is the default when you open the app.
 
+**You can move while Assist is thinking.** Click a bid or card, use the
+dropdowns, type a card or decide whether to play Vraag alone. A legal move
+stops that search immediately. An invalid entry leaves it running. Only
+completed advice is recorded with the move. Refreshing analysis replaces
+the current search. Switching away from Assist also stops unfinished advice
+and leaves your deal in place.
+
 1. **Enter the deal.** Enter four distinct names clockwise, starting with you.
    Choose the dealer. Select your 13 cards in the four suit rows. Click a
    selected card again to remove it. You can also paste codes such as
