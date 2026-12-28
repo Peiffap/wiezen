@@ -14,6 +14,7 @@ pub(super) struct CardResult {
     pub attempts: usize,
     pub pruned: bool,
     pub alias: Option<Card>,
+    pub gap: Gap,
 }
 
 impl CardResult {
@@ -28,6 +29,7 @@ impl CardResult {
             attempts: 0,
             pruned: false,
             alias: None,
+            gap: Gap::exact(0.),
         }
     }
 }
@@ -183,6 +185,10 @@ fn exact_cards(
         results.push(CardResult::exact(card, points));
     }
     results.sort_by(|a, b| b.points.total_cmp(&a.points));
+    let best = results[0].points;
+    for r in &mut results {
+        r.gap = Gap::exact(best - r.points);
+    }
     Ok(Some(results))
 }
 
@@ -193,14 +199,11 @@ pub(super) fn cards(
     choices: CardChoices,
     min_samples: usize,
     plan: budget::Plan,
-    mut audit: Option<&mut Comparison>,
+    adaptive: bool,
 ) -> Result<Vec<CardResult>, String> {
-    debug_assert!(audit.is_none() || plan.review);
-    if let Some(pairs) = audit.as_deref_mut() {
-        pairs.classes = choices.legal.cards().map(|c| choices.class(c)).collect();
-    }
+    let mut pairs = Comparison::default();
     let mut budget = plan.budget();
-    let timed = plan.fixed == 0 && plan.profile.is_none() && audit.is_none();
+    let timed = plan.fixed == 0 && plan.profile.is_none();
     let candidates: Vec<_> = choices.kept.cards().collect();
     if timed && !evidence.contract_ranks {
         if let Some(Some(results)) =
@@ -227,6 +230,7 @@ pub(super) fn cards(
     let mut scale = belief::LikelihoodScale::default();
     let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
+    let swing = position.spec.seat_swing(position.next)?;
     let mut attempts = 0usize;
     let mut accepted = 0u64;
 
@@ -285,8 +289,9 @@ pub(super) fn cards(
             } else {
                 weight
             };
-            let mut values = [0.; 13];
-            for (i, totals) in row {
+            let mut values = [(0, 0., false); 13];
+            let count = row.len();
+            for (k, (i, totals)) in row.into_iter().enumerate() {
                 let points = estimates[i].record(position, totals, weight)?;
                 #[cfg(all(test, feature = "rl"))]
                 ordered::trace(|t| {
@@ -299,15 +304,23 @@ pub(super) fn cards(
                         joined: ordered::Joined::from_play(position.spec, totals),
                     })
                 });
-                values[i] = points;
+                values[k] = (i, points, false);
                 stats[i].add(points, points > 0., weight);
             }
-            if let Some(audit) = audit.as_deref_mut() {
-                audit.record(&values[..stats.len()], weight);
-            }
+            pairs.record(stats.len(), &values[..count], weight);
         }
         profile_frame(&stats, false);
-        if !plan.review && accepted >= 120 && stats.len() > 1 {
+        if adaptive && !plan.review && accepted > 0 && stats.len() > 1 {
+            let best = (0..stats.len())
+                .filter(|&i| !pruned[i])
+                .min_by(|&a, &b| estimates[a].order(estimates[b]))
+                .unwrap();
+            for (i, dropped) in pruned.iter_mut().enumerate() {
+                if !*dropped && i != best && !pairs.gap(best, i, "play", swing).contender {
+                    *dropped = true;
+                }
+            }
+        } else if !plan.review && accepted >= 120 && stats.len() > 1 {
             let best_lower = stats
                 .iter()
                 .enumerate()
@@ -336,6 +349,7 @@ pub(super) fn cards(
         // Review estimates the played action even when it was compulsory.
         // Future actors still draw private samples on each continuation.
         if !plan.review
+            && plan.focus.is_none()
             && candidates.len() == 1
             && accepted > 0
             && (plan.fixed == 0 || choices.legal.len() == 1)
@@ -349,7 +363,12 @@ pub(super) fn cards(
     }
 
     let mut order: Vec<_> = (0..candidates.len()).filter(|&i| stats[i].n > 0).collect();
-    order.sort_by(|&a, &b| estimates[a].order(estimates[b]));
+    order.sort_by(|&a, &b| {
+        (adaptive && pruned[a])
+            .cmp(&(adaptive && pruned[b]))
+            .then_with(|| estimates[a].order(estimates[b]))
+    });
+    let best = order[0];
     let rows = order
         .into_iter()
         .map(|i| {
@@ -364,6 +383,7 @@ pub(super) fn cards(
                 standard_error: error.is_finite().then_some(error),
                 attempts,
                 pruned: pruned[i],
+                gap: pairs.gap(best, i, "play", swing),
                 alias: None,
             }
         })
@@ -410,7 +430,7 @@ fn compulsory_card_is_exact_but_fixed_work_still_runs_every_review_sweep() {
             CardChoices::new(remaining[0], evidence.ranks(), pos.spent),
             1,
             plan,
-            None,
+            false,
         )
         .unwrap();
         assert_eq!(results.len(), 1);
@@ -493,43 +513,112 @@ pub(super) fn paired_error(st: OnlineStats, gap: f64, weight: f64) -> Option<f64
     Some((ss.max(0.) * st.n as f64 / (st.n - 1) as f64).sqrt() / weight)
 }
 
-/// Review only. Accumulate common-deal differences so small margins can
-/// be rechecked.
+/// Every pair keeps its own denominator and weighted difference. Neither
+/// member's standalone mean is necessarily on this common prefix.
+#[derive(Clone, Copy, Default)]
+struct Difference {
+    weight: f64,
+    total: f64,
+    squared: OnlineStats,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Gap {
+    pub points: Option<f64>,
+    pub se: Option<f64>,
+    pub samples: u64,
+    pub stage: &'static str,
+    pub contender: bool,
+}
+
+impl Gap {
+    pub fn exact(points: f64) -> Self {
+        Self {
+            points: Some(points),
+            se: Some(0.),
+            samples: 0,
+            stage: "exact",
+            contender: points <= 0.,
+        }
+    }
+
+    pub fn margin(se: Option<f64>, ess: f64, swing: f64) -> f64 {
+        // Stress with unseen mass p such that (1-p)^ESS is 1%. This
+        // guards zero variance, without claiming simultaneous coverage.
+        3.25 * se.unwrap_or(f64::INFINITY) + swing * (100f64.ln() / ess).exp_m1()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Comparison {
-    weight: f64,
-    pairs: Vec<OnlineStats>,
-    // Card reviews expose all legal rows, including repeated classes.
-    classes: Vec<usize>,
+    pairs: Vec<Difference>,
+    n: usize,
 }
+
 impl Comparison {
-    pub fn record(&mut self, values: &[f64], weight: f64) {
-        let n = values.len();
+    pub fn record(&mut self, n: usize, row: &[(usize, f64, bool)], weight: f64) {
         if self.pairs.is_empty() {
-            self.pairs.resize(n * n, OnlineStats::default());
+            self.pairs.resize(n * n, Difference::default());
+            self.n = n;
         }
-        self.weight += weight;
-        for i in 0..n {
-            for j in i + 1..n {
-                self.pairs[i * n + j].add(values[i] - values[j], false, weight * weight);
+        for (k, &(i, a, _)) in row.iter().enumerate() {
+            for &(j, b, _) in &row[k..] {
+                debug_assert!(i <= j);
+                let d = &mut self.pairs[i * n + j];
+                d.weight += weight;
+                d.total += weight * (a - b);
+                d.squared.add(a - b, false, weight * weight);
             }
         }
     }
-    #[cfg(feature = "rl")]
-    pub fn errors(&self, means: &[f64], best: usize) -> Vec<Option<f64>> {
-        let class = |i: usize| self.classes.get(i).copied().unwrap_or(i);
-        let n = class(means.len() - 1) + 1;
-        (0..means.len())
-            .map(|k| {
-                if class(k) == class(best) {
-                    return Some(0.);
-                }
-                let (i, j) = (best.min(k), best.max(k));
-                let st = self.pairs[class(i) * n + class(j)];
-                paired_error(st, means[i] - means[j], self.weight)
-            })
-            .collect()
+
+    pub fn gap(&self, best: usize, other: usize, stage: &'static str, swing: f64) -> Gap {
+        let missing = Gap {
+            contender: true,
+            stage: "unpaired",
+            ..Gap::default()
+        };
+        if self.n == 0 {
+            return missing;
+        }
+        let (i, j) = (best.min(other), best.max(other));
+        let d = self.pairs[i * self.n + j];
+        if d.weight <= 0. {
+            return missing;
+        }
+        let mean = d.total / d.weight;
+        let points = if best == i { mean } else { -mean };
+        let se = if i == j {
+            Some(0.)
+        } else {
+            paired_error(d.squared, mean, d.weight)
+        };
+        let ess = d.weight * d.weight / d.squared.sum_w;
+        Gap {
+            points: Some(points),
+            se,
+            samples: d.squared.n,
+            stage,
+            contender: ess < 16. || points <= Gap::margin(se, ess, swing),
+        }
     }
+}
+
+#[test]
+fn paired_gap_tracks_the_winner_on_the_actual_weighted_overlap() {
+    let mut pairs = Comparison::default();
+    pairs.record(3, &[(0, 0., false), (1, 3., false), (2, 5., false)], 1.);
+    pairs.record(3, &[(0, 4., false), (1, 7., false), (2, 5., false)], 1.);
+    let gap = pairs.gap(2, 0, "screen", 180.);
+    assert_eq!((gap.points, gap.se, gap.samples), (Some(3.), Some(2.), 2));
+    assert_eq!(pairs.gap(1, 0, "screen", 180.).se, Some(0.));
+    pairs.record(3, &[(1, 25., false), (2, -15., false)], 2.);
+    assert_eq!(pairs.gap(2, 0, "screen", 180.), gap);
+    let g = pairs.gap(1, 2, "screen", 180.);
+    assert_eq!((g.points, g.samples), (Some(20.), 3));
+    let expected = ((22f64.powi(2) + 18f64.powi(2) + 40f64.powi(2)) * 1.5).sqrt() / 4.;
+    assert!((g.se.unwrap() - expected).abs() < 1e-12);
+    assert!(g.contender);
 }
 
 #[test]
