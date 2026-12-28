@@ -7,7 +7,7 @@ from itertools import product
 from pathlib import Path
 from statistics import fmean
 
-from experiments.position_report import METHODS, action_name
+from experiments.position_report import action_name, method
 from rl.duel import completed, elo_delta, estimate, net, nomination
 from rl.player_names import LABELS
 
@@ -225,9 +225,7 @@ def audit(directory, target, native=None):
         seed=str(first["seed"]),
         hashes=[first.get(k + "_hash") for k in ("candidate", "reference")],
         labels=[LABELS[k] for k in modes],
-        descriptions=[
-            METHODS.get(k, ("", "See the frozen player record."))[1] for k in modes
-        ],
+        descriptions=[method(k, first.get("build", {}))[1] for k in modes],
         n=len(boards),
         target=target,
         total=total,

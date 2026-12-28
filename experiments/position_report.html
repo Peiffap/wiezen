@@ -131,9 +131,9 @@ a{color:#155d4a}
 <!--results-->
 <details><summary>What the numbers mean</summary>
 <p><b>Expected value (EV)</b> is the average predicted score for the acting player. Own EV and Review EV value the same move. Optimism is the first minus the second. Review pick values the reviewer’s preferred move. P+ is the chance of gaining points, including when defending.</p>
-<p><b>Same choice</b> counts exact matches. Within 0.1 counts choices within a tenth of a point. Loss ≥ 1 counts gaps of −1 point or worse. Actual game results can differ from these estimates.</p>
+<p><b>Same choice</b> counts exact matches. Different cards can share an evaluation. Within 0.1 counts choices within a tenth of a point. Loss ≥ 1 counts gaps of −1 point or worse. Actual game results can differ from these estimates.</p>
 <p><b>Uncertainty.</b> Brackets show approximate 95% intervals grouped by deal. Within noise means the gap fits within 1.96 paired standard errors. Effective draws account for unequal sample weights. Small samples and repeated checks limit confidence. A dash means insufficient data or variation.</p>
-<p><b>Work.</b> A draw is a completed sample of the unseen hands. An evaluation tests one action on a sample. Visits count inner card positions, including repeated positions and work interrupted by the clock.</p>
+<p><b>Work.</b> A draw is a completed sample of the unseen hands. An evaluation tests one action or group on a sample. Grouped cards share the lowest card’s estimates and sample count. Each group costs one evaluation per draw. Grouping depends on the recorded build. Visits count inner card positions, including repeated positions and work interrupted by the clock.</p>
 <p><b>Timing.</b> Rust simulates bidding, chooses cards and scores outcomes. Rates use Rust search time. Wall time also includes replay and calling Rust. Python schedules the searches, saves results and builds this report outside the search timer.</p>
 <p><b>Comparisons.</b> The baseline uses the same clock or fixed draw limit. Stratified sampling is compared with the same rank grouping setting. Review vs confirmation checks how often the reviewer agrees with an independent repeat. Fresh-deal scoring keeps both original choices fixed and uses only the repeat’s values.</p>
 </details>
@@ -371,6 +371,7 @@ function showBoards(panel, phase) {
         const options = element('div',undefined,'options');
         for (const [name,value,p] of board.options) {
           const item = element('span',name, name===board.choice?'picked':'');
+          if (board.aliases[name]) item.append(element('small','Shares '+board.aliases[name]));
           if (measured) item.append(element('b',ev(value)),element('small',probability(p)));
           const se=board.errors[name];
           if (se!=null && name!==board.choice) item.append(element('small','SE '+se.toFixed(2)));

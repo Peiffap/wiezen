@@ -14,6 +14,7 @@ from experiments.position_data import (
     budget_ms,
     read,
     search_seed,
+    validate_estimates,
     validate_rows,
 )
 from experiments.position_data import (
@@ -195,14 +196,8 @@ def search(case, engine, kind, fixed):
     measured = case["phase"] != "exchange" and len(case["legal"]) > 1
     if result["choice"] not in case["legal"]:
         raise ValueError("Invalid native decision")
-    if measured and engine == "review":
-        rows = result["actions"]
-        if (
-            [a for a, _, _ in rows] != case["legal"]
-            or len({n for _, _, n in rows}) != 1
-            or rows[0][2] <= 0
-        ):
-            raise ValueError("Incomplete matched review")
+    if measured:
+        validate_estimates(case, result, review=engine == "review")
     return dict(
         id=case["id"],
         search_seed=stream,

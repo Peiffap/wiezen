@@ -7,6 +7,44 @@ import strategy
 from experiments import search_profile as profile
 
 
+def test_profile_uses_card_ids_after_contraction_and_keeps_builds_separate(monkeypatch):
+    labels = ["H2", "H4", "CA"]
+    stats = [(3, 3, 1, 0.1, 4, 10), (3, 3, 1, 0.1, 0, 0), (3, 3, 2, 0.1, 4, 10)]
+    frames = [(9, False, stats)]
+    core = SimpleNamespace(
+        SearchProfile=lambda: SimpleNamespace(read=lambda: (labels, frames)),
+        position_search=lambda *args, **kw: dict(
+            choice=25, grouped=1, representatives=[0, 0, 25]
+        ),
+    )
+    monkeypatch.setattr(strategy, "require_native", lambda: core)
+    monkeypatch.setattr(profile, "verify", lambda c: None)
+    case = dict(
+        id=1,
+        phase="play",
+        scenario="late",
+        seed=1,
+        prefix=[],
+        observation="private",
+        legal=[0, 2, 25],
+        actor=1,
+        contract="Piccolo",
+    )
+    row = profile.position(case, (60000, 10000), 39)
+    assert row["selected"] == "CA"
+    first, alias, _ = profile.summarize(row)
+    assert alias["alias"] == first["name"] and alias["ev"] == first["ev"]
+    assert sum(o["draws"] for o in profile.summarize(row)) == 6
+    assert sum(o["ms"] for o in profile.summarize(row)) == 8
+    assert "__DATA__" not in profile.render([row])
+    for other in (row, dict(row, build="old")):
+        with pytest.raises(ValueError, match="Mixed native builds"):
+            profile.render([dict(row, build="new"), other])
+    stats[1] = stats[0]
+    with pytest.raises(ValueError, match="charged"):
+        profile.summarize(row)
+
+
 def test_after_flag_only_charges_future_time_and_keeps_recoveries():
     def stats(n, ev, cost):
         return [n, n, ev, 0.1, cost, 100]

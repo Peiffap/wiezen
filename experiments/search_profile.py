@@ -7,6 +7,7 @@ from pathlib import Path
 
 import practice_review
 import strategy
+from experiments.position_data import card_aliases
 from experiments.position_report import action_name
 from experiments.positions import digest, verify
 
@@ -70,10 +71,10 @@ def saved_turn(turn, clocks, stream):
     if not turn.forced:
         if turn.card:
             inputs["exhaust_candidates"] = False
-            top = strategy.recommend(
+            advice = strategy.recommend(
                 **inputs, seed=stream, profile=profile, time_budget_seconds=ms / 1000
-            )[0]
-            selected = top["card"]
+            )
+            selected = advice[0]["card"]
         else:
             top = strategy.auction_tree_advice(
                 **inputs, seed=stream, profile=profile, time_budget=ms / 1000
@@ -82,7 +83,7 @@ def saved_turn(turn, clocks, stream):
         visits = core.last_tree_visits()
     elapsed = (time.perf_counter() - start) * 1000
     labels, frames = profile.read()
-    return dict(
+    result = dict(
         title=turn.label + " · " + turn.context,
         phase=phase,
         ms=ms,
@@ -97,6 +98,11 @@ def saved_turn(turn, clocks, stream):
         labels=labels,
         frames=frames,
     )
+    if turn.card and not turn.forced and labels:
+        # Advice is ranked by EV. Profile frames follow the legal menu.
+        reps = {r["card"]: strategy.DECK.index(r["representative"]) for r in advice}
+        result["representatives"] = [reps[c] for c in labels]
+    return result
 
 
 def summarize(row):
@@ -104,17 +110,27 @@ def summarize(row):
     labels = row["labels"]
     if not labels:
         return []
+    aliases = {}
+    if "representatives" in row:
+        legal = [strategy.DECK.index(name) for name in labels]
+        aliases = {
+            legal.index(card): legal.index(rep)
+            for card, rep in card_aliases(legal, row["representatives"]).items()
+        }
     frames = row["frames"]
     initial = next(f[2] for f in reversed(frames) if not f[1])
     final = frames[-1][2]
     flagged = {}
     for elapsed, _, values in frames:
+        for i, rep in aliases.items():
+            if values[i][:4] != values[rep][:4] or any(values[i][4:]):
+                raise ValueError("Alias has divergent estimates or charged work")
         # The confirmation round starts over on fresh deals. Use only
         # estimates from the same stage for a separation test.
         bounds = {
             i: (ev - 3.25 * se, ev + 3.25 * se)
             for i, (_, effective, ev, se, _, _) in enumerate(values)
-            if effective >= 30 and se is not None
+            if effective >= 30 and se is not None and i not in aliases
         }
         if not bounds:
             continue
@@ -132,10 +148,11 @@ def summarize(row):
         rows.append(
             dict(
                 name=name,
+                alias=labels[aliases[i]] if i in aliases else None,
                 ms=last[4],
                 first_ms=first[4],
                 visits=last[5],
-                draws=first[0] + (last[0] if checked else 0),
+                draws=0 if i in aliases else first[0] + (last[0] if checked else 0),
                 ev=last[2] if checked else first[2],
                 initial=first[2],
                 recheck=checked,
@@ -147,6 +164,8 @@ def summarize(row):
 
 
 def render(results):
+    if len({r.get("build") for r in results}) > 1:
+        raise ValueError("Mixed native builds in search profile")
     template = Path(__file__).with_suffix(".html").read_text()
     report = [dict(r, options=summarize(r)) for r in results]
     return template.replace(

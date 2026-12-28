@@ -101,6 +101,8 @@ def render(games, target):
     <h1>{left} vs {right}</h1>
     <progress max="{target}" value="{n}"></progress>"""
     ]
+    if games and (native := games[0].get("build", {}).get("native")):
+        body.append(f"<p>Native build {escape(native[:12])}</p>")
     if games and "inference" in (
         games[0]["candidate_mode"],
         games[0]["reference_mode"],
@@ -148,14 +150,13 @@ def render(games, target):
                     for p, r in enumerate(g["screen"]):
                         if bool(g["mask"] & (1 << p)) == inside:
                             work.update(r)
-            mode = first["candidate_mode" if inside else "reference_mode"]
             if work["bids"]:
                 body.append(f"""<h2>{label} · bidding</h2>
                     <p>{work["bids"]:,} choices · {work["bid_draws"] / work["bids"]:,.1f} initial hands per bid · {work["bid_confirmations"] / work["bids"]:,.1f} confirmation hands per bid · {work["bid_us"] / work["bids"] / 1e6:.2f} s per bid</p>""")
             if work["plays"]:
                 body.append(f"""<h2>{label} · card search</h2>
                 <p>{work["plays"]:,} choices · {work["full"]:,} completed card evaluations · {work["eliminated"]:,} cards eliminated</p>""")
-                if mode == "contract_ranks":
+                if work["grouped_cards"]:
                     body.append(
                         f"<p>{work['grouped_cards']:,} legal cards reused a representative's search at the root.</p>"
                     )

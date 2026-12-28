@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from experiments import duel_report, monitor, position_data, position_report, positions
+from rl.measurement import provenance
 from rl.rotations import rotations
 
 
@@ -143,6 +144,63 @@ def test_corrupt_rows_cannot_enter_review_results():
             check(row | change)
 
 
+def test_review_shares_card_estimates_in_legal_order_and_counts_work_once(monkeypatch):
+    case = dict(
+        id=5, seed=10, prefix=[], observation="private", phase="play", legal=[0, 2, 13]
+    )
+    row = dict(
+        choice=13,
+        value=2,
+        positive=0.8,
+        draws=3,
+        full=6,
+        grouped=1,
+        representatives=[0, 0, 13],
+        actions=[[0, 1, 3], [2, 1, 3], [13, 2, 3]],
+        positive_actions=[0.6, 0.6, 0.8],
+        gap_se=[0.2, 0.2, 0],
+    )
+    monkeypatch.setattr(positions, "verify", lambda c: None)
+    monkeypatch.setattr(
+        positions, "native", SimpleNamespace(position_search=lambda *args: row)
+    )
+    result = positions.search(case, "review", "review", 3)
+    board = position_report._review_board(case, result, "Card")
+    assert board["options"] == [("♣2", 2, 0.8, 3), ("♥2", 1, 0.6, 3), ("♥4", 1, 0.6, 3)]
+    assert board["aliases"] == {"♥4": "♥2"}
+    assert position_report._work([result])[3:6] == ("3", "6", "1")
+    for change in (
+        dict(full=9),
+        dict(draws=4),
+        dict(grouped=0, full=9),
+        dict(actions=[row["actions"][1], row["actions"][0], row["actions"][2]]),
+        dict(actions=[[0, 1, 3], [2, 1.1, 3], [13, 2, 3]]),
+        dict(positive_actions=[0.6, 0.7, 0.8]),
+        dict(gap_se=[0.2, 0.3, 0]),
+        dict(representatives=[0, 2, 2]),
+        dict(representatives=[2, 2, 13]),
+    ):
+        with pytest.raises(ValueError):
+            position_data.validate_estimates(case, result | change, review=True)
+    position_data.validate_estimates(case, dict(result, full=4), review=False)
+    with pytest.raises(ValueError, match="card work"):
+        position_data.validate_estimates(case, dict(result, full=9), review=False)
+    # A numerical tie in an archived ungrouped review implies no shared work.
+    old = dict(result, full=9, grouped=0)
+    del old["representatives"]
+    position_data.validate_estimates(case, old, review=True)
+    assert position_report._review_board(case, old, "Card")["aliases"] == {}
+
+
+def test_grouping_description_uses_recorded_native_capability():
+    old = provenance(SimpleNamespace())
+    new = provenance(SimpleNamespace(RANK_GROUPING="completed_tricks_v1"))
+    assert "rank_grouping" not in old
+    assert "completed tricks" not in position_report.method("rust_a", old)[1]
+    assert "completed tricks" in position_report.method("rust_a", new)[1]
+    assert "completed tricks" not in position_report.method("contract_ranks", new)[1]
+
+
 def test_hide_cross_policy_comparison_on_mismatched_builds(tmp_path):
     case = dict(
         id=0, phase="bid", seed=100, legal=[52, 53], split="dev", source="ordinary"
@@ -194,3 +252,21 @@ def test_fixed_pair_alternates_and_withholds_speed_after_work_mismatch():
     channels["B"] = Channel("B", 16)
     mismatch = fixed_pair.summarize(fixed_pair.compare(channels, cases, 3, 2))
     assert mismatch == {"parity": False, "case": 3, "fields": ["visits"]}
+
+
+def test_fixed_pair_rejects_different_classes_even_with_identical_work():
+    from experiments import fixed_pair
+
+    def channel(reps):
+        return SimpleNamespace(
+            send=lambda _: None,
+            recv=lambda: dict(
+                choice=0, draws=3, full=6, grouped=1, representatives=reps
+            ),
+        )
+
+    channels = {"A": channel([0, 0, 3]), "B": channel([0, 2, 2])}
+    pairs = fixed_pair.compare(channels, [dict(id=4, phase="play")], 3, 2)
+    assert fixed_pair.summarize(pairs) == dict(
+        parity=False, case=4, fields=["representatives"]
+    )
