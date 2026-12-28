@@ -706,12 +706,19 @@ uninterrupted run of private ranks. Deep review uses the same information
 with a longer clock to score every option. Confirmation repeats selected
 positions using independent samples.
 
-Choose a position set and a view. **Decision quality** compares the
-moves in points. **Search speed** compares the amount of work done.
-**Choices** shows the bids and cards selected. **Coverage** tracks the
-number of positions reviewed. The selection survives automatic refresh.
-Opening an explanation pauses updates while you read. Resume with the
-button in the header.
+Choose **Bidding**, **Unjoined Vraag**, **Card play**, **Forced moves**
+or **Exchange** above the results. Each table shows only that decision
+type. The last two switch to diagnostic cases. Choose a position set to
+separate ordinary play from constructed cases.
+
+Each comparison has its own **Table / Graph** switch. In **Decision
+quality**, point gaps are signed and thin lines show approximate 95%
+intervals across deals. In **Search speed**, select one metric at a time.
+The 1× line on ratio charts marks equal performance. **Choices** groups
+bid rates by contract and shows how often each was available. **Coverage**
+shows counts. Missing estimates are omitted. Selections survive automatic
+refresh. Opening an explanation pauses the page until you click
+**Resume updates**. Searches continue while the page is paused.
 
 Visits count inner card positions, including repeated states and work
 interrupted at the deadline. Draws count completed outer samples, shared
