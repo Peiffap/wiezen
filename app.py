@@ -1,13 +1,18 @@
 import re
+import secrets
+import sqlite3
 
 import streamlit as st
 
 import game_history
 import game_review
 import live_advice
+import practice
+import practice_coach
+import practice_review
 import rules
 import strategy
-from live_advice import SUIT_NAMES, card_name, format_bid
+from live_advice import SUIT_NAMES, card_name
 
 st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide")
 state = st.session_state
@@ -21,9 +26,8 @@ mode = st.segmented_control(
     label_visibility="collapsed",
     key="table_mode",
 )
+practice.navigation()
 if mode == "Play against bots":
-    import practice
-
     practice.render()
     st.stop()
 
@@ -48,12 +52,36 @@ def seat_order(start):
 
 
 def start_new_deal(*, rotate=False, scored=False):
+    if rotate:
+        archive_review(
+            dict(
+                phase="Done",
+                source="manual",
+                players=state.players,
+                game_no=state.game_no,
+                dealer=state.dealer,
+                turned=state.turned_card,
+                hand=state.your_hand,
+                declaration=(state.base_contract, state.troel_leader)
+                if state.base_contract
+                else None,
+                contract="Redeal",
+                side=[],
+                scores=[0] * 4,
+                trump=None,
+                records=[],
+                bids=[(b["seat"], b["action"], b.get("trump")) for b in state.bids],
+                refused=state.refused,
+                exchange=None,
+            )
+        )
     if rotate or scored:
         state.dealer = next_seat(state.dealer)
     if scored:
         state.game_no += 1
     state.update(
         phase="hand",
+        manual_key="manual-" + secrets.token_hex(12),
         your_hand=[],
         played=[],
         played_records=[],
@@ -81,14 +109,23 @@ def start_new_deal(*, rotate=False, scored=False):
         lead=None,
         opening_leader=None,
         bids=[],
-        last_trick=[],
-        last_winner=None,
         decision_log=[],
         recommendations=[],
         recommendation_position_key=None,
         bid_advice=[],
         auction_log=[],
     )
+
+
+def archive_review(view):
+    key = state.manual_key
+    if state.get("latest_manual") == key:
+        return
+    try:
+        practice_review.archive_manual(key, view)
+        state.latest_manual = key
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        state.archive_error = str(exc)
 
 
 def persist(updated):
@@ -259,6 +296,14 @@ with game_tab:
             st.rerun()
 
         analysis_enabled = live_advice.search_controls()
+        if state.get("latest_manual"):
+            st.button(
+                "Review last deal",
+                on_click=practice_coach.open_deal,
+                args=(state.latest_manual,),
+            )
+        if error := state.pop("archive_error", None):
+            st.warning(f"Could not archive this review. {error}")
 
     # Deal and own hand
     if state.phase == "hand":
@@ -406,40 +451,38 @@ with game_tab:
         options = rules.legal_actions(
             state.bids, state.turned_card, state.base_contract
         )
-        if "Vraag" in options:
-            st.caption(
-                "Passing gives up raises. You may still join a later invitation."
-            )
-        elif len(options) == 2 and options[1] in rules.MULTI | {"Meegaan"}:
-            st.caption("This player passed earlier and can now join or pass.")
-        st.write("**Your hand**  " + " ".join(map(card_name, state.your_hand)))
+        clicked = practice.manual_table(state, seat, bids=options)
         if seat == 0 and analysis_enabled:
             live_advice.auction_adviser(state)
-        action = st.selectbox(
-            "Action", options, key=f"bid_action_{state.game_no}_{idx}"
-        )
-        detail = {}
-        if action == "Meegaan":
-            asker = next(b["seat"] for b in state.bids if b["action"] == "Vraag")
-            detail["joins"] = asker
-            st.caption(f"Go with {pname(asker)}.")
-        if action.startswith("Abondance") or action == "Solo":
-            choices = rules.bid_suits(action, state.bids, state.turned_card)
-            chosen = st.selectbox(
-                "Choose trump",
-                [suit or "No trump" for suit in choices],
-                format_func=lambda suit: SUIT_NAMES.get(suit, suit),
-                key=f"trump_bid_{idx}_{action}",
+        with st.expander("Enter bid with dropdowns"):
+            action = st.selectbox(
+                "Action", options, key=f"bid_action_{state.game_no}_{idx}"
             )
-            detail["trump"] = None if chosen == "No trump" else chosen
-        if st.button(f"Record {pname(seat)}'s action", type="primary"):
+            suit = None
+            if action.startswith("Abondance") or action == "Solo":
+                choices = rules.bid_suits(action, state.bids, state.turned_card)
+                chosen = st.selectbox(
+                    "Choose trump",
+                    [s or "No trump" for s in choices],
+                    format_func=lambda s: SUIT_NAMES.get(s, s),
+                    key=f"trump_bid_{idx}_{action}",
+                )
+                suit = None if chosen == "No trump" else chosen
+            submitted = st.button(f"Record {pname(seat)}'s action", type="primary")
+        if submitted or clicked:
+            if clicked:
+                action, suit = clicked
+            detail = {}
+            if action == "Meegaan":
+                detail["joins"] = next(
+                    b["seat"] for b in state.bids if b["action"] == "Vraag"
+                )
+            if action.startswith("Abondance") or action == "Solo":
+                detail["trump"] = suit
             if seat == 0:
                 live_advice.log_bid(state)
             state.bids.append({"seat": seat, "action": action, **detail})
             st.rerun()
-        st.write("**Bidding log**")
-        for b in state.bids:
-            st.write(format_bid(b, players))
 
     if state.phase == "ask_alone":
         asker = next(b["seat"] for b in state.bids if b["action"] == "Vraag")
@@ -529,17 +572,6 @@ with game_tab:
     if state.phase == "play":
         contract = state.contract
         st.subheader("6. Play")
-        if state.miserie_players:
-            st.write(
-                f"**Contract:** {contract} · **Declarers:** "
-                + ", ".join(map(pname, state.miserie_players))
-            )
-        else:
-            st.write(
-                f"**Contract:** {contract} · **Declarer:** {pname(state.declarer)}"
-            )
-        if state.partner is not None:
-            st.write(f"**Partner:** {pname(state.partner)}")
         forced = not state.played and contract in ("Troel", "Troela")
         if forced:
             required = (
@@ -548,41 +580,20 @@ with game_tab:
                 else "the highest heart outside the declarer's hand"
             )
             st.info(f"{pname(state.partner)} must lead {required}.")
-        if state.trump:
-            st.write(f"**Trump:** {SUIT_NAMES[state.trump]}")
-        elif contract == "Solo":
-            st.write("**No trump**")
         open_hands = {
             seat: sorted(set(cards) - set(state.played))
             for seat, cards in state.open_hands.items()
         }
-        for seat, cards in open_hands.items():
-            st.write(
-                f"**{pname(seat)}'s exposed hand:** "
-                + " ".join(card_name(c) for c in cards)
-            )
         expected = next_seat(state.trick[-1][0]) if state.trick else state.lead
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Next to play", pname(expected))
-        c2.metric("Completed tricks", sum(state.tricks_won))
-        c3.metric("Cards entered", len(state.played))
-        if state.tricks_won:
-            st.write(
-                "**Tricks won:** "
-                + " · ".join(
-                    f"{players[i]}: {n}" for i, n in enumerate(state.tricks_won)
-                )
-            )
         remaining = [c for c in state.your_hand if c not in state.played]
-        if expected == 0 and remaining:
-            st.write(
-                "**Your remaining cards:** " + " ".join(card_name(c) for c in remaining)
-            )
-        if state.trick:
-            st.write(
-                "**Current trick:** "
-                + " → ".join(f"{pname(s)}: {card_name(c)}" for s, c in state.trick)
-            )
+        legal = []
+        if expected == 0:
+            legal = strategy.legal_cards(remaining, state.trick, state.trump)
+            if forced:
+                legal = [strategy._forced_opening(contract, 0, remaining, 0, [])]
+        clicked = practice.manual_table(
+            state, expected, cards=legal, exposed=open_hands
+        )
         if expected == 0 and remaining and not forced and analysis_enabled:
             live_advice.play_adviser(state, remaining, open_hands)
         with st.form("play_card_form", clear_on_submit=True):
@@ -590,9 +601,9 @@ with game_tab:
                 f"Card played by {pname(expected)}", placeholder="H9", max_chars=3
             )
             submitted = st.form_submit_button("Record card")
-        if submitted:
+        if submitted or clicked:
             try:
-                cards = parse_cards(raw)
+                cards = parse_cards(clicked or raw)
                 if len(cards) != 1:
                     raise ValueError("Enter exactly one card.")
                 card = cards[0]
@@ -633,8 +644,6 @@ with game_tab:
                     trump = state.trump
                     winner = strategy.trick_winner(state.trick, trump)
                     state.tricks_won[winner] += 1
-                    state.last_trick = list(state.trick)
-                    state.last_winner = winner
                     state.trick = []
                     state.lead = winner
                     if strategy.payouts_fixed(
@@ -648,14 +657,6 @@ with game_tab:
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))
-        if state.last_trick:
-            with st.expander("Last completed trick", expanded=True):
-                st.write(
-                    " → ".join(
-                        f"{pname(s)}: {card_name(c)}" for s, c in state.last_trick
-                    )
-                )
-                st.write(f"Winner: **{pname(state.last_winner)}**")
 
     # Automatic scoring and next game
     if state.phase == "score":
@@ -713,38 +714,49 @@ with game_tab:
             for i in range(4)
         ]
         st.table(score_rows)
+        record = {
+            "game_no": state.game_no,
+            "review_key": state.manual_key,
+            "players": list(players),
+            "dealer": state.dealer,
+            "turned_card": state.turned_card,
+            "declaration": state.declaration,
+            "declarations": state.declarations,
+            "open_hands": state.open_hands,
+            "exchange": state.exchange,
+            "pre_exchange_hand": state.pre_exchange_hand,
+            "refused": state.refused,
+            "dealer_withdrew": state.dealer_withdrew,
+            "hand": list(state.your_hand),
+            "bids": list(state.bids),
+            "contract": contract,
+            "declarer": declarer,
+            "miserie_players": state.miserie_players,
+            "partner": partner,
+            "trump": state.trump,
+            "target": state.target,
+            "opening_leader": state.opening_leader,
+            "played_records": list(state.played_records),
+            "tricks_won": tricks,
+            "ended_early": sum(tricks) < 13,
+            "decision_log": list(state.decision_log),
+            "auction_log": state.auction_log,
+            "utility_per_opponent": result["utility_per_opponent"],
+            "score_changes": list(result["score_changes"]),
+            "scoring_version": 4,
+            "advice_perspective": "actor",
+        }
+        archive_review(practice_review.manual_view(record))
+        if state.get("latest_manual") == state.manual_key:
+            st.button(
+                "Review this deal",
+                on_click=practice_coach.open_deal,
+                args=(state.manual_key,),
+            )
+            st.caption(
+                "Saved to Deal review. You can apply the score and keep playing while analysis runs."
+            )
         if st.button("Apply calculated score and start next game", type="primary"):
-            record = {
-                "game_no": state.game_no,
-                "players": list(players),
-                "dealer": state.dealer,
-                "turned_card": state.turned_card,
-                "declaration": state.declaration,
-                "declarations": state.declarations,
-                "open_hands": state.open_hands,
-                "exchange": state.exchange,
-                "pre_exchange_hand": state.pre_exchange_hand,
-                "refused": state.refused,
-                "dealer_withdrew": state.dealer_withdrew,
-                "hand": list(state.your_hand),
-                "bids": list(state.bids),
-                "contract": contract,
-                "declarer": declarer,
-                "miserie_players": state.miserie_players,
-                "partner": partner,
-                "trump": state.trump,
-                "target": state.target,
-                "opening_leader": state.opening_leader,
-                "played_records": list(state.played_records),
-                "tricks_won": tricks,
-                "ended_early": sum(tricks) < 13,
-                "decision_log": list(state.decision_log),
-                "auction_log": state.auction_log,
-                "utility_per_opponent": result["utility_per_opponent"],
-                "score_changes": list(result["score_changes"]),
-                "scoring_version": 4,
-                "advice_perspective": "actor",
-            }
             if persist([*state.game_history, record]):
                 start_new_deal(scored=True)
                 st.rerun()

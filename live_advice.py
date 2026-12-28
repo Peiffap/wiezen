@@ -20,14 +20,7 @@ def bid_name(row):
     return action
 
 
-def format_bid(bid, names):
-    label = bid_name(bid)
-    if bid.get("joins") is not None:
-        label += f" (with {names[bid['joins']]})"
-    return f"{names[bid['seat']]}: {label}"
-
-
-def search_controls():
+def search_controls(*, practice=False):
     """Manual scorekeeping stays available even on a machine without Rust."""
     st.subheader("Analysis")
     try:
@@ -38,7 +31,8 @@ def search_controls():
     st.caption("Rust · Monte Carlo estimates")
     st.slider("Seconds per bid", 1, 120, 30, key="bid_seconds")
     st.slider("Seconds per play", 1, 30, 9, key="play_seconds")
-    st.toggle("Analyse bids automatically", key="auto_bids")
+    if not practice:
+        st.toggle("Analyse bids automatically", key="auto_bids")
     return True
 
 

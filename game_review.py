@@ -1,7 +1,9 @@
 """On-demand review and portable exports of a single completed deal."""
 
+import hashlib
 import json
 import re
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -571,7 +573,39 @@ def _display(game, index, state, persist):
     with st.expander("Deal, auction and play"):
         st.markdown(scoring_guide(game))
         st.markdown(_deal(game))
-    game = _run_control(game, index, state, persist)
+    if (
+        game.get("bids")
+        and game.get("turned_card")
+        and st.button("Open interactive replay", key=f"replay_{index}")
+    ):
+        import practice_review
+
+        try:
+            view = practice_review.manual_view(game)
+            # Old manual entries have no archive ID. The replay input stays
+            # stable when an export or a deeper analysis is saved later.
+            key = (
+                game.get("review_key")
+                or "import-"
+                + hashlib.sha256(
+                    json.dumps([index, view], sort_keys=True).encode()
+                ).hexdigest()
+            )
+            list(practice_review.decisions(view))
+            practice_review.archive_manual(key, view)
+            state.review_example = (key, None)
+            st.rerun()
+        except (
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+        ) as exc:
+            st.warning(f"Could not open this replay. {exc}")
+    with st.expander("Advanced export analysis"):
+        game = _run_control(game, index, state, persist)
     st.subheader("Export this game")
     st.caption(
         "Both files include player names, cards, saved estimates and a prompt for a follow-up session. Review before sharing."

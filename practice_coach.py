@@ -1,10 +1,8 @@
-"""Practice library, turn-by-turn coaching and recurring decisions."""
+"""Saved deals, interactive move replay and recurring decisions."""
 
-import os
-import subprocess
-import sys
-import tempfile
+from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 
 import streamlit as st
 
@@ -25,19 +23,11 @@ def display(action):
     return action
 
 
-def hand(cards):
-    return "　".join(
-        " ".join(card_name(s + r) for r in rules.RANKS if s + r in cards)
-        for s in rules.SUITS
-        if any(c.startswith(s) for c in cards)
-    )
-
-
-def describe(turn, result):
+def describe(turn, result, names=SEATS):
     chosen, best = turn.chosen, result["best"]
     if chosen == best:
         return "Your choice had the highest estimated return."
-    if not result["flag"]:
+    if not result.get("flag"):
         return "The alternatives are close or the searches disagree. Treat this as an open question."
     if not turn.card:
         if turn.label == "Unjoined Vraag":
@@ -51,7 +41,9 @@ def describe(turn, result):
             text = (
                 "Passing can still earn or cost points through later bids and defense."
             )
-            if bid.get("success") is not None and bid.get("stands") is not None:
+            if all(
+                bid.get(k) is not None for k in ("success", "stands", "standing_points")
+            ):
                 text += (
                     f" {display(bid['name'])} stood in {bid['stands']:.0%} of simulations. "
                     f"When it stood, you gained points {bid['success']:.0%} of the time "
@@ -73,7 +65,7 @@ def describe(turn, result):
         if winner(chosen) != winner(best):
             take, leave = (chosen, best) if winner(chosen) == 0 else (best, chosen)
             return (
-                f"{display(take)} puts you ahead in this trick. {display(leave)} leaves {SEATS[winner(leave)]} ahead. "
+                f"{display(take)} puts you ahead in this trick. {display(leave)} leaves {names[winner(leave)]} ahead. "
                 "Consider who you want on lead next and how many tricks your contract needs."
             )
         if chosen[0] == best[0]:
@@ -89,116 +81,15 @@ def describe(turn, result):
     return "Compare the ranks left in this suit. Think about which card you want available the next time it is led."
 
 
-def details(turn, result):
-    t = turn.inputs
-    st.caption(turn.context)
-    st.markdown("**Your hand**　" + hand(t["hand"]))
-    auction = " → ".join(
-        f"{SEATS[b['seat']]} · {display(review.bid_label(b))}" for b in t["bids"]
-    )
-    st.write(auction or "You opened the bidding.")
-    if turn.card:
-        st.write(
-            f"Trump · {SUIT_NAMES.get(t['trump'], 'None')}　 ·　 Tricks won · "
-            + "　".join(f"{p} {n}" for p, n in zip(SEATS, t["tricks_won"]))
-        )
-        st.write(
-            " → ".join(f"{SEATS[p]} {card_name(c)}" for p, c in t["trick"])
-            or "You lead this trick."
-        )
-        for p, cards in t["open_hands"].items():
-            st.write(f"{SEATS[p]} · open hand　" + hand(cards))
-        if t["played_records"]:
-            with st.expander("Cards played before your turn"):
-                records = t["played_records"]
-                for i in range(0, len(records), 4):
-                    st.write(
-                        f"Trick {i // 4 + 1}　"
-                        + " → ".join(
-                            f"{SEATS[p]} {card_name(c)}" for p, c in records[i : i + 4]
-                        )
-                    )
-    if turn.forced:
-        st.caption("Only one legal play. Excluded from coaching.")
-        return
-    chosen = display(turn.chosen)
-    best = display(result["best"])
-    cols = st.columns(3)
-    cols[0].metric(f"You · {chosen}", f"{result['actual']:+.2f} EV")
-    cols[1].metric(f"Rust · {best}", f"{result['preferred']:+.2f} EV")
-    cols[2].metric("Estimated difference", f"{result['gap']:+.2f} pts")
-    if result["initial"]:
-        st.caption(
-            "Your bid missed the shortlist. The comparison above uses both bids’ initial estimates on the same deals."
-        )
-    st.write(describe(turn, result))
-    if not result["initial"] and result["flag"]:
-        actual = next(o for o in result["options"] if o["name"] == turn.chosen)
-        change = result["options"][0]["positive"] - actual["positive"]
-        if abs(change) >= 0.01:
-            st.write(
-                f"The chance of gaining points moves from {actual['positive']:.1%} to {result['options'][0]['positive']:.1%}."
-                + (
-                    " The higher EV comes with a lower chance of a gain. The size of the possible payouts matters here."
-                    if change < 0
-                    else ""
-                )
-            )
-    if repeat := result.get("repeat"):
-        st.caption(
-            f"Independent recheck · {display(repeat['best'])} · {repeat['gap']:+.2f} points relative to your choice"
-        )
-    rows = []
-    for o in result["options"]:
-        row = {
-            "Option": display(o["name"]),
-            "Picked by": "Both"
-            if o["name"] == turn.chosen == result["best"]
-            else "You"
-            if o["name"] == turn.chosen
-            else "Rust"
-            if o["name"] == result["best"]
-            else "",
-            "EV": f"{o['ev']:+.2f}",
-            "P(gain)": f"{o['positive']:.1%}",
-            "Samples": o["samples"],
-        }
-        if not turn.card:
-            row["Stands"] = f"{o['stands']:.1%}" if o["stands"] is not None else "—"
-            row["Initial EV"] = (
-                f"{o['initial']:+.2f}" if o["initial"] is not None else "—"
-            )
-            row["Stage"] = {True: "Rechecked", False: "Initial", None: "Direct"}[
-                o["confirmed"]
-            ]
-        rows.append(row)
-    st.dataframe(rows, hide_index=True, width="stretch")
-    st.caption(
-        "EV estimates your final points from this position. P(gain) estimates your chance of scoring above zero. Stands measures how often your bid survives. Small gaps can be search noise."
-    )
-
-
 def open_deal(key, label=None):
     state = st.session_state
     state.practice_page = "Deal review"
     state.review_key = key
+    state.last_review_key = key
+    state.review_revision = state.get("review_revision", 0) + 1
     state.pop("review_turn", None)
     if label:
         state.review_turn = label
-
-
-def launch(keys):
-    strategy.require_native()
-    err = tempfile.TemporaryFile()
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "practice_review", str(review.HISTORY), *keys],
-        cwd=Path(__file__).parent,
-        env=dict(os.environ, RAYON_NUM_THREADS="1"),
-        stderr=err,
-        stdout=subprocess.DEVNULL,
-    )
-    st.session_state.review_process = (proc, err, keys)
-    st.rerun()
 
 
 def patterns(games):
@@ -228,134 +119,248 @@ def patterns(games):
                     st.rerun()
 
 
+def _events(game):
+    """Keep declarations and exchanges in order alongside the rated moves."""
+    declaration = game.get("declaration")
+    if declaration:
+        name, seat = declaration
+        yield dict(kind="declare", seat=seat, action=name, label="Declaration")
+    bids = []
+    for i, (seat, name, suit) in enumerate(game["bids"], 1):
+        bid = dict(seat=seat, action=name, trump=suit)
+        bids.append(bid)
+        yield dict(
+            kind="bid", seat=seat, action=review.bid_label(bid), label=f"Bid {i}"
+        )
+    dealer = game["dealer"]
+    standing = rules.standing_contract(bids, dealer, game["turned"])
+    if standing and standing["contract"] == "Vraag alleen":
+        yield dict(
+            kind="bid",
+            seat=standing["declarer"],
+            action=game["contract"],
+            label="Unjoined Vraag",
+        )
+    for card, seat in game.get("refused", []):
+        yield dict(
+            kind="exchange",
+            seat=dealer,
+            action=f"Request {card_name(card)}",
+            label="Exchange",
+        )
+        yield dict(
+            kind="exchange",
+            seat=seat,
+            action=f"Refuse {card_name(card)}",
+            label="Exchange",
+        )
+    if game.get("exchange"):
+        card, seat = game["exchange"]
+        yield dict(
+            kind="exchange",
+            seat=dealer,
+            action=f"Request {card_name(card)}",
+            label="Exchange",
+        )
+        yield dict(
+            kind="exchange",
+            seat=seat,
+            action=f"Swap {card_name(card)} for {card_name(game['turned'])}",
+            label="Exchange",
+        )
+    elif game["contract"] == "Miserie" and any(
+        b["seat"] == dealer and b["action"] == "Miserie" for b in bids
+    ):
+        action = "Keep turned card" if dealer in game.get("side", []) else "Withdraw"
+        yield dict(kind="exchange", seat=dealer, action=action, label="Exchange")
+
+    won = [0] * 4
+    records = game["records"]
+    for i, (seat, card) in enumerate(records):
+        winner = None
+        if i % 4 == 3:
+            winner = strategy.trick_winner(records[i - 3 : i + 1], game.get("trump"))
+            won[winner] += 1
+        yield dict(
+            kind="card",
+            seat=seat,
+            action=card,
+            label=f"Trick {i // 4 + 1}",
+            winner=winner,
+            won=won.copy(),
+        )
+    yield dict(kind="end", seat=None, action=game["contract"], label="Result", won=won)
+
+
+def replay(game, results):
+    """Prepare a finished deal for local navigation, including partial reviews."""
+    # Saved hands contain cards left over when settlement ended play early.
+    remaining = {int(p): cards for p, cards in (game.get("remaining") or {}).items()}
+    public = {int(p): cards for p, cards in (game.get("open") or {}).items()}
+    hands = [set(remaining.get(p, public.get(p, []))) for p in range(4)]
+    hands[0].update(game["hand"])
+    for seat, card in game["records"]:
+        hands[seat].add(card)
+    events = list(_events(game))
+    names = list(game.get("players") or SEATS)
+    names[0] = "You"
+    available = review.fixed_available(game)
+    for seat in range(4 if available else 1):
+        estimates = game.get("others", {}).get(seat, []) if seat else results
+        turns = review.decisions(game, seat)
+        moves = [
+            e for e in events if e["seat"] == seat and e["kind"] in ("bid", "card")
+        ]
+        for i, (event, turn) in enumerate(zip(moves, turns, strict=True)):
+            if (event["label"], event["action"]) != (turn.label, turn.chosen):
+                raise ValueError("A saved analysis does not match the recorded move.")
+            event.update(context=turn.context, forced=turn.forced)
+            if i < len(estimates):
+                personal = estimates[i].copy()
+                event["fixed"] = personal.pop("fixed", None)
+                event["analysis"] = personal
+                if seat == 0 and not turn.forced and personal.get("options"):
+                    event["note"] = describe(turn, personal, names)
+    return dict(
+        events=events,
+        names=names,
+        scores=game["scores"],
+        contract=game["contract"],
+        side=game.get("side") or [],
+        trump=game.get("trump"),
+        turned=game["turned"],
+        dealer=game["dealer"],
+        exchange=game.get("exchange"),
+        exposed=game["side"] if game["contract"] == "Miserie op tafel" else [],
+        hands=[
+            [s + r for s in rules.SUITS for r in rules.RANKS if s + r in cards]
+            for cards in hands
+        ],
+        available=available,
+        turns=sum("context" in e for e in events),
+    )
+
+
+_ROOT = Path(__file__).parent
+viewer = st.components.v2.component(
+    "wiezen_review",
+    html='<div id="review"></div>',
+    css=(_ROOT / "review.css").read_text(),
+    js=(_ROOT / "review.js").read_text(),
+)
+
+
+# Mounted only while work is pending. A single tick reruns the enclosing
+# fragment, which can then stop polling without restarting the whole app.
+_poll = st.components.v2.component(
+    "wiezen_review_tick",
+    js="""export default function ({setTriggerValue}) {
+        const timer = setTimeout(() => setTriggerValue("tick", true), 4000);
+        return () => clearTimeout(timer);
+    }""",
+)
+
+
+def _resume(keys):
+    try:
+        strategy.require_native()
+        review.resume(review.HISTORY, keys)
+    except (ValueError, RuntimeError, OSError) as exc:
+        st.error(f"Could not start review. {exc}")
+
+
 def render(page):
     state = st.session_state
 
-    @st.fragment(run_every=4 if "review_process" in state else None)
+    def active(status):
+        return status in ("queued", "running")
+
+    def poll():
+        _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
+
+    @st.fragment
     def library():
+        jobs = review.status(review.HISTORY)
         games = review.history(review.HISTORY)
         if not games:
             st.info(
-                "Finish a practice deal to save it here. Redeals count too. Earlier discarded deals aren’t available."
+                "Finish a deal in practice or the manual assistant to review it here."
             )
             return
-        turns = {k: list(review.decisions(g)) for k, (g, _) in games.items()}
-        pending = [k for k, (_, r) in games.items() if len(r) < len(turns[k])]
-        if job := state.get("review_process"):
-            proc, err, keys = job
-            if proc.poll() is not None:
-                if proc.returncode:
-                    err.seek(0)
-                    state.review_error = err.read().decode(
-                        errors="replace"
-                    ).strip().splitlines()[-1:] or ["Review interrupted"]
-                err.close()
-                del state.review_process
-                st.rerun()
-            total = sum(len(turns[k]) for k in keys)
-            count = sum(len(games[k][1]) for k in keys)
-            st.progress(
-                count / total,
-                text=f"Rust is reviewing · {count} of {total} decisions saved · You can keep playing",
-            )
-        if error := state.pop("review_error", None):
-            st.error(f"Review paused. {error[0]} · Resume to retry unfinished choices.")
-        st.caption(
-            f"{len(games)} deals saved locally · {len(games) - len(pending)} reviewed · Rust full rollouts · {review.BID_SECONDS} s per bid · {review.CARD_SECONDS} s per card"
-        )
         if page == "Patterns":
             patterns(games)
-            if (
-                pending
-                and not job
-                and st.button(
-                    f"Review recent unfinished deals ({min(10, len(pending))})"
+            pending = [
+                k
+                for k, (g, r) in games.items()
+                if not active(jobs.get(k)) and not review.complete(g, r)
+            ][:10]
+            if pending:
+                st.button(
+                    f"Review recent unfinished deals ({len(pending)})",
+                    on_click=_resume,
+                    args=(pending,),
                 )
-            ):
-                launch(pending[:10])
+            if any(active(status) for status in jobs.values()):
+                poll()
             return
-        st.subheader("Deal review")
+
+        numbers = {k: i for i, k in enumerate(reversed(games), 1)}
 
         def title(k):
-            g, r = games[k]
-            return f"{g['date'][:19].replace('T', ' ')} · {g['contract']} · {g['scores'][0]:+} pts · {len(r)}/{len(turns[k])} reviewed"
+            game = games[k][0]
+            source = game.get("source", "practice").title()
+            stamp = game["date"][:19].replace("T", " ")
+            return f"#{numbers[k]} · {stamp} · {source} · {game['contract']} · {game['scores'][0]:+} pts"
 
+        if "review_key" not in state and state.get("last_review_key") in games:
+            state.review_key = state.last_review_key
         key = st.selectbox(
-            "Saved practice deals", list(games), format_func=title, key="review_key"
+            "Saved deals", list(games), format_func=title, key="review_key"
         )
-        g, results = games[key]
-        steps = turns[key]
-        if g["opponents"]:
-            with st.expander("Opponents and final scores"):
-                st.write(f"You · {g['scores'][0]:+} points")
-                for seat, (name, card, bid) in enumerate(g["opponents"], 1):
+        if key != state.get("last_review_key"):
+            state.pop("review_turn", None)
+        state.last_review_key = key
+        game, results = games[key]
+        payload = replay(game, results)
+        status = jobs.get(key, "")
+        if active(status):
+            label = "In queue" if status == "queued" else "Reviewing"
+            done = sum("analysis" in e for e in payload["events"])
+            count = f"{done} of {payload['turns']} seat estimates"
+            if payload["available"]:
+                count += f" · {sum(bool(e.get('fixed')) for e in payload['events'])} using the actual deal"
+            st.caption(f"{label} · {count} · You can keep playing")
+        elif status.startswith("error"):
+            st.error(
+                f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
+            )
+        if not active(status) and not review.all_complete(game, results):
+            st.button(
+                "Resume review" if results or status else "Analyze this deal",
+                on_click=_resume,
+                args=([key],),
+            )
+
+        payload.update(
+            key=sha256(key.encode()).hexdigest()[:20],
+            focus=state.get("review_turn"),
+            revision=state.get("review_revision", 0),
+        )
+        viewer(data=payload, key="deal_replay")
+        if game.get("opponents"):
+            with st.expander("Practice opponents"):
+                for seat, (name, card, bid) in enumerate(game["opponents"], 1):
                     st.write(
-                        f"{SEATS[seat]} · {name} · {bid / 1000:g} s per bid · {card / 1000:g} s per card · {g['scores'][seat]:+} points"
+                        f"{SEATS[seat]} · {name} · {bid / 1000:g} s per bid · {card / 1000:g} s per card"
                     )
-        st.write(
-            f"Dealer · {SEATS[g['dealer']]}　 Turned · {card_name(g['turned'])}"
-            + (
-                f"　 {g['declaration'][0]} · {SEATS[g['declaration'][1]]}"
-                if g["declaration"]
-                else ""
-            )
-        )
-        if g["exchange"] or g["refused"]:
-            st.caption(
-                "Card exchanges affect the reconstructed hands. Exchange decisions themselves aren’t rated."
-            )
-        if key in pending and not job:
-            seconds = sum(
-                review.CARD_SECONDS if t.card else review.BID_SECONDS
-                for t in steps[len(results) :]
-                if not t.forced
-            )
-            st.caption(
-                f"Allow about {seconds // 60}m {seconds % 60}s for the first pass. Differences of 0.50 points or more get a second search."
-            )
-            if st.button(
-                "Resume review" if results else "Analyze this deal", type="primary"
-            ):
-                launch([key])
-        if not steps:
-            st.info("The auction ended before you had a choice.")
-            return
-        rows = []
-        for i, t in enumerate(steps):
-            r = results[i] if i < len(results) else None
-            compared = r and not t.forced
-            rows.append(
-                {
-                    "Turn": t.label,
-                    "You": display(t.chosen),
-                    "Rust": display(r["best"]) if compared else "—",
-                    "Your EV": f"{r['actual']:+.2f}" if compared else "—",
-                    "Rust EV": f"{r['preferred']:+.2f}" if compared else "—",
-                    "Gap": f"{r['gap']:+.2f}" if compared else "—",
-                    "Review": "Forced"
-                    if t.forced
-                    else "Pending"
-                    if not r
-                    else "Revisit"
-                    if r["flag"]
-                    else "Match"
-                    if r["best"] == t.chosen
-                    else "Unclear",
-                }
-            )
-        st.dataframe(rows, hide_index=True, width="stretch")
         st.caption(
-            "Revisit marks differences that survived a second search. Gaps share continuations, so adding them would overstate what you could have earned."
+            f"Rust review budgets · You {review.BID_SECONDS} s per bid and {review.CARD_SECONDS} s per card · "
+            f"Others {review.OPPONENT_BID_SECONDS} s per bid and {review.OPPONENT_CARD_SECONDS} s per card. "
+            "Revisit marks personal choices with the same better alternative on two searches. "
+            "Gaps are estimates for overlapping decisions and cannot be added."
         )
-        if results:
-            scored = list(zip(steps, results))
-            scored.sort(
-                key=lambda pair: (pair[1].get("flag", False), pair[1].get("gap", -1)),
-                reverse=True,
-            )
-            options = {t.label: (t, r) for t, r in scored}
-            label = st.selectbox("Explore a decision", list(options), key="review_turn")
-            with st.container(border=True):
-                details(*options[label])
+
+        if active(status):
+            poll()
 
     library()

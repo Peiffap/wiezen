@@ -1,0 +1,338 @@
+"""Public practice advice, postgame worlds, and the durable review queue."""
+
+import os
+import sqlite3
+from types import SimpleNamespace
+
+import pytest
+
+import practice_review as review
+import rules
+import strategy
+
+
+def solo():
+    return dict(
+        players=["You", "Left", "Across", "Right"],
+        game_no=71,
+        dealer=3,
+        turned_card="S2",
+        contract="Solo",
+        declarer=0,
+        partner=None,
+        trump=None,
+        hand=strategy.DECK[:13],
+        bids=[dict(seat=p, action="Pass" if p else "Solo") for p in range(4)],
+        played_records=[
+            (p, s + r) for r in rules.RANKS for p, s in enumerate(rules.SUITS)
+        ],
+        score_changes=[75, -25, -25, -25],
+    )
+
+
+def exchanged():
+    hands = {p: [s + r for r in rules.RANKS] for p, s in enumerate(rules.SUITS)}
+    hands[0][0], hands[3][0] = hands[3][0], hands[0][0]
+    return dict(
+        phase="Done",
+        hand=hands[0][1:],
+        dealer=3,
+        turned="S2",
+        contract="Miserie",
+        side=[3],
+        trump=None,
+        declaration=None,
+        exchange=("H2", 0),
+        refused=[],
+        bids=[(p % 4, "Miserie" if p == 3 else "Pass", None) for p in range(7)],
+        records=[(0, "S2"), (1, "C2"), (2, "D2"), (3, "S3")],
+        remaining={
+            p: [c for c in cards if c not in {"S2", "C2", "D2", "S3"}]
+            for p, cards in hands.items()
+        },
+        scores=[7, 7, 7, -21],
+    )
+
+
+def test_public_live_turn_has_no_fixed_or_future_information(monkeypatch):
+    game = exchanged()
+    live = dict(
+        game,
+        phase="Auction",
+        actor=0,
+        bids=[],
+        records=[],
+        hand=solo()["hand"],
+        exchange=None,
+    )
+    opening = review.live_turn(live)
+    assert opening.chosen is None and not opening.inputs["bids"]
+    assert opening.inputs["hand"] == sorted(solo()["hand"])
+    assert "fixed_hands" not in opening.inputs
+    alone = review.live_turn(
+        dict(
+            live,
+            phase="Alone",
+            contract="Vraag alleen",
+            bids=[(p, "Pass" if p else "Vraag", None) for p in range(4)],
+        )
+    )
+    assert alone.chosen is None and alone.inputs["phase"] == "ask_alone"
+    play = review.live_turn(
+        dict(game, phase="Play", actor=0, records=[], hand=[*game["hand"], "S2"])
+    )
+    assert play.inputs == list(review.decisions(game))[-1].inputs
+    assert play.chosen is None and not play.inputs["played_records"]
+    assert "fixed_hands" not in play.inputs
+    with pytest.raises(ValueError):
+        review.live_turn(dict(live, actor=1))
+    calls = []
+
+    def bid(**kw):
+        calls.append(kw)
+        return [
+            {
+                "action": "Pass",
+                "expected_score": 2.5,
+                "success_probability": 0.75,
+                "samples": 9,
+            }
+        ]
+
+    def card(**kw):
+        calls.append(kw)
+        return [
+            {
+                "card": "S2",
+                "expected_score": 4,
+                "positive_probability": 0.6,
+                "samples": 8,
+            }
+        ]
+
+    monkeypatch.setattr(strategy, "auction_tree_advice", bid)
+    monkeypatch.setattr(strategy, "recommend", card)
+    assert review.search(opening, bid_seconds=0.5)[0]["ev"] == 2.5
+    assert review.search(play, card_seconds=0.1)[0]["positive"] == 0.6
+    assert calls[0]["time_budget"] == 0.5 and calls[1]["time_budget_seconds"] == 0.1
+
+
+def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeypatch):
+    path = tmp_path / "reviews.db"
+    game = review.manual_view(solo())
+    assert game["hand"] == [] and game["source"] == "manual"
+    assert game["players"] == solo()["players"]
+    review.save(path, "manual", game)
+    calls = []
+
+    def search(turn):
+        fixed = turn.inputs.get("fixed_hands")
+        calls.append((turn.actor, turn.label, bool(fixed)))
+        if fixed:
+            assert fixed[0] == turn.inputs["hand"]
+            assert (
+                sum(map(len, fixed.values())) + len(turn.inputs.get("played", [])) == 52
+            )
+        option = dict(name=turn.chosen, ev=1, positive=0.5, samples=10, confirmed=None)
+        if (fixed or turn.actor) and not turn.forced:
+            return [dict(option, name="Other", ev=3), option]
+        return [option]
+
+    monkeypatch.setattr(review, "search", search)
+    review.review_deal(path, "manual")
+    review.review_deal(path, "manual")
+    game, rows = review.history(path)["manual"]
+    assert review.complete(game, rows)
+    assert len(rows) == 14 and len(calls) == 4 * 2 * len(rows)
+    assert review.all_complete(game, rows)
+    assert not review.all_complete(dict(game, others={}), rows)
+    assert set(game["others"]) == {1, 2, 3}
+    for seat, other in game["others"].items():
+        assert len(other) == len(rows)
+        assert not any(row["flag"] or "repeat" in row for row in other)
+        assert (
+            other[0]["gap"] == 2 and other[0]["seconds"] == review.OPPONENT_BID_SECONDS
+        )
+        assert (
+            other[-1]["forced"] and other[-1]["seconds"] == review.OPPONENT_CARD_SECONDS
+        )
+    assert rows[-1]["forced"] and rows[-1]["options"][0]["positive"] == 0.5
+    assert rows[0]["gap"] == 0 and rows[0]["fixed"]["gap"] == 2
+    assert not any(row["flag"] or row["fixed"]["flag"] for row in rows)
+    assert not review.patterns({k: (game, rows) for k in range(4)})
+
+
+def test_partial_manual_log_reconstructs_only_public_cards():
+    record = solo()
+    record.update(
+        played_records=record["played_records"][:4],
+        contract="Miserie op tafel",
+        bids=[
+            dict(seat=p, action="Pass" if p else "Miserie op tafel") for p in range(4)
+        ],
+        open_hands={"0": record["hand"]},
+        score_changes=[-42, 14, 14, 14],
+    )
+    game = review.manual_view(record)
+    assert not review.fixed_available(game)
+    _, lead = review.decisions(game)
+    assert lead.inputs["open_hands"][0] == sorted(record["hand"])
+
+
+def test_exchange_reversed_only_for_bidding_and_resume_skips_saved_work(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "local.db"
+    review.save(path, "practice", exchanged())
+    seen = []
+
+    def simulate(turn):
+        hands = turn.inputs.get("fixed_hands")
+        seen.append((turn.label, bool(hands)))
+        if hands:
+            if turn.card and turn.actor:
+                assert "S2" in turn.inputs["played"]
+                assert all("S2" not in hand for hand in hands.values())
+            else:
+                assert "S2" in hands[((0 if turn.card else 3) - turn.actor) % 4]
+            assert "H2" in hands[((3 if turn.card else 0) - turn.actor) % 4]
+            assert hands[0] == turn.inputs["hand"]
+            if len(seen) == 2:
+                raise RuntimeError("interrupted")
+        return {"actual": len(seen)}
+
+    monkeypatch.setattr(review, "review", simulate)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        review.review_deal(path, "practice")
+    game, saved = review.history(path)["practice"]
+    assert game["source"] == "practice"
+    assert saved == [{"actual": 1}] and not review.complete(game, saved)
+    review.review_deal(path, "practice")
+    game, saved = review.history(path)["practice"]
+    assert review.complete(game, saved) and saved[0]["actual"] == 1
+    assert seen.count(("Bid 1", False)) == 1
+
+
+def test_queue_takes_new_deals_during_review_and_retries_only_errors(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "local.db"
+    launches, calls = [], []
+
+    def spawn(*args, **kwargs):
+        launches.append(kwargs["env"]["RAYON_NUM_THREADS"])
+        return SimpleNamespace(pid=os.getpid(), wait=lambda: None)
+
+    monkeypatch.setattr(review.subprocess, "Popen", spawn)
+
+    def run(db, key):
+        calls.append(key)
+        if key == "first":
+            review.enqueue(db, "second", exchanged())
+            assert review.status(db) == {"first": "running", "second": "queued"}
+            raise RuntimeError("bad first game")
+
+    monkeypatch.setattr(review, "review_deal", run)
+    review.enqueue(path, "first", exchanged())
+    review.enqueue(path, "first", exchanged())
+    review._worker(path)
+    assert launches == ["1"] and calls == ["first", "second"]
+    assert review.status(path)["first"].startswith("error: RuntimeError")
+    review.enqueue(path, "second", exchanged())
+    assert len(launches) == 1 and len(review.history(path)) == 2
+    monkeypatch.setattr(review, "review_deal", lambda _, key: calls.append(key))
+    review.resume(path, ["first"])
+    review._worker(path)
+    assert calls == ["first", "second", "first"]
+    assert review.status(path) == {"first": "done", "second": "done"}
+
+
+def test_resume_recovers_orphaned_job_and_preserves_old_archive(tmp_path, monkeypatch):
+    path = tmp_path / "archive.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE deals (id TEXT PRIMARY KEY, game TEXT, results TEXT)")
+        db.execute("""INSERT INTO deals VALUES ('old','{}','[{"actual":5}]')""")
+    assert review.status(path) == {}
+    assert review.history(path)["old"] == ({"source": "practice"}, [{"actual": 5}])
+    monkeypatch.setattr(
+        review.subprocess,
+        "Popen",
+        lambda *a, **k: SimpleNamespace(pid=1234, wait=lambda: None),
+    )
+    review.resume(path, ["old"])
+
+    def missing(pid, signal):
+        assert pid == 1234
+        raise ProcessLookupError
+
+    monkeypatch.setattr(review.os, "kill", missing)
+    monkeypatch.setattr(
+        review.subprocess,
+        "Popen",
+        lambda *a, **k: SimpleNamespace(pid=os.getpid(), wait=lambda: None),
+    )
+    review.resume(path, [])
+    monkeypatch.setattr(review, "review_deal", lambda *_: None)
+    review._worker(path)
+    assert review.status(path) == {"old": "done"}
+    assert review.history(path)["old"][1] == [{"actual": 5}]
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
+def test_native_forced_card_uses_personal_points_in_both_estimates(monkeypatch):
+    game = review.manual_view(solo())
+    turns = list(review.decisions(game))
+    final = turns[-1]
+    assert final.forced and final.chosen == "HA"
+    monkeypatch.setattr(review, "CARD_SECONDS", 0.5)
+    for turn in (final, review._fixed_turn(game, final)):
+        result = review.review(turn)
+        assert result["forced"] and result["actual"] == 75
+        assert result["options"][0]["positive"] == 1
+        assert result["options"][0]["samples"] > 1
+
+    # A hindsight bid cannot silently use a sampled deal if the supplied
+    # hand contradicts the dealer's turned spade.
+    opening = review._fixed_turn(game, turns[0])
+    fixed = opening.inputs["fixed_hands"]
+    fixed[1], fixed[3] = fixed[3], fixed[1]
+    with pytest.raises(ValueError, match="fixed_hands"):
+        review.search(opening, bid_seconds=0.5)
+
+
+def test_opponent_turn_uses_public_exposure_and_clockwise_prefix():
+    game = exchanged()
+    game.update(
+        contract="Miserie op tafel",
+        side=[0],
+        exchange=None,
+        open={},
+        bids=[(p, "Miserie op tafel" if p == 0 else "Pass", None) for p in range(4)],
+        hand=strategy.DECK[1:13],
+        records=[(0, "H2"), (1, "C2"), (2, "D2"), (3, "S2")],
+        remaining={p: strategy.DECK[p * 13 + 1 : (p + 1) * 13] for p in range(4)},
+    )
+    bid, turn = review.decisions(game, 2)
+    assert bid.actor == turn.actor == 2
+    assert "open_hands" not in bid.inputs and "fixed_hands" not in bid.inputs
+    assert bid.inputs["dealer"] == 1
+    assert [b["seat"] for b in bid.inputs["bids"]] == [2, 3]
+    assert turn.inputs["declarer"] == 2 and turn.inputs["leader"] == 2
+    assert turn.inputs["played_records"] == [(2, "H2"), (3, "C2")]
+    assert turn.inputs["hand"] == sorted(strategy.DECK[26:39])
+    assert turn.inputs["open_hands"] == {2: sorted(game["hand"])}
+    assert "fixed_hands" not in turn.inputs
+    game.pop("remaining")
+    with pytest.raises(ValueError, match="complete deal"):
+        list(review.decisions(game, 1))
+
+
+def test_worker_start_failure_preserves_deal(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("worker unavailable")
+
+    monkeypatch.setattr(review.subprocess, "Popen", fail)
+    path = tmp_path / "reviews.db"
+    review.enqueue(path, "practice", exchanged())
+    assert review.status(path) == {"practice": "error: worker unavailable"}
+    assert review.history(path)["practice"][0]["contract"] == "Miserie"

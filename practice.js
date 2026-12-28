@@ -13,6 +13,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
   const icon = (s) => (s ? '<b class="suit ' + s + '">' + glyph[s] + "</b>" : "");
   const mini = (c) => '<span class="mini">' + c.slice(1) + icon(c[0]) + "</span>";
   const bid = (label, s) => label + (s ? " " + icon(s) : label === "Solo" ? " · no trump" : "");
+  const names = g.names.map(esc);
   const turn = g.actor === 0;
   const done = g.phase === "Done";
   const playing = g.phase === "Play";
@@ -59,6 +60,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
     );
   }
   const shortName = (p) => {
+    if (g.manual) return ["You","Left","Across","Right"][p];
     if (!p) return "South";
     const [label, ms, bms] = g.picks[p - 1];
     const short = label.startsWith("Net") ? label.split(" · ").slice(0, 2).join(" · ") : label;
@@ -87,17 +89,17 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
             : "Deal complete"
           : "Trick " + (1 + completed / 4) + ' <span class="muted">/ 13</span>';
   const context = [];
-  if (g.declaration && !g.side) context.push(g.declaration[0] + " · " + g.names[g.declaration[1]]);
-  if (bidding && last) context.push("Standing · " + bid(last[1], last[2]) + " (" + g.names[last[0]] + ")");
+  if (g.declaration && !g.side) context.push(g.declaration[0] + " · " + names[g.declaration[1]]);
+  if (bidding && last) context.push("Standing · " + bid(last[1], last[2]) + " (" + names[last[0]] + ")");
   if (g.side && g.phase !== "Alone") {
-    context.push(g.contract + " · " + g.side.map((i) => g.names[i]).join(" + "));
-    context.push(g.trump ? "Trump " + icon(g.trump) : "No trump");
+    context.push(g.contract + " · " + g.side.map((i) => names[i]).join(" + "));
+    context.push(g.trump ? "Trump " + icon(g.trump) : ["Troel","Troela"].includes(g.contract) ? "Trump set by opening lead" : "No trump");
   }
-  for (const [c, p] of g.refused) context.push(g.names[p] + " refused " + mini(c));
+  for (const [c, p] of g.refused) context.push(names[p] + " refused " + mini(c));
   if (g.exchange)
-    context.push(g.names[g.dealer] + " received " + mini(g.exchange[0]) + " from " + g.names[g.exchange[1]]);
+    context.push(names[g.dealer] + " received " + mini(g.exchange[0]) + " from " + names[g.exchange[1]]);
   let out =
-    '<header><div><div class="eyebrow">WIEZEN &nbsp; / &nbsp; PRACTICE &nbsp; / &nbsp; DEAL ' +
+    '<header><div><div class="eyebrow">WIEZEN &nbsp; / &nbsp; ' + (g.manual ? "ASSISTANT" : "PRACTICE") + ' &nbsp; / &nbsp; DEAL ' +
     g.number +
     "</div><h1>" +
     title +
@@ -106,7 +108,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
     "</div></header>";
   out +=
     '<section class="felt"><div class="seats">' +
-    g.names
+    names
       .map((name, p) => {
         const score = g.totals[p] + (g.scores?.[p] || 0);
         const delta = done ? ' <span class="delta">(' + pts(g.scores[p]) + ")</span>" : "";
@@ -142,7 +144,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
             '<div class="place">' +
             (play ? card(play[1]) : '<span class="slot">' + (i === trick && !done ? "•" : "") + "</span>") +
             "<small>" +
-            g.names[seat] +
+            names[seat] +
             "</small></div>"
           );
         })
@@ -151,12 +153,12 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
     if (completed) {
       const winner = trick ? g.records[completed][0] : g.leader;
       const previous = g.records.slice(completed - 4, completed);
-      const played = previous.map(([p, c]) => "<span>" + g.names[p] + " " + mini(c) + "</span>").join(" ");
+      const played = previous.map(([p, c]) => "<span>" + names[p] + " " + mini(c) + "</span>").join(" ");
       out +=
         '<div class="last">' +
         (done ? "Final trick" : "Last trick &nbsp; " + played) +
         " &nbsp; → &nbsp; " +
-        g.names[winner] +
+        names[winner] +
         "</div>";
     }
   } else {
@@ -164,16 +166,16 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
       '<div class="history">' +
       (g.bids.length
         ? g.bids
-            .map(([p, label, s]) => "<span>" + g.names[p] + " <b>" + bid(label, s) + "</b></span>")
+            .map(([p, label, s]) => "<span>" + names[p] + " <b>" + bid(label, s) + "</b></span>")
             .join("")
-        : "Opening bid &nbsp; · &nbsp; " + g.names[(g.dealer + 1) % 4] + " first") +
+        : "Opening bid &nbsp; · &nbsp; " + names[(g.dealer + 1) % 4] + " first") +
       "</div>";
   }
   out += "</section>";
   if (g.open)
     for (const [p, cards] of Object.entries(g.open)) {
       out +=
-        '<div class="open">' + g.names[p] + " · Open hand &nbsp; " + cards.map(mini).join(" ") + "</div>";
+        '<div class="open">' + names[p] + " · Open hand &nbsp; " + cards.map(mini).join(" ") + "</div>";
     }
   if (done) {
     out +=
@@ -191,12 +193,13 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
     if (g.phase === "Auction" && g.menu.length === 2 && g.menu.some(([, name]) => name === "Meegaan")) {
       prompt = "Join this Vraag or pass";
     }
-    if (g.pending) prompt = g.names[g.dealer] + " offers " + mini(g.turned) + " for your " + mini(g.pending);
+    if (g.pending) prompt = names[g.dealer] + " offers " + mini(g.turned) + " for your " + mini(g.pending);
     out +=
       '<div class="status" aria-live="polite">' +
       (turn
         ? "<span><i></i>Your turn &nbsp; · &nbsp; " + prompt + "</span>"
-        : '<span class="thinking"><i></i>' + g.names[g.actor] + " is thinking…</span>") +
+        : g.manual ? "<span>Record " + names[g.actor] + (bidding ? "’s bid" : "’s card") + "</span>"
+        : '<span class="thinking"><i></i>' + names[g.actor] + " is thinking…</span>") +
       "</div>";
     const legalCards = new Map(g.menu.filter(([id]) => id < 52).map(([id, c]) => [c, id]));
     const actions = g.menu.filter(([id]) => id >= 52);
@@ -249,7 +252,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
   if (playing || done)
     out +=
       '<details><summary>Auction history</summary><div class="history">' +
-      g.bids.map(([p, label, s]) => "<span>" + g.names[p] + " <b>" + bid(label, s) + "</b></span>").join("") +
+      g.bids.map(([p, label, s]) => "<span>" + names[p] + " <b>" + bid(label, s) + "</b></span>").join("") +
       "</div></details>";
   root.innerHTML = out;
   let sent = false;

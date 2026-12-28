@@ -85,3 +85,14 @@ test("show the final trick and apply the score exactly once", () => {
   assert.match(html, /You scored -60 this deal/);
   assert.match(html, /Next deal/);
 });
+
+test("manual play uses the same legal menu and escapes names", () => {
+  const { html } = fixture({
+    manual: true, actor: 2, picks: null,
+    names: ["A", "B", "<b>Ace</b>", "D"],
+    menu: [[52, "Pass", null], [53, "Vraag", "H"]],
+  });
+  assert.match(html, /Record &lt;b&gt;Ace&lt;\/b&gt;’s bid/);
+  assert.match(html, /data-id="53"/);
+  assert.doesNotMatch(html, /<b>Ace<\/b>|thinking…/);
+});

@@ -141,16 +141,16 @@ def setup(native):
     return state.get("practice_match")
 
 
-def render():
-    try:
-        native = strategy.require_native()
-        if not hasattr(native, "PracticeTable"):
-            raise RuntimeError(
-                "Rebuild the extension and restart Streamlit to enable practice."
-            )
-    except RuntimeError as exc:
-        st.warning(str(exc))
-        return
+def navigation():
+    """Both tables share the archive without touching the other table's state."""
+    if "checked_review_jobs" not in st.session_state:
+        try:
+            if practice_review.HISTORY.exists() and strategy._rust_core is not None:
+                strategy.require_native()
+                practice_review.resume(practice_review.HISTORY, [])
+        except (OSError, sqlite3.Error, RuntimeError) as exc:
+            st.warning(f"Couldn't resume automatic reviews. {exc}")
+        st.session_state.checked_review_jobs = True
     if example := st.session_state.pop("review_example", None):
         practice_coach.open_deal(*example)
     page = st.segmented_control(
@@ -166,8 +166,75 @@ def render():
             practice_coach.render(page)
         except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
             st.error(f"Could not open practice reviews. {exc}")
+        st.stop()
+
+
+def hints(view):
+    """Offer optional help using the same private view as post-game review."""
+    if view["actor"] != 0 or view["phase"] not in ("Auction", "Alone", "Play"):
+        return
+    if len(view["menu"]) == 1:
+        st.caption("Only one legal move.")
+        return
+    card = view["phase"] == "Play"
+    seconds = st.session_state.play_seconds if card else st.session_state.bid_seconds
+    key = (view["token"], seconds)
+    if st.button(f"Ask the assistant ({seconds}s)", key="practice_hint"):
+        try:
+            turn = practice_review.live_turn(view)
+            with st.spinner(
+                "Comparing your options using only your hand and public information…"
+            ):
+                rows = practice_review.search(
+                    turn, bid_seconds=seconds, card_seconds=seconds
+                )
+            st.session_state.practice_advice = key, rows
+        except (RuntimeError, ValueError) as exc:
+            st.error(f"Could not analyse this turn. {exc}")
+    saved = st.session_state.get("practice_advice")
+    if saved and saved[0] == key:
+        rows = saved[1]
+        top = rows[0]
+        st.success(
+            f"Suggested move · **{practice_coach.display(top['name'])}** · {top['ev']:+.2f} expected points · {top['positive']:.1%} chance of gaining points"
+        )
+        with st.expander("Compare legal options"):
+            st.dataframe(
+                [
+                    {
+                        "Option": practice_coach.display(r["name"]),
+                        "Your points": f"{r['ev']:+.2f}",
+                        "Gain points": f"{r['positive']:.1%}",
+                        "Samples": r["samples"],
+                        "Stage": {True: "Rechecked", False: "Initial", None: "Direct"}[
+                            r["confirmed"]
+                        ],
+                    }
+                    for r in rows
+                ],
+                hide_index=True,
+            )
+            st.caption(
+                "Rust ranks by expected points. When bids are rechecked only the finalists compete for the recommendation."
+            )
+
+
+def render():
+    try:
+        native = strategy.require_native()
+        if not hasattr(native, "PracticeTable"):
+            raise RuntimeError(
+                "Rebuild the extension and restart Streamlit to enable practice."
+            )
+    except RuntimeError as exc:
+        st.warning(str(exc))
         return
     with st.sidebar:
+        assist = st.toggle("Play with assistant", key="practice_help")
+        if assist:
+            import live_advice
+
+            live_advice.search_controls(practice=True)
         match = setup(native)
     if not match:
         return
@@ -178,7 +245,14 @@ def render():
     saved = False
     if "scores" in view:
         try:
-            practice_review.save(practice_review.HISTORY, token, view, match["picks"])
+            if match.get("saved") != token:
+                practice_review.enqueue(
+                    practice_review.HISTORY,
+                    token,
+                    dict(view, remaining=table.completed_hands()),
+                    match["picks"],
+                )
+                match["saved"] = token
             saved = True
         except (OSError, sqlite3.Error) as exc:
             st.error(f"This deal could not be saved for review. {exc}")
@@ -193,9 +267,11 @@ def render():
     if saved:
         st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
         st.caption(
-            "Saved locally in Deal review. Practice history stays separate from your manual games."
+            "Saved to Deal review. Analysis runs in the background while you play."
         )
     move = result.move
+    if assist and not move:
+        hints(view)
     try:
         if move and move.get("token") == token:
             if move["action"] == "next" and "scores" in view:
@@ -225,3 +301,55 @@ board = st.components.v2.component(
     css=(ROOT / "practice.css").read_text(),
     js=(ROOT / "practice.js").read_text(),
 )
+
+
+def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
+    """Reuse the bot table. Accept clicks only from this exact manual position."""
+    import rules
+
+    bidding = bids is not None
+    if bidding:
+        choices = [
+            (bid, suit)
+            for bid in bids
+            for suit in rules.bid_suits(bid, state.bids, state.turned_card)
+        ]
+        menu = [(52 + i, b, s) for i, (b, s) in enumerate(choices)]
+    else:
+        menu = [(strategy.DECK.index(c), c, None) for c in cards]
+    token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}"
+    view = dict(
+        manual=True,
+        token=token,
+        number=state.game_no,
+        names=state.players,
+        totals=state.scores,
+        actor=actor,
+        dealer=state.dealer,
+        turned=state.turned_card,
+        declaration=(state.base_contract, state.troel_leader)
+        if state.base_contract
+        else None,
+        phase="Auction" if bidding else "Play",
+        menu=menu,
+        hand=sorted(set(state.your_hand) - set(state.played), key=strategy.DECK.index),
+        bids=[(b["seat"], b["action"], b.get("trump")) for b in state.bids],
+        records=state.played_records,
+        won=state.tricks_won,
+        leader=state.lead,
+        refused=state.refused,
+        exchange=state.exchange[1:] if state.exchange else None,
+        open=exposed,
+        contract=state.contract,
+        trump=state.trump,
+    )
+    if not bidding:
+        view["side"] = state.miserie_players or [
+            p for p in (state.declarer, state.partner) if p is not None
+        ]
+    move = board(data=view, key="manual_board", on_move_change=lambda: None).move
+    if move and move.get("token") == token:
+        for i, name, suit in menu:
+            if str(i) == move.get("action"):
+                return (name, suit) if bidding else name
+    return None

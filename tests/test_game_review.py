@@ -24,6 +24,8 @@ def game():
             {"seat": 3, "action": "Pass"},
             {"seat": 0, "action": "Solo", "trump": None},
             {"seat": 1, "action": "Pass"},
+            {"seat": 2, "action": "Pass"},
+            {"seat": 3, "action": "Pass"},
         ],
         "contract": "Solo",
         "trump": None,
@@ -232,7 +234,16 @@ def test_native_guard_and_failed_review_never_save(monkeypatch, simulations):
     assert app.session_state["game_history"] == [game(), game()]
     monkeypatch.setattr(strategy, "require_native", unavailable)
     app.run()
-    assert not app.button and len(app.get("download_button")) == 2
+    assert [button.key for button in app.button] == ["replay_1"]
+    assert len(app.get("download_button")) == 2
+    app.button(key="replay_1").click().run()
+    import practice_review
+
+    assert not app.exception
+    assert app.session_state["review_example"][0] in practice_review.history(
+        practice_review.HISTORY
+    )
+    assert not practice_review.status(practice_review.HISTORY)
     with pytest.raises(RuntimeError, match="Engine unavailable"):
         game_review.deep_review(game(), 1, 1, lambda *_: None)
 

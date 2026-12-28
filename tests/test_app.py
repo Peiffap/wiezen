@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.util import patch_config_options
 
 import game_history
+import practice_review
 import rules
 import strategy
 
@@ -459,6 +460,16 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     for suit in "CDSH":
         play(app, suit + "2")
     assert app.session_state["phase"] == "score"
+    key = app.session_state["manual_key"]
+    assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
+    game, _ = practice_review.history(practice_review.HISTORY)[key]
+    assert game["source"] == "manual" and not practice_review.fixed_available(game)
+    click(app, "Review this deal")
+    assert app.selectbox(key="review_key").value == key
+    app.segmented_control(key="practice_page").select("Play").run()
+    assert app.session_state["phase"] == "score"
+    assert len(practice_review.history(practice_review.HISTORY)) == 1
+
     click(app, "Apply calculated score and start next game")
     (game,) = game_history.load_history()
     assert game["ended_early"] and len(game["played_records"]) == 4

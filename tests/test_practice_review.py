@@ -110,7 +110,7 @@ def test_exchange_and_exposed_cards_are_restored_only_when_public():
     assert set(play.inputs["open_hands"][3]) == {"C2", "S3", "S4"}
 
 
-def test_forced_troel_lead_skips_search_and_partner_is_absent_while_bidding():
+def test_forced_lead_has_a_forecast_but_no_error_and_keeps_bid_private(monkeypatch):
     game = deal(
         contract="Troel",
         side=[0, 1],
@@ -121,7 +121,10 @@ def test_forced_troel_lead_skips_search_and_partner_is_absent_while_bidding():
     )
     bid, lead = review.decisions(game)
     assert bid.inputs["base_declarer"] == 1 and "base_partner" not in bid.inputs
-    assert lead.forced and review.review(lead) == dict(forced=True)
+    monkeypatch.setattr(review, "search", lambda _: estimates("HA")[:1])
+    row = review.review(lead)
+    assert lead.forced and row["forced"] and not row["flag"]
+    assert row["gap"] == 0 and row["options"][0]["positive"] == 0.25
 
 
 def test_compare_uses_initial_scores_when_chosen_bid_was_screened():
@@ -198,8 +201,12 @@ def test_review_screen_preserves_table_and_opens_pattern_examples(
     assert not app.exception
     next(b for b in app.button if b.key and b.key.startswith("example-")).click().run()
     assert not app.exception and app.session_state["practice_page"] == "Deal review"
-    assert len(app.dataframe) == 2
-    assert app.dataframe[0].value["Review"].tolist() == ["Revisit"]
+    import practice_coach
+
+    key = app.session_state["review_key"]
+    assert app.selectbox(key="review_key").value == key
+    first = practice_coach.replay(*review.history(path)[key])["events"][0]
+    assert first["analysis"]["flag"]
     app.segmented_control(key="practice_page").select("Play").run()
     assert not app.exception
     assert app.session_state["practice_match"]["table"].view() == original
@@ -229,8 +236,38 @@ def test_finished_table_saves_once_and_links_to_that_deal(tmp_path, monkeypatch)
     assert not app.exception and len(review.history(path)) == 1
     next(b for b in app.button if b.label == "Review this deal").click().run()
     assert not app.exception
-    assert any(b.label == "Analyze this deal" for b in app.button)
-    assert app.dataframe[0].value["You"].tolist()[0] == "Solo slim"
+    assert not any(b.label == "Analyze this deal" for b in app.button)
+    assert review.status(path) == {app.session_state["review_key"]: "queued"}
+    game = next(iter(review.history(path).values()))[0]
+    assert review.fixed_available(game)
+    assert (
+        game["bids"][0][1] == "Solo slim"
+        and sum(map(len, game["remaining"].values())) + len(game["records"]) == 52
+    )
     app.segmented_control(key="practice_page").select("Play").run()
     assert app.number_input(key="card_1").value == 0.2
     assert len(review.history(path)) == 1
+
+
+@pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
+def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
+    calls = []
+
+    def advise(turn, *, bid_seconds, card_seconds):
+        calls.append((turn.inputs, bid_seconds))
+        return estimates()
+
+    monkeypatch.setattr(review, "search", advise)
+    app = AppTest.from_file(str(APP), default_timeout=45)
+    app.query_params["mode"] = "practice"
+    app.run()
+    original = app.session_state["practice_match"]["table"].view()
+    app.toggle(key="practice_help").set_value(True).run()
+    app.slider(key="bid_seconds").set_value(3).run()
+    app.button(key="practice_hint").click().run()
+    assert not app.exception
+    assert len(calls) == 1 and calls[0][1] == 3
+    assert sorted(original["hand"]) == calls[0][0]["hand"]
+    assert "fixed_hands" not in calls[0][0] and calls[0][0]["bids"] == []
+    assert app.session_state["practice_match"]["table"].view() == original
+    assert "Suggested move" in app.success[0].value

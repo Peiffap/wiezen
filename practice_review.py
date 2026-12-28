@@ -1,12 +1,15 @@
-"""Private-view practice reviews. Only finished public tables go to disk."""
+"""Review completed deals in a separate process, checkpointing each estimate."""
 
 import json
+import os
 import secrets
 import sqlite3
+import subprocess
 import sys
+import threading
 from collections import defaultdict
-from contextlib import closing
-from dataclasses import dataclass
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from statistics import fmean
@@ -16,14 +19,52 @@ import strategy
 
 BID_SECONDS = 60
 CARD_SECONDS = 10
+OPPONENT_BID_SECONDS = 5
+OPPONENT_CARD_SECONDS = 1
 MIN_GAP = 0.5
 HISTORY = Path(__file__).with_name("practice_history.sqlite3")
 
 
-def save(path, key, view, picks):
+def manual_view(record):
+    """Adapt a scored manual log to the end-of-table practice representation."""
+    records = record["played_records"]
+    played = {c for _, c in records}
+    declaration = record.get("declaration")
+    exchange = record.get("exchange")
+    side = record.get("miserie_players") or [record["declarer"]]
+    if record.get("partner") is not None:
+        side = [*side, record["partner"]]
+    return dict(
+        phase="Done",
+        source="manual",
+        players=record.get("players", []),
+        game_no=record.get("game_no"),
+        dealer=record["dealer"],
+        turned=record["turned_card"],
+        declaration=declaration[:2] if declaration else None,
+        hand=sorted(set(record["hand"]) - played),
+        bids=[(b["seat"], b["action"], b.get("trump")) for b in record["bids"]],
+        contract=record["contract"],
+        side=side,
+        trump=record["trump"],
+        records=records,
+        open={
+            int(p): sorted(set(cards) - played)
+            for p, cards in (record.get("open_hands") or {}).items()
+        },
+        exchange=exchange[1:] if exchange else None,
+        refused=record.get("refused") or [],
+        scores=record["score_changes"],
+        remaining=record.get("remaining"),
+    )
+
+
+def _snapshot(view, picks):
     if view["phase"] != "Done":
         raise ValueError("Finish the deal before saving it")
     fields = (
+        "players",
+        "game_no",
         "dealer",
         "turned",
         "declaration",
@@ -37,30 +78,155 @@ def save(path, key, view, picks):
         "exchange",
         "refused",
         "scores",
+        "remaining",
     )
     game = {k: view[k] for k in fields if k in view}
     game.update(
-        opponents=picks, date=datetime.now().astimezone().isoformat(timespec="seconds")
+        source=view.get("source", "practice"),
+        opponents=picks,
+        date=datetime.now().astimezone().isoformat(timespec="seconds"),
     )
+    return json.dumps(game)
+
+
+@contextmanager
+def _write(path):
+    # Serialize job claims and enqueue with the worker's final empty-queue check.
     with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS deals
                     (id TEXT PRIMARY KEY, game TEXT NOT NULL, results TEXT NOT NULL DEFAULT '[]')""")
-        db.execute(
-            "INSERT OR IGNORE INTO deals(id, game) VALUES(?, ?)",
-            (key, json.dumps(game)),
-        )
+        db.execute("""CREATE TABLE IF NOT EXISTS jobs
+                    (id TEXT PRIMARY KEY REFERENCES deals(id), state TEXT NOT NULL, pid INTEGER)""")
+        yield db
+
+
+def _insert(db, key, game):
+    db.execute(
+        "INSERT OR IGNORE INTO deals(id, game) VALUES(?, ?)",
+        (key, game),
+    )
+
+
+def save(path, key, view, picks=()):
+    game = _snapshot(view, picks)
+    with _write(path) as db:
+        _insert(db, key, game)
+
+
+def archive_manual(key, view):
+    """Preserve the replay even on a manual-only installation."""
+    try:
+        strategy.require_native()
+    except RuntimeError:
+        save(HISTORY, key, view)
+    else:
+        enqueue(HISTORY, key, view)
 
 
 def history(path):
-    if not path.exists():
+    if not Path(path).exists():
         return {}
     with closing(sqlite3.connect(path)) as db:
-        return {
-            key: (json.loads(game), json.loads(results))
-            for key, game, results in db.execute(
-                "SELECT id, game, results FROM deals ORDER BY rowid DESC"
+        games = {}
+        for key, game, results in db.execute(
+            "SELECT id, game, results FROM deals ORDER BY rowid DESC"
+        ):
+            data = json.loads(game)
+            data.setdefault("source", "practice")
+            if "others" in data:
+                data["others"] = {int(p): rows for p, rows in data["others"].items()}
+            games[key] = data, json.loads(results)
+        return games
+
+
+def status(path):
+    if not Path(path).exists():
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='jobs'").fetchone():
+            return {}
+        return dict(db.execute("SELECT id, state FROM jobs"))
+
+
+def _next(db):
+    job = db.execute(
+        "SELECT id FROM jobs WHERE state='queued' ORDER BY rowid LIMIT 1"
+    ).fetchone()
+    return job[0] if job else None
+
+
+def _claim(db, key, pid):
+    db.execute("UPDATE jobs SET state='running', pid=? WHERE id=?", (pid, key))
+
+
+def _start(db, path):
+    running = db.execute("SELECT id, pid FROM jobs WHERE state='running'").fetchone()
+    if running:
+        key, pid = running
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            db.execute("UPDATE jobs SET state='queued', pid=NULL WHERE id=?", (key,))
+        else:
+            return
+    key = _next(db)
+    if key is not None:
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "practice_review", str(Path(path).resolve())],
+                cwd=Path(__file__).parent,
+                env=dict(os.environ, RAYON_NUM_THREADS="1"),
             )
-        }
+        except OSError as exc:
+            # Preserve the just-archived deal even if Python cannot be started.
+            db.execute("UPDATE jobs SET state=? WHERE id=?", (f"error: {exc}", key))
+            return
+        _claim(db, key, proc.pid)
+        # Reap the child without tying the request or the worker to a UI session.
+        threading.Thread(target=proc.wait, daemon=True).start()
+
+
+def enqueue(path, key, view, picks=()):
+    """Insert once. Repeated UI renders never rerun a completed or failed job."""
+    game = _snapshot(view, picks)
+    with _write(path) as db:
+        _insert(db, key, game)
+        db.execute("INSERT OR IGNORE INTO jobs(id,state) VALUES(?, 'queued')", (key,))
+        _start(db, path)
+
+
+def resume(path, keys):
+    """Retry explicit jobs and restart interrupted workers, including on startup."""
+    if not Path(path).exists():
+        return
+    with _write(path) as db:
+        db.executemany(
+            """INSERT INTO jobs(id,state) SELECT id, 'queued' FROM deals WHERE id=?
+            ON CONFLICT(id) DO UPDATE SET state='queued',pid=NULL
+            WHERE state LIKE 'error:%'""",
+            ((key,) for key in keys),
+        )
+        _start(db, path)
+
+
+def _worker(path):
+    pid = os.getpid()
+    # The parent commits the PID under a write lock after spawning us.
+    with _write(path) as db:
+        job = db.execute("SELECT id FROM jobs WHERE pid=?", (pid,)).fetchone()
+    key = job[0] if job else None
+    while key is not None:
+        try:
+            review_deal(path, key)
+            state = "done"
+        except Exception as exc:
+            state = f"error: {type(exc).__name__}: {exc}"
+        with _write(path) as db:
+            db.execute("UPDATE jobs SET state=?,pid=NULL WHERE id=?", (state, key))
+            key = _next(db)
+            if key is not None:
+                _claim(db, key, pid)
 
 
 def bid_label(bid):
@@ -73,18 +239,60 @@ def bid_label(bid):
 @dataclass
 class Turn:
     label: str
-    chosen: str
+    chosen: str | None
     context: str
     inputs: dict
     forced: bool = False
+    actor: int = 0
 
     @property
     def card(self):
         return "trick" in self.inputs
 
+    @property
+    def seconds(self):
+        if self.actor:
+            return OPPONENT_CARD_SECONDS if self.card else OPPONENT_BID_SECONDS
+        return CARD_SECONDS if self.card else BID_SECONDS
 
-def decisions(game):
-    """Recover the acting hand and public prefix before each human choice."""
+
+def _rotate(game, seat):
+    """Put the actor at seat zero without adding any private facts to the prefix."""
+    if seat not in (1, 2, 3) or not fixed_available(game):
+        raise ValueError("Opponent review requires a complete deal")
+
+    def rotate(p):
+        return (int(p) - seat) % 4
+
+    remaining = {rotate(p): cards for p, cards in (game.get("remaining") or {}).items()}
+    declaration, exchange = game["declaration"], game["exchange"]
+    exposed = {rotate(p): cards for p, cards in game.get("open", {}).items()}
+    # A practice table omits the human's own exposed hand from its public map.
+    if game["contract"] == "Miserie op tafel" and 0 in game["side"]:
+        exposed[rotate(0)] = game["hand"]
+    return dict(
+        hand=remaining.get(0, []),
+        dealer=rotate(game["dealer"]),
+        turned=game["turned"],
+        declaration=(declaration[0], rotate(declaration[1])) if declaration else None,
+        contract=game["contract"],
+        side=[rotate(p) for p in game.get("side", [])],
+        trump=game.get("trump"),
+        records=[(rotate(p), c) for p, c in game["records"]],
+        bids=[(rotate(p), action, suit) for p, action, suit in game["bids"]],
+        open=exposed,
+        exchange=(exchange[0], rotate(exchange[1])) if exchange else None,
+        refused=[(c, rotate(p)) for c, p in game["refused"]],
+    )
+
+
+def decisions(game, seat=0):
+    """Recover one actor's hand and public prefix at each of their choices."""
+    if seat:
+        for turn in decisions(_rotate(game, seat)):
+            yield replace(turn, actor=seat)
+        return
+    phase = game.get("phase", "Done")
     dealer, turned = game["dealer"], game["turned"]
     records = [(p, c) for p, c in game["records"]]
     remaining = set(game["hand"]) | {c for p, c in records if p == 0}
@@ -109,7 +317,10 @@ def decisions(game):
     )
     bids = []
     asker = None
-    for seat, name, suit in game["bids"]:
+    events = list(game["bids"])
+    if phase == "Auction":
+        events.append((0, None, None))
+    for seat, name, suit in events:
         bid = dict(seat=seat, action=name, trump=suit)
         if name == "Vraag":
             asker = seat
@@ -126,24 +337,28 @@ def decisions(game):
             )
             yield Turn(
                 f"Bid {len(bids) + 1}",
-                bid_label(bid),
+                bid_label(bid) if name else None,
                 context,
                 dict(auction, bids=bids.copy(), phase="auction"),
                 len(legal) == 1,
             )
+        if name is None:
+            return
         bids.append(bid)
 
     contract = game["contract"]
-    partner = records[0][0] if contract in ("Troel", "Troela") else None
+    partner = None
+    if contract in ("Troel", "Troela"):
+        partner = records[0][0] if records else game["leader"]
     spec = rules.resolve(bids, dealer, turned, declaration, caller, partner)
     if spec and spec["contract"] == "Vraag alleen" and spec["declarer"] == 0:
         yield Turn(
             "Unjoined Vraag",
-            contract,
+            None if phase == "Alone" else contract,
             "Playing alone",
             dict(auction, bids=bids, phase="ask_alone"),
         )
-    if contract == "Redeal":
+    if contract == "Redeal" or phase == "Alone":
         return
     if (
         contract == "Miserie"
@@ -160,6 +375,8 @@ def decisions(game):
             exposed[p].add(c)
     won = [0] * 4
     played = set()
+    if phase == "Play":
+        records.append((0, None))
     for i, (p, c) in enumerate(records):
         if p == 0:
             trick = records[i - i % 4 : i]
@@ -170,7 +387,7 @@ def decisions(game):
                 "Leading"
                 if not trick
                 else "Following suit"
-                if c[0] == trick[0][1][0]
+                if any(card[0] == trick[0][1][0] for card in remaining)
                 else "Void in lead suit"
             )
             role = "declaring" if 0 in game["side"] else "defending"
@@ -204,21 +421,34 @@ def decisions(game):
                 ),
                 forced,
             )
+            if c is None:
+                return
             remaining.remove(c)
         played.add(c)
         if i % 4 == 3:
             won[strategy.trick_winner(records[i - 3 : i + 1], trump)] += 1
 
 
-def search(turn):
+def live_turn(view):
+    """Build the pending human turn using the same public prefix as a replay."""
+    if view["actor"] != 0 or view["phase"] not in ("Auction", "Alone", "Play"):
+        raise ValueError("No human bidding or play decision is pending")
+    return next(t for t in decisions(view) if t.chosen is None)
+
+
+def search(turn, *, bid_seconds=None, card_seconds=None):
     seed = secrets.randbits(63)
     if turn.card:
         rows = strategy.recommend(
-            **turn.inputs, time_budget_seconds=CARD_SECONDS, seed=seed
+            **turn.inputs,
+            time_budget_seconds=turn.seconds if card_seconds is None else card_seconds,
+            seed=seed,
         )
     else:
         rows = strategy.auction_tree_advice(
-            **turn.inputs, time_budget=BID_SECONDS, seed=seed
+            **turn.inputs,
+            time_budget=turn.seconds if bid_seconds is None else bid_seconds,
+            seed=seed,
         )
     options = []
     for row in rows:
@@ -255,38 +485,102 @@ def compare(options, chosen):
 
 
 def review(turn):
-    if turn.forced:
-        return dict(forced=True)
     options = search(turn)
     result = compare(options, turn.chosen)
-    result.update(
-        options=options, seconds=CARD_SECONDS if turn.card else BID_SECONDS, flag=False
-    )
-    if result["gap"] >= MIN_GAP:
+    result.update(options=options, seconds=turn.seconds, flag=False)
+    if turn.forced:
+        result["forced"] = True
+    elif (
+        not turn.actor and "fixed_hands" not in turn.inputs and result["gap"] >= MIN_GAP
+    ):
         repeat = compare(search(turn), turn.chosen)
         result["repeat"] = repeat
         result["flag"] = repeat["best"] == result["best"] and repeat["gap"] >= MIN_GAP
     return result
 
 
+def fixed_available(game):
+    """A manual game that stopped early usually has no known opponent hands."""
+    return game.get("remaining") is not None or len(game["records"]) == 52
+
+
+def _fixed_turn(game, turn):
+    # The archive has post-swap leftovers. Put back every card still held
+    # at this decision, then undo the exchange for auction decisions only.
+    hands = {int(p): set(h) for p, h in (game.get("remaining") or {}).items()}
+    prefix = len(turn.inputs.get("played_records", ()))
+    for p in range(4):
+        hands.setdefault(p, set())
+    for p, card in game["records"][prefix:]:
+        hands[p].add(card)
+    if not turn.card and game["exchange"]:
+        wanted, owner = game["exchange"]
+        dealer, turned = game["dealer"], game["turned"]
+        hands[dealer].remove(wanted)
+        hands[owner].remove(turned)
+        hands[dealer].add(turned)
+        hands[owner].add(wanted)
+    fixed = {(p - turn.actor) % 4: sorted(cards) for p, cards in hands.items()}
+    return replace(turn, inputs=dict(turn.inputs, fixed_hands=fixed))
+
+
+def complete(game, results, seat=0):
+    turns = list(decisions(game, seat))
+    return len(turns) == len(results) and all(
+        (not t.forced or "options" in r) and (not fixed_available(game) or "fixed" in r)
+        for t, r in zip(turns, results)
+    )
+
+
+def all_complete(game, results):
+    return complete(game, results) and (
+        not fixed_available(game)
+        or all(complete(game, game.get("others", {}).get(p, []), p) for p in (1, 2, 3))
+    )
+
+
+def _updates(game, seat, results):
+    """Yield after each independent estimate so failures keep prior work."""
+    for i, turn in enumerate(decisions(game, seat)):
+        if i == len(results):
+            results.append(review(turn))
+            yield
+        elif turn.forced and "options" not in results[i]:
+            results[i].update(review(turn))
+            yield
+        if fixed_available(game) and "fixed" not in results[i]:
+            results[i]["fixed"] = review(_fixed_turn(game, turn))
+            yield
+
+
 def review_deal(path, key):
-    """Checkpoint after each decision. Never replace a completed estimate on resume."""
+    """Checkpoint human estimates first. Preserve older human-only archives."""
     with closing(sqlite3.connect(path)) as db:
-        game, done = db.execute(
+        saved, done = db.execute(
             "SELECT game, results FROM deals WHERE id=?", (key,)
         ).fetchone()
-        results = json.loads(done)
-        for turn in list(decisions(json.loads(game)))[len(results) :]:
-            results.append(review(turn))
-            replacement = json.dumps(results)
-            with db:
-                updated = db.execute(
-                    "UPDATE deals SET results=? WHERE id=? AND results=?",
-                    (replacement, key, done),
-                )
-                if not updated.rowcount:
-                    return
-            done = replacement
+        game, results = json.loads(saved), json.loads(done)
+        for seat in range(4) if fixed_available(game) else (0,):
+            if seat:
+                results = game.setdefault("others", {}).setdefault(str(seat), [])
+            for _ in _updates(game, seat, results):
+                with db:
+                    if seat:
+                        replacement = json.dumps(game)
+                        updated = db.execute(
+                            "UPDATE deals SET game=? WHERE id=? AND game=?",
+                            (replacement, key, saved),
+                        )
+                        saved = replacement
+                    else:
+                        replacement = json.dumps(results)
+                        updated = db.execute(
+                            "UPDATE deals SET results=? WHERE id=? AND results=?",
+                            (replacement, key, done),
+                        )
+                        done = replacement
+                    if not updated.rowcount:
+                        return
 
 
 def lesson(turn, result):
@@ -352,5 +646,4 @@ def patterns(games):
 
 
 if __name__ == "__main__":
-    for key in sys.argv[2:]:
-        review_deal(Path(sys.argv[1]), key)
+    _worker(Path(sys.argv[1]))
