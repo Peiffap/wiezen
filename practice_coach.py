@@ -89,7 +89,7 @@ def open_deal(key):
     state.review_revision = state.get("review_revision", 0) + 1
 
 
-def _events(game):
+def _events(game, *, read_only=False):
     """Keep declarations and exchanges in order alongside the rated moves."""
     declaration = game.get("declaration")
     if declaration:
@@ -98,24 +98,21 @@ def _events(game):
     bids = [
         dict(seat=seat, action=name, trump=suit) for seat, name, suit in game["bids"]
     ]
-    for i, (number, bid) in enumerate(rules.bidding_rounds(bids), 1):
+    rounds = ((None, bid) for bid in bids) if read_only else rules.bidding_rounds(bids)
+    for i, (number, bid) in enumerate(rounds, 1):
         yield dict(
             kind="bid",
             seat=bid["seat"],
             action=review.bid_label(bid),
             label=f"Bid {i}",
-            round=f"Bidding {number}",
+            round=f"Bidding {number}" if number else "Bidding",
         )
     dealer = game["dealer"]
-    standing = (
-        rules.standing_contract(bids, dealer, game["turned"])
-        if game["turned"]
-        else None
-    )
-    if standing and standing["contract"] == "Vraag alleen":
+    asker = review.unjoined_asker(game)
+    if asker is not None:
         yield dict(
             kind="bid",
-            seat=standing["declarer"],
+            seat=asker,
             action=game["contract"],
             label="Unjoined Vraag",
         )
@@ -152,11 +149,11 @@ def _events(game):
         action = "Keep turned card" if dealer in game.get("side", []) else "Withdraw"
         yield dict(kind="exchange", seat=dealer, action=action, label="Exchange")
 
-    won = [0] * 4
+    won = [None if read_only else 0] * 4
     records = game["records"]
     for i, (seat, card) in enumerate(records):
         winner = None
-        if i % 4 == 3:
+        if not read_only and i % 4 == 3:
             winner = strategy.trick_winner(records[i - 3 : i + 1], game.get("trump"))
             won[winner] += 1
         yield dict(
@@ -170,7 +167,7 @@ def _events(game):
     yield dict(kind="end", seat=None, action=game["contract"], label="Result", won=won)
 
 
-def replay(game, results):
+def replay(game, results, *, read_only=None):
     """Prepare a finished deal for local navigation, including partial reviews."""
     # Saved hands contain cards left over when settlement ended play early.
     remaining = {int(p): cards for p, cards in (game.get("remaining") or {}).items()}
@@ -179,32 +176,43 @@ def replay(game, results):
     hands[0].update(game["hand"])
     for seat, card in game["records"]:
         hands[seat].add(card)
-    events = list(_events(game))
+    if read_only is None:
+        read_only = bool(game_review.engine_issue())
+    events = list(_events(game, read_only=read_only))
     names = list(game.get("players") or SEATS)
     names[0] = "You"
     available = review.fixed_available(game)
     complete = True
     for seat in range(4 if available else 1):
         estimates = game.get("others", {}).get(seat, []) if seat else results
-        turns = review.decisions(game, seat)
         moves = [
             e for e in events if e["seat"] == seat and e["kind"] in ("bid", "card")
         ]
         if len(estimates) != len(moves):
             complete = False
+        turns = [None] * len(moves) if read_only else review.decisions(game, seat)
         for i, (event, turn) in enumerate(zip(moves, turns, strict=True)):
-            if (event["label"], event["action"]) != (turn.label, turn.chosen):
-                raise ValueError("A saved analysis does not match the recorded move.")
-            event.update(context=turn.context, forced=turn.forced)
-            if i < len(estimates):
-                if any(review.missing_estimates(turn, estimates[i], available)):
+            saved = estimates[i] if i < len(estimates) else {}
+            if turn is None:
+                event.update(
+                    context="Recorded decision", forced=saved.get("forced", False)
+                )
+            else:
+                if (event["label"], event["action"]) != (turn.label, turn.chosen):
+                    raise ValueError(
+                        "A saved analysis does not match the recorded move."
+                    )
+                event.update(context=turn.context, forced=turn.forced)
+                if any(review.missing_estimates(turn, saved, available)):
                     complete = False
-                personal = estimates[i].copy()
+            if saved:
+                personal = saved.copy()
                 event["fixed"] = personal.pop("fixed", None)
                 event["analysis"] = personal
-                if seat == 0 and not turn.forced and personal.get("options"):
+                if turn and seat == 0 and not turn.forced and personal.get("options"):
                     event["note"] = describe(turn, personal, names)
     return dict(
+        read_only=read_only,
         events=events,
         names=names,
         scores=game["scores"],
@@ -341,6 +349,8 @@ def _personal_controls(key, snapshot, game, payload, choices):
 def _controls(key, snapshot, game, payload, choices):
     status = snapshot["status"] if snapshot else ""
     selected, job = _saved_reviews(key, snapshot, choices) if snapshot else (None, None)
+    if payload["read_only"]:
+        return selected
     if status in ("queued", "running"):
         label = "In queue" if status == "queued" else "Reviewing"
         if job:
@@ -359,11 +369,6 @@ def _controls(key, snapshot, game, payload, choices):
         st.warning(
             f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
         )
-    try:
-        strategy.require_native()
-    except RuntimeError as exc:
-        st.caption(f"Simulation unavailable. {exc}")
-        return selected
     try:
         if interrupted or (not status and not payload["complete"]):
             resume = interrupted or (snapshot and snapshot["results"])
@@ -439,16 +444,24 @@ def render():
             return
         snapshot = None
         personal = None
+        issue = game_review.engine_issue()
+        if issue:
+            st.caption(
+                f"Read-only review. Dashes mark unavailable trick counts and winners. {issue}"
+            )
         if key in games:
             snapshot = review.selected(review.HISTORY, key, choices.get(key))
             game, results = snapshot["game"], snapshot["results"]
-            payload = replay(game, results)
+            payload = replay(game, results, read_only=bool(issue))
         else:
             # Preview an old entry without changing either archive.
+            if issue:
+                game_review.legacy(stem, record)
+                return
             try:
                 game = game_review.replay_view(record)
                 results = []
-                payload = replay(game, results)
+                payload = replay(game, results, read_only=False)
             except (
                 KeyError,
                 TypeError,
@@ -462,6 +475,8 @@ def render():
                 )
                 game_review.legacy(stem, record)
                 return
+        if issue and record and record.get("tricks_won"):
+            payload["events"][-1]["won"] = record["tricks_won"]
         if preview:
             st.caption(
                 "Pending score · Return to Assist to correct a card or apply the score and start analysis."
@@ -496,7 +511,7 @@ def render():
             run=personal,
             raw=snapshot["raw"] if personal else (),
         )
-        if snapshot and snapshot["status"] in ("queued", "running"):
+        if not issue and snapshot and snapshot["status"] in ("queued", "running"):
             _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
     library()

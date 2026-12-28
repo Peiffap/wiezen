@@ -676,6 +676,15 @@ def _project(game, results):
     return raw
 
 
+def unjoined_asker(game):
+    """Seat with a separate recorded play-alone or redeal choice after bidding."""
+    if game["contract"] in ("Vraag alleen", "Redeal") and all(
+        name in ("Pass", "Vraag") for _, name, _ in game["bids"]
+    ):
+        return next((p for p, name, _ in game["bids"] if name == "Vraag"), None)
+    return None
+
+
 def selected(path, key, run=None):
     """Project the same committed estimates for replay and lossless exports."""
     snapshot = review_store.selected(path, key, run)
@@ -684,18 +693,13 @@ def selected(path, key, run=None):
     if not snapshot["runs"]:
         return snapshot
     available = fixed_available(game)
+    asker = unjoined_asker(game)
     for r in snapshot["runs"]:
         r["fixed_deal"] = available
         all_seats = available and r["scope"] == "all"
         count = sum(all_seats or p == 0 for p, *_ in (*game["bids"], *game["records"]))
-        if game["contract"] in ("Vraag alleen", "Redeal"):
-            asker = next((p for p, name, _ in game["bids"] if name == "Vraag"), None)
-            if (
-                asker is not None
-                and (all_seats or asker == 0)
-                and all(name in ("Pass", "Vraag") for _, name, _ in game["bids"])
-            ):
-                count += 1
+        if asker is not None and (all_seats or asker == 0):
+            count += 1
         r["total"] = count * (2 if available else 1)
     return snapshot
 

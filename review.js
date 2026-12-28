@@ -152,7 +152,7 @@ export default function ({ parentElement, data }) {
     if (e.kind === "end") {
       const total = scores[0];
       return `<h2>${pts(total, 0)} points</h2><p>${esc(data.contract)} · Final settlement</p>
-        <table><thead><tr><th>Seat</th><th>Tricks</th><th>Points</th></tr></thead><tbody>${names.map((name, p) => `<tr><td>${esc(name)}</td><td>${e.won[p]}</td><td>${pts(scores[p], 0)}</td></tr>`).join("")}</tbody></table>`;
+        <table><thead><tr><th>Seat</th><th>Tricks</th><th>Points</th></tr></thead><tbody>${names.map((name, p) => `<tr><td>${esc(name)}</td><td>${e.won[p] ?? "—"}</td><td>${pts(scores[p], 0)}</td></tr>`).join("")}</tbody></table>`;
     }
     let html = `<small>${esc(e.label)} · ${esc(names[e.seat])}</small><h2>${move(e.action)}</h2>`;
     if (!e.context) {
@@ -171,7 +171,7 @@ export default function ({ parentElement, data }) {
     const equivalent = match && top.actions.length > 1;
     const contender = (o) => o.contender && o.paired !== false;
     const challengers = groups.filter((g) => !g.top && contender(g.row));
-    let status = "Pending";
+    let status = data.read_only ? "Read-only" : "Pending";
     if (e.forced) status = "Forced";
     else if (groups.length) {
       if (state.fixed) status = "Hindsight";
@@ -185,7 +185,7 @@ export default function ({ parentElement, data }) {
     if (e.seat !== 0)
       html += `<p>Expected points and gain chances are for <b>${player}</b>. The graph tracks your own choices.</p>`;
     if (e.forced) html += "<p>Only one legal action. Excluded from coaching.</p>";
-    if (!groups.length) return html + "<p>No estimate saved for this turn yet.</p>";
+    if (!groups.length) return html + "<p>No estimate saved for this turn.</p>";
 
     const chosen = picked(e);
     const gain = (o) => r.initial ? "" : `<small>${pct(o?.positive)} chance of gaining points</small>`;

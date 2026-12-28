@@ -109,15 +109,22 @@ def _bid(item):
     return action
 
 
+def engine_issue():
+    """Recorded fields are still usable while the local engine is unavailable."""
+    try:
+        strategy.require_native()
+    except RuntimeError as exc:
+        return str(exc)
+    return None
+
+
 def scoring_guide(game):
     """Derive payouts from the same table as the engine, including zero and sweeps."""
     contract = game["contract"]
     target = rules.TARGETS.get(contract)
     if target is None:
         return "No scoring guide is available for this recorded contract."
-    try:
-        strategy.require_native()
-    except RuntimeError:
+    if engine_issue():
         return "Rebuild the Rust extension to calculate the scoring guide."
     if contract in rules.MULTI:
         stake = strategy.contract_utility(contract, target, target, target)
@@ -220,11 +227,12 @@ def _deal(game):
     records = game.get("played_records") or []
     if records:
         rows = []
+        can_resolve = not engine_issue()
         for i in range(0, len(records), 4):
             trick = records[i : i + 4]
             winner = (
                 strategy.trick_winner(trick, game.get("trump"))
-                if len(trick) == 4
+                if can_resolve and len(trick) == 4
                 else None
             )
             rows.append(
@@ -748,19 +756,19 @@ def automatic_report(events, run=None):
 def personal_report(game, run, raw):
     """Project the selected personal run onto the existing manual export fields."""
     auction, plays = [], []
-    for turn, saved in zip(practice_review.decisions(game), raw, strict=True):
+    # Saved rows follow recorded actions. Reconstructing legal choices here
+    # would make an existing report depend on the currently installed engine.
+    moves = [("auction", i, None) for i, (p, *_) in enumerate(game["bids"]) if p == 0]
+    if practice_review.unjoined_asker(game) == 0:
+        moves.append(("ask_alone", len(game["bids"]), None))
+    moves.extend(("play", i, c) for i, (p, c) in enumerate(game["records"]) if p == 0)
+    for (phase, index, card), saved in zip(moves, raw, strict=True):
         fixed = saved.get("fixed") or []
-        if turn.card:
-            row = strategy._review_decision(
-                len(turn.inputs["played_records"]), turn.chosen, saved["rows"], fixed
-            )
+        if phase == "play":
+            row = strategy._review_decision(index, card, saved["rows"], fixed)
             plays.append(row)
         else:
-            row = dict(
-                bid_index=len(turn.inputs["bids"]),
-                phase=turn.inputs["phase"],
-                advice=saved["rows"],
-            )
+            row = dict(bid_index=index, phase=phase, advice=saved["rows"])
             if fixed:
                 row["hindsight_ranking"] = fixed
             auction.append(row)
