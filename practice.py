@@ -243,17 +243,14 @@ def hints(view):
                         "Your points": f"{r['ev']:+.2f}",
                         "Gain points": f"{r['positive']:.1%}",
                         "Samples": r["samples"],
-                        "Stage": {True: "Rechecked", False: "Initial", None: "Direct"}[
-                            r["confirmed"]
-                        ],
+                        **live_advice.precision(r, top),
+                        "Search draws": live_advice.bid_stage(r),
                     }
                     for r in rows
                 ],
                 hide_index=True,
             )
-            st.caption(
-                "Rust ranks by expected points. When bids are rechecked only the finalists compete for the recommendation."
-            )
+            st.caption("Rust ranks by expected points. " + live_advice.PRECISION_NOTE)
 
 
 def render():

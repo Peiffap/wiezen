@@ -252,7 +252,7 @@ if "game_history" not in state:
 if page == "Review":
     try:
         with content:
-            practice_coach.render(persist)
+            practice_coach.render()
     except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
         st.error(f"Could not open reviews. {exc}")
     st.stop()

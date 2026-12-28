@@ -17,6 +17,26 @@ function optionGroups(e, result) {
   return [...groups.values()];
 }
 
+function revisit(r) {
+  return r?.flag && !r.unresolved && r.paired !== false;
+}
+
+function comparison(r, gap) {
+  if (r.paired === false) return "Unpaired · No shared estimate of the gap";
+  if (!r.paired) return `${pts(gap)} pts estimated gap`;
+  if (r.paired_samples === 0) return `${pts(gap)} pts exact gap`;
+  const se = Number.isFinite(r.paired_se) ? r.paired_se.toFixed(2) : "—";
+  const stage = r.paired_stage === "confirm" ? " recheck" : r.paired_stage === "screen" ? " initial" : "";
+  return `${pts(gap)} pts paired gap · SE ${se} · ${esc(r.paired_samples)} shared${stage} deals`;
+}
+
+function bidStage(o) {
+  if (o.confirmation_samples > 0)
+    return o.confirmed === false ? "Rechecked for comparison" : "Rechecked";
+  if (o.confirmation_samples === 0) return o.initial_samples ? "Initial only" : "";
+  return o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
+}
+
 // Replay stays entirely in the component. Only a new analysis changes the data.
 export default function ({ parentElement, data }) {
   const root = parentElement.querySelector("#review");
@@ -26,7 +46,7 @@ export default function ({ parentElement, data }) {
   const { events, names, scores } = data;
   const last = events.length - 1;
   const own = events.flatMap((e, i) => (e.seat === 0 && e.context ? [i] : []));
-  const flagged = own.filter((i) => events[i].analysis?.flag);
+  const flagged = own.filter((i) => revisit(events[i].analysis));
   const storage = "wiezen-replay-" + data.key;
   let state = root.view;
   try {
@@ -149,13 +169,16 @@ export default function ({ parentElement, data }) {
     const player = esc(names[e.seat]);
     const match = top?.chosen;
     const equivalent = match && top.actions.length > 1;
+    const contender = (o) => o.contender && o.paired !== false;
+    const challengers = groups.filter((g) => !g.top && contender(g.row));
     let status = "Pending";
     if (e.forced) status = "Forced";
     else if (groups.length) {
       if (state.fixed) status = "Hindsight";
       else if (equivalent) status = "Equivalent top choice";
-      else if (match) status = "Top estimate";
-      else if (r.flag) status = "Revisit";
+      else if (match) status = challengers.length ? "Top estimate · unresolved" : "Top estimate";
+      else if (r.unresolved || r.paired === false) status = "Unresolved";
+      else if (revisit(r)) status = "Revisit";
       else status = e.seat === 0 ? "Uncertain" : "Alternative";
     }
     html += `<div class="summary"><span class="badge ${status === "Revisit" ? "warn" : ""}">${status}</span> ${esc(e.context)}</div>`;
@@ -176,19 +199,27 @@ export default function ({ parentElement, data }) {
       if (r.initial)
         html += "<p><b>Initial comparison</b> · The chosen bid missed the shortlist. Both point estimates below use the original samples.</p>";
       html += `<div class="compare"><div>${e.seat === 0 ? "Your choice" : "Chosen move"}<b>${move(e.action)}</b>${pts(r.actual)} pts expected${gain(chosen)}</div><div>Engine choice<b>${groupLabel(top?.actions ?? [r.best])}</b>${pts(r.preferred)} pts expected${gain(top?.row)}</div></div>`;
-      html += `<p><b>${pts(r.gap)} pts estimated gap</b> · ${state.fixed ? "All four hands were used here. Only player view contributes to coaching." : esc(e.note || "Estimates can vary between searches.")}</p>`;
-      if (!r.initial && chosen?.positive > top?.row.positive && r.gap > 0)
+      const note = state.fixed ? "All four hands were used here. Only player view contributes to coaching."
+        : r.unresolved || r.paired === false ? "The comparison is unresolved." : e.note || "Estimates can vary between searches.";
+      html += `<p><b>${comparison(r, r.gap)}</b> · ${esc(note)}</p>`;
+      if (!r.initial && !r.unresolved && r.paired !== false && chosen?.positive > top?.row.positive && r.gap > 0)
         html += "<p>The chosen move gained points more often in these samples. The engine favours the higher average payout.</p>";
       if (r.repeat && !state.fixed)
-        html += `<small>Independent recheck · ${move(r.repeat.best)} · ${pts(r.repeat.gap)} pts</small>`;
+        html += `<small>Independent recheck · ${move(r.repeat.best)} · ${comparison(r.repeat, r.repeat.gap)}</small>`;
+    }
+    if (challengers.length) {
+      const more = challengers.length > 3 ? ` · ${challengers.length - 3} more below` : "";
+      html += `<p><b>Still in contention</b> · ${challengers.slice(0, 3).map((g) => groupLabel(g.actions)).join(" · ")}${more}<br>The lead over these alternatives is unresolved.</p>`;
     }
     if (groups.some((g) => (g.top || g.chosen) && g.row.samples === 1))
       html += "<p>Only one sample. The estimate can change substantially with more draws.</p>";
     if (groups.some((g) => g.actions.length > 1))
-      html += "<small>Consecutive private cards in the same suit share one estimate per row.</small>";
+      html += "<small>Private cards of one suit with no live rank between them share one estimate. Ranks played in completed tricks no longer separate them.</small>";
+    const priority = (g) => g.top ? 0 : g.chosen ? 1 : contender(g.row) ? 2 : 3;
+    if (r.paired != null) groups.sort((a, b) => priority(a) - priority(b));
     const options = groups.map(({ row: o, actions, chosen, top }) => {
-      const stage = o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
-      const labels = [chosen && (e.kind === "bid" ? "Chosen" : "Played"), top && "Top", stage].filter(Boolean).join(" · ");
+      const stage = e.kind === "bid" ? bidStage(o) : o.pruned_early ? "Stopped early" : "";
+      const labels = [chosen && (e.kind === "bid" ? "Chosen" : "Played"), top ? "Top" : contender(o) && "Contender", stage].filter(Boolean).join(" · ");
       const error = !o.exact && o.samples !== 1 && Number.isFinite(o.standard_error)
         ? o.standard_error.toFixed(2)
         : "—";
@@ -196,17 +227,23 @@ export default function ({ parentElement, data }) {
       const style = chosen ? "chosen" : top ? "leading" : "";
       let row = `<tr class="${style}"><td>${groupLabel(actions)}<small>${labels}</small></td>
         <td>${pts(o.ev)}</td><td>${pct(o.positive)}</td><td>${error}</td><td>${samples}</td></tr>`;
+      const detail = [];
+      if (!top && o.paired != null) detail.push(comparison(o, o.paired_gap));
       if (e.kind === "bid") {
-        const detail = [];
-        if (o.confirmed && Number.isFinite(o.initial)) detail.push(`Initial ${pts(o.initial)} pts`);
+        if (o.confirmation_samples > 0) {
+          if (o.initial_samples) detail.push(`${esc(o.initial_samples)} initial draws`);
+          detail.push(`${esc(o.confirmation_samples)} recheck draws`);
+        }
+        if ((o.confirmed || o.confirmation_samples > 0) && Number.isFinite(o.initial))
+          detail.push(`Initial ${pts(o.initial)} pts`);
         if (Number.isFinite(o.stands)) detail.push(`Stands ${pct(o.stands)}`);
         if (Number.isFinite(o.success)) detail.push(`If it stands, ${pct(o.success)} success and ${pts(o.standing_points)} pts on average`);
-        if (detail.length) row += `<tr class="conditional ${style}"><td colspan="5">${detail.join(" · ")}</td></tr>`;
       }
+      if (detail.length) row += `<tr class="conditional ${style}"><td colspan="5">${detail.join(" · ")}</td></tr>`;
       return row;
     }).join("");
-    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>
-      <small>Pts = expected points · Gain = chance of scoring above zero · SE = standard error in points for this option. A dash means unavailable.</small>`;
+    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option (${groups.length})</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>
+      <small>Pts = expected points · Gain = chance of scoring above zero. Each option uses its own samples. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.</small>`;
   }
 
   // The auction FSM groups responses with the bid that reopened bidding.
@@ -230,7 +267,7 @@ export default function ({ parentElement, data }) {
           .map((e, k) => {
             const name = e.seat === null ? "" : names[e.seat];
             const mark =
-              !state.fixed && e.analysis?.flag ? '<span aria-label="Revisit" class="warning">!</span>' : "";
+              !state.fixed && revisit(e.analysis) ? '<span aria-label="Revisit" class="warning">!</span>' : "";
             return go(
               first + k,
               `<small>${esc(name)}</small> ${move(e.action)}${mark}`,

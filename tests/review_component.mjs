@@ -80,6 +80,15 @@ test("replay swaps only after bidding, jumps to recorded actions and preserves s
   assert.equal(root.view.i, 0);
 });
 
+test("a missing turned card stays unknown and does not prevent replay", () => {
+  const { root, click } = fixture({ turned: null, exchange: null });
+  assert.match(root.innerHTML, /Turned card not recorded/);
+  assert.match(root.innerHTML, /Default trump <b>Unknown/);
+  click({ to: 4 });
+  assert.match(root.innerHTML, /No trump/);
+  assert.doesNotMatch(root.innerHTML, /undefined/);
+});
+
 test("personal and actual estimates are distinct and never filled in from one another", () => {
   const { root, click, data, paint } = fixture();
   assert.match(root.innerHTML, /-5\.00 pts/);
@@ -211,6 +220,8 @@ test("one row and one sample count per explicit private group, including a playe
   click({ to: 4 });
   const html = root.innerHTML;
   assert.match(html, /Equivalent top choice/);
+  assert.match(html, /no live rank between them.*completed tricks/);
+  assert.match(html, /Option \(3\)/);
   assert.match(html, /class="card best"[^>]+2 of Spades/);
   assert.match(html, /class="card current"[^>]+3 of Spades/);
   assert.doesNotMatch(html, /class="card best"[^>]+[45] of Spades/);
@@ -247,6 +258,27 @@ test("screened bids keep initial comparison distinct from rechecked and conditio
   assert.doesNotMatch(aside, /NaN|undefined/);
 });
 
+test("a played bid outside the shortlist can have fresh comparisons", () => {
+  const { root, data, paint } = fixture();
+  const bid = data.events[0];
+  bid.action = "Vraag";
+  const pair = { paired: true, paired_samples: 3, paired_se: 0.1, paired_stage: "confirm" };
+  bid.analysis = {
+    ...pair, best: "Redeal", actual: -1, preferred: 0, gap: 1, unresolved: true,
+    options: [
+      { name: "Redeal", ev: 0, samples: 0, exact: true },
+      { name: "Vraag", ev: -1, samples: 3, confirmed: false, initial: null, initial_samples: 11,
+        confirmation_samples: 3, evaluated_samples: 14, ...pair, paired_gap: 1 },
+    ],
+  };
+  paint();
+  const aside = root.innerHTML.split("<aside")[1].split("</aside>")[0];
+  assert.match(aside, /Chosen · Rechecked for comparison/);
+  assert.match(aside, /3 shared recheck deals/);
+  assert.match(aside, /11 initial draws · 3 recheck draws/);
+  assert.doesNotMatch(aside, /Initial only|NaN|undefined|<td>14<\/td>/);
+});
+
 test("a new estimate preserves both scroll regions even when detached nodes reset", () => {
   const { root, data, paint } = fixture();
   let options = { scrollTop: 34, scrollLeft: 21 };
@@ -279,4 +311,37 @@ test("declarer targets appear after the auction and stay visible at settlement",
   assert.match(root.innerHTML, /Declarer goal .*No tricks/);
   key("End");
   assert.match(root.innerHTML, /Declarer goal .*No tricks/);
+});
+
+test("adaptive replay keeps standalone values, shared comparisons and challengers distinct", () => {
+  const { root, data, paint } = fixture();
+  const r = data.events[0].analysis;
+  const pair = { paired: true, paired_samples: 12, paired_se: 0.18 };
+  Object.assign(r, pair, {
+    best: "Vraag", actual: -3, preferred: 6, gap: 1.25, flag: true,
+    options: [
+      { name: "Vraag", ev: 6, samples: 80, positive: 0.63, standard_error: 0.42 },
+      { name: "Pass", ev: 3, samples: 30, positive: 0.45, paired: false },
+      { name: "Solo H", ev: 4, samples: 49, contender: true, ...pair, paired_gap: 0.12 },
+      { name: "Miserie", ev: -3, samples: 17, positive: 0.35, ...pair, paired_gap: 1.25 },
+    ],
+  });
+  paint();
+  const aside = () => root.innerHTML.split("<aside")[1].split("</aside>")[0];
+  assert.match(aside(), /-3\.00 pts expected.*\+6\.00 pts expected/s);
+  assert.match(aside(), /1\.25 pts paired gap · SE 0\.18 · 12 shared deals/);
+  assert.doesNotMatch(aside(), /9\.00 pts/);
+  assert.match(aside(), /Still in contention.*Solo/s);
+  const rows = aside().split("<tbody>")[1];
+  assert.ok(rows.indexOf("Miserie") < rows.indexOf("Solo") && rows.indexOf("Solo") < rows.indexOf("Pass"));
+  assert.match(rows, /0\.42.*80.*17.*49.*30/s);
+  assert.match(aside(), /excludes model bias/);
+  Object.assign(r, { paired: false, unresolved: true, gap: 9 });
+  paint();
+  assert.match(aside(), /Unpaired.*unresolved/s);
+  assert.doesNotMatch(root.innerHTML, /9\.00 pts|Revisit !|aria-label="Revisit"/);
+  Object.assign(r, { best: "Miserie", paired: true, gap: 0, flag: false, unresolved: false });
+  paint();
+  assert.match(aside(), /Top estimate · unresolved/);
+  assert.doesNotMatch(aside(), /Equivalent top choice/);
 });

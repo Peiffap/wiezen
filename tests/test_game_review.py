@@ -40,131 +40,96 @@ def game():
     }
 
 
-@pytest.fixture
-def simulations(monkeypatch):
-    seen = []
+def test_repeated_bids_and_anonymous_troel_use_public_prefixes():
+    record = game()
+    view = practice_review.manual_view(record)
+    first, second, *_ = practice_review.decisions(view)
+    assert first.inputs["bids"] == []
+    assert second.inputs["bids"] == [dict(b, trump=None) for b in record["bids"][:4]]
+    for turn in (first, second):
+        assert "fixed_hands" not in turn.inputs
+        fixed = practice_review._fixed_turn(view, turn)
+        assert fixed.inputs["fixed_hands"] == {
+            p: sorted(s + r for r in rules.RANKS) for p, s in enumerate(rules.SUITS)
+        }
+    view.update(
+        declaration=("Troel", 2),
+        contract="Troel",
+        side=[2, 0],
+        bids=[(0, "Pass", None)],
+    )
+    opening = next(practice_review.decisions(view))
+    assert opening.inputs["troel_overcall"]
+    assert opening.inputs["base_contract"] == "Troel"
+    assert opening.inputs["base_declarer"] == 2
+    assert opening.inputs.get("base_partner") is None
 
-    def auction(hand, **kwargs):
-        seen.append((hand, kwargs))
-        return [
+
+def test_pre_exchange_hand_and_vraag_decision():
+    view = practice_review.manual_view(game())
+    view.update(
+        contract="Miserie",
+        exchange=("H2", 0),
+        side=[3],
+        bids=[(p, "Miserie" if p == 3 else "Pass", None) for p in range(4)],
+    )
+    view["records"][0][1], view["records"][3][1] = "S2", "H2"
+    opening = next(practice_review.decisions(view))
+    assert opening.inputs["hand"] == sorted(rules.HEARTS)
+    fixed = practice_review._fixed_turn(view, opening).inputs["fixed_hands"]
+    assert fixed[0] == sorted(rules.HEARTS)
+    assert "S2" in fixed[3] and "H2" not in fixed[3]
+    assert "exchange" not in opening.inputs
+    view = practice_review.manual_view(game())
+    view.update(
+        contract="Vraag alleen",
+        trump="S",
+        bids=[(p, "Pass" if p else "Vraag", None) for p in range(4)],
+    )
+    raw = [dict(rows=[], seed=i) for i, _ in enumerate(practice_review.decisions(view))]
+    new = game_review.personal_report(view, {}, raw)
+    assert new["posthoc_auction"][-1]["phase"] == "ask_alone"
+    assert new["posthoc_auction"][-1]["bid_index"] == 4
+    alone = new["posthoc_auction"][-1]
+    alone["advice"] = [dict(action="Redeal", expected_score=0)]
+    record = dict(contract="Redeal", posthoc_auction=[alone])
+    assert game_review._reviews(record)["Deep review"][0].chosen == "Redeal"
+
+
+def test_exports_include_context_personal_points_and_separate_hindsight():
+    # Saved historical outcomes must remain readable without recomputation.
+    reviewed = dict(
+        game(),
+        posthoc_auction=[
             dict(
-                action="Solo",
-                trump=None,
-                expected_score=10,
-                success_probability=0.55,
-                stands_probability=0.8,
-                contract_probability=0.7,
-                contract_expected_score=25,
-            ),
-            dict(action="Solo", trump="D", expected_score=8),
-            dict(action="Vraag", expected_score=3),
-        ]
-
-    def play(record, time_budget_per_move, seed, progress):
-        seen.append((record["hand"], time_budget_per_move))
-        progress(13, 13)
-        return [
+                bid_index=4,
+                advice=[
+                    dict(
+                        action="Solo",
+                        trump=None,
+                        expected_score=10,
+                        success_probability=0.55,
+                        stands_probability=0.8,
+                        contract_probability=0.7,
+                        contract_expected_score=25,
+                    )
+                ],
+            )
+        ],
+        posthoc_analysis=[
             dict(
                 trick_number=1,
                 chosen_card="H2",
                 recommendations=[
-                    dict(
-                        card="H2",
-                        expected_score=3,
-                        expected_value=1,
-                        positive_probability=0.52,
-                    ),
-                    dict(
-                        card="H3",
-                        expected_score=9,
-                        expected_value=3,
-                        positive_probability=0.56,
-                    ),
+                    dict(card="H2", expected_score=3, positive_probability=0.52),
+                    dict(card="H3", expected_score=9, positive_probability=0.56),
                 ],
                 hindsight_ranking=[
                     dict(card="H2", score=75, utility=25, tricks_won=[13, 0, 0, 0])
                 ],
             )
-        ]
-
-    monkeypatch.setattr(strategy, "require_native", lambda: None)
-    monkeypatch.setattr(strategy, "auction_tree_advice", auction)
-    monkeypatch.setattr(strategy, "analyse_recorded_game", play)
-    return seen
-
-
-def test_review_each_bid_without_future_information(simulations):
-    original = game()
-    progress = []
-    new = game_review.deep_review(
-        original, 120, 30, lambda *args: progress.append(args)
+        ],
     )
-    assert "posthoc_analysis" not in original
-    assert [entry["bid_index"] for entry in new["posthoc_auction"]] == [0, 4]
-    assert all(kw["exhaust_candidates"] for _, kw in simulations[:-1])
-    assert [kw["bids"] for _, kw in simulations[:-1]] == [
-        [],
-        [],
-        original["bids"][:4],
-        original["bids"][:4],
-    ]
-    for (_, public), (_, known) in zip(
-        simulations[:4:2], simulations[1:4:2], strict=True
-    ):
-        assert "fixed_hands" not in public
-        assert known["fixed_hands"] == {
-            p: sorted(s + r for r in rules.RANKS) for p, s in enumerate(rules.SUITS)
-        }
-    assert all(item["hindsight_ranking"] for item in new["posthoc_auction"])
-    assert all(kw["time_budget"] == 120 for _, kw in simulations[:-1])
-    assert simulations[-1] == (original["hand"], 30)
-    assert [p[:2] for p in progress] == [(0, 15), (1, 15), (2, 15), (15, 15)]
-
-
-def test_troel_partner_stays_anonymous(simulations):
-    record = dict(
-        game(),
-        declaration=["Troel", 2, 0],
-        contract="Troel",
-        partner=0,
-        declarer=2,
-        bids=[dict(seat=0, action="Pass")],
-    )
-    game_review.deep_review(record, 1, 1, lambda *_: None)
-    _, kwargs = simulations[0]
-    assert kwargs["troel_overcall"]
-    assert kwargs["base_contract"] == "Troel"
-    assert kwargs["base_declarer"] == 2
-    assert kwargs["base_partner"] is None
-
-
-def test_pre_exchange_hand_and_vraag_decision(simulations):
-    record = game()
-    record.update(
-        contract="Miserie",
-        exchange=["S2", "H2", 0],
-        pre_exchange_hand=record["hand"],
-        hand=["S2" if c == "H2" else c for c in record["hand"]],
-    )
-    record["played_records"][0][1], record["played_records"][3][1] = "S2", "H2"
-    game_review.deep_review(record, 1, 1, lambda *_: None)
-    assert simulations[0][0] == record["pre_exchange_hand"]
-    fixed = simulations[1][1]["fixed_hands"]
-    assert fixed[0] == sorted(record["pre_exchange_hand"])
-    assert "S2" in fixed[3] and "H2" not in fixed[3]
-    assert simulations[-1][0] == record["hand"]
-    assert "exchange" not in simulations[0][1]
-    record = game()
-    record["contract"] = "Vraag alleen"
-    record["bids"] = [dict(seat=i, action="Pass" if i else "Vraag") for i in range(4)]
-    new = game_review.deep_review(record, 1, 1, lambda *_: None)
-    assert simulations[-2][1]["phase"] == "ask_alone"
-    assert simulations[-2][1]["bids"] == record["bids"]
-    assert new["posthoc_auction"][-1]["bid_index"] == 4
-
-
-def test_exports_include_context_personal_points_and_separate_hindsight(simulations):
-    reviewed = game_review.deep_review(game(), 1, 1, lambda *_: None)
     portable = json.loads(game_review.export_json(reviewed))
     assert portable.pop("review_guide") == game_review.GUIDE
     assert portable.pop("follow_up_prompt") == game_review.PROMPT
@@ -217,6 +182,67 @@ def test_timed_hindsight_uses_personal_points_and_reports_search_uncertainty():
     assert "Tricks by seat" not in report
 
 
+@pytest.mark.parametrize("manual", [True, False])
+def test_downloads_use_selected_run_without_replacing_saved_advice(monkeypatch, manual):
+    import practice_coach
+
+    record = dict(game(), decision_log=[dict(trick_number=1, chosen_card="H2")])
+    record["review_settings"] = {"completed_utc": "earlier"}
+    view = practice_review.manual_view(record)
+    if not manual:
+        view["source"] = "practice"
+    raw = []
+    for i, turn in enumerate(practice_review.decisions(view)):
+        action = (
+            dict(card=turn.chosen)
+            if turn.card
+            else dict(action=turn.chosen.split()[0], trump=None)
+        )
+        raw.append(
+            dict(
+                rows=[dict(action, expected_score=3, tree_visits=42)],
+                fixed=[dict(action, expected_score=75)],
+                seed=i,
+                fixed_seed=100 + i,
+            )
+        )
+    run = dict(
+        run=4, completed_utc="today", bid_seconds=28, move_seconds=7, fixed_deal=True
+    )
+    result = dict(actual=3, preferred=3, gap=0, best="Vraag", flag=False)
+    payload = practice_coach.replay(view, [result])
+    files = {}
+
+    def collect(label, data, **kwargs):
+        files[kwargs["mime"]] = data
+
+    monkeypatch.setattr(game_review.st, "caption", lambda *_: None)
+    monkeypatch.setattr(game_review.st, "columns", lambda n: [game_review.st] * n)
+    monkeypatch.setattr(game_review.st, "download_button", collect)
+    game_review.downloads(
+        "deal", record if manual else None, view, [result], payload, run=run, raw=raw
+    )
+    data = json.loads(files["application/json"]())
+    assert data["review_settings"] == run
+    assert [b["bid_index"] for b in data["posthoc_auction"]] == [0, 4]
+    assert data["posthoc_auction"][1]["advice"] == raw[1]["rows"]
+    play = data["posthoc_analysis"][0]
+    assert play["record_index"] == 0 and play["chosen_card"] == "H2"
+    assert play["recommendations"][0]["tree_visits"] == 42
+    assert play["chosen_hindsight_score"] == 75
+    assert play["seed"] == 2 and play["fixed_seed"] == 102
+    snapshot = data["automatic_review"] if manual else data
+    assert snapshot["results"] == [result]
+    report = files["text/markdown"]()
+    assert "28 seconds per bid and 7 seconds per play" in report
+    if manual:
+        assert data["decision_log"] == record["decision_log"]
+        assert "Full-deal hindsight" in report
+    assert "posthoc_analysis" not in record and record["review_settings"] == {
+        "completed_utc": "earlier"
+    }
+
+
 @pytest.mark.parametrize(
     "contract,partner,expected",
     [
@@ -233,11 +259,30 @@ def test_scoring_explanation(contract, partner, expected):
     )
 
 
-@pytest.mark.skipif(
-    strategy._rust_core is None, reason="Native extension not installed"
-)
+def _native_report(record):
+    view = practice_review.manual_view(record)
+    raw = []
+    for i, turn in enumerate(practice_review.decisions(view)):
+        seconds = 0.1 if turn.card else 1
+        entry = dict(rows=practice_review._evaluate(turn, i, seconds), seed=i)
+        if practice_review.fixed_available(view):
+            fixed = practice_review._fixed_turn(view, turn)
+            entry.update(
+                fixed=practice_review._evaluate(fixed, i, seconds), fixed_seed=i
+            )
+        raw.append(entry)
+    settings = dict(
+        fixed_deal=practice_review.fixed_available(view),
+        completed_utc="today",
+        bid_seconds=1,
+        move_seconds=0.1,
+    )
+    return dict(record, **game_review.personal_report(view, settings, raw))
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native extension required")
 def test_native_review_full_deal():
-    record = game_review.deep_review(game(), 1.0, 0.1, lambda *_: None)
+    record = _native_report(game())
     assert len(record["posthoc_auction"]) == 2
     assert len(record["posthoc_analysis"]) == 13
     assert record["review_settings"]["fixed_deal"]
@@ -264,51 +309,45 @@ def _app():
     script = """
 import streamlit as st
 import practice_coach
-state = st.session_state
-state.setdefault("game_history", GAMES)
-def persist(records):
-    state.game_history = records
-    return True
-practice_coach.render(persist)
+st.session_state.setdefault("game_history", GAMES)
+practice_coach.render()
 """
     return AppTest.from_string(script.replace("GAMES", repr([game(), game()]))).run()
 
 
-def test_selected_game_only_saved_after_explicit_run(simulations):
+def test_log_only_personal_request_uses_selected_deal_and_clocks(monkeypatch):
+    calls = []
+
+    def request(path, key, bid, move, *, view):
+        calls.append((key, bid, move, view))
+        raise RuntimeError("Archive busy")
+
+    monkeypatch.setattr(strategy, "require_native", lambda: None)
+    monkeypatch.setattr(practice_review, "request_review", request)
     app = _app()
-    assert not app.exception and not simulations
+    assert not app.exception and not calls
     assert len(app.get("download_button")) == 2
     assert "Entry 2" in app.selectbox[0].options[0]
     key = list(game_review.manual_entries([game()]))[0][0]
     app.selectbox[0].select(key).run()
     app.slider[0].set_value(118)
     app.slider[1].set_value(27)
-    app.button(key="posthoc_0").click().run()
-    assert app.success and not app.exception
-    first, second = app.session_state["game_history"]
-    assert first["review_settings"]["bid_seconds"] == 118
-    assert first["review_settings"]["move_seconds"] == 27
-    assert second == game()
+    next(b for b in app.button if b.label == "Start personal review").click().run()
+    assert "Archive busy" in app.error[0].value
+    assert calls == [(key, 118, 27, practice_review.manual_view(game()))]
+    assert app.session_state["game_history"] == [game(), game()]
+    assert not practice_review.HISTORY.exists()
 
 
-def test_native_guard_and_failed_review_never_save(monkeypatch, simulations):
+def test_native_guard_preserves_reading_and_export(monkeypatch):
     def unavailable(*args, **kwargs):
         raise RuntimeError("Engine unavailable")
 
-    monkeypatch.setattr(strategy, "analyse_recorded_game", unavailable)
-    app = _app()
-    app.button(key="posthoc_1").click().run()
-    assert app.error and not app.exception
-    assert app.session_state["game_history"] == [game(), game()]
     monkeypatch.setattr(strategy, "require_native", unavailable)
-    app.run()
-    assert [button.label for button in app.button] == ["Analyze this deal"]
+    app = _app()
+    assert not app.exception and not app.button
+    assert any("Engine unavailable" in c.value for c in app.caption)
     assert len(app.get("download_button")) == 2
-    app.button[0].click().run()
-    assert app.error and not app.exception
-    assert not practice_review.HISTORY.exists()
-    with pytest.raises(RuntimeError, match="Engine unavailable"):
-        game_review.deep_review(game(), 1, 1, lambda *_: None)
 
 
 @pytest.mark.skipif(strategy._rust_core is None, reason="Native extension required")
@@ -323,9 +362,7 @@ def test_short_deep_review_uses_only_recorded_turns():
         tricks_won=[1, 0, 0, 0],
         score_changes=[-21, 7, 7, 7],
     )
-    updates = []
-    result = game_review.deep_review(data, 1, 0.5, lambda *args: updates.append(args))
-    assert updates[-1][:2] == (2, 2)
+    result = _native_report(data)
     assert len(result["posthoc_analysis"]) == 1
     assert not result["posthoc_analysis"][0]["hindsight_ranking"]
     assert not result["review_settings"]["fixed_deal"]
@@ -335,9 +372,10 @@ def test_short_deep_review_uses_only_recorded_turns():
     assert "## Full-deal hindsight" not in report
 
 
-def test_shared_archive_links_imports_and_only_queues_on_request(simulations):
+def test_shared_archive_links_imports_and_only_queues_on_request(monkeypatch):
     import hashlib
 
+    monkeypatch.setattr(strategy, "require_native", lambda: None)
     first = practice_review.manual_view(game())
     key = (
         "import-"
@@ -349,12 +387,12 @@ def test_shared_archive_links_imports_and_only_queues_on_request(simulations):
     saved = app.selectbox(key="review_key")
     assert len(app.selectbox) == 1 and len(saved.options) == 2
     assert saved.value == key
-    assert app.button(key="posthoc_0")
+    assert len(app.get("download_button")) == 2
     newer = next(
         k for k, index, _ in game_review.manual_entries([game(), game()]) if index == 1
     )
     saved.select(newer).run()
-    assert app.button(key="posthoc_1") and not app.exception
+    assert len(app.get("download_button")) == 2 and not app.exception
     assert list(practice_review.summaries(practice_review.HISTORY)) == [key]
     assert not practice_review.status(practice_review.HISTORY)
     next(b for b in app.button if b.label == "Analyze this deal").click().run()
@@ -389,3 +427,50 @@ def test_archive_report_separates_hindsight_and_keeps_redeal():
     )
     assert "Player view" in player and "+1.00" in player and "| Revisit |" in player
     assert "-4.00" in actual and "Revisit" not in actual
+
+
+def test_adaptive_report_preserves_the_comparison_on_shared_deals():
+    rows = [
+        dict(action="Vraag", expected_score=6, samples=108, contender=True),
+        dict(
+            action="Pass",
+            expected_score=2,
+            samples=12,
+            paired_gap=0.8,
+            paired_se=0.2,
+            paired_samples=12,
+            contender=False,
+            confirmed=False,
+            initial_score=None,
+            initial_samples=35,
+            confirmation_samples=12,
+            paired_stage="confirm",
+        ),
+    ]
+    choice = game_review._compare("Bid 1", "Pass", rows, "bid")
+    assert choice.gap == 0.8 and "12 shared" in choice.explanation
+    assert "Paired SE" in choice.table and "108" in choice.table
+    assert "35 initial · 12 recheck for comparison" in choice.table
+    assert "only in the first round" not in choice.explanation
+    rows[1].update(paired_gap=0, paired_se=0, paired_samples=2, contender=True)
+    choice = game_review._compare("Bid 1", "Pass", rows, "bid")
+    assert choice.gap is None and "unresolved" in choice.explanation
+    assert "+0.00 · unresolved" in choice.table
+    assert (
+        "remain in contention"
+        in game_review._compare("Bid 1", "Vraag", rows, "bid").explanation
+    )
+    rows[1].update(paired_gap=None, paired_samples=0)
+    choice = game_review._compare("Bid 1", "Pass", rows, "bid")
+    assert choice.gap is None and "Unpaired" in choice.explanation
+    report = game_review.automatic_report(
+        [
+            dict(
+                label="Bid 1",
+                seat=0,
+                action="Pass",
+                analysis=dict(actual=2, preferred=6, gap=4, paired=False, flag=True),
+            )
+        ]
+    )
+    assert "Unpaired" in report and "| Revisit |" not in report

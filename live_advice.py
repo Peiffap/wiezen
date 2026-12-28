@@ -221,6 +221,49 @@ def auction_adviser(state):
     )
 
 
+def bid_stage(row):
+    """A played bid can receive extra draws without joining the shortlist."""
+    initial = row.get("initial_samples")
+    extra = row.get("confirmation_samples")
+    if extra:
+        count = f"{initial} initial · " if initial else ""
+        purpose = " for comparison" if row.get("confirmed") is False else ""
+        return f"{count}{extra} recheck{purpose}"
+    if row.get("exact"):
+        return "Exact"
+    if extra == 0 and initial:
+        return f"{initial} initial"
+    return {True: "Rechecked", False: "Initial"}.get(row.get("confirmed"), "Single")
+
+
+def precision(row, top):
+    """Keep uncertainty on one option separate from a comparison on shared deals."""
+    error = row.get("standard_error")
+    fields = {"SE (pts)": f"{error:.2f}" if error is not None else "—"}
+    if "paired_gap" in row:
+        comparison = row if "paired" in row else strategy.review_comparison(row, top)
+        compare = row is not top and comparison["paired"]
+        gap = "Top" if row is top else "Unpaired"
+        if compare:
+            gap = _points(comparison["paired_gap"])
+            if comparison["unresolved"]:
+                gap += " · unresolved"
+        fields.update(
+            {
+                "Paired gap": gap,
+                "Shared deals": comparison["paired_samples"] if compare else None,
+                "Paired SE": comparison["paired_se"] if compare else None,
+            }
+        )
+    return fields
+
+
+PRECISION_NOTE = (
+    "SE estimates sampling error in points and excludes model bias. "
+    "Paired gaps compare only deals evaluated for both options."
+)
+
+
 def _show_bids(rows):
     top = rows[0]
     st.success(
@@ -240,9 +283,7 @@ def _show_bids(rows):
         [
             {
                 "Bid": bid_name(r),
-                "Stage": {True: "Rechecked", False: "Initial"}.get(
-                    r.get("confirmed"), "Single"
-                ),
+                "Search draws": bid_stage(r),
                 "Effective deals": round(r["effective_samples"], 1)
                 if r.get("effective_samples") is not None
                 else None,
@@ -253,17 +294,19 @@ def _show_bids(rows):
                 "Points if played": _points(r["contract_expected_score"]),
                 "Deals played as bid": r["contract_samples"],
                 "Deals sampled": r["samples"],
+                **precision(r, top),
             }
             for r in rows
         ],
         hide_index=True,
     )
     st.caption(
-        "When bids are rechecked, only those bids compete for the recommendation. "
+        "Search draws show the work at each stage. The sample count belongs to the displayed estimate. "
         "Estimates include overcalls and passes. Effective deals account for unequal weights from earlier bids. "
         "‘If played’ estimates only count deals where your original bid stood. "
         "A Vraag can stand alone or with a partner. A dash means no estimate applies. "
-        "Simulated players run smaller searches using their own hand and public facts."
+        "Simulated players run smaller searches using their own hand and public facts. "
+        + PRECISION_NOTE
     )
 
 
@@ -361,9 +404,11 @@ def show_cards(rows, *, practice=False):
             "Card": " · ".join(map(card_name, cards)),
             "Your points": _points(row[score]),
             "Gain points": _percent(row[gain]),
-            "Gap to best": f"{max(0, top[score] - row[score]):.2f}",
             "Deals": row["samples"] if deals is None else deals,
+            **precision(row, top),
         }
+        if "paired_gap" not in row:
+            option["Gap to best"] = f"{max(0, top[score] - row[score]):.2f}"
         if not practice:
             option["Stopped early"] = row["pruned_early"]
         options.append(option)
@@ -371,5 +416,5 @@ def show_cards(rows, *, practice=False):
     area.dataframe(options, hide_index=True)
     area.caption(
         "These estimates use your hand and public information. Higher expected points "
-        "are better, including when defending. Close results can change with sampling."
+        "are better, including when defending. " + PRECISION_NOTE
     )
