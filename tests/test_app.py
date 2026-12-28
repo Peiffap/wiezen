@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from threading import Event
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -17,10 +18,31 @@ APP = Path(__file__).resolve().parents[1] / "app.py"
 HEARTS = " ".join(rules.HEARTS)
 
 
+class Token:
+    def __init__(self):
+        self.stopped = Event()
+
+    def cancel(self):
+        self.stopped.set()
+
+    def cancelled(self):
+        return self.stopped.is_set()
+
+
 @pytest.fixture(autouse=True)
 def stub_advice(monkeypatch):
+    make_token = strategy.search_cancel_token
+    monkeypatch.setattr(strategy, "search_cancel_token", Token)
     monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", lambda *args, **kwargs: [])
+    return make_token
+
+
+def completed(app):
+    rows = app.session_state["advice_job"].future.result(timeout=15)
+    app.run()
+    assert not app.exception and not app.error
+    return rows
 
 
 def click(app, label):
@@ -180,6 +202,7 @@ def test_exchange_after_refusal_preserves_public_ownership(decision, monkeypatch
     assert app.error and app.session_state["played"] == ["D2"]
     play(app, "D3")
     play(app, "D4")
+    completed(app)
     assert observed == [
         (app.session_state["your_hand"], app.session_state["exchange"], [("C2", 1)])
     ]
@@ -290,6 +313,7 @@ def test_open_miserie_reveal_and_public_ownership(monkeypatch):
     assert app.error and len(app.session_state["played"]) == 0
     for card in ("C3", "D3", "S3"):
         play(app, card)
+    completed(app)
     assert observed == [{2: sorted(set(diamonds) - {"D3"})}]
 
 
@@ -398,18 +422,19 @@ def test_manual_entry_disables_analysis_without_native(monkeypatch):
     assert app.session_state["played"] == ["HA"]
 
 
-def test_user_auction_search_and_unjoined_choice(monkeypatch):
+def test_user_auction_search_and_unjoined_choice(monkeypatch, stub_advice):
     from wiezen_core import _wiezen_core
 
     if _wiezen_core is None:
         pytest.skip("Needs the Rust engine")
     monkeypatch.setattr(strategy, "require_native", lambda: _wiezen_core)
+    monkeypatch.setattr(strategy, "search_cancel_token", stub_advice)
     app = ordinary_auction()
     for _ in range(3):
         bid(app, "Pass")
     app.slider(key="bid_seconds").set_value(1).run()
     click(app, "Analyse auction (1s)")
-    results = app.session_state["bid_advice"]
+    results = completed(app)
     assert results[0]["action"] == "Solo slim"
     assert results[0]["expected_score"] == pytest.approx(90)
     assert results[0]["contract_probability"] == pytest.approx(1)
@@ -419,7 +444,7 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch):
         assert {"Pass", "Meegaan", "Piccolo"} <= set(app.selectbox[0].options)
         bid(app, "Pass")
     click(app, "Analyse Vraag alone vs redeal (1s)")
-    assert [r["action"] for r in app.session_state["bid_advice"]] == [
+    assert [r["action"] for r in completed(app)] == [
         "Vraag alleen",
         "Redeal",
     ]
@@ -460,6 +485,7 @@ def test_defender_enters_all_three_open_hands_before_play(monkeypatch):
     assert app.session_state["phase"] == "play"
     for card in ("C2", "D2", "S2"):
         play(app, card)
+    completed(app)
     assert observed == [{p: sorted(hand[1:]) for p, hand in exposed.items()}]
 
 
@@ -560,6 +586,7 @@ def test_manual_shortcut_and_optional_card_advice(monkeypatch):
     play(app, "S2")
     assert not calls
     click(app, "Analyse cards (9s)")
+    completed(app)
     assert len(calls) == 1
     assert app.session_state["played"] == ["C2", "D2", "S2"]
 
@@ -620,7 +647,7 @@ def test_correct_card_across_trick_boundary_and_reject_stale_click(monkeypatch):
     assert app.session_state["lead"] == 1
     assert app.session_state["tricks_won"] == [0] * 4
     assert app.session_state["voids"][0] == set()
-    assert app.session_state["recommendation_position_key"] is None
+    assert "advice_job" not in app.session_state
     app.button(key="undo_card").click().run()
     assert app.session_state["voids"][3] == set()
     app.button(key="redo_card").click().run()
@@ -651,3 +678,77 @@ def test_correct_setup_before_bidding_retains_valid_selections():
     assert app.text_input(key="draft_turned").value == ""
     assert app.session_state["manual_key"] == key
     assert not practice_review.history(practice_review.HISTORY)
+
+
+def blocked(*args, cancel, **kwargs):
+    # Return late even after cancellation. A stale completion must never
+    # appear in the panel or get credited to the next recorded move.
+    assert cancel.stopped.wait(25)
+    return args, kwargs
+
+
+def stopped(job):
+    assert job.token.cancelled()
+    return job.future.result(timeout=3)
+
+
+def test_early_bids_refresh_navigation_and_unjoined_vraag(monkeypatch):
+    monkeypatch.setattr(strategy, "auction_tree_advice", blocked)
+    app = deal()
+    click(app, "Everyone says No Troel")
+    for _ in range(3):
+        bid(app, "Pass")
+    state = app.session_state
+    app.toggle(key="auto_bids").set_value(True).run()
+    first = state["advice_job"]
+    app.run()
+    assert state["advice_job"] is first and not first.future.done()
+    click(app, "Refresh analysis")
+    stopped(first)
+    second = state["advice_job"]
+    assert second.token is not first.token
+    app.slider(key="bid_seconds").set_value(17).run()
+    stopped(second)
+    third = state["advice_job"]
+    app.segmented_control[0].select("Review").run()
+    stopped(third)
+    assert "advice_job" not in state
+    app.segmented_control[0].select("Assist").run()
+    fourth = state["advice_job"]
+    bid(app, "Vraag")
+    _, snapshot = stopped(fourth)
+    assert len(snapshot["bids"]) == 3 and snapshot["time_budget"] == 17
+    for _ in range(3):
+        bid(app, "Pass")
+    alone = state["advice_job"]
+    click(app, "Confirm You plays Vraag alone")
+    assert stopped(alone)[1]["phase"] == "ask_alone"
+    assert state["phase"] == "play" and not state["auction_log"]
+
+
+def test_pending_card_advice_survives_invalid_entry_only(monkeypatch):
+    monkeypatch.setattr(strategy, "recommend", blocked)
+    app = deal()
+    click(app, "Everyone says No Troel")
+    for action in ("Miserie", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    for card in ("C2", "D2", "S2"):
+        play(app, card)
+    state = app.session_state
+    first = state["advice_job"]
+    play(app, "C2")
+    assert app.error and state["advice_job"] is first and not first.future.done()
+    app.button(key="undo_card").click().run()
+    stopped(first)
+    app.button(key="redo_card").click().run()
+    second = state["advice_job"]
+    play(app, "H2")
+    args, _ = stopped(second)
+    assert args[1] == ["C2", "D2", "S2"]
+    assert not state["decision_log"] and not app.error
+    app.button(key="undo_card").click().run()
+    click(app, "Analyse cards (9s)")
+    third = state["advice_job"]
+    app.button(key="redo_card").click().run()
+    stopped(third)
+    assert state["played"][-1] == "H2" and not state["decision_log"]
