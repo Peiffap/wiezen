@@ -53,6 +53,9 @@ Report any push failure immediately. Respect later requests to work locally.
 - `strategy.py` is the Python entry point for scoring, simulation, advice
   and replay. `rust/src/sampling.rs` handles hidden hands. Keep declarations,
   forced leads, observed voids and the timing of open hands consistent.
+- `rust/src/bidding.rs` owns native auction rules. `scoring.rs` owns native
+  settlement and the payout cutoff. `evidence.rs` validates supplied hands
+  and public ownership. Keep these separate from search policy.
 - `rust/src/bindings.rs` extracts named `Observation` and `SearchConfig`
   fields for `auction::evaluate` and `decision::cards`. Keep field names,
   results and exceptions compatible across the extension, dispatch, tests and consumers. Test manual and

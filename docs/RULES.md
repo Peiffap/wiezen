@@ -55,7 +55,7 @@ to Abondance 9 enters `A9·0`. Seats 1, 2 and 3 each get a fresh turn.
 
 ### Mapping the diagram to Rust
 
-[`AuctionState`](../rust/src/lib.rs) stores the next seat in `cursor` and
+[`AuctionState`](../rust/src/bidding.rs) stores the next seat in `cursor` and
 the number of responses still due in `remaining`. At an opening or compulsory
 declaration, subtract the pass count from four. After a voluntary bid other
 than Solo slim, subtract both the standing group size and the pass count from
