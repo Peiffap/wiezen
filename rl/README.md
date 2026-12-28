@@ -187,6 +187,15 @@ seat. The difference between policies is twice that mean. All intervals
 resample entire boards. 102 boards cover 17 complete cycles
 of six layouts. The dashboard shows unfinished rotations outside the totals.
 
+With `--trace`, the match page and overnight report compare the forecast
+for each chosen bid or card with that seat's final points. For neural
+search this is the mean return of completed trials through the selected
+root action, converted to points. This includes network leaf estimates.
+The table excludes exchanges and forced moves. Missing estimates from
+older builds count toward coverage only. Longer games contribute more
+decisions, and several decisions can share the same outcome. Use the
+paired board results for strength comparisons.
+
 ## Follow the learning curve
 
 After training starts, run

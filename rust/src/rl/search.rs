@@ -95,6 +95,8 @@ pub(super) fn draw_squared(policy: &[f32], rng: &mut StdRng) -> usize {
 pub(super) struct Decision {
     pub policy: Vec<f32>,
     pub best: usize,
+    /// Mean backed-up return of the most visited action, in the actor's points.
+    pub expected_points: f64,
     pub visits: u32,
     #[cfg(test)]
     leaves: u32,
@@ -189,9 +191,11 @@ pub(super) fn search(
         .iter()
         .map(|(n, _)| *n as f32 / root.visits as f32)
         .collect();
+    let (count, total) = root.stats[best];
     Ok(Decision {
         policy,
         best,
+        expected_points: f64::from(total) * f64::from(SCALE) / f64::from(count),
         visits: root.visits,
         #[cfg(test)]
         leaves,
@@ -247,6 +251,34 @@ mod tests {
         assert_eq!(d.leaves, 1);
         assert_eq!(d.reward_sum, 0.123);
         assert_eq!(d.policy[d.best], 1.);
+        assert!((d.expected_points - 3.69).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bid_estimate_uses_only_the_chosen_branch() {
+        let mut g = (0..100)
+            .map(Game::deal)
+            .find(|g| g.declaration.is_none())
+            .unwrap();
+        for action in [53, 52, 52, 52] {
+            g.step(action).unwrap();
+        }
+        let legal = g.legal();
+        let mut rng = StdRng::seed_from_u64(42);
+        let d = search(
+            &g,
+            &legal,
+            &model(0.125),
+            &mut rng,
+            2,
+            None,
+            Exploration::Off,
+        )
+        .unwrap();
+        // One redeal worth zero and one play-alone estimate worth 3.75.
+        assert_eq!(d.policy, [0.5, 0.5]);
+        assert_eq!(legal[d.best], super::super::game::ACCEPT);
+        assert_eq!(d.expected_points, 3.75);
     }
 
     #[test]
@@ -262,6 +294,7 @@ mod tests {
         let d = search(&g, &[52], &model(0.4), &mut rng, 1, None, Exploration::Off).unwrap();
         assert_eq!(d.leaves, 0);
         assert_eq!(d.reward_sum, 0.);
+        assert_eq!(d.expected_points, 0.);
     }
 
     #[test]

@@ -11,7 +11,7 @@ from statistics import fmean
 
 import torch
 from evaluate import elo_delta, estimate, interval
-from match_dashboard import LABELS, completed, net
+from match_dashboard import LABELS, completed, forecasts, net
 from model import load
 from progress import rows
 from train import BID_NAMES, JOIN, auction_counts, native, tensors
@@ -204,8 +204,19 @@ def report(root, matches, reviews, diagnostics):
         for side in ("candidate", "reference"):
             lines.append(f"{side.title()} · {observed(games, side == 'candidate')}")
         lines.append(
-            "Searched decisions only. Closed Miserie cards are excluded to avoid counting exchanges. Neural simulations and Rust tree visits measure different work."
+            "Visit counts exclude forced decisions and closed Miserie cards. Neural simulations and Rust tree visits measure different work."
         )
+        estimates = list(forecasts(games))
+        if estimates:
+            lines.append(
+                "Seat points per recorded decision, excluding forced moves and exchanges. Longer hands contribute more card decisions.\n\n"
+                "| Side | Phase | Recorded / choices | Estimate | Actual | Mean absolute error |\n"
+                "|---|---|---:|---:|---:|---:|\n"
+                + "\n".join(
+                    f"| {side} | {phase} | {n}/{total} | {v:+.2f} | {actual:+.2f} | {error:.2f} |"
+                    for side, phase, n, total, v, actual, error in estimates
+                )
+            )
         lines.append(
             " · ".join(
                 f"{k} × {v}"

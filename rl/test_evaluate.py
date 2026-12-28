@@ -323,3 +323,28 @@ def test_auction_pruning_compares_against_same_card_player():
     page = render(list(map(json.loads, out.getvalue().splitlines())), 1)
     assert "Rust incumbent v2 vs Rust incumbent v1" in page
     assert "16 bids eliminated" in page and "88 private card trials skipped" in page
+
+
+def test_forecasts_match_seat_and_filter_missing_predictions_and_exchanges():
+    from match_dashboard import forecasts, render
+    from test_progress import board
+
+    games = list(map(json.loads, board(8)))
+    game = games[0]
+    game["contract"] = "Miserie"
+    assert game["mask"] == 3
+    game["trace"] = [
+        [0, 72, 27, 1, 2, 0.0],
+        [1, 52, 4, 1, 2, None],
+        [2, 10, 40, 1, 2, 99.0],
+        [2, 82, 40, 1, 2, 99.0],
+        [1, 9, 1, 0, 0, None],
+        [2, 5, 3, 1, 2, -4.0],
+        [3, 4, 2, 1, 2, -8.0],
+    ]
+    assert list(forecasts(games)) == [
+        ("Candidate", "Bid", 1, 2, 0.0, 5.0, 5.0),
+        ("Reference", "Card", 2, 2, -6.0, -5.0, 2.0),
+    ]
+    assert "Mean absolute error" in render(games, 1)
+    assert "Mean absolute error" not in render(games[:3], 1)

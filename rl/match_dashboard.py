@@ -85,6 +85,33 @@ def net(g):
     return sum(s for p, s in enumerate(g["scores"]) if g["mask"] & (1 << p))
 
 
+def forecasts(games):
+    """Pair a chosen action's estimated seat points with that same seat's payout."""
+    groups = {}
+    for game in games:
+        for seat, action, legal, _, _, prediction in game.get("trace", []):
+            # Exchange requests also use card IDs but offer more than 13 choices.
+            if legal < 2 or action == 82 or (action < 52 and legal > 13):
+                continue
+            side = "Candidate" if game["mask"] & (1 << seat) else "Reference"
+            phase = "Card" if action < 52 else "Bid"
+            groups.setdefault((side, phase), []).append(
+                (prediction, game["scores"][seat])
+            )
+    for (side, phase), pairs in sorted(groups.items()):
+        measured = [(v, y) for v, y in pairs if v is not None]
+        if measured:
+            yield (
+                side,
+                phase,
+                len(measured),
+                len(pairs),
+                fmean(v for v, _ in measured),
+                fmean(y for _, y in measured),
+                fmean(abs(v - y) for v, y in measured),
+            )
+
+
 def signed(n):
     color = "win" if n > 0 else "loss" if n < 0 else ""
     return f'<b class="{color}">{n:+g}</b>'
@@ -196,6 +223,21 @@ def render(games, target):
                 body.append(
                     f"""<p>{label} · {work["decisions"]:,} screened decisions · {work["short"]:,} short readings · {work["full"]:,} full evaluations · {work["capped"]:,} capped · {work["skipped"]:,} skipped · {work["rechecks"]:,} rechecks · {work["restored"]:,} restorations</p>"""
                 )
+    estimates = list(forecasts(g for board in boards for g in board))
+    if estimates:
+        body.append(
+            "<h2>Selected moves · seat points</h2><p>One observation per choice with a recorded forecast. "
+            "Longer hands contribute more card decisions. Forced moves and exchanges are excluded.</p>"
+            "<div><table><tr><th>Player</th><th>Phase</th><th>Recorded / choices</th>"
+            "<th>Mean estimate</th><th>Mean payout</th><th>Mean absolute error</th></tr>"
+        )
+        for side, phase, count, total, predicted, actual, error in estimates:
+            label = left if side == "Candidate" else right
+            body.append(
+                f"<tr><td>{label}</td><td>{phase}</td><td>{count:,} / {total:,}</td>"
+                f"<td>{predicted:+.2f}</td><td>{actual:+.2f}</td><td>{error:.2f}</td></tr>"
+            )
+        body.append("</table></div>")
     body.append("<h2>All decisions including bids</h2>")
     for inside, label in [(True, left), (False, right)]:
         visits = sum(

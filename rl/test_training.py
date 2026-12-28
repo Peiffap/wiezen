@@ -567,6 +567,10 @@ def test_reopened_auction_trace_replays_every_action():
     plain, _ = native.rl_duel(*args)
     assert result[:3] == plain[:3]
     assert trace and sum(r[4] for r in trace) == sum(result[2])
+    assert all(
+        (estimate is not None) == (choices > 1)
+        for _, _, choices, _, _, estimate in trace
+    )
     with pytest.raises(ValueError, match="finished replay"):
         native.rl_recheck(77, [r[1] for r in trace], 1000, 7)
     with pytest.raises(ValueError, match="illegal replay"):

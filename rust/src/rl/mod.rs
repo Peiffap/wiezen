@@ -276,6 +276,7 @@ fn choose_action(
                 Exploration::Off,
             )?;
             *visits += u64::from(choice.visits);
+            work.estimate = Some(choice.expected_points);
             legal[choice.best]
         }
         (model, _) => {
