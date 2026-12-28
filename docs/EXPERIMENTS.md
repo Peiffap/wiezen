@@ -623,3 +623,51 @@ equivalent groups. Neither enters the rated build. A follow-up could
 specialize the early search to avoid the mask cost and switch only when
 enough ranks have disappeared, including inside bid rollouts. Use new
 deals and measure total bid time before considering a strength test.
+
+### Relative ranks on later decisions only
+
+One final isolated probe kept strict adjacency in the inner tree. From
+the fifth trick, refresh the spent-card mask on outer trick boundaries
+and use it to group each simulated actor's candidates, including during
+bidding. At the table exclude the whole live trick. On 144 opening bids
+and 216 plays from 97 deals at 2^54 + 4,210,000, total time changed
++4.92% [+3.10, +6.81] for bids and −3.67% [−6.19, −1.09] on cards. The
+budget and paired resampling method follow the two earlier probes. Mid
+and late plays saved 11.39% and 21.74%, respectively. The bid penalty
+persisted. Drop this variant.
+
+### Selecting an unexplored card with BMI2
+
+In a new branch, the tree selects a cyclic offset within the legal
+unexplored cards. The portable loop clears each lower set bit in turn.
+On x86-64 with BMI2, [Rust's bit deposit instruction](https://doc.rust-lang.org/stable/core/arch/x86_64/fn._pdep_u64.html)
+places a single bit directly at the required offset in the mask.
+Test every nonempty 13-bit pattern in the highest suit and spread
+across the deck, checking each offset against ordinary card iteration.
+
+Isolated release builds based on `876f251` on an Intel Core i9-9880H
+used a single thread on 128 opening bids and 192 plays from 89 deals.
+The set starts at 2^54 + 5,010,000. With strict contraction enabled,
+compiling for the host CPU reduced bid and card times by 6.36% and
+5.90%. Bit deposit saved another 16.66% on each within rounding.
+Keep the distributed build portable and check the CPU at runtime.
+
+Confirm on fresh positions starting at 2^54 + 5,410,000 with the
+2,700,032 checkpoint supplying the histories. Use ordinary release
+builds, alternating the order and reversing it for the second run.
+Compare eight bidding draws and eight confirmations or up to 24 draws
+per play. Assign odd seeds to A and even seeds to strict contraction.
+All 480 choices, point estimates, sample counts, full trial counts and
+tree visit totals matched in each pair. The 97.5% intervals resample
+complete deals 4,000 times.
+
+| Build | Opening bid time | Card time |
+|---|---:|---:|
+| A, 100 bids and 144 plays | −12.27% [−14.18, −10.29] | −12.14% [−13.87, −10.25] |
+| Strict contraction, 92 bids and 144 plays | −11.12% [−12.88, −9.29] | −9.19% [−10.71, −7.48] |
+| Combined | −11.76% [−13.13, −10.37] | −11.00% [−12.31, −9.63] |
+
+The combined card set covered 132 deals. Speed depends on the processor.
+These measurements establish a local fixed-work saving. Future clocked
+matches should keep the reference binary fixed and tag the optimized
+binary separately. There is no rating adjustment for throughput.

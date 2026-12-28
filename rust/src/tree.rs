@@ -85,6 +85,23 @@ impl Hand {
     }
 }
 
+/// Return the zero-based card index at position `skip` in a nonempty mask.
+#[inline]
+fn nth_card(mut mask: u64, skip: usize) -> u8 {
+    debug_assert!(skip < mask.count_ones() as usize);
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("bmi2") {
+        // SAFETY: the CPU check above guarantees BMI2. Depositing one bit
+        // selects exactly the same set bit as clearing the lower ones.
+        let bit = unsafe { std::arch::x86_64::_pdep_u64(1 << skip, mask) };
+        return bit.trailing_zeros() as u8;
+    }
+    for _ in 0..skip {
+        mask &= mask - 1;
+    }
+    mask.trailing_zeros() as u8
+}
+
 impl Tree {
     pub(super) fn new(contract_ranks: bool, public: u64) -> Self {
         Self {
@@ -137,17 +154,17 @@ impl Tree {
         if unseen == 0 || explored * explored > self.edges[parent].visits {
             return best;
         }
-        if !unseen.is_power_of_two() {
+        let card = if unseen.is_power_of_two() {
+            unseen.trailing_zeros() as u8
+        } else {
             let skip = (phase
                 + legal.0.wrapping_mul(0x9E3779B97F4A7C15).rotate_left(17) as u32 as usize)
                 % unseen.count_ones() as usize;
-            for _ in 0..skip {
-                unseen &= unseen - 1;
-            }
-        }
+            nth_card(unseen, skip)
+        };
         let index = self.edges.len();
         self.edges.push(Edge {
-            card: unseen.trailing_zeros() as u8,
+            card,
             sibling: self.edges[parent].child,
             available: 1,
             ..Edge::default()
@@ -224,6 +241,21 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expansion_order_matches_the_sorted_cards() {
+        for mask in 1u64..8192 {
+            // Check every suit subset, then spread the same bits over all suits.
+            for cards in [
+                mask << 39,
+                (0..13).fold(0, |bits, i| bits | (((mask >> i) & 1) << (i * 4 + 3))),
+            ] {
+                for (i, card) in Hand(cards).cards().enumerate() {
+                    assert_eq!(nth_card(cards, i), card.index());
+                }
+            }
+        }
+    }
     #[test]
     fn runs_do_not_cross_suits_gaps_or_public_cards() {
         let bits = |cards: &str| {
