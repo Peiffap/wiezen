@@ -819,3 +819,14 @@ inside a rollout. Keep counters outside the UCT edge loop and compare
 fixed-work parity before measuring overhead. Existing visits include
 interrupted work and cannot recover these counts. No telemetry or trace
 schema changes are required for this policy.
+
+## Explaining the frozen inference result
+
+The [102-board audit](INFERENCE_AUDIT.md) replays the historical source
+and separates observed settlement, reconstructed bids and new development
+cases. Bid evidence improved hidden-hand reconstruction. Card evidence
+added little, and non-unit constant weights changed 20 of 64 fresh choices
+through numerical tie breaking. Neither the negative match result nor
+the positive fixed-work estimate establishes a strength difference.
+Keep Rust A. Test exact neutrality before evaluating another weighting
+change. No new rating games or training.
