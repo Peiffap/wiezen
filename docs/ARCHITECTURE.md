@@ -408,6 +408,9 @@ sampling. See [evaluation](EVALUATION.md) for private position benchmarks.
 
 ## Build and verification
 
+See the [playing server update procedure](ARCHITECTURE_AUDIT.md#safe-update-of-a-playing-installation)
+before rebuilding a checkout with active games or review workers.
+
 Run from the root with a supported Python, uv and stable Rust with rustfmt
 and Clippy. Use the project interpreter for PyO3.
 

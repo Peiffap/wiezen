@@ -1,5 +1,8 @@
 # Current state and priorities
 
+The [architecture audit](ARCHITECTURE_AUDIT.md) records the storage profile,
+native parity checks, build attribution proposal and safe update procedure.
+
 ## Baseline
 
 - The root project is active. The old ZIP archives, nested project and stale
