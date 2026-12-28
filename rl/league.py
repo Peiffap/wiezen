@@ -43,6 +43,7 @@ def player(g, side):
 def collect(paths):
     matches, seen, players = [], set(), {}
     rules = set()
+    builds = set()
     for path in paths:
         games = list(rows(path))
         boards = completed(games, (len(games) + 3) // 4 or 1)
@@ -50,6 +51,19 @@ def collect(paths):
             continue
         first = games[0]
         rules.add(first.get("auction_rules"))
+        build = first.get("build", {})
+        builds.add(
+            (
+                build.get("native"),
+                build.get("scoring"),
+                build.get("rayon"),
+                first.get("workers"),
+            )
+        )
+        if len(builds) > 1:
+            raise ValueError(
+                f"Different or unverified builds or worker settings in one rating pool at {path}"
+            )
         if len(rules) > 1:
             raise ValueError(f"Different auction rules in one rating pool at {path}")
         if (
@@ -65,9 +79,9 @@ def collect(paths):
         players[right] = first["reference"]
         points = []
         for board in boards:
-            key = (tuple(sorted((left, right))), board[0]["seed"])
+            key = board[0]["seed"]
             if key in seen:
-                raise ValueError(f"Repeated matchup on seed {key[1]}")
+                raise ValueError(f"Repeated matchup or reused seed {key}")
             seen.add(key)
             points.append(sum(map(net, board)) / 4)
         matches.append((path, left, right, points))
@@ -148,7 +162,7 @@ def render(paths, watch=False, anchor=ANCHOR):
         page.append(
             f'<tr><td title="{escape(players[p])}">{name(p)}</td><td>{len(x)}</td><td>{w} / {t} / {len(x) - w - t}</td><td>{score}</td><td>{ci}</td></tr>'
         )
-    page.append("""</table></div><p>Provisional Bradley–Terry ratings with a 350 Elo standard deviation prior and approximate model intervals. Small samples and repeated hands across opponents limit precision. Unlinked groups need a match to the anchor pool.</p>
+    page.append("""</table></div><p>Legacy logs without build metadata assume stable engine identities. Verify their revisions separately. Provisional Bradley–Terry ratings with a 350 Elo standard deviation prior and approximate model intervals. Small samples and repeated hands across opponents limit precision. Unlinked groups need a match to the anchor pool.</p>
     <h2>Frozen comparisons</h2><p>Each row compares the candidate directly with its opponent. Brackets show 95% intervals from resampling complete four-game boards. An interval is unavailable when the sample lacks variation. Results are provisional while games are running.</p>
     <div><table class="matches"><tr><th>Candidate</th><th>Opponent</th><th>Boards</th><th>Points per seat gap</th><th>ΔElo</th><th>Report</th></tr>""")
     for path, a, b, x in reversed(matches):

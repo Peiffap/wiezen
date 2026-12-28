@@ -1,5 +1,6 @@
 """Write a self-refreshing, local scoreboard beside a duplicate log."""
 
+from collections import defaultdict
 from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -28,7 +29,11 @@ def summary(game):
 def render(meta, finished):
     total = meta["boards"] * 4
     refresh = '<meta http-equiv="refresh" content="3">' if len(finished) < total else ""
-    totals = [sum(row[2][i] for row in finished) for i in range(4)]
+    boards = defaultdict(list)
+    for row in finished:
+        boards[(row[0] - 1) // 4].append(row)
+    scored = [row for board in boards.values() if len(board) == 4 for row in board]
+    totals = [sum(row[2][i] for row in scored) for i in range(4)]
 
     def number(n):
         return "—" if n is None else f"{n:,}"
@@ -37,7 +42,7 @@ def render(meta, finished):
         return f'<td class="{"win" if n > 0 else "loss" if n < 0 else ""}">{n:+}<small>{number(counts[0])} / {number(counts[1])}</small></td>'
 
     def averages(i):
-        work = [r[5][i] for r in finished]
+        work = [r[5][i] for r in scored]
 
         def avg(j):
             n = sum(w[j + 2] for w in work)
@@ -72,7 +77,7 @@ small{{display:block;color:#b2cdc5;margin-top:5px}}.win{{color:#73efbe}}.loss{{c
 <p>WIEZEN &nbsp; / &nbsp; Seed {meta["seed"]} &nbsp; / &nbsp; {status}</p>
 <h1>{len(finished)} of {total} games</h1><progress value="{len(finished)}" max="{total}"></progress>
 <section>{players}</section>
-<aside>Same Rust search for all four seats. Each board rotates every clock through each hand. Totals include partial boards.</aside>
+<aside>Same Rust search for all four seats. Each board rotates every clock through each hand. Scores and averages include only the {len(scored) // 4} complete boards.</aside>
 <p>Newest result first. Under each score are bidding / card visits for that game. Averages exclude forced cards without search. Counts show inner Rust tree visits, including repeats and interrupted searches. A dash means unavailable.</p>
 <table><thead><tr><th>Game</th><th>Board</th><th>Contract · declarers</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Bid visits</th><th>Play visits</th></tr></thead>
 <tbody>{games}</tbody></table></html>"""

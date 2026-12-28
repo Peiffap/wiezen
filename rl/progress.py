@@ -9,18 +9,20 @@ from pathlib import Path
 from statistics import fmean
 
 from evaluate import challenge_status, elo_delta, estimate, rotations
+from measurement import valid_scores
 from player_names import LABELS, player_name
 
 
 def rows(path):
-    with path.open(encoding="utf-8") as stream:
+    with path.open("rb") as stream:
         for line in stream:
-            if line.endswith("\n"):  # A writer may still be flushing the last game.
+            if line.endswith(b"\n"):  # A writer may still be flushing the last game.
                 yield json.loads(line)
 
 
 def matches(directory):
     groups = defaultdict(lambda: defaultdict(dict))
+    identities = {}
     for path in sorted(directory.glob("*.jsonl")):
         if path.name == "training.jsonl":
             continue
@@ -35,6 +37,18 @@ def matches(directory):
                 r["reference_card_ms"],
                 r["reference_bid_ms"],
             )
+            identity = tuple(
+                r.get(k)
+                for k in (
+                    "auction_rules",
+                    "candidate_hash",
+                    "reference_hash",
+                    "workers",
+                    "build",
+                )
+            )
+            if identities.setdefault((key, r["candidate"]), identity) != identity:
+                raise ValueError(f"Incompatible batches in {path}")
             board = groups[key, r["candidate"]][r["seed"]]
             i = r["rotation"]
             if i not in range(4) or len(r["scores"]) != 4:
@@ -42,7 +56,9 @@ def matches(directory):
             if i in board:
                 raise ValueError(f"Duplicate rotation for deal {r['seed']} in {path}")
             seats = list(rotations(r["board"]))[i][:2]
-            if r["mask"] != sum(1 << p for p in seats) or sum(r["scores"]) != 0:
+            if r["mask"] != sum(1 << p for p in seats) or not valid_scores(
+                r["contract"], r["scores"]
+            ):
                 raise ValueError(f"Invalid rotation or settlement in {path}")
             board[i] = (
                 sum(r["scores"][p] for p in seats),

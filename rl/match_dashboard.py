@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import fmean
 
 from evaluate import elo_delta, estimate
+from measurement import valid_scores
 from player_names import LABELS as LABELS
 from player_names import player_name
 from progress import rows
@@ -41,6 +42,12 @@ def completed(games, target):
     first = games[0]
     fields = (
         "auction_rules",
+        "build",
+        "workers",
+        "planned_boards",
+        "first_seed",
+        "started",
+        "bid_simulations",
         "candidate",
         "reference",
         "candidate_mode",
@@ -61,8 +68,10 @@ def completed(games, target):
             b >= target
             or (g["board"], g["rotation"], g["seed"]) != (b, r, first["seed"] + b)
             or g["mask"] != sum(1 << seat for seat in seats[:2])
-            or len(g["scores"]) != 4
-            or sum(g["scores"]) != 0
+            or not valid_scores(g["contract"], g["scores"])
+            or g.get("first_seed", first["seed"]) != first["seed"]
+            or g.get("planned_boards", target) <= b
+            or g.get("bid_simulations", 0) != 0
             or any(g.get(k) != first.get(k) for k in fields)
             or g["reference_mode"] not in RATED_MODES
             or g["candidate_mode"] not in RATED_MODES
@@ -205,7 +214,7 @@ def render(games, target):
                     <p>{work["bids"]:,} choices · {work["bid_draws"] / work["bids"]:,.1f} initial hands per bid · {work["bid_confirmations"] / work["bids"]:,.1f} confirmation hands per bid · {work["bid_us"] / work["bids"] / 1e6:.2f} s per bid</p>""")
             if work["plays"]:
                 body.append(f"""<h2>{label} · card search</h2>
-                <p>{work["plays"]:,} choices · {work["full"]:,} completed continuations · {work["eliminated"]:,} cards eliminated</p>""")
+                <p>{work["plays"]:,} choices · {work["full"]:,} completed card evaluations · {work["eliminated"]:,} cards eliminated</p>""")
                 if mode == "contract_ranks":
                     body.append(
                         f"<p>{work['grouped_cards']:,} legal cards reused a representative's search at the root.</p>"

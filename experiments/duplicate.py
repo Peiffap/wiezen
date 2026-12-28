@@ -9,6 +9,7 @@ from pathlib import Path
 
 import strategy
 from experiments import live, ratings
+from rl.measurement import provenance, valid_scores
 from rl.rotations import rotations
 
 
@@ -27,6 +28,8 @@ def rotation(match, meta, board, index, seats):
     by_seat = [seats.index(p) for p in range(4)]
     clocks = [meta["clocks"][i] for i in by_seat]
     (contract, scores, visits, seconds), work, trace = match(seed, clocks)
+    if not valid_scores(contract, scores):
+        raise ValueError(f"Invalid settlement on seed {seed}")
     return dict(
         game=board * 4 + index + 1,
         seed=seed,
@@ -61,6 +64,7 @@ def run(argv=None):
     native = strategy.require_native()
     meta = dict(
         schema_version=8,
+        build=provenance(native),
         engine="rust_a",
         auction_rules=native.AUCTION_RULES,
         seed=args.seed,

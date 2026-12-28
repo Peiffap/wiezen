@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from statistics import fmean
 
 from experiments.position_report import action_name
+from rl.measurement import valid_scores
 from rl.rotations import rotations
 
 
@@ -48,6 +49,12 @@ def interval(values, samples=4000):
     return fmean(values), means[int(samples * 0.025)], means[int(samples * 0.975)]
 
 
+def points_interval(values):
+    mean, low, high = interval(values)
+    bounds = f"{low:+.2f}, {high:+.2f}" if low != high else "unavailable"
+    return f"{mean:+.2f} [{bounds}]"
+
+
 def summarize(path):
     """Check all four seats per board before publishing ratings."""
     with path.open() as stream:
@@ -70,8 +77,7 @@ def summarize(path):
                 g["game"] != index + 1
                 or g["seed"] != meta["seed"] + i
                 or g["agent_by_seat"] != [seats.index(s) for s in range(4)]
-                or len(g["scores"]) != 4
-                or sum(g["scores"]) != 0
+                or not valid_scores(g["contract"], g["scores"])
             ):
                 raise ValueError(f"Invalid rotation or settlement at game {index + 1}")
             for agent, seat in enumerate(seats):
@@ -141,12 +147,12 @@ def summarize(path):
     for agent, ((card, bid), rating) in enumerate(
         zip(meta["clocks"], elo(boards), strict=True)
     ):
-        pts, lo, hi = interval([row[agent] / 4 for row in boards])
+        pts = points_interval([row[agent] / 4 for row in boards])
         lines.extend(
             [
                 f"## P{agent + 1} · {card} ms/card · {bid} ms/bid",
                 "",
-                f"Points per game {pts:+.2f} [{lo:+.2f}, {hi:+.2f}] · relative Elo {rating:.0f}",
+                f"Points per game {pts} · relative Elo {rating:.0f}",
                 "",
                 "Phase | Choices | Visits | Visits/s | EV | Points | P(gain) | Gained",
                 "---|---:|---:|---:|---:|---:|---:|---:",
@@ -174,5 +180,18 @@ def summarize(path):
         lines.append(
             f"- P{a + 1} vs P{b + 1} · {group} · {values[True]}/{values.total()}"
         )
+    lines.extend(
+        [
+            "",
+            "## Points per game, paired by board",
+            "",
+            "Exploratory 95% intervals across six comparisons. A constant sample has no interval.",
+            "",
+        ]
+    )
+    for a in range(4):
+        for b in range(a):
+            gaps = [(row[a] - row[b]) / 4 for row in boards]
+            lines.append(f"- P{a + 1} minus P{b + 1} · {points_interval(gaps)}")
     with path.with_suffix(".report.md").open("x") as out:
         print("\n".join(lines), file=out)
