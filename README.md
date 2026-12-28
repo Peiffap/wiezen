@@ -42,6 +42,28 @@ The table shows open hands and the last trick. **Next deal** keeps practice
 totals and rotates the dealer. A new table or browser session clears these
 totals. Practice never writes your manual game log.
 
+### Learn from practice
+
+Finish a hand or redeal, then choose **Review this deal** → **Analyze this
+deal**. **Deal review** also lists older saved deals. You can return to
+**Play** during analysis. Rust gets 60 seconds per bid and 10 seconds per
+card. Each decision is saved as it finishes. Resume interrupted reviews
+from the same screen.
+
+Select a decision to see your hand, the earlier bids and cards, expected
+points (EV), probability of a positive settlement and alternative moves.
+A difference of at least 0.50 points triggers a second search. **Revisit**
+means both searches preferred the same alternative by at least that much.
+Forced plays and exchange decisions are excluded. The estimates are noisy
+and adding the gaps together will double-count the effects of earlier moves.
+
+**Patterns** groups repeated differences in three or more distinct deals
+and links back to the decisions. It can queue up to ten recent unfinished
+reviews. The local archive `practice_history.sqlite3` is separate from the
+manual log and survives new tables and browser sessions on the same host.
+Everyone using this local app shares the practice archive. Hands discarded
+before archiving was available cannot be recovered.
+
 ## At the table
 
 1. **Enter the deal.** Enter four distinct names clockwise, starting with you.

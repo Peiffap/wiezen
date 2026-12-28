@@ -2,17 +2,20 @@
 
 import json
 import secrets
+import sqlite3
 import time
 from pathlib import Path
 
 import streamlit as st
 from safetensors import SafetensorError
 
+import practice_coach
+import practice_review
 import strategy
+from practice_coach import SEATS
 from rl.player_names import LABELS
 
 ROOT = Path(__file__).parent
-SEATS = ("You", "Left", "Across", "Right")
 ENGINES = {
     LABELS[mode]: mode
     for mode in ("rust_a", "incumbent_v1", "incumbent_v2", "contract_ranks")
@@ -76,13 +79,26 @@ def setup(native):
     st.caption(
         "Set each seat’s search time in seconds. Type a deal count or run name to find a network."
     )
+    active = state.get("practice_match", {}).get("picks")
     picks = []
     with st.form("practice_settings", border=False):
         for i, seat in enumerate(SEATS[1:], 1):
-            player = st.selectbox(seat, options, index=i - 1, key=f"opponent_{i}")
+            name, card_ms, bid_ms = (
+                active[i - 1] if active else (options[i - 1], 250, 2000)
+            )
+            player = st.selectbox(
+                seat,
+                options,
+                index=options.index(name) if name in options else i - 1,
+                key=f"opponent_{i}",
+            )
             a, b = st.columns(2)
-            card = a.number_input("Card", 0.05, 30.0, 0.25, 0.05, key=f"card_{i}")
-            bid = b.number_input("Bid", 0.25, 120.0, 2.0, 0.25, key=f"bid_{i}")
+            card = a.number_input(
+                "Card", 0.05, 30.0, card_ms / 1000, 0.05, key=f"card_{i}"
+            )
+            bid = b.number_input(
+                "Bid", 0.25, 120.0, bid_ms / 1000, 0.25, key=f"bid_{i}"
+            )
             picks.append((player, round(card * 1000), round(bid * 1000)))
         start = st.form_submit_button(
             "Deal a new table", type="primary", width="stretch"
@@ -138,6 +154,22 @@ def render():
     except RuntimeError as exc:
         st.warning(str(exc))
         return
+    if example := st.session_state.pop("review_example", None):
+        practice_coach.open_deal(*example)
+    page = st.segmented_control(
+        "Practice",
+        ["Play", "Deal review", "Patterns"],
+        default="Play",
+        selection_mode="single",
+        key="practice_page",
+        label_visibility="collapsed",
+    )
+    if page in ("Deal review", "Patterns"):
+        try:
+            practice_coach.render(page)
+        except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+            st.error(f"Could not open practice reviews. {exc}")
+        return
     with st.sidebar:
         match = setup(native)
     if not match:
@@ -146,6 +178,13 @@ def render():
     view = table.view()
     version = view["version"]
     token = f"{match['key']}-{version}"
+    saved = False
+    if "scores" in view:
+        try:
+            practice_review.save(practice_review.HISTORY, token, view, match["picks"])
+            saved = True
+        except (OSError, sqlite3.Error) as exc:
+            st.error(f"This deal could not be saved for review. {exc}")
     view.update(
         token=token,
         number=match["number"],
@@ -154,6 +193,11 @@ def render():
         names=SEATS,
     )
     result = board(data=view, key="practice_board", on_move_change=lambda: None)
+    if saved:
+        st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
+        st.caption(
+            "Saved locally in Deal review. Practice history stays separate from your manual games."
+        )
     move = result.move
     try:
         if move and move.get("token") == token:

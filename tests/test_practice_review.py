@@ -1,0 +1,236 @@
+"""Private turn replay, independent checks, local history and practice navigation."""
+
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import game_history
+import practice_review as review
+import strategy
+from wiezen_core import _wiezen_core
+
+APP = Path(__file__).resolve().parents[1] / "app.py"
+
+
+def deal(**updates):
+    return dict(
+        dict(
+            phase="Done",
+            hand=strategy.DECK[:13],
+            dealer=3,
+            turned="C8",
+            contract="Redeal",
+            declaration=None,
+            scores=[0] * 4,
+            records=[],
+            bids=[(p, "Pass", None) for p in range(4)],
+            exchange=None,
+            refused=[],
+        ),
+        **updates,
+    )
+
+
+def estimates(best="Vraag", gap=2):
+    return [
+        dict(
+            name=name,
+            ev=value,
+            confirmed=None,
+            samples=80,
+            stands=None,
+            positive=0.25,
+            initial=None,
+        )
+        for name, value in [(best, gap), ("Pass", 0)]
+    ]
+
+
+def test_unjoined_redeal_keeps_both_turns_and_only_prior_bids():
+    game = deal(bids=[(0, "Vraag", "C"), *((p, "Pass", None) for p in (1, 2, 3))])
+    first, alone = review.decisions(game)
+    assert first.inputs["bids"] == []
+    assert first.chosen == "Vraag"
+    assert alone.chosen == "Redeal" and alone.inputs["phase"] == "ask_alone"
+    assert [b["seat"] for b in alone.inputs["bids"]] == [0, 1, 2, 3]
+    assert "scores" not in alone.inputs
+
+
+def test_reopened_join_and_play_have_different_information():
+    game = deal(
+        contract="Vraag + meegaan",
+        side=[0, 1],
+        trump="C",
+        bids=[
+            (0, "Pass", None),
+            (1, "Vraag", "C"),
+            (2, "Pass", None),
+            (3, "Pass", None),
+            (0, "Meegaan", None),
+        ],
+        hand=strategy.DECK[1:13],
+        records=[(0, "H2"), (1, "C2"), (2, "S2"), (3, "D3")],
+    )
+    first, join, lead = review.decisions(game)
+    assert not first.inputs["bids"]
+    assert join.chosen == "Meegaan" and join.context == "Responding to Vraag"
+    assert len(join.inputs["bids"]) == 4
+    assert lead.inputs["bids"][-1]["joins"] == 1
+    assert lead.inputs["declarer"] == 1 and lead.inputs["partner"] == 0
+    assert lead.inputs["played_records"] == [] and "H2" in lead.inputs["hand"]
+    assert lead.inputs["tricks_won"] == [0] * 4
+
+
+def test_exchange_and_exposed_cards_are_restored_only_when_public():
+    game = deal(
+        contract="Miserie",
+        side=[3],
+        trump=None,
+        bids=[
+            (0, "Pass", None),
+            (1, "Pass", None),
+            (2, "Pass", None),
+            (3, "Miserie", None),
+            (0, "Pass", None),
+            (1, "Pass", None),
+            (2, "Pass", None),
+        ],
+        exchange=("H2", 0),
+        records=[(0, "C8"), (1, "D3"), (2, "D5"), (3, "C2")],
+        hand=strategy.DECK[1:13],
+    )
+    first, second, play = review.decisions(game)
+    assert "C8" not in second.inputs["hand"] and "H2" in first.inputs["hand"]
+    assert "exchange" not in first.inputs
+    assert play.inputs["exchange"] == ("C8", "H2", 0) and "C8" in play.inputs["hand"]
+    game.update(contract="Miserie op tafel", open={"3": ["S3", "S4"]}, exchange=None)
+    game["bids"][3] = (3, "Miserie op tafel", None)
+    play = list(review.decisions(game))[-1]
+    assert set(play.inputs["open_hands"][3]) == {"C2", "S3", "S4"}
+
+
+def test_forced_troel_lead_skips_search_and_partner_is_absent_while_bidding():
+    game = deal(
+        contract="Troel",
+        side=[0, 1],
+        trump="H",
+        declaration=("Troel", 1),
+        hand=strategy.DECK[:12],
+        records=[(0, "HA"), (1, "C3"), (2, "D5"), (3, "S3")],
+    )
+    bid, lead = review.decisions(game)
+    assert bid.inputs["base_declarer"] == 1 and "base_partner" not in bid.inputs
+    assert lead.forced and review.review(lead) == dict(forced=True)
+
+
+def test_compare_uses_initial_scores_when_chosen_bid_was_screened():
+    a, b = estimates()
+    a.update(initial=1.5, confirmed=True)
+    b.update(initial=-1, confirmed=False)
+    assert review.compare([a, b], "Pass")["gap"] == 2.5
+
+
+def test_rechecks_and_patterns_need_consistent_evidence(monkeypatch):
+    (turn,) = review.decisions(deal())
+    trials = iter(
+        [
+            estimates(),
+            estimates("Piccolo"),
+            estimates(gap=0.1),
+            estimates(),
+            estimates(),
+        ]
+    )
+    monkeypatch.setattr(review, "search", lambda _: next(trials))
+    noisy, close, flag = [review.review(turn) for _ in range(3)]
+    assert not noisy["flag"] and not close["flag"] and flag["flag"]
+    games = {k: (deal(), [r]) for k, r in enumerate([noisy, close, flag, flag])}
+    assert not review.patterns(games)
+    games[4] = (deal(), [flag])
+    (row,) = review.patterns(games)
+    assert (row["count"], row["total"], row["gap"]) == (3, 5, 2)
+    assert row["lesson"] == "Passing instead of Vraag"
+
+
+def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "local.db"
+    with pytest.raises(ValueError):
+        review.save(path, "1", deal(phase="Auction"), [])
+    assert not path.exists()
+    game = deal(bids=[(0, "Vraag", "C"), *((p, "Pass", None) for p in (1, 2, 3))])
+    review.save(path, "1", game, [])
+
+    def interrupt(t):
+        if t.chosen == "Redeal":
+            raise RuntimeError("interrupted")
+        return {"first": True}
+
+    monkeypatch.setattr(review, "review", interrupt)
+    with pytest.raises(RuntimeError):
+        review.review_deal(path, "1")
+    review.save(path, "1", game, [])
+    monkeypatch.setattr(review, "review", lambda t: {"chosen": t.chosen})
+    review.review_deal(path, "1")
+    assert review.history(path)["1"][1] == [{"first": True}, {"chosen": "Redeal"}]
+
+
+@pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
+def test_review_screen_preserves_table_and_opens_pattern_examples(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "practice.db"
+    monkeypatch.setattr(review, "HISTORY", path)
+    monkeypatch.setattr(review, "search", lambda _: estimates())
+    monkeypatch.setattr(
+        game_history, "load_history", lambda: pytest.fail("Manual log read")
+    )
+    for i in range(3):
+        review.save(path, str(i), deal(), [])
+        review.review_deal(path, str(i))
+    app = AppTest.from_file(str(APP), default_timeout=20)
+    app.query_params["mode"] = "practice"
+    app.run()
+    original = app.session_state["practice_match"]["table"].view()
+    app.segmented_control(key="practice_page").select("Patterns").run()
+    assert not app.exception
+    next(b for b in app.button if b.key and b.key.startswith("example-")).click().run()
+    assert not app.exception and app.session_state["practice_page"] == "Deal review"
+    assert len(app.dataframe) == 2
+    assert app.dataframe[0].value["Review"].tolist() == ["Revisit"]
+    app.segmented_control(key="practice_page").select("Play").run()
+    assert not app.exception
+    assert app.session_state["practice_match"]["table"].view() == original
+
+
+@pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
+def test_finished_table_saves_once_and_links_to_that_deal(tmp_path, monkeypatch):
+    path = tmp_path / "local.db"
+    monkeypatch.setattr(review, "HISTORY", path)
+    table = _wiezen_core.PracticeTable(0, 3, [("rust_a", 200, 500, None)] * 3)
+    table.act(0, 79)
+    while (v := table.view())["actor"] is not None:
+        if v["actor"] == 0:
+            table.act(v["version"], v["menu"][0][0])
+        else:
+            table.advance(v["version"])
+    app = AppTest.from_file(str(APP), default_timeout=20)
+    app.query_params["mode"] = "practice"
+    app.session_state["practice_match"] = dict(
+        table=table,
+        number=1,
+        totals=[0] * 4,
+        key="test",
+        picks=[("Rust · full rollouts", 200, 500)] * 3,
+    )
+    app.run().run()
+    assert not app.exception and len(review.history(path)) == 1
+    next(b for b in app.button if b.label == "Review this deal").click().run()
+    assert not app.exception
+    assert any(b.label == "Analyze this deal" for b in app.button)
+    assert app.dataframe[0].value["You"].tolist()[0] == "Solo slim"
+    app.segmented_control(key="practice_page").select("Play").run()
+    assert app.number_input(key="card_1").value == 0.2
+    assert len(review.history(path)) == 1

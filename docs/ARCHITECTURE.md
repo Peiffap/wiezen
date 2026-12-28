@@ -245,6 +245,33 @@ or withdraw. Practice scores are session-local. The ordinary app wheel
 includes the Rust `rl` feature. PyTorch training stays in the isolated
 environment. The manual assistant still uses Rust A.
 
+### Practice review
+
+After settlement, `practice.py` archives the public table and seat zero's
+remaining cards in a local SQLite database. The table key and native turn
+version identify a deal across reruns. Hidden opponent hands, shuffle seeds
+and model weights stay out of the archive. The database is local to the
+host, shared by its practice sessions and ignored by Git.
+
+`practice_review.py` restores the original bidding hand by reversing any
+exchange. Each bid sees only its prefix and anonymous declarations. Human
+decisions to decline an unjoined Vraag are preserved even on redeals.
+Card replay restores exposed hands, the current trick and trick counts at
+each turn. It uses the same Rust search as `strategy.auction_tree_advice`
+and `strategy.recommend`, with all legal cards evaluated on common deals.
+If a chosen bid missed the shortlist, compare the two initial estimates.
+The estimated probability of gaining points and the conditional probability
+of succeeding when a bid stands answer different questions.
+
+`practice_coach.py` starts an on-demand worker with one Rayon thread so
+another hand can run while a review proceeds. The worker commits after
+each decision and checks the previous results before writing. A fresh seed
+rechecks gaps of at least half a point. Only repeated preferences at that
+threshold count toward patterns across at least three deals. These are
+coaching prompts, not statistical proof. No future cards or hindsight
+scores enter the search. Exchanges inform later decisions but have no
+comparable per-action EV in the current engine.
+
 ## Shared decision path
 
 The public advice wrappers parse and validate manual input. Native
