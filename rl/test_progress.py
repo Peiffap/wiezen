@@ -292,3 +292,41 @@ def test_practice_results_stay_out_of_ordinary_contract_statistics(tmp_path):
         and "384 opening search trials" in page
     )
     assert "Abondance 9" not in page.split("<h2>Contracts played</h2>")[1]
+
+
+def test_pool_only_whole_boards_from_compatible_batches(tmp_path):
+    def records(seed, start):
+        return [
+            json.loads(row)
+            | dict(
+                started=start,
+                first_seed=seed,
+                workers=4,
+                bid_simulations=0,
+                planned_boards=102,
+                build={"native": "abc"},
+            )
+            for row in board(seed, 0, 1000, 1000)
+        ]
+
+    def write(name, games):
+        (tmp_path / name).write_text("".join(json.dumps(g) + "\n" for g in games))
+
+    first = records(8, 1)
+    write("a.jsonl", first[:2])
+    write("b.jsonl", records(8, 2)[2:])
+    with pytest.raises(ValueError, match="Inconsistent run"):
+        list(progress.matches(tmp_path))
+    write("b.jsonl", records(11, 2))
+    write("a.jsonl", first)
+    assert [gaps for _, _, gaps, _, _ in progress.matches(tmp_path)] == [[10, 10]]
+    for change in (
+        dict(started=2),
+        dict(board=6),
+        dict(first_seed=3),
+        dict(planned_boards=101),
+        dict(bid_simulations=4),
+    ):
+        write("a.jsonl", [*first[:3], first[-1] | change])
+        with pytest.raises(ValueError, match="Inconsistent run"):
+            list(progress.matches(tmp_path))

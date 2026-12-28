@@ -1,7 +1,6 @@
 """Generate and benchmark independent private Wiezen decisions using native Rust."""
 
 import argparse
-import hashlib
 import json
 import os
 import random
@@ -9,7 +8,19 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from experiments.position_report import PLAYER_MS, REVIEW_MS, render
+from experiments.position_data import (
+    PLAYER_MS,
+    REVIEW_MS,
+    budget_ms,
+    read,
+    search_seed,
+    validate_rows,
+)
+from experiments.position_data import (
+    needs_confirmation as needs_confirmation,
+)
+from experiments.position_report import render
+from rl.measurement import digest, provenance
 from rl.player_names import LABELS as TABLE_LABELS
 from wiezen_core import _wiezen_core as native
 
@@ -62,10 +73,6 @@ ENGINES = (
 FIELDS = ("prefix", "actor", "legal", "phase", "contract", "played", "observation")
 
 
-def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
 def write(path, text):
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
@@ -113,12 +120,23 @@ def schedule():
             yield split, key
 
 
-def generate(directory, start):
+def with_validation():
+    """Append a fresh, smaller stratified block without reclassifying any deal."""
+    yield from schedule()
+    strata = [k for k, n in (BIDS | CARDS).items() for _ in range(n // 5)]
+    random.Random(92044).shuffle(strata)
+    for scenario in strata:
+        yield "validation", scenario
+
+
+def generate(directory, start, validation=False):
     directory.mkdir(parents=True, exist_ok=False)
     seen = set()
     seed = start
     cases = []
-    for i, (split, scenario) in enumerate(schedule()):
+    for i, (split, scenario) in enumerate(
+        with_validation() if validation else schedule()
+    ):
         for _ in range(5000):
             seed += 1
             view = native.position_case(seed, scenario)
@@ -149,6 +167,7 @@ def generate(directory, start):
     manifest = dict(
         auction=native.AUCTION_RULES,
         generator=digest(native.__file__),
+        build=provenance(native),
         library=digest(file),
         seed=start,
         last_seed=seed,
@@ -165,11 +184,8 @@ def verify(case):
 
 def search(case, engine, kind, fixed):
     verify(case)
-    # Independent of the actual deal. Candidate builds share streams.
-    stream = {"review": 41, "confirm": 42, "run": 43}[kind] * (1 << 56) + case["id"]
-    bid = case["phase"] in ("bid", "alone")
-    bid_ms, card_ms = PLAYER_MS if kind == "run" else REVIEW_MS
-    ms = bid_ms if bid else card_ms
+    stream = search_seed(kind, case["id"])
+    ms = budget_ms(case, kind) or 1
     started = time.perf_counter()
     result = native.position_search(
         case["seed"], case["prefix"], case["observation"], engine, ms, stream, fixed
@@ -193,22 +209,6 @@ def search(case, engine, kind, fixed):
         fixed=fixed,
         wall_ms=wall,
         **result,
-    )
-
-
-def needs_confirmation(row):
-    # Recheck an unconditional sample and a bounded subset of consequential
-    # close calls. Keep these out of the original labels.
-    if not row.get("actions"):
-        return False
-    if row["id"] % 10 == 0:
-        return True
-    if row["id"] % 4:
-        return False
-    return any(
-        0.1 < row["value"] - value <= 1.96 * se
-        for (_, value, _), se in zip(row["actions"], row["gap_se"], strict=True)
-        if se
     )
 
 
@@ -236,18 +236,33 @@ def benchmark(args):
         settings = target.with_suffix(".json")
     if args.split != "all":
         cases = [c for c in cases if c["split"] == args.split]
+    if args.split == "validation" and not cases:
+        raise ValueError("This library has no validation split")
     if kind == "confirm":
-        available = {
-            r["id"]
-            for r in map(json.loads, (d / "reviews.jsonl").read_text().splitlines())
-            if needs_confirmation(r)
-        }
+        reviews = read(d / "reviews.jsonl")
+        original = json.loads((d / "reviews.json").read_text())
+        reviewed = [
+            c for c in read(data).values() if original["split"] in ("all", c["split"])
+        ]
+        validate_rows(
+            original, manifest, reviewed[: original["limit"]], reviews, "review"
+        )
+        if original["native"] != digest(native.__file__) or not all(
+            c["id"] in reviews for c in cases
+        ):
+            raise ValueError(
+                "Finish the selected reviews on the same build before confirmation"
+            )
+        available = {i for i, r in reviews.items() if needs_confirmation(r)}
         cases = [c for c in cases if c["id"] in available]
     cases = cases[: args.limit]
     config = dict(
         library=manifest["library"],
         engine=engine,
         name=name,
+        build=provenance(native),
+        clocks_ms=list(PLAYER_MS if kind == "run" else REVIEW_MS),
+        stream=search_seed(kind, 0),
         native=digest(native.__file__),
         fixed=args.fixed,
         workers=args.workers,
@@ -263,6 +278,7 @@ def benchmark(args):
 
     with target.open("a", encoding="utf-8") as out:
         fcntl.flock(out, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        previous = None
         if settings.exists():
             previous = json.loads(settings.read_text())
             if previous != config:
@@ -275,16 +291,16 @@ def benchmark(args):
                     raise ValueError(
                         f"Incompatible run at {settings}, use a fresh name"
                     )
-                write(settings, json.dumps(config, indent=2))
-        else:
+        done = history(target)
+        validate_rows(config, manifest, cases, done, kind)
+        if previous != config:
             write(settings, json.dumps(config, indent=2))
-        run_cases(args, cases, engine, target, out)
+        run_cases(args, cases, engine, out, done)
 
 
-def run_cases(args, cases, engine, target, out):
+def run_cases(args, cases, engine, out, done):
     d = args.directory
     kind = args.task
-    done = history(target)
     pending = [c for c in cases if c["id"] not in done]
     print(f"{engine} · {len(done)} complete · {len(pending)} pending", flush=True)
     last = 0.0
@@ -313,9 +329,16 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("task", choices=["generate", "review", "confirm", "run", "report"])
     p.add_argument("directory", type=Path)
+    p.add_argument(
+        "--validation",
+        action="store_true",
+        help="Append 600 independent validation decisions when generating",
+    )
     p.add_argument("--seed", type=int, default=1 << 60)
     p.add_argument("--workers", type=int, default=2)
-    p.add_argument("--split", choices=["all", "dev", "holdout", "diagnostic"])
+    p.add_argument(
+        "--split", choices=["all", "dev", "validation", "holdout", "diagnostic"]
+    )
     p.add_argument("--name")
     p.add_argument("--engine", choices=ENGINES, default="rust_a")
     p.add_argument(
@@ -331,6 +354,8 @@ def main(argv=None):
         help="Increase an existing run's limit, or finish the same split if omitted",
     )
     args = p.parse_args(argv)
+    if args.validation and args.task != "generate":
+        p.error("--validation applies only to generation")
     if args.extend and args.task != "run":
         p.error("--extend requires an existing player run")
     if args.task == "report":
@@ -341,7 +366,7 @@ def main(argv=None):
     if args.workers < 1 or (args.limit is not None and args.limit < 1):
         p.error("Expected positive workers and limit")
     if args.task == "generate":
-        generate(args.directory, args.seed)
+        generate(args.directory, args.seed, args.validation)
         return
     if args.task == "run" and (
         not args.name or Path(args.name).name != args.name or args.name == ".."

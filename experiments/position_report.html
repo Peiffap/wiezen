@@ -101,7 +101,7 @@ a{color:#155d4a}
 .boards td:nth-child(3){min-width:250px}
 .boards td:nth-child(2) b{color:#095941}
 .boards small{display:block}
-.boards input{font:inherit;width:128px;border:1px solid #becfc6;border-radius:7px;padding:5px 8px;margin-left:auto}
+.boards input{font:inherit;width:180px;border:1px solid #becfc6;border-radius:7px;padding:5px 8px;margin-left:auto}
 .options{display:flex;flex-wrap:wrap;gap:5px}
 .options span{display:inline-flex;gap:7px;align-items:baseline;background:#f0f3f1;border-radius:5px;padding:4px 8px;white-space:nowrap;font-size:13px}
 .options .picked{color:#074c38;background:#d9f3e7;box-shadow:inset 0 0 0 1px #74af9e}
@@ -138,11 +138,12 @@ a{color:#155d4a}
 <p><b>Comparisons.</b> The baseline uses the same clock or fixed draw limit. Stratified sampling is compared with the same rank grouping setting. Review vs confirmation checks how often the reviewer agrees with an independent repeat. Fresh-deal scoring keeps both original choices fixed and uses only the repeat’s values.</p>
 </details>
 <details><summary>Which positions are included?</summary>
-<p><b>Development</b> is for trying changes. <b>Holdout</b> is reserved for checking shortlisted changes on unseen deals. Each has ordinary deals from simulated play and constructed cases that deliberately include unusual decisions.</p>
+<p><b>Development</b> is for trying changes. <b>Validation</b> is an optional separate check before shortlisting. <b>Holdout</b> is reserved for checking shortlisted changes on unseen deals. Each has ordinary deals from simulated play and constructed cases that deliberately include unusual decisions.</p>
 <p><b>Unjoined Vraag</b> asks whether to play alone or decline after no one joins. <b>Diagnostics</b> cover forced moves and card exchanges. They test timing and legality separately from move quality.</p>
 </details>
 </main>
 <script>
+const library = '<!--library-->';
 const groups = Array.from(document.querySelectorAll('.cohort'));
 const select = document.querySelector('#cohort');
 const nav = document.querySelector('nav');
@@ -302,13 +303,23 @@ function showBoards(panel, phase) {
   }
   const measured = boards.some(b=>b.options.some(o=>o[1] !== null));
   root.append(element('p',measured ?
-    'Options are ranked by expected points for the acting seat. P+ is the chance of gaining points. The highlighted move was chosen. Each graph uses its own point scale.' :
+    'Options are ranked by expected points for the acting seat. P+ is the chance of gaining points. The highlighted move was chosen. SE is the paired standard error of the gap to the reviewer’s pick. Each graph uses its own point scale.' :
     'The reviewer records its choice here without scoring the individual options.'));
   const find = element('input');
   find.type = 'search';
-  find.placeholder = 'Board #';
-  find.setAttribute('aria-label','Find board by index');
-  toolbar.append(find);
+  find.placeholder = 'ID, move or context';
+  find.setAttribute('aria-label','Filter by ID, move or context');
+  const save = element('button','Export JSON');
+  toolbar.append(find,save);
+  save.onclick=()=>{
+    const visible=boards.filter((_,i)=>!body.rows[i].hidden);
+    const link=element('a');
+    link.download='wiezen-'+select.value+'-'+phase+'.json';
+    const payload={library,cohort:select.value,phase,fields:['move','seatPoints','positiveProbability','draws'],boards:visible};
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  };
   const scroll = element('div',undefined,'scroll');
   const table = element('table');
   const header = table.createTHead().insertRow();
@@ -316,15 +327,18 @@ function showBoards(panel, phase) {
   const body = table.createTBody();
   scroll.append(table);
   root.append(scroll);
-  const missing = element('p','No reviewed board with that index in this selection.');
+  const missing = element('p','No reviewed board matches this filter.');
   root.append(missing);
   function filter() {
     const query = find.value.trim().replace(/^#/,'');
     let count = 0;
     for (const row of body.rows) {
-      row.hidden = !!query && row.dataset.id !== query;
+      row.hidden = !!query && (/^\d+$/.test(query) ? row.dataset.id !== query :
+        !row.textContent.toLowerCase().includes(query.toLowerCase()));
       if (!row.hidden) count++;
     }
+    save.disabled=!count;
+    save.textContent='Export '+count+' cases';
     missing.hidden = count > 0;
     scroll.hidden = !count;
   }
@@ -347,6 +361,8 @@ function showBoards(panel, phase) {
         chosen.append(element('small',ev(best[1])+' pts'),element('small',probability(best[2])+' P+'),
           element('small',best[3].toLocaleString()+' draws'));
       }
+      for(const [name,move] of Object.entries(board.players))
+        chosen.append(element('small',name+' · '+move));
       const cell = row.insertCell();
       if (graph) {
         const entries = board.options.map(([name,value])=>[(name===board.choice?'✓ ':'')+name, ev(value)]);
@@ -356,6 +372,8 @@ function showBoards(panel, phase) {
         for (const [name,value,p] of board.options) {
           const item = element('span',name, name===board.choice?'picked':'');
           if (measured) item.append(element('b',ev(value)),element('small',probability(p)));
+          const se=board.errors[name];
+          if (se!=null && name!==board.choice) item.append(element('small','SE '+se.toFixed(2)));
           options.append(item);
         }
         cell.append(options);

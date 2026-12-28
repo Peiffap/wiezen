@@ -8,11 +8,13 @@ from itertools import accumulate
 from pathlib import Path
 from statistics import fmean
 
+from duel import candidate_scores
+from duel import completed as completed
+from duel import net as net
 from evaluate import elo_delta, estimate
 from player_names import LABELS as LABELS
 from player_names import player_name
 from progress import rows
-from rotations import rotations
 
 STYLE = """
 body{margin:auto;max-width:1080px;padding:32px 22px;background:#f6f5ee;color:#153a34;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
@@ -28,71 +30,18 @@ a{color:#09634f}
 """
 
 
-# The dashboard must still accept complete logs from retired engines.
-RATED_MODES = LABELS.keys() - {"policy_only"}
-
-
-def completed(games, target):
-    """Validate all four rotations before assigning any points to a board."""
-    if target < 1:
-        raise ValueError("Expected a positive board count")
-    if not games:
-        return []
-    first = games[0]
-    fields = (
-        "auction_rules",
-        "candidate",
-        "reference",
-        "candidate_mode",
-        "reference_mode",
-        "candidate_hash",
-        "reference_hash",
-        "reference_card_ms",
-        "reference_bid_ms",
-        "simulations",
-        "card_ms",
-        "bid_ms",
-    )
-    boards = []
-    for i, g in enumerate(games):
-        b, r = divmod(i, 4)
-        seats = list(rotations(b))[r]
-        if (
-            b >= target
-            or (g["board"], g["rotation"], g["seed"]) != (b, r, first["seed"] + b)
-            or g["mask"] != sum(1 << seat for seat in seats[:2])
-            or len(g["scores"]) != 4
-            or sum(g["scores"]) != 0
-            or any(g.get(k) != first.get(k) for k in fields)
-            or g["reference_mode"] not in RATED_MODES
-            or g["candidate_mode"] not in RATED_MODES
-            or g.get("simulations", 0) != 0
-            or min(
-                g["card_ms"], g["bid_ms"], g["reference_card_ms"], g["reference_bid_ms"]
-            )
-            <= 0
-        ):
-            raise ValueError(f"Inconsistent paired match at game {i + 1}")
-        if r == 3:
-            boards.append(games[i - 3 : i + 1])
-    return boards
-
-
-def candidate_scores(g):
-    return [s for p, s in enumerate(g["scores"]) if g["mask"] & (1 << p)]
-
-
-def net(g):
-    return sum(candidate_scores(g))
-
-
 def forecasts(games):
     """Pair a chosen action's estimated seat points with that same seat's payout."""
     groups = {}
     for game in games:
-        for seat, action, legal, _, _, prediction in game.get("trace", []):
+        for seat, action, legal, _, _, prediction, *extra in game.get("trace", []):
             # Exchange requests also use card IDs but offer more than 13 choices.
-            if legal < 2 or action == 82 or (action < 52 and legal > 13):
+            if (
+                legal < 2
+                or (extra and extra[0] == "exchange")
+                or action == 82
+                or (action < 52 and legal > 13)
+            ):
                 continue
             side = "Candidate" if game["mask"] & (1 << seat) else "Reference"
             phase = "Card" if action < 52 else "Bid"
@@ -205,7 +154,7 @@ def render(games, target):
                     <p>{work["bids"]:,} choices · {work["bid_draws"] / work["bids"]:,.1f} initial hands per bid · {work["bid_confirmations"] / work["bids"]:,.1f} confirmation hands per bid · {work["bid_us"] / work["bids"] / 1e6:.2f} s per bid</p>""")
             if work["plays"]:
                 body.append(f"""<h2>{label} · card search</h2>
-                <p>{work["plays"]:,} choices · {work["full"]:,} completed continuations · {work["eliminated"]:,} cards eliminated</p>""")
+                <p>{work["plays"]:,} choices · {work["full"]:,} completed card evaluations · {work["eliminated"]:,} cards eliminated</p>""")
                 if mode == "contract_ranks":
                     body.append(
                         f"<p>{work['grouped_cards']:,} legal cards reused a representative's search at the root.</p>"

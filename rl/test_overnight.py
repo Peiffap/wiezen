@@ -63,3 +63,23 @@ def test_milestones_split_search_mass_from_joining_after_a_pass():
         asks_by_turn=[0, 0, 0, 1], join_prior=0.5, join_search=0.125, join_visited=1
     )
     assert log.returning_joins(uniform, []) == {"asks_by_turn": [0] * 4}
+
+
+def test_phase_aware_trace_retains_miserie_play_after_an_exchange():
+    def game(mask, action):
+        return dict(
+            mask=mask,
+            seed=10,
+            rotation=mask,
+            scores=[0] * 4,
+            contract="Miserie",
+            trace=[
+                [1, 72, 27, 200, 7, 0, "auction", 0.5],
+                [1, 12, 40, 1, 0, None, "exchange", None],
+                [0, action, 4, 50, 5, 0, "play", 0.5],
+            ],
+        )
+
+    board = [game(1, 10), game(2, 11)]
+    assert log.contrast([board], "play")["prefix"] == [72, 12]
+    assert "5 visits/card" in log.observed(board, True)
