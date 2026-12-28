@@ -6,6 +6,17 @@ the repository root. Read [architecture](docs/ARCHITECTURE.md),
 game logic. The agreed table rules take precedence over other variants.
 Record product decisions in [decisions](docs/DECISIONS.md).
 
+## Compatibility and breaking changes
+
+Keep one implementation of the current rules. Check actual callers before
+maintaining an older path. Prefer a small fixture or a pinned historical
+revision when reproducing an old result.
+
+Before making a breaking change, tell Gilles what will stop working, which
+users, data or tools it affects, and the cost of the available options.
+Recommend a choice and wait for his decision on that change unless he has
+already made it. Continue independent work in the meantime.
+
 ## Git checkpoints
 
 For concurrent sessions, follow [parallel work](docs/PARALLEL_WORK.md).
