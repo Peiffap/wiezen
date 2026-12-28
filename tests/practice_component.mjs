@@ -254,3 +254,18 @@ test("Assist shows every actor's remaining choices in suit rows and separates kn
   assert.match(html,/Left · 1 of 3 known.*J of Clubs/);
   assert.match(html,/Right · 1 of 3 known.*A of Spades/);
 });
+
+test("both live tables keep the high card selectable when two ranks share a search", () => {
+  for (const manual of [true, false]) {
+    const { html, root, events } = fixture({
+      manual, phase: "Play", contract: "Piccolo",
+      hand: ["H3", "H5", "CA"], menu: [[1, "H3", null], [3, "H5", null]],
+      records: [[1, "C6"], [2, "C3"], [3, "H4"], [0, "C4"], [1, "H6"], [2, "H7"], [3, "H9"]],
+    });
+    assert.match(html, /3 of Hearts"[^>]*data-id="1".*5 of Hearts"[^>]*data-id="3"/s);
+    assert.match(html, /unavailable[^>]*A of Clubs/);
+    const button = { dataset: { id: "3" }, classList: { add() {} } };
+    root.onclick({ target: { closest: () => button } });
+    assert.deepEqual(events, [["move", { token: "table-1", action: "3" }]]);
+  }
+});

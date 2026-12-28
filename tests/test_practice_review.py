@@ -314,3 +314,54 @@ def test_replay_rounds_follow_the_response_clock():
         )
     ] == [1, 2]
     assert [n for n, _ in rules.bidding_rounds([dict(action="Pass")] * 4)] == [1] * 4
+
+
+def test_live_hint_groups_explicit_matches_only_on_the_human_turn(monkeypatch):
+    def table():
+        import streamlit as st
+
+        import practice
+
+        st.session_state.play_seconds = 3
+        practice.hints(st.session_state.view)
+
+    app = AppTest.from_function(table)
+    view = deal(
+        phase="Play",
+        actor=0,
+        token="deal-1",
+        contract="Piccolo",
+        side=[0],
+        trump=None,
+        bids=[(0, "Piccolo", None), *((s, "Pass", None) for s in (1, 2, 3))],
+        menu=[(i, c, None) for i, c in enumerate(strategy.DECK[:13])],
+    )
+    app.session_state["view"] = view
+    calls = []
+
+    def advise(*args, **kwargs):
+        calls.append(kwargs)
+        return [
+            dict(
+                card=c,
+                representative=rep,
+                expected_score=3,
+                positive_probability=0.8,
+                samples=12,
+                evaluated_samples=0 if rep and c != rep else 12,
+            )
+            for c, rep in [("H2", "H2"), ("H3", "H2"), ("H4", None), ("H5", None)]
+        ]
+
+    monkeypatch.setattr(strategy, "recommend", advise)
+    app.run()
+    app.button(key="practice_hint").click().run()
+    assert not app.exception
+    assert "2♥ or 3♥" in app.success[0].value and "4♥" not in app.success[0].value
+    assert list(app.dataframe[0].value["Card"]) == ["2♥ · 3♥", "4♥", "5♥"]
+    assert not calls[0]["exhaust_candidates"] and "fixed_hands" not in calls[0]
+    for updates in (dict(actor=1), dict(token="deal-2")):
+        app.session_state["view"] = {**view, **updates}
+        app.run()
+        assert not app.exception and not app.success and not app.dataframe
+    assert len(calls) == 1
