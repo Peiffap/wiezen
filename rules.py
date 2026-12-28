@@ -7,22 +7,6 @@ RANKS = ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
 DECK = frozenset(s + r for s in SUITS for r in RANKS)
 ACES = frozenset(s + "A" for s in SUITS)
 HEARTS = tuple("H" + r for r in reversed(RANKS))
-PRIORITY = {
-    "Pass": 0,
-    "Vraag": 1,
-    "Meegaan": 1,
-    "Abondance 9": 2,
-    "Piccolo": 3,
-    "Abondance 10": 4,
-    "Miserie": 5,
-    "Abondance 11": 6,
-    "Abondance 12": 7,
-    "Troel": 8,
-    "Troela": 8,
-    "Miserie op tafel": 9,
-    "Solo": 10,
-    "Solo slim": 11,
-}
 TARGETS = {
     "Vraag alleen": 5,
     "Vraag + meegaan": 8,

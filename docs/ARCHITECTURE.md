@@ -54,6 +54,11 @@ the [current table](RULES.md#scoring) to complete unscored results.
 
 ## Auction state
 
+The Python `rules.PRIORITY` table has been retired. Use
+`dict(strategy.require_native().BID_PRIORITIES)` for the displayed order
+and `rules.bid_options(bids, turned_card, base_contract)` for legal choices.
+Only display grouping accepts records without seats.
+
 `rust/src/bidding.rs` owns the menu, response clock, anonymous declarations
 and contract resolution. `rust/src/public_auction.rs` projects these rules
 for manual entry and replay. Preview accepts incomplete records without

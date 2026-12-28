@@ -3,8 +3,32 @@
 import pytest
 
 import rules
+import strategy
 
 HAND = set(rules.HEARTS)
+
+
+# Independent table for every legal overcall, including equal levels.
+PRIORITY = {
+    "Pass": 0,
+    "Vraag": 1,
+    "Meegaan": 1,
+    "Abondance 9": 2,
+    "Piccolo": 3,
+    "Abondance 10": 4,
+    "Miserie": 5,
+    "Abondance 11": 6,
+    "Abondance 12": 7,
+    "Troel": 8,
+    "Troela": 8,
+    "Miserie op tafel": 9,
+    "Solo": 10,
+    "Solo slim": 11,
+}
+
+
+def test_native_priority_reference_matches_agreed_table():
+    assert dict(strategy.require_native().BID_PRIORITIES) == PRIORITY
 
 
 def test_mandatory_declarations():
@@ -363,7 +387,7 @@ def test_reachable_auction_states_terminate_and_never_lower_the_bid():
         assert seat == ((bids[-1]["seat"] + 1) % 4 if bids else 0)
         for action in actions:
             if action != "Pass":
-                assert rules.PRIORITY[action] >= rules.PRIORITY[top]
+                assert PRIORITY[action] >= PRIORITY[top]
             for trump in rules.bid_suits(action, bids, "H2"):
                 visit([*bids, dict(seat=seat, action=action, trump=trump)], base)
         path.remove(key)
