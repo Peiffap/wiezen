@@ -57,7 +57,9 @@ def test_unsettled_short_record_rejected(name, target, won, partner, players):
             )
 
 
-def test_partial_review_checks_settlement_and_keeps_unknown_cards_hidden(monkeypatch):
+def test_partial_review_checks_settlement_and_keeps_unknown_cards_hidden(
+    monkeypatch, review_report
+):
     monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", lambda *a, **kw: [])
     record = dict(
@@ -69,16 +71,14 @@ def test_partial_review_checks_settlement_and_keeps_unknown_cards_hidden(monkeyp
         turned_card="S3",
         played_records=list(enumerate(["H2", "C2", "D2", "S2"])),
     )
-    progress = []
-    [row] = strategy.analyse_recorded_game(
-        record, progress=lambda *args: progress.append(args)
-    )
-    assert progress == [(1, 1)] and row["chosen_card"] == "H2"
+    record.update(trump=None, score_changes=[-21, 7, 7, 7])
+    [row] = review_report(record)["posthoc_analysis"]
+    assert row["chosen_card"] == "H2"
     assert row["hindsight_ranking"] == [] and row["hindsight_gap"] is None
     with pytest.raises(ValueError, match="change settlement"):
-        strategy.analyse_recorded_game(dict(record, declarer=1))
+        review_report(dict(record, declarer=1))
     with pytest.raises(ValueError, match="ownership"):
-        strategy.analyse_recorded_game(dict(record, turned_card="C2"))
+        review_report(dict(record, turned_card="C2"))
 
 
 @pytest.mark.skipif(strategy._rust_core is None, reason="Native extension required")

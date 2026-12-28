@@ -114,18 +114,18 @@ def test_multiple_miserie_values_are_personal():
 
 
 @native
-def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch):
+def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch, review_report):
     seen = []
 
     def observe(*args, **kwargs):
         assert kwargs["focus"] in kwargs["hand"]
         assert not kwargs.get("exhaust_candidates")
-        seen.append((kwargs["miserie_players"], "fixed_hands" in kwargs))
+        seen.append((tuple(kwargs["miserie_players"]), "fixed_hands" in kwargs))
         return []
 
     monkeypatch.setattr(strategy, "recommend", observe)
     records = [(p, s + r) for r in rules.RANKS for p, s in enumerate(rules.SUITS)]
-    review = strategy.analyse_recorded_game(
+    review = review_report(
         dict(
             hand=strategy.DECK[:13],
             played_records=records,
@@ -134,8 +134,10 @@ def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch):
             declarer=1,
             miserie_players=[1, 2, 3],
             trump=None,
+            dealer=3,
+            score_changes=[-21, 7, 7, 7],
         )
-    )
+    )["posthoc_analysis"]
     assert len(review) == 13
     assert seen == [((1, 2, 3), False), ((1, 2, 3), True)] * 13
 
@@ -491,7 +493,9 @@ def test_defender_prefers_to_beat_the_declarer_after_showing_void():
 
 
 @native
-def test_replay_exposes_every_declarer_before_the_first_card(monkeypatch):
+def test_replay_exposes_every_declarer_before_the_first_card(
+    monkeypatch, review_report
+):
     # Each player has one suit. Seat zero leads and wins each trick.
     records = [
         (s, suit + rank) for rank in rules.RANKS for s, suit in enumerate(rules.SUITS)
@@ -511,6 +515,7 @@ def test_replay_exposes_every_declarer_before_the_first_card(monkeypatch):
             "2": [f"D{r}" for r in rules.RANKS],
         },
     )
+    game["score_changes"] = [-28, 28, 28, -28]
     public = []
 
     def record(*args, **kwargs):
@@ -524,14 +529,14 @@ def test_replay_exposes_every_declarer_before_the_first_card(monkeypatch):
         return []
 
     monkeypatch.setattr(strategy, "recommend", record)
-    strategy.analyse_recorded_game(game)
+    review_report(game)
     exposed = {int(p): set(h) for p, h in game["open_hands"].items()}
     assert public[0] == (exposed, "S2")
     assert public[1] == ({1: exposed[1] - {"C2"}, 2: exposed[2] - {"D2"}}, "S2")
     assert public[-1] == ({1: {"CA"}, 2: {"DA"}}, "S2")
     game["played_records"][4] = (2, "H3")
     with pytest.raises(ValueError):
-        strategy.analyse_recorded_game(game)
+        review_report(game)
 
 
 @native
@@ -605,12 +610,12 @@ def test_public_exchange_and_refusal_condition_recommendations():
 
 
 @native
-def test_replay_preserves_public_exchange_and_refusal(monkeypatch):
+def test_replay_preserves_public_exchange_and_refusal(monkeypatch, review_report):
     records = [(p, s + r) for r in rules.RANKS for p, s in enumerate(rules.SUITS)]
     seen = []
 
     def observe(*args, **kwargs):
-        seen.append((kwargs["exchange"], kwargs["refused"]))
+        seen.append((list(kwargs["exchange"]), kwargs["refused"]))
         return []
 
     monkeypatch.setattr(strategy, "recommend", observe)
@@ -624,11 +629,13 @@ def test_replay_preserves_public_exchange_and_refusal(monkeypatch):
         turned_card="D2",
         exchange=["D2", "S2", 2],
         refused=[["C2", 1]],
+        score_changes=[-14, 14, -14, 14],
+        trump=None,
     )
-    strategy.analyse_recorded_game(game)
+    review_report(game)
     assert seen == [(game["exchange"], game["refused"])] * 26
     with pytest.raises(ValueError):
-        strategy.analyse_recorded_game(dict(game, exchange=["D2", "S2", 1]))
+        review_report(dict(game, exchange=["D2", "S2", 1]))
 
 
 @pytest.mark.parametrize(
@@ -667,7 +674,9 @@ def test_bystander_probability_requires_strictly_positive_settlement(
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
-def test_native_replay_including_exchange_has_no_python_simulation(monkeypatch):
+def test_native_replay_including_exchange_has_no_python_simulation(
+    monkeypatch, review_report
+):
     assert strategy.require_native() is _wiezen_core
 
     def forbidden(*args, **kwargs):
@@ -687,13 +696,9 @@ def test_native_replay_including_exchange_has_no_python_simulation(monkeypatch):
         refused=[["C2", 1]],
         bids=[dict(seat=1, action="Miserie"), dict(seat=3, action="Miserie")],
     )
-    updates = []
-    rows = strategy.analyse_recorded_game(
-        game,
-        time_budget_per_move=0.5,
-        progress=lambda done, total: updates.append((done, total)),
-    )
-    assert updates == [(n, 13) for n in range(1, 14)]
+    game.update(trump=None, score_changes=[-14, 14, -14, 14])
+    rows = review_report(game, seconds=0.5)["posthoc_analysis"]
+    assert len(rows) == 13
     for row in rows:
         assert row["chosen_expected_score"] == pytest.approx(-14)
         assert row["best_expected_score"] == pytest.approx(-14)
@@ -747,7 +752,7 @@ def test_hindsight_scores_every_independent_declarer_continuation(name):
 
 
 @native
-def test_replay_progress_and_actor_point_gaps(monkeypatch):
+def test_replay_actor_point_gaps(monkeypatch, review_report):
     records = [(p, s + r) for r in rules.RANKS for p, s in enumerate(rules.SUITS)]
     game = dict(
         hand=strategy.DECK[:13],
@@ -792,11 +797,10 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
         ]
 
     monkeypatch.setattr(strategy, "recommend", rank)
-    updates = []
-    first, *_, last = strategy.analyse_recorded_game(
-        game, progress=lambda done, total: updates.append((done, total))
-    )
-    assert updates == [(n, 13) for n in range(1, 14)]
+    game["score_changes"] = [75, -25, -25, -25]
+    first, *_, last = review_report(game, seconds=strategy.REVIEW_CARD_SECONDS)[
+        "posthoc_analysis"
+    ]
     assert len(calls) == 26
     for private, fixed in zip(calls[::2], calls[1::2], strict=True):
         assert "fixed_hands" not in private

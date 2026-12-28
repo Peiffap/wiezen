@@ -557,6 +557,8 @@ def replay_view(record):
         declaration = _declaration(record)
         if declaration[0]:
             record = dict(record, declaration=declaration)
+    if record.get("contract") != "Redeal":
+        strategy.validate_recorded_game(record)
     return practice_review.manual_view(record)
 
 

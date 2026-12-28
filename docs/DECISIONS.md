@@ -223,6 +223,12 @@ existing Markdown and JSON downloads. Preserve earlier results while a
 recalculation runs or after a failure. A personal review changes only the
 human estimates. Opponent estimates stay with the original review.
 
+Remove the standalone Python `strategy.analyse_recorded_game` loop and
+its seed and progress callback interface. Use the shared review worker
+for analysis and report progress from committed estimates. Validate
+manual logs before import. Keep earlier reports available for download
+when the log lacks enough detail for a new review.
+
 In Assist, a terminal card creates a session-only preview. Applying the
 score confirms the result and queues analysis once. Until then the player
 can undo through the opening lead, including across completed tricks.

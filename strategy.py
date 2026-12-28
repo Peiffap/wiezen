@@ -416,6 +416,18 @@ def cumulative_scores(history):
     return totals
 
 
+def _trick_totals(records, trump, expected):
+    """Check clockwise order and each winner's lead on the recorded prefix."""
+    totals = [0] * 4
+    for i, (p, card) in enumerate(records):
+        if _seat(p) != (expected + i % 4) % 4:
+            raise ValueError("Recorded play violates clockwise order or winner's lead")
+        if i % 4 == 3:
+            expected = trick_winner(records[i - 3 : i + 1], trump)
+            totals[expected] += 1
+    return totals, expected
+
+
 def _check_position(records, trick, tricks_won, seat, leader, trump):
     """Match the ordered public record to the current position."""
     if (
@@ -426,14 +438,9 @@ def _check_position(records, trick, tricks_won, seat, leader, trump):
         raise ValueError(
             "Current trick must be the incomplete suffix of played_records"
         )
-    expected = records[0][0] if records else leader
-    totals = [0] * 4
-    for i, (p, card) in enumerate(records):
-        if _seat(p) != (expected + i % 4) % 4:
-            raise ValueError("Recorded play violates clockwise order or winner's lead")
-        if i % 4 == 3:
-            expected = trick_winner(records[i - 3 : i + 1], trump)
-            totals[expected] += 1
+    totals, expected = _trick_totals(
+        records, trump, records[0][0] if records else leader
+    )
     if list(tricks_won) != totals or any(type(n) is not int for n in tricks_won):
         raise ValueError("Trick totals disagree with played_records")
     if _seat(leader) != expected or _seat(seat) != (expected + len(trick)) % 4:
@@ -873,19 +880,8 @@ def _review_decision(index, card, ranked, hindsight):
     }
 
 
-def analyse_recorded_game(
-    game, time_budget_per_move=REVIEW_CARD_SECONDS, seed=20261226, progress=None
-):
-    """Reanalyse every decision by seat 0 from the recorded public history.
-
-    Reconstructs the acting player's remaining hand, current trick, completed
-    tricks and void information at each historical decision. Hidden hands are
-    sampled from what was knowable at that moment. When every card is known
-    after play, run a separate timed search on that deal. Each perspective
-    receives time_budget_per_move seconds.
-    An optional progress(done, total) callback runs after each analyzed move.
-    """
-    require_native()
+def validate_recorded_game(game):
+    """Check a manual log before reducing it to the shared replay snapshot."""
     records = [(int(seat), card) for seat, card in game.get("played_records", [])]
     hand = _cards(game.get("hand", []))
     complete = len(records) == 52
@@ -923,12 +919,13 @@ def analyse_recorded_game(
     if complete and any(c not in actual_hands[p] for c, p in owners.items()):
         raise ValueError("Wrong recorded owner of a public card")
     if declaration:
+        if len(declaration) == 2:
+            declaration = (*declaration, None)
         name, caller, identified = declaration
         if identified is not None and contract not in ("Troel", "Troela"):
             raise ValueError("Overcalled declarer's partner must remain anonymous")
         if complete:
             rules.forced_partner(actual_hands, name, caller)
-    forced = None
     if contract in ("Troel", "Troela"):
         forced = rules.forced_card(actual_hands, contract, declarer, partner)
         if records[0] != (partner, forced) or forced[0] != trump:
@@ -943,14 +940,7 @@ def analyse_recorded_game(
     ):
         raise ValueError("Inconsistent exposed declarer hands")
     _observed_voids(records)
-    expected = leader
-    replay_totals = [0] * 4
-    for i, (p, c) in enumerate(records):
-        if p != (expected + i % 4) % 4:
-            raise ValueError("Wrong recorded turn or trick leader")
-        if i % 4 == 3:
-            expected = trick_winner(records[i - 3 : i + 1], trump)
-            replay_totals[expected] += 1
+    replay_totals, _ = _trick_totals(records, trump, leader)
     if "tricks_won" in game and game["tricks_won"] != replay_totals:
         raise ValueError("Logged trick totals do not match the recorded plays")
     if not complete:
@@ -977,40 +967,6 @@ def analyse_recorded_game(
             exchange,
             refused,
         )
-    leftovers = review_remaining(game)
-    turns = replay_cards(
-        records,
-        hand,
-        trump=trump,
-        open_hands=revealed,
-        contract=contract,
-        target=target,
-        declarer=declarer,
-        partner=partner,
-        bids=game.get("bids", []),
-        dealer=dealer,
-        turned_card=turned,
-        declaration=declaration,
-        miserie_players=multi,
-        exchange=exchange,
-        refused=refused,
-    )
-    results = []
-    for index, card, inputs in turns:
-        search = dict(
-            inputs,
-            samples=1,
-            seed=seed + index,
-            time_budget_seconds=time_budget_per_move,
-            focus=card,
-        )
-        ranked = recommend(**search)
-        fixed = review_hands(records, leftovers, index)
-        hindsight = recommend(**search, fixed_hands=fixed) if fixed is not None else []
-        results.append(_review_decision(index, card, ranked, hindsight))
-        if progress is not None:
-            progress(len(results), len(records) // 4)
-    return results
 
 
 def auction_tree_advice(

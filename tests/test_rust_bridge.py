@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import practice_review
 import strategy
 
 
@@ -14,7 +15,7 @@ def test_simulation_never_falls_back_to_python(monkeypatch, core):
     with pytest.raises(RuntimeError, match="uv sync"):
         strategy.recommend(hands[0], [], [], [], [0] * 4, 0, 0, "H", {})
     with pytest.raises(RuntimeError, match="uv sync"):
-        strategy.analyse_recorded_game({})
+        practice_review.request_review(practice_review.HISTORY, "deal", 1, 1)
 
 
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
@@ -212,7 +213,9 @@ def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypa
         strategy.require_native()
 
 
-def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
+def test_deep_review_supplies_only_public_history_to_future_actors(
+    monkeypatch, review_report
+):
     seen = []
 
     def evaluate(observation, config, profile, *, focus):
@@ -226,7 +229,7 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
             observation.play.exchange,
             observation.play.refused,
         ) == (3, "S2", None, None, [])
-        assert config.seed == 100 + len(prefix)
+        assert config.seed == len(prefix) // 4
         assert 0 < config.time_budget_ms <= 1000 * strategy.REVIEW_CARD_SECONDS
         assert not config.exhaust_candidates
         if config.fixed_hands is not None:
@@ -247,7 +250,7 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
         lambda: SimpleNamespace(evaluate=evaluate, PAIRED_REVIEW=1),
     )
     plays = [(p, suit + r) for r in strategy.RANKS for p, suit in enumerate("HCDS")]
-    rows = strategy.analyse_recorded_game(
+    rows = review_report(
         dict(
             hand=strategy.DECK[:13],
             dealer=3,
@@ -255,9 +258,11 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
             contract="Solo",
             declarer=0,
             played_records=plays,
+            trump=None,
+            score_changes=[75, -25, -25, -25],
         ),
-        seed=100,
-    )
+        seconds=strategy.REVIEW_CARD_SECONDS,
+    )["posthoc_analysis"]
     assert [len(obs.play.played_records) for obs, fixed in seen if fixed] == list(
         range(0, 52, 4)
     )

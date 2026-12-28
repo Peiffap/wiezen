@@ -96,8 +96,10 @@ own partner if Troel survives.
 - `strategy.score_game` returns four seat deltas. For simultaneous Piccolo
   or either Miserie, `miserie_players` contains the two or three declarers,
   first bidder first, and `utility_per_opponent` is null.
-- `strategy.analyse_recorded_game` verifies the record through settlement and rebuilds
-  the public position at each user decision. Open hands are public from the
+- `game_review.replay_view` validates the original manual record before
+  reducing it to a replay snapshot. Preserve the unmodified input for
+  legacy import IDs and downloads. `practice_review.decisions` rebuilds
+  the public position at each decision. Open hands are public from the
   opening lead. The separately labelled hindsight ranking uses actual
   remaining hands whenever the saved deal determines every card. For shorter records validate that
   the public position admits a legal completion and the score is final.

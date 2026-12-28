@@ -28,3 +28,32 @@ def isolate_histories(request, tmp_path, monkeypatch):
     if hasattr(request.module, "AppTest"):
         monkeypatch.setattr(practice_review, "engine_build", lambda: "test")
         monkeypatch.setattr(practice_review, "_start", lambda db, path: None)
+
+
+@pytest.fixture
+def review_report():
+    """Exercise the actual manual import, worker inputs and export projection."""
+    import game_review
+    import practice_review
+
+    def report(record, *, seconds=0.1):
+        view = game_review.replay_view(record)
+        raw = []
+        for i, turn in enumerate(practice_review.decisions(view)):
+            budget = seconds if turn.card else 1
+            entry = dict(rows=practice_review._evaluate(turn, i, budget), seed=i)
+            if practice_review.fixed_available(view):
+                fixed = practice_review._fixed_turn(view, turn)
+                entry.update(
+                    fixed=practice_review._evaluate(fixed, i, budget), fixed_seed=i
+                )
+            raw.append(entry)
+        settings = dict(
+            fixed_deal=practice_review.fixed_available(view),
+            completed_utc="today",
+            bid_seconds=1,
+            move_seconds=seconds,
+        )
+        return dict(record, **game_review.personal_report(view, settings, raw))
+
+    return report
