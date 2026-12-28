@@ -76,6 +76,7 @@ def completed(games, target):
         "planned_boards",
         "first_seed",
         "started",
+        "trace_version",
         "bid_simulations",
         "candidate",
         "reference",
@@ -93,6 +94,13 @@ def completed(games, target):
     for i, g in enumerate(games):
         b, r = divmod(i, 4)
         seats = list(rotations(b))[r]
+        version = g.get("trace_version", 1 if "trace" in g else 0)
+        if (
+            version not in (0, 1, 2)
+            or bool(version) != ("trace" in g)
+            or any(len(row) != (8 if version == 2 else 6) for row in g.get("trace", []))
+        ):
+            raise ValueError(f"Inconsistent trace version at game {i + 1}")
         if (
             b >= target
             or (g["board"], g["rotation"], g["seed"]) != (b, r, first["seed"] + b)
