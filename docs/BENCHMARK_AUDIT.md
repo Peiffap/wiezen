@@ -80,3 +80,27 @@ reassigning the original development, holdout or diagnostic cases. Use
 inspected development cases as validation. Reports suppress cross-policy
 pairs on different binaries and require matching workers, budgets and streams.
 Same-policy comparisons across builds can diagnose implementation changes.
+
+## Fixed work
+
+Use trusted copies of two release extensions from the same Python ABI.
+Record the source revisions from their build records. The following example
+uses only development positions. Reserve the machine before timing.
+
+```sh
+uv run --no-sync python -m experiments.fixed_pair --library "$R/positions-001" \
+  --baseline "$REV_A" "$BINARY_A" --candidate "$REV_B" "$BINARY_B" \
+  --cases 0 3 6 11 --draws 16 --repeats 8 --output "$OUT/parity"
+```
+
+Each extension stays in a separate process with one Rayon thread. Run
+one at a time, alternating first player by case and reversing each repeat.
+Both use Rust A and the same stream per case. Check the actor, legal menu
+and observation before timing. Native search time excludes prefix replay.
+Wall time includes one replay and the Python call, excluding process
+startup and transport. A difference in any returned non-time field stops
+the run and suppresses speed estimates. Inspect pairs.jsonl for that case.
+The summary uses A seconds divided by B seconds for each phase and round,
+then reports median and range. Repeats measure timing variation on those
+cases. They do not increase the number of independent deals. There is
+no claim about unreported actions or uninstrumented inner work.

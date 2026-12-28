@@ -159,3 +159,38 @@ def test_hide_cross_policy_comparison_on_mismatched_builds(tmp_path):
     page = position_report.render(tmp_path)
     assert "Different native builds" in page
     assert "Change from matched baseline" not in page
+
+
+def test_fixed_pair_alternates_and_withholds_speed_after_work_mismatch():
+    from experiments import fixed_pair
+
+    seen = []
+
+    class Channel:
+        def __init__(self, label, visits=15):
+            self.label = label
+            self.visits = visits
+
+        def send(self, request):
+            seen.append((self.label, request))
+
+        def recv(self):
+            return dict(
+                visits=self.visits,
+                choice=52,
+                draws=3,
+                full=9,
+                grouped=0,
+                eliminated=1,
+                elapsed_ms=2 if self.label == "A" else 1,
+            )
+
+    cases = [dict(id=i, phase="bid") for i in [3, 5]]
+    channels = {"A": Channel("A"), "B": Channel("B")}
+    pairs = list(fixed_pair.compare(channels, cases, 3, 2))
+    assert "".join(label for label, _ in seen) == "ABBABAAB"
+    assert all(seen[i][1] == seen[i + 1][1] for i in range(0, len(seen), 2))
+    assert fixed_pair.summarize(pairs)["phases"]["bid"]["median"] == 2
+    channels["B"] = Channel("B", 16)
+    mismatch = fixed_pair.summarize(fixed_pair.compare(channels, cases, 3, 2))
+    assert mismatch == {"parity": False, "case": 3, "fields": ["visits"]}
