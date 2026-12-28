@@ -126,7 +126,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
     assert config.contract_ranks and config.fixed_hands is None
 
 
-def test_native_score_wrapper_preserves_zero_sum_contract():
+def test_native_score_wrapper_preserves_zero_sum_contract(monkeypatch):
     class FakeRust:
         API_VERSION = strategy._NATIVE_API_VERSION
 
@@ -134,14 +134,15 @@ def test_native_score_wrapper_preserves_zero_sum_contract():
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
             return 2, [6, -2, -2, -2]
 
-    old = strategy._rust_core
-    strategy._rust_core = FakeRust()
-    try:
-        result = strategy.score_game("Vraag alleen", 5, [5, 3, 3, 2], 0)
-        assert result["score_changes"] == [6, -2, -2, -2]
-        assert sum(result["score_changes"]) == 0
-    finally:
-        strategy._rust_core = old
+    monkeypatch.setattr(strategy, "_rust_core", FakeRust())
+    monkeypatch.setattr(
+        strategy,
+        "payouts_fixed",
+        lambda *_: pytest.fail("Repeated Rust settlement check"),
+    )
+    result = strategy.score_game("Vraag alleen", 5, [5, 3, 3, 2], 0)
+    assert result["score_changes"] == [6, -2, -2, -2]
+    assert sum(result["score_changes"]) == 0
 
 
 @pytest.mark.parametrize(

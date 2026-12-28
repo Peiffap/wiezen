@@ -329,9 +329,8 @@ def score_game(
     declarer_tricks = tricks_won[declarer]
     side_tricks = declarer_tricks + (tricks_won[partner] if partner is not None else 0)
     multi = _multi_declarers(normalized, declarer, miserie_players)
-    if not payouts_fixed(normalized, resolved_target, tricks_won, declarer, multi):
-        raise ValueError("Remaining tricks can change settlement")
-    # Manual scoring stays available without a compatible simulation engine.
+    # The native scorer checks settlement itself. Only the manual fallback
+    # needs a separate cutoff check.
     if native := _scorer("score_game_fast"):
         utility, changes = native(
             normalized,
@@ -341,6 +340,8 @@ def score_game(
             partner,
             list(multi) or None,
         )
+    elif not payouts_fixed(normalized, resolved_target, tricks_won, declarer, multi):
+        raise ValueError("Remaining tricks can change settlement")
     elif multi:
         utility = None
         changes = _individual_changes(normalized, tricks_won, multi)
