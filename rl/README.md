@@ -560,3 +560,23 @@ network dimensions and inference costs stay unchanged. A separate random
 stream keeps replay selection paired with `--no-suit-augmentation` controls.
 This is experimental. Watch both policy loss and settlement error on unseen
 deals before interpreting the rated results.
+
+### CPU inference and training provenance
+
+Runs record `native_sha256` in settings so an experiment can identify the
+loaded PyO3 binary even when an existing worker remains pinned to an earlier
+build. Keep the current worker and each rated match on its loaded engine.
+The next block can load an updated extension between batches of deals.
+
+For the 64-unit network the Rust forward pass uses a fixed-size stack buffer
+for hidden activations. All other widths still use a dynamically sized
+buffer. Both paths share the same sparse input accumulation, masked policy
+and seat value. The PyTorch parity test covers both widths.
+
+Compared with the wheel built from `0318ee8`, alternating one-thread trials
+using the same 1.8M weights and seeds produced identical examples and payouts
+in both search phases. The first 16 pairs of 32 deals gave median throughput
++6.9% (13 pairs faster). On fresh seeds with reversed starting order, 20
+pairs of 64 deals gave +4.9% (16 pairs faster). Each deal used 48 trials per
+card and 192 per bid. This measures Rust self-play generation. Optimizer
+work, strength under a clock and Elo need separate measurements.

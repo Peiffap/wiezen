@@ -34,20 +34,36 @@ impl Net {
     }
 
     pub(super) fn predict(&self, x: &[usize], legal: &[usize]) -> (Vec<f32>, f32) {
-        let (input, bias, output, offset) = &self.0;
-        let width = bias.len();
-        let mut hidden = bias.clone();
+        // The factory model has 64 hidden units. Keep that scratch space
+        // on the stack and expose a constant loop bound to the optimizer.
+        let (_, bias, _, _) = &self.0;
+        if let Ok(mut hidden) = <[f32; 64]>::try_from(bias.as_slice()) {
+            self.evaluate(x, legal, &mut hidden)
+        } else {
+            self.evaluate(x, legal, &mut bias.clone())
+        }
+    }
+
+    #[inline(always)]
+    fn evaluate(&self, x: &[usize], legal: &[usize], hidden: &mut [f32]) -> (Vec<f32>, f32) {
+        let (input, _, output, offset) = &self.0;
+        let width = hidden.len();
         for &i in x {
             for (v, w) in hidden.iter_mut().zip(&input[i * width..(i + 1) * width]) {
                 *v += w;
             }
         }
-        for h in &mut hidden {
+        for h in hidden.iter_mut() {
             *h = h.max(0.);
         }
         let logit = |i: usize| {
             let weights = &output[i * width..(i + 1) * width];
-            offset[i] + weights.iter().zip(&hidden).map(|(w, h)| w * h).sum::<f32>()
+            offset[i]
+                + weights
+                    .iter()
+                    .zip(hidden.iter())
+                    .map(|(w, h)| w * h)
+                    .sum::<f32>()
         };
         let mut policy: Vec<_> = legal.iter().copied().map(logit).collect();
         let max = policy.iter().copied().fold(f32::NEG_INFINITY, f32::max);

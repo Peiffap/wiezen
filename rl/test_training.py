@@ -18,9 +18,10 @@ def test_weightless_duel_is_reserved_for_rust_incumbent():
         native.rl_duel(None, None, 123, 3, 1000, 15000, 0, False, None, 0, 0)
 
 
-def test_torch_and_rust_agree_on_masked_policy_and_value(tmp_path):
+@pytest.mark.parametrize("width", [37, 64])
+def test_torch_and_rust_agree_on_masked_policy_and_value(tmp_path, width):
     torch.manual_seed(435)
-    net = Net(37)
+    net = Net(width)
     path = tmp_path / "weights.safetensors"
     save_file(net.state_dict(), str(path))
     restored = load(path).export()

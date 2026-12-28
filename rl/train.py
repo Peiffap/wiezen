@@ -1,6 +1,7 @@
 """Self-play, visit-policy distillation and seat-settlement regression."""
 
 import argparse
+import hashlib
 import json
 import random
 import time
@@ -276,6 +277,7 @@ def train(args):
         torch=torch.__version__,
         search=native.RL_SEARCH,
         auction_rules=native.AUCTION_RULES,
+        native_sha256=hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest(),
     )
     config["width"] = net.hidden.out_features
     (args.output / "settings.json").write_text(
