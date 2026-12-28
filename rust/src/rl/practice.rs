@@ -4,7 +4,7 @@ use super::{
     game::{self, Game, Phase},
     race, Net, Weights,
 };
-use crate::{Card, ContractKind, Hand, PlayerId};
+use crate::{BidAction, Card, ContractKind, Hand, PlayerId};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 
@@ -102,12 +102,15 @@ impl PracticeTable {
             self.pending = None;
         } else if action == WITHDRAW {
             let spec = g.spec.as_mut().ok_or("missing contract")?;
+            // An opening passer may match after the dealer. Preserve bid order.
+            spec.declarer = g
+                .bids
+                .iter()
+                .find_map(|&(seat, bid)| {
+                    (seat != 0 && bid.action == BidAction::Miserie).then_some(PlayerId(seat))
+                })
+                .ok_or("missing co-declarer")?;
             spec.independent[0] = false;
-            spec.declarer = PlayerId(
-                (1..4)
-                    .find(|&p| spec.independent[p])
-                    .ok_or("missing co-declarer")? as u8,
-            );
             g.auction.standing[0] = false;
             g.auction.primary = Some(spec.declarer.0);
             g.phase = Phase::Play;
@@ -335,12 +338,15 @@ mod tests {
         assert_eq!(table.game.phase, Phase::Play);
     }
 
-    fn exchange(dealer: u8) -> PracticeTable {
+    fn ordinary_table(dealer: u8) -> PracticeTable {
         let seed = (0..)
             .find(|&s| Game::deal_at(s, Some(dealer)).declaration.is_none())
             .unwrap();
-        let mut table =
-            PracticeTable::new(seed, dealer, vec![("rust_a".into(), 250, 2000, None); 3]).unwrap();
+        PracticeTable::new(seed, dealer, vec![("rust_a".into(), 250, 2000, None); 3]).unwrap()
+    }
+
+    fn exchange(dealer: u8) -> PracticeTable {
+        let mut table = ordinary_table(dealer);
         while let Some(p) = table.game.actor() {
             if table.game.phase != Phase::Auction {
                 break;
@@ -371,6 +377,25 @@ mod tests {
         assert_eq!(spec.independent, [false, true, false, false]);
         assert_eq!(spec.declarer.0, 1);
         assert_eq!(t.actor(), Some(1));
+    }
+
+    #[test]
+    fn withdrawal_preserves_first_declarer_when_an_earlier_passer_matches() {
+        let mut t = ordinary_table(0);
+        // Seat 2 opens, then the dealer and returning seat 1 both match.
+        for action in [52, 72, 52, 72, 72] {
+            t.apply(action).unwrap();
+        }
+        assert_eq!(t.game.phase, Phase::Exchange);
+        let request = t.game.hands[1].cards().next().unwrap().index() as usize;
+        t.act(t.version, request).unwrap();
+        t.act(t.version, WITHDRAW).unwrap();
+        let spec = t.game.spec.unwrap();
+        assert_eq!(spec.independent, [false, true, true, false]);
+        assert_eq!(spec.declarer, PlayerId(2));
+        assert_eq!(t.game.auction.primary, Some(2));
+        assert_eq!(t.game.auction.standing, spec.independent);
+        assert_eq!(t.game.phase, Phase::Play);
     }
 
     #[test]
