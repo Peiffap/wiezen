@@ -240,6 +240,14 @@ before flagging a missed move. Keep standing probability, conditional
 success and conditional points separate from the overall chance of gaining
 points. Hindsight has no coaching flags. Preserve the stored estimates.
 
+## Reference bidding
+
+On builds marked `paired_screen_v2`, use the same paired screening for
+bidding and play in advice, bots, reviews and Rust A benchmarks.
+Only the validation oracle disables pruning. Identify the allocation by
+the recorded native build. Preserve the earlier shortlist as an explicit
+position control and leave archived estimates intact.
+
 ## Live entry
 
 Use four fixed suit rows for manual card entry with ranks two to ace.

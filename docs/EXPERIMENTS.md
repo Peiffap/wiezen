@@ -1970,9 +1970,9 @@ the reliability of final comparisons under a common work budget.
 
 ## Adaptive auction screening
 
-**Candidate only, from 03b9170.** Can we spend fewer continuations on
+**Candidate evaluated against 03b9170.** Can we spend fewer continuations on
 clearly inferior bids without losing a competitive rare overcall?
-The reference still confirms the top three non-Pass bids and Pass.
+The original reference confirmed the top three non-Pass bids and Pass.
 The [earlier shortlist](#what-did-the-bid-shortlist-miss) and
 [rare-bid audit](#can-the-shortlist-drop-a-competitive-rare-bid)
 found both missed alternatives and noisy fresh winners. A small or
@@ -2015,7 +2015,8 @@ the saving automatically.
 
 Use the native `position_search` call with the original synthetic
 observation, distinct search seed, `fixed=N` and `trace_bids=True`.
-Compare `rust_a` and `adaptive_auction`, then use independent `review`
+Compare `fixed_shortlist` and `rust_a` on builds marked `paired_screen_v2`
+(or `rust_a` and `adaptive_auction` in the candidate PR), then use independent `review`
 streams for all-action repricing. Use a new `SearchProfile` for each
 instrumented call. Frames retain the entire legal order. Time and visits
 can include an interrupted sweep. Only completed samples affect estimates.
@@ -2035,14 +2036,15 @@ separately, retain repeat disagreements and group uncertainty by deal.
   fresh work or `screen` for initial work only.
   On a cut, `screen_n` is the last completed sweep for that bid. `witness`,
   `gap` (witness minus bid), `gap_se` and `threshold` use the last shared
-  prefix. Unsupported comparisons are null. A zero gap is a tie. Reference
+  prefix. Unsupported comparisons are null. A zero gap is a tie. Control
   traces expose the hypothetical comparison without applying the cut.
 
 Profiles also include `declaration` as a pair of name and zero-based
 public caller, or null. No partner or forced opening is added.
 
-For advice the keyword `adaptive_auction=True` explicitly requests this
-candidate. Only `exhaust_candidates=True` disables narrowing for validation.
+For advice use the native Rust A default or `adaptive_auction=False`
+for the earlier bid control. Only `exhaust_candidates=True` disables
+narrowing for validation.
 Known hands bypass the outer evidence only.
 
 **Initial fixed-work check.** With synthetic seed 0, empty prefix,
@@ -2068,8 +2070,8 @@ on fresh development positions, including competitive rare contracts.
 Early and final estimates can differ due to both random samples and
 continuation depth. A small paired error cannot correct policy bias.
 
-The candidate position name `adaptive_auction` now tests paired card
-pruning as well. The card leader and all active challengers share draws.
+Rust A (also named `adaptive_auction` for direct comparisons) now uses
+paired card pruning as well. The card leader and all active challengers share draws.
 Compare against the current leader after complete batches with the same
 effective count and margin as bidding. Replace 180 with the maximum actor
 payout swing for the standing contract, derived from settlement including

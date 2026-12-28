@@ -100,7 +100,9 @@ decisions. Scheduling any timing study remains a separate decision.
 
 ## Fixed-work decisions
 
-The same ignored test accepts `sweep` rows. Use a fresh output path.
+The same ignored test accepts `sweep` rows. The allocation in this
+validation probe stays pinned to the original fixed shortlist across
+all arms, even on builds with adaptive Rust A bidding. Use a fresh output path.
 These examples are small interface checks. Do not use them in a fit.
 
 ```text

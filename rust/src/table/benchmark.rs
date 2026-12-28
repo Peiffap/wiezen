@@ -48,7 +48,8 @@ pub(super) fn position_search<'py>(
         .transpose()?;
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let policy = match engine {
-        "review" | "stratified" => Policy::RustA,
+        "review" => Policy::RustA,
+        "stratified" => Policy::FixedShortlist,
         "stratified_ranks" => Policy::ContractRanks,
         name => Policy::named(name).map_err(PyValueError::new_err)?,
     };

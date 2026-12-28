@@ -1,8 +1,9 @@
 //! Reproducible benchmark decisions. Only the harness sees the seed and
 //! replay path. The sampled position is always from the original deal.
 use super::{
-    baseline::{self, evidence, Work},
+    baseline::{self, evidence},
     game::{bid_id, Game, Phase, ACCEPT, DECLINE, KEEP},
+    player::Policy,
 };
 use crate::seeded;
 use crate::{auction::Bidder, search::Tree};
@@ -21,6 +22,9 @@ pub(super) fn replay(seed: u64, prefix: &[usize]) -> Result<Game, String> {
     Ok(g)
 }
 
+// Offline rechecks follow the same policy as live Rust A.
+const RECHECK: Policy = Policy::RustA;
+
 /// Rebuild a decision from public play and the original deal seed. The
 /// search receives the same private view it would at the live table.
 #[pyfunction]
@@ -36,7 +40,7 @@ pub(super) fn rl_recheck(
     if !(1..=120000).contains(&millis) {
         return Err(PyValueError::new_err("invalid replay clock"));
     }
-    let mut work = Work::default();
+    let mut work = RECHECK.work();
     let action = py
         .detach(|| baseline::choose(&game, millis, search_seed, &mut work))
         .map_err(PyValueError::new_err)?;
@@ -336,6 +340,13 @@ pub(super) fn position_case(seed: u64, scenario: &str) -> PyResult<Option<View>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overnight_rechecks_use_the_paired_reference() {
+        let work = RECHECK.work();
+        assert!(work.auction.adaptive);
+        assert!(work.inference.is_none() && !work.contract_ranks && !work.uniform);
+    }
 
     #[test]
     fn replay_checks_every_action_and_requires_an_unsettled_decision() {

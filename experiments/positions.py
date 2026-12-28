@@ -65,6 +65,7 @@ CARDS = dict(
 DIAGNOSTICS = dict(forced=16, forced_open=16, exchange=16)
 ENGINES = (
     "rust_a",
+    "fixed_shortlist",
     "contract_ranks",
     "uniform",
     "inference",

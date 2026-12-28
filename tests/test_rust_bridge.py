@@ -279,6 +279,8 @@ def test_replaced_same_api_binary_requires_restart_and_keeps_standings(
     core = SimpleNamespace(
         API_VERSION=strategy._NATIVE_API_VERSION,
         __file__=str(path),
+        AUCTION_POLICY="paired_screen_v2",
+        PAIRED_REVIEW=1,
         _loaded_stamp=wiezen_core._stamp(path),
         evaluate=lambda: None,
         score_game_fast=lambda *args: pytest.fail("Used a stale binary"),
@@ -287,6 +289,10 @@ def test_replaced_same_api_binary_requires_restart_and_keeps_standings(
     monkeypatch.setattr(wiezen_core, "_wiezen_core", core)
     monkeypatch.setattr(strategy, "_rust_core", core)
     assert strategy.require_native() is core
+    core.AUCTION_POLICY = "paired_screen_v1"
+    with pytest.raises(RuntimeError, match="Rebuild.*uv sync"):
+        strategy.require_native()
+    core.AUCTION_POLICY = "paired_screen_v2"
     replacement = tmp_path / "rebuilt"
     replacement.write_bytes(b"new")
     replacement.replace(path)

@@ -62,6 +62,13 @@ def require_native():
         not callable(getattr(_rust_core, name, None)) for name in required
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
+    if (
+        getattr(_rust_core, "AUCTION_POLICY", None) != "paired_screen_v2"
+        or getattr(_rust_core, "PAIRED_REVIEW", None) != 1
+    ):
+        raise RuntimeError(
+            f"Rebuild the engine for paired decisions. {_BUILD_INSTRUCTIONS}"
+        )
     return _rust_core
 
 
@@ -81,19 +88,15 @@ def _check_cancel(cancel):
 
 
 def _evaluate(
-    observation, config, profile, cancel, *, adaptive_auction=False, focus=None
+    observation, config, profile, cancel, *, adaptive_auction=None, focus=None
 ):
     native = require_native()
     evaluate = native.evaluate
     options = {} if cancel is None else {"cancel": cancel}
     if focus is not None:
-        if getattr(native, "PAIRED_REVIEW", None) != 1:
-            raise RuntimeError(
-                f"This engine lacks paired review. {_BUILD_INSTRUCTIONS}"
-            )
         options["focus"] = focus
-    if adaptive_auction:
-        options["adaptive_auction"] = True
+    if adaptive_auction is not None:
+        options["adaptive_auction"] = adaptive_auction
     return evaluate(observation, config, profile, **options)
 
 
@@ -1032,14 +1035,14 @@ def auction_tree_advice(
     *,
     cancel=None,
     exhaust_candidates=False,
-    adaptive_auction=False,
+    adaptive_auction=None,
     focus=None,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
     focus is the played label including trump, e.g. "Solo NT".
-    exhaust_candidates is reserved for exhaustive validation. adaptive_auction
-    opts into paired screening with the same policy for either information set.
+    exhaust_candidates is reserved for exhaustive validation. Use the same
+    native default for either view. adaptive_auction=False selects the old shortlist.
     For postgame review only, fixed_hands supplies all four pre-exchange hands.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """

@@ -130,7 +130,7 @@ def test_auction_advice_uses_turned_trump_and_ranks_logical_actions():
         reverse=True,
     )
     if rows[0]["confirmed"]:
-        assert sum(r["confirmed"] for r in rows) == 4
+        assert 1 <= sum(r["confirmed"] for r in rows) <= 4
         assert next(r for r in rows if r["action"] == "Pass")["confirmed"]
         assert (
             rows[0]["evaluated_samples"]
