@@ -193,6 +193,9 @@ impl Evidence<'_> {
     ) -> Result<[u8; 4], String> {
         let public = self.public.iter().fold(0, |mask, h| mask | h.0);
         let mut tree = Tree::new(self.contract_ranks, public);
+        // Each candidate owns its simulated history. Never update the
+        // root distribution or another candidate's view of earlier plays.
+        let mut online = self.belief.filter(|b| b.follows.is_some()).cloned();
         let mut forced = first;
         while pos.left > 0 {
             check_time()?;
@@ -208,11 +211,18 @@ impl Evidence<'_> {
                 Some(card) => card,
                 None => {
                     let mut stream = StdRng::seed_from_u64(rng.gen());
-                    self.choose(pos, *hand, &mut tree, &mut stream)?
+                    let view = Evidence {
+                        belief: online.as_ref().or(self.belief),
+                        ..self
+                    };
+                    view.choose(pos, *hand, &mut tree, &mut stream)?
                 }
             };
             debug_assert!(pos.legal(*hand).contains(card));
             hand.remove(card);
+            if let Some(counts) = online.as_mut().and_then(|b| b.follows.as_mut()) {
+                counts.record(pos.next, pos.lead, card);
+            }
             self.record(pos, card);
             pos.play(card);
         }
