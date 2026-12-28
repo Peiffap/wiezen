@@ -276,3 +276,18 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     assert not app.exception and app.toggle(key="practice_help").value
     assert app.slider(key="bid_seconds").value == 3
     assert len(calls) == 1 and "Suggested move" in app.success[0].value
+
+
+def test_idle_archive_never_requests_native_resume(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=4))
+    review.save(review.HISTORY, "old", deal())
+    app = AppTest.from_file(str(APP), default_timeout=45)
+    app.query_params["mode"] = "practice"
+    app.run()
+    assert not app.exception
+    warnings = [w.value for w in app.warning]
+    assert len(warnings) == 1 and "loaded Rust API 4" in warnings[0]
+    assert "resume" not in warnings[0]
+    assert review.status(review.HISTORY) == {}

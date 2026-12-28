@@ -150,7 +150,8 @@ def navigation():
             st.session_state[key] = st.session_state[key]
     if "checked_review_jobs" not in st.session_state:
         try:
-            if practice_review.HISTORY.exists() and strategy._rust_core is not None:
+            jobs = practice_review.status(practice_review.HISTORY)
+            if any(state in ("queued", "running") for state in jobs.values()):
                 strategy.require_native()
                 practice_review.resume(practice_review.HISTORY, [])
         except (OSError, sqlite3.Error, RuntimeError) as exc:

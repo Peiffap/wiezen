@@ -237,7 +237,9 @@ def test_stale_extension_preserves_manual_scoring_but_blocks_simulation(monkeypa
     assert strategy.score_game("Piccolo", 1, [1, 0, 6, 6], 0, miserie_players=[0, 1])[
         "score_changes"
     ] == [20, -20, 0, 0]
-    with pytest.raises(RuntimeError):
+    with pytest.raises(
+        RuntimeError, match="loaded Rust API 4.*restart the Streamlit server"
+    ):
         strategy.require_native()
 
 

@@ -34,7 +34,15 @@ def require_native():
         "contract_utility_fast",
         "score_game_fast",
     )
-    if getattr(_rust_core, "API_VERSION", None) != _NATIVE_API_VERSION or any(
+    loaded = getattr(_rust_core, "API_VERSION", None)
+    if loaded is not None and loaded != _NATIVE_API_VERSION:
+        raise RuntimeError(
+            f"This server loaded Rust API {loaded}. Wiezen needs API {_NATIVE_API_VERSION}. "
+            "If you already rebuilt the engine, restart the Streamlit server. "
+            "Refreshing the browser keeps the old engine loaded. Otherwise run "
+            "`uv sync --locked --reinstall-package wiezen-assistant` and restart Streamlit."
+        )
+    if loaded is None or any(
         not callable(getattr(_rust_core, name, None)) for name in required
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
