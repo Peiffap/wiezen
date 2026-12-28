@@ -36,8 +36,10 @@ Report any push failure immediately. Respect later requests to work locally.
   `table.js` and `table.css`.
   Keep hidden cards and action validation in `rust/src/table/practice.rs`.
   Reuse the native tournament Game and policy selection. Keep bot results
-  out of manual standings. `practice_review.py` archives both modes, queues
-  background Rust searches and stores each estimate. `practice_coach.py`,
+  out of manual standings. `practice_review.py` reconstructs turns and queues
+  background Rust searches. `review_store.py` owns SQLite snapshots and
+  checkpoints. Use the compact pattern projection only for coaching and
+  progress. `practice_coach.py`,
   `review.js` and `review.css` render the replay. Use temporary databases
   and isolate workers in tests. Never expose a hidden deal before settlement
   or use actual-deal estimates to grade a player's decision.

@@ -1,21 +1,24 @@
 """Review completed deals in a separate process, checkpointing each estimate."""
 
-import json
 import os
 import secrets
-import sqlite3
 import subprocess
 import sys
 import threading
 from collections import defaultdict
-from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime
 from pathlib import Path
 from statistics import fmean
 
+import review_store
 import rules
 import strategy
+from review_store import history as history
+from review_store import load_deal as load_deal
+from review_store import pattern_history as pattern_history
+from review_store import save as save
+from review_store import status as status
+from review_store import summaries as summaries
 
 BID_SECONDS = 60
 CARD_SECONDS = strategy.REVIEW_CARD_SECONDS
@@ -61,69 +64,6 @@ def manual_view(record):
     )
 
 
-def _snapshot(view, picks):
-    if view["phase"] != "Done":
-        raise ValueError("Finish the deal before saving it")
-    fields = (
-        "players",
-        "game_no",
-        "dealer",
-        "turned",
-        "declaration",
-        "contract",
-        "side",
-        "trump",
-        "hand",
-        "bids",
-        "records",
-        "open",
-        "exchange",
-        "refused",
-        "scores",
-        "remaining",
-    )
-    game = {k: view[k] for k in fields if k in view}
-    game.update(
-        source=view.get("source", "practice"),
-        opponents=picks,
-        date=datetime.now().astimezone().isoformat(timespec="seconds"),
-    )
-    return json.dumps(game)
-
-
-@contextmanager
-def _write(path):
-    # Serialize job claims and enqueue with the worker's final empty-queue check.
-    with closing(sqlite3.connect(path)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("""CREATE TABLE IF NOT EXISTS deals
-                    (id TEXT PRIMARY KEY, game TEXT NOT NULL, results TEXT NOT NULL DEFAULT '[]')""")
-        db.execute("""CREATE TABLE IF NOT EXISTS jobs
-                    (id TEXT PRIMARY KEY REFERENCES deals(id), state TEXT NOT NULL, pid INTEGER)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS estimates (
-                    id TEXT NOT NULL REFERENCES deals(id),
-                    seat INTEGER NOT NULL,
-                    turn INTEGER NOT NULL,
-                    fixed INTEGER NOT NULL,
-                    result TEXT NOT NULL,
-                    PRIMARY KEY(id, seat, turn, fixed)
-                    ) WITHOUT ROWID""")
-        yield db
-
-
-def _insert(db, key, game):
-    db.execute(
-        "INSERT OR IGNORE INTO deals(id, game, results) VALUES(?, ?, '[]')",
-        (key, game),
-    )
-
-
-def save(path, key, view, picks=()):
-    game = _snapshot(view, picks)
-    with _write(path) as db:
-        _insert(db, key, game)
-
-
 def archive_manual(key, view):
     """Preserve the replay even on a manual-only installation."""
     try:
@@ -132,85 +72,6 @@ def archive_manual(key, view):
         save(HISTORY, key, view)
     else:
         enqueue(HISTORY, key, view)
-
-
-def summaries(path):
-    """Project just the selector fields. The large estimate table stays closed."""
-    if not Path(path).exists():
-        return {}
-    with closing(sqlite3.connect(path)) as db:
-        return {
-            key: (date, source or "practice", contract, score)
-            for key, date, source, contract, score in db.execute(
-                """SELECT id, json_extract(game, '$.date'), json_extract(game, '$.source'),
-                   json_extract(game, '$.contract'), json_extract(game, '$.scores[0]')
-                   FROM deals ORDER BY rowid DESC"""
-            )
-        }
-
-
-def _read(db, key=None, *, human_only=False):
-    """Overlay per-turn checkpoints on any older inline estimates, without migration."""
-    games = {}
-    where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
-    for deal, game, results in db.execute(
-        "SELECT id, game, results FROM deals" + where + " ORDER BY rowid DESC", args
-    ):
-        data = json.loads(game)
-        data.setdefault("source", "practice")
-        if human_only:
-            data.pop("others", None)
-        elif "others" in data:
-            data["others"] = {int(p): rows for p, rows in data["others"].items()}
-        games[deal] = data, json.loads(results)
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='estimates'").fetchone():
-        return games
-
-    if human_only:
-        where += " AND seat=0" if where else " WHERE seat=0"
-    for deal, seat, turn, fixed, result in db.execute(
-        "SELECT id, seat, turn, fixed, result FROM estimates"
-        + where
-        + " ORDER BY id, seat, turn, fixed",
-        args,
-    ):
-        game, rows = games[deal]
-        if seat:
-            rows = game.setdefault("others", {}).setdefault(seat, [])
-        if fixed:
-            rows[turn]["fixed"] = json.loads(result)
-        elif turn == len(rows):
-            rows.append(json.loads(result))
-        else:
-            # Old forced moves were saved as placeholders with no estimate.
-            rows[turn].update(json.loads(result))
-    return games
-
-
-def history(path, *, human_only=False):
-    if not Path(path).exists():
-        return {}
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("BEGIN")
-        return _read(db, human_only=human_only)
-
-
-def load_deal(path, key, *, human_only=False):
-    """Read one snapshot and its estimates in a single consistent transaction."""
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("BEGIN")
-        return _read(db, key, human_only=human_only)[key]
-
-
-def status(path, key=None):
-    if not Path(path).exists():
-        return {}
-    with closing(sqlite3.connect(path)) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='jobs'").fetchone():
-            return {}
-        if key is not None:
-            return dict(db.execute("SELECT id, state FROM jobs WHERE id=?", (key,)))
-        return dict(db.execute("SELECT id, state FROM jobs"))
 
 
 def _next(db):
@@ -253,9 +114,9 @@ def _start(db, path):
 
 def enqueue(path, key, view, picks=()):
     """Insert once. Repeated UI renders never rerun a completed or failed job."""
-    game = _snapshot(view, picks)
-    with _write(path) as db:
-        _insert(db, key, game)
+    game = review_store.snapshot(view, picks)
+    with review_store.write(path) as db:
+        review_store.insert(db, key, game)
         db.execute("INSERT OR IGNORE INTO jobs(id,state) VALUES(?, 'queued')", (key,))
         _start(db, path)
 
@@ -264,7 +125,7 @@ def resume(path, keys):
     """Retry explicit jobs and restart interrupted workers, including on startup."""
     if not Path(path).exists():
         return
-    with _write(path) as db:
+    with review_store.write(path) as db:
         db.executemany(
             """INSERT INTO jobs(id,state) SELECT id, 'queued' FROM deals WHERE id=?
             ON CONFLICT(id) DO UPDATE SET state='queued',pid=NULL
@@ -277,7 +138,7 @@ def resume(path, keys):
 def _worker(path):
     pid = os.getpid()
     # The parent commits the PID under a write lock after spawning us.
-    with _write(path) as db:
+    with review_store.write(path) as db:
         job = db.execute("SELECT id FROM jobs WHERE pid=?", (pid,)).fetchone()
     key = job[0] if job else None
     while key is not None:
@@ -286,7 +147,7 @@ def _worker(path):
             state = "done"
         except Exception as exc:
             state = f"error: {type(exc).__name__}: {exc}"
-        with _write(path) as db:
+        with review_store.write(path) as db:
             db.execute("UPDATE jobs SET state=?,pid=NULL WHERE id=?", (state, key))
             key = _next(db)
             if key is not None:
@@ -604,22 +465,15 @@ def _updates(game, seat, results):
 
 
 def review_deal(path, key):
-    """Finish human estimates first. Hold a write lock only to save a checkpoint."""
-    with _write(path) as db:
-        game, human = _read(db, key)[key]
-    with closing(sqlite3.connect(path)) as db:
+    """Finish human estimates first. Search outside the write transaction."""
+
+    def updates(game, human):
         for seat in range(4) if fixed_available(game) else (0,):
             prior = game.get("others", {}).get(seat, []) if seat else human
             for index, fixed, result in _updates(game, seat, prior):
-                with db:
-                    inserted = db.execute(
-                        """INSERT INTO estimates(id, seat, turn, fixed, result)
-                           VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
-                        (key, seat, index, fixed, json.dumps(result)),
-                    )
-                    if not inserted.rowcount:
-                        # Another reviewer already reached this decision.
-                        return
+                yield seat, index, fixed, result
+
+    review_store.checkpoint(path, key, updates)
 
 
 def lesson(turn, result):
