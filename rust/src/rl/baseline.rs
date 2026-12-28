@@ -164,10 +164,36 @@ fn play(
     // The bridge reports contract units for a lone declarer.
     let lone = players.len() == 1 && spec.partner.is_none() && actor == spec.declarer.0;
     work.estimate = Some(if lone { best.1 * 3.0 } else { best.1 });
-    work.draws += rows.iter().map(|r| r.3 as u64).max().unwrap_or(0);
-    work.full += rows.iter().map(|r| r.3 as u64).sum::<u64>();
-    work.eliminated += rows.iter().filter(|r| r.7).count() as u64;
+    count_cards(work, &rows);
     Ok(Card::parse(&best.0)?.index() as usize)
+}
+
+fn count_cards(work: &mut super::race::Work, rows: &[crate::CardRow]) {
+    let mut draws = 0;
+    for row in rows {
+        // The UI expands the estimate to each equivalent legal card.
+        if row.8.is_some() {
+            work.grouped_cards += 1;
+            continue;
+        }
+        draws = draws.max(row.3 as u64);
+        work.full += row.3 as u64;
+        work.eliminated += u64::from(row.7);
+    }
+    work.draws += draws;
+}
+
+#[test]
+fn expanded_cards_do_not_duplicate_rollouts_or_eliminations() {
+    let mut work = super::race::Work::default();
+    let rows = [
+        ("H2".into(), 0., 0., 40, 0., 0., 0, true, None),
+        ("H3".into(), 0., 0., 40, 0., 0., 0, true, Some("H2".into())),
+        ("H5".into(), 0., 0., 80, 0., 0., 0, false, None),
+    ];
+    count_cards(&mut work, &rows);
+    assert_eq!((work.draws, work.full), (80, 120));
+    assert_eq!((work.eliminated, work.grouped_cards), (1, 1));
 }
 
 pub(super) fn choose(

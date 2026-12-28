@@ -16,7 +16,6 @@ const REFUSE: usize = 85;
 
 struct Bot {
     mode: u8,
-    contract_ranks: bool,
     model: Option<Net>,
     cards: u64,
     bids: u64,
@@ -151,14 +150,14 @@ impl PracticeTable {
                 return Err(PyValueError::new_err("Invalid practice clocks"));
             }
             let mode = match (engine.as_str(), weights.is_some()) {
-                ("rust_a" | "contract_ranks", false) | ("neural", true) => 0,
+                ("rust_a", false) | ("neural", true) => 0,
+                ("contract_ranks", false) => super::CONTRACT_RANKS,
                 ("incumbent_v1", false) => 3,
                 ("incumbent_v2", false) => 4,
                 _ => return Err(PyValueError::new_err("Invalid practice player or weights")),
             };
             bots.push(Bot {
                 mode,
-                contract_ranks: engine == "contract_ranks",
                 cards,
                 bids,
                 model: weights
@@ -287,10 +286,7 @@ impl PracticeTable {
                         0,
                         false,
                         seed,
-                        &mut race::Work {
-                            contract_ranks: bot.contract_ranks,
-                            ..Default::default()
-                        },
+                        &mut race::Work::default(),
                         &mut 0,
                     )
                 })

@@ -580,3 +580,18 @@ in both search phases. The first 16 pairs of 32 deals gave median throughput
 pairs of 64 deals gave +4.9% (16 pairs faster). Each deal used 48 trials per
 card and 192 per bid. This measures Rust self-play generation. Optimizer
 work, strength under a clock and Elo need separate measurements.
+
+### Rank contraction in the timed league
+
+Use `--engine contraction --reference live` with `--trace` to compare
+Rust A with and without contraction. Both are weightless. Use
+`--reference-engine contraction --reference live` to put the variant on
+the reference side. Mode 5 calls the same Rust A paths as the practice
+opponent named `contract_ranks`. It groups consecutive private ranks
+within a suit during bidding simulations, exchange search and card play.
+Public ranks break runs. Every original legal card remains selectable.
+
+The `grouped_cards` counter totals root cards that reuse another card's
+estimate. Completed continuations and eliminated candidates count only
+the searched representatives. Inner searches contribute to tree visits.
+See [the evaluation design](../docs/EXPERIMENTS.md#rank-contraction-in-the-reopening-league).

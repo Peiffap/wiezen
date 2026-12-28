@@ -32,6 +32,7 @@ LABELS = {
     "adaptive_v2": "Rust adaptive v2",
     "incumbent_v1": "Rust incumbent v1",
     "incumbent_v2": "Rust incumbent v2",
+    "contract_ranks": "Rust A with rank contraction",
 }
 
 
@@ -116,6 +117,13 @@ def render(games, target):
     <h1>{left} vs {right}</h1>
     <progress max="{target}" value="{n}"></progress>"""
     ]
+    if games and "contract_ranks" in (
+        games[0]["candidate_mode"],
+        games[0]["reference_mode"],
+    ):
+        body.append(
+            "<p>Rank contraction searches one representative of consecutive private cards in the same suit. It applies to simulated play during bidding and to card decisions. Public cards remain distinct.</p>"
+        )
     if games and games[0]["candidate_mode"] == "incumbent_v1":
         body.append(
             "<p>Rust incumbent v1 uses Rust A bidding. During play it evaluates the leading card first and drops trailing cards using paired seat scores. Both Rust players use full settlements to choose cards.</p>"
@@ -167,12 +175,18 @@ def render(games, target):
                     body.append(
                         f"""<p>{work["bid_eliminated"]:,} bids eliminated · {work["bid_skipped"]:,} bid evaluations skipped · {work["bid_private_skips"]:,} private card trials skipped</p>"""
                     )
-            if mode.startswith("incumbent_") or (mode == "rust_a" and work["plays"]):
+            if mode.startswith("incumbent_") or (
+                mode in ("rust_a", "contract_ranks") and work["plays"]
+            ):
                 body.append(f"""<h2>{label} · card search</h2>
                 <p>{work["plays"]:,} choices · {work["full"]:,} completed continuations · {work["eliminated"]:,} cards eliminated</p>""")
                 if mode.startswith("incumbent_"):
                     body.append(
                         f"<p>{work['capped']:,} cut mid-play · {work['skipped']:,} later continuations skipped</p>"
+                    )
+                if mode == "contract_ranks":
+                    body.append(
+                        f"<p>{work['grouped_cards']:,} legal cards reused a representative's search at the root.</p>"
                     )
                 if work["plays"] and work["play_us"]:
                     body.append(

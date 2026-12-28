@@ -542,3 +542,49 @@ were identical. Relative to the pinned `d6027fc` wheel, median throughput
 was 0.994× and only four pairs ran faster. No measurable end-to-end RL
 benefit was established. Keep the training wheel stable while measuring
 the impact on Rust search.
+
+### Rank contraction in the reopening league
+
+Test whether reusing a continuation for consecutive private ranks gives
+Rust A more effective samples within the same clock. Freeze the search
+sources at `d6027fca25fa` with the tournament routing and counter patch
+on both sides. Compare the existing practice variant `contract_ranks`
+with unmodified Rust A search. Freeze the PyO3 module for all 408 games.
+After the 2,100,032-deal neural match, use seeds 31030000–31030101,
+four parallel workers with one Rayon thread each, 1 second per card and
+15 per bid. The primary evidence remains paired points and board Elo.
+Inspect visits, samples, time, redeals and decisions on common prefixes.
+Do not credit estimates copied to equivalent cards as fresh rollouts.
+
+An independent depth study used 24 opening bids and 24 early plays,
+reducing the budget controller's target from twice the square root of
+milliseconds to the square root. Median observed draw counts fell to
+41% for bids and 54% for cards with almost unchanged tree visits.
+Actions changed in 3 bids and 19 plays. On separate 60-second bid and
+10-second card rechecks, the change in estimated value was −0.25
+[−0.62, +0.01] for bids and +0.15 [−0.15, +0.49] for cards. Evaluate
+the initial all-bid sweep so both choices always have estimates. These
+are noisy comparisons with the original search. Keep the existing split.
+
+### Possible later extension to relative ranks
+
+[Haglund's bridge search notes](https://privat.bahnhof.se/wb758135/bridge/Alg-dds_x.pdf#page=14)
+suggest using rank order among remaining cards. A separate Rust probe
+tested bridging gaps occupied only by cards from completed tricks. Preserve
+public cards, suit boundaries and the whole live trick. A card already on
+the table can still distinguish two plays. On 1,024 separate ordinary
+self-play deals with the 2,300,032 network, 30,280 nonforced card decisions
+gave the following counts.
+
+| Tricks | Legal cards | Consecutive representatives | Relative representatives | Additional forced choices |
+|---|---:|---:|---:|---:|
+| 1–4 | 69,568 | 55,405 | 54,254 | 78 |
+| 5–8 | 51,817 | 43,542 | 39,724 | 330 |
+| 9–13 | 25,851 | 23,454 | 20,009 | 1,004 |
+
+The bit mask agreed with an independent scan on every recorded position.
+Discarding live trick cards would have changed the groups in 2,283 cases.
+The mask took 2.8 times as long as strict adjacency in 17 alternating
+microbenchmark pairs. It removed 6.9% of the remaining representatives.
+Measure end-to-end search before adopting this idea. The rated match uses
+strict adjacency only.

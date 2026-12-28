@@ -9,13 +9,16 @@ from train import tensors, update
 from wiezen_core import _wiezen_core as native
 
 
-def test_weightless_duel_is_reserved_for_rust_incumbent():
-    with pytest.raises(ValueError, match="invalid seats"):
-        native.rl_duel(None, None, 123, 0, 1000, 15000, 0, False, None, 3, 0)
-    with pytest.raises(ValueError, match="invalid seats"):
-        native.rl_duel(None, None, 123, 0, 1000, 15000, 0, False, None, 4, 3)
+def test_weightless_duel_is_reserved_for_rust_players():
+    for candidate, reference in ((3, 0), (4, 3), (5, 0), (4, 5), (5, 4)):
+        with pytest.raises(ValueError, match="invalid seats"):
+            native.rl_duel(
+                None, None, 123, 0, 1000, 15000, 0, False, None, candidate, reference
+            )
     with pytest.raises(ValueError, match="frozen model"):
         native.rl_duel(None, None, 123, 3, 1000, 15000, 0, False, None, 0, 0)
+    with pytest.raises(ValueError, match="frozen model"):
+        native.rl_duel(None, None, 123, 3, 1000, 15000, 0, False, None, 6, 0)
 
 
 @pytest.mark.parametrize("width", [37, 64])

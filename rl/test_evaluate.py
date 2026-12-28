@@ -232,12 +232,16 @@ def test_adaptive_work_is_separated_from_full_settlements():
     )
 
 
-def test_incumbent_is_weightless_and_uses_its_own_long_clock_league():
+@pytest.mark.parametrize(
+    "engine,mode,index",
+    [("incumbent", "incumbent_v1", 3), ("contraction", "contract_ranks", 5)],
+)
+def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index):
     from league import LONG_ANCHOR, fit, player
     from match_dashboard import render
 
     args = evaluate.parse_args(
-        ["--engine", "incumbent", "--reference", "live", "--output", "ignored.jsonl"]
+        ["--engine", engine, "--reference", "live", "--output", "ignored.jsonl"]
     )
     assert not args.candidates and (args.boards, args.card_ms, args.bid_ms) == (
         102,
@@ -245,12 +249,12 @@ def test_incumbent_is_weightless_and_uses_its_own_long_clock_league():
         15000,
     )
     with pytest.raises(SystemExit):
-        options("live", "--engine", "incumbent")
+        options("live", "--engine", engine)
     args.boards = 1
     out = io.StringIO()
 
     def match(*params):
-        assert params[:2] == (None, None) and params[-2:] == (3, 0)
+        assert params[:2] == (None, None) and params[-2:] == (index, 0)
         return ("Redeal", [0] * 4, [15] * 4, [1.0] * 4), [
             dict(
                 decisions=3,
@@ -261,22 +265,30 @@ def test_incumbent_is_weightless_and_uses_its_own_long_clock_league():
                 play_us=1500000,
                 play_visits=12,
                 draws=15,
+                grouped_cards=2 if engine == "contraction" else 0,
             )
         ] * 4
 
     evaluate.evaluate(args, "live", None, None, match, out)
     games = list(map(json.loads, out.getvalue().splitlines()))
     left, right = [player(games[0], side) for side in ("candidate", "reference")]
-    assert left == ("incumbent_v1", "", 1000, 15000) and right == LONG_ANCHOR
+    assert left == (mode, "", 1000, 15000) and right == LONG_ANCHOR
     partial = render(games[:1], 1)
     assert "Board 1 in progress" in partial and "60 visits" in partial
-    assert "4 cards eliminated" in partial and "per seat" not in partial
+    assert "per seat" not in partial
+    if engine == "incumbent":
+        assert "4 cards eliminated" in partial
+    else:
+        assert "rank contraction" in partial
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)
     assert ratings[left][0] > ratings[right][0] == 1500
     page = render(games, 1)
+    if engine == "incumbent":
+        assert "8 cut mid-play" in page
+    else:
+        assert "16 legal cards reused a representative" in page
     assert (
         "16 cards eliminated" in page
-        and "8 cut mid-play" in page
         and "120 visits" in page
         and "5.0 hidden hands per choice" in page
         and "8 tree visits/s" in page

@@ -16,6 +16,9 @@ use rayon::prelude::*;
 use search::Exploration;
 use std::time::{Duration, Instant};
 
+// Stable mode index shared by rl/evaluate.py and the human table.
+const CONTRACT_RANKS: u8 = 5;
+
 type Example = (Vec<usize>, Vec<usize>, Vec<f32>, f32);
 type Episode = (&'static str, Vec<Example>);
 // Chosen action, most visited action, chosen visits and actor settlement.
@@ -276,10 +279,12 @@ fn choose_action(
             legal[choice.best]
         }
         (model, _) => {
-            let incumbent = hybrid >= 3;
+            let incumbent = matches!(hybrid, 3 | 4);
+            work.contract_ranks = hybrid == CONTRACT_RANKS;
             work.auction.prune = hybrid == 4;
             let use_screen = game.phase == game::Phase::Play
-                && (incumbent || (hybrid != 0 && legal.len() >= 4 && game.records.len() < 36));
+                && (incumbent
+                    || (matches!(hybrid, 1 | 2) && legal.len() >= 4 && game.records.len() < 36));
             let choice = if use_screen {
                 let mut run = || {
                     if incumbent {
@@ -345,12 +350,12 @@ fn rl_duel(
     reference_paired: u8,
     trace: Option<&Bound<'_, pyo3::types::PyList>>,
 ) -> PyResult<(Match, [Counters; 4])> {
-    if paired > 4
+    if paired > CONTRACT_RANKS
         || (paired >= 3) != candidate.is_none()
-        || reference_paired > 3
+        || reference_paired > CONTRACT_RANKS
         || ((paired != 0 || reference_paired != 0) && simulations != 0)
-        || (paired != 0 && policy_only)
-        || (reference_paired != 0 && (reference_paired == 3) != reference.is_none())
+        || ((paired != 0 || reference_paired != 0) && policy_only)
+        || (reference_paired != 0 && (reference_paired >= 3) != reference.is_none())
     {
         return Err(PyValueError::new_err(
             "paired search requires a frozen model and a clock",
@@ -466,6 +471,7 @@ fn rl_duel(
                         ("play_visits", w.play_visits),
                         ("play_us", w.play_us),
                         ("draws", w.draws),
+                        ("grouped_cards", w.grouped_cards),
                         ("decisions", w.decisions),
                         ("full", w.full),
                         ("short", w.short),

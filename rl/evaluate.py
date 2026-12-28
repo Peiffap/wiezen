@@ -19,8 +19,9 @@ ENGINES = {
     "adaptive": "adaptive_v2",
     "incumbent": "incumbent_v1",
     "auction": "incumbent_v2",
+    "contraction": "contract_ranks",
 }
-RUST_ONLY = {"incumbent", "auction"}
+RUST_ONLY = {"incumbent", "auction", "contraction"}
 ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
 
 
@@ -225,9 +226,9 @@ def parse_args(argv=None):
     for flag in ("--engine", "--reference-engine"):
         parser.add_argument(
             flag,
-            choices=ENGINES if flag == "--engine" else tuple(ENGINES)[:-1],
+            choices=ENGINES,
             default="neural",
-            help="Incumbent and auction use Rust only. Other challengers use frozen weights.",
+            help="Incumbent, auction and contraction use Rust only. Other challengers use frozen weights.",
         )
     parser.add_argument("candidates", type=Path, nargs="*")
     parser.add_argument(
@@ -285,7 +286,7 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if (args.engine in RUST_ONLY) == bool(args.candidates):
         parser.error(
-            "Provide model paths except for incumbent or auction, which take none"
+            "Provide model paths except for incumbent, auction or contraction, which take none"
         )
     if args.engine != "neural" or args.reference_engine != "neural":
         if (
@@ -301,7 +302,7 @@ def parse_args(argv=None):
                 and args.reference_engine == args.engine
             )
         ):
-            parser.error("Screening requires clocks and a compatible reference")
+            parser.error("Rust variants require clocks and a compatible reference")
     if args.workers < 1:
         parser.error("Provide at least one worker")
     if args.boards <= 0 or args.seed < 0 or args.seed + args.boards > 2**64:

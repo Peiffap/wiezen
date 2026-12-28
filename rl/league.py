@@ -7,13 +7,14 @@ from pathlib import Path
 from statistics import fmean
 
 import numpy as np
-from evaluate import fingerprint
+from evaluate import ENGINES, RUST_ONLY, fingerprint
 from match_dashboard import LABELS, STYLE, completed, net
 from progress import rows
 
 ANCHOR = ("rust_a", "", 100, 2500)
 LONG_ANCHOR = ("rust_a", "", 1000, 15000)
 SCALE = 400 / np.log(10)
+LIVE_MODES = {"rust_a"} | {ENGINES[key] for key in RUST_ONLY}
 
 
 def player(g, side):
@@ -21,7 +22,7 @@ def player(g, side):
     prefix = "reference_" if side == "reference" else ""
     path = g[side]
     digest = g.get(side + "_hash") or fingerprint(path)
-    if mode in ("rust_a", "incumbent_v1", "incumbent_v2"):
+    if mode in LIVE_MODES:
         if path != "live" or digest:
             raise ValueError("Invalid live opponent")
         digest = ""
