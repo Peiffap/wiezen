@@ -305,6 +305,13 @@ analysis when ownership is incomplete.
 An immediate SQLite transaction serializes enqueue, worker claims and
 the final empty-queue check. One subprocess uses one Rayon thread. It
 checkpoints each estimate and resumes incomplete jobs after interruption.
+The worker takes manual games first, then practice, oldest queue entry
+first within each group. Only the stored snapshot's `source="manual"`
+gets priority. Resumes and retries keep their original queue positions.
+Before the next missing practice estimate, the worker checks for queued
+manual games. It commits the current estimate before yielding and requeues
+the practice game in the same transaction that claims the next job.
+A running manual review finishes uninterrupted by other arrivals.
 SQLite keys each new result by deal, seat, turn and perspective.
 Inserts preserve earlier results. Readers overlay checkpoints on older
 inline archives in one transaction. The selector reads summary fields
