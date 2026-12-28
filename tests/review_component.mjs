@@ -137,3 +137,58 @@ test("an unchanged background poll leaves the existing replay DOM in place", () 
   assert.notEqual(root.onclick, initial);
   assert.match(root.innerHTML, /\+2\.00 pts/);
 });
+
+test("rounds jump to the first move and each action keeps its exact index", () => {
+  const events = [
+    { kind: "declare", label: "Declaration", seat: 1, action: "Troel" },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      kind: "bid",
+      label: "Bid " + (i + 1),
+      seat: i % 4,
+      action: i === 2 ? "Solo H" : "Pass",
+    })),
+    ...Array.from({ length: 8 }, (_, i) => ({
+      kind: "card",
+      label: "Trick " + (1 + Math.floor(i / 4)),
+      seat: (i + 2) % 4,
+      action: "H" + (i + 2),
+      won: [0, 0, 0, 0],
+    })),
+    { kind: "end", label: "Result", seat: null, action: "Solo", won: [0, 0, 0, 0] },
+  ];
+  const { root, click } = fixture({ events, contract: "Solo", trump: "H", exchange: null });
+  const rows = [...root.innerHTML.matchAll(/<button class="jump" data-to="(\d+)"[^>]*>([^<]+)<\/button>/g)];
+  assert.deepEqual(
+    rows.map(([, i, label]) => [Number(i), label]),
+    [
+      [0, "Declaration"],
+      [1, "Bidding 1"],
+      [5, "Bidding 2"],
+      [7, "Trick 1"],
+      [11, "Trick 2"],
+      [15, "Result"],
+    ],
+  );
+  assert.doesNotMatch(root.innerHTML, /data-team="defense"/);
+  click({ to: rows[4][1] });
+  assert.equal(root.view.i, 11);
+  assert.match(root.innerHTML, /class="round selected"[^>]+aria-label="Trick 2"/);
+  assert.match(root.innerHTML, /class="played p2".*6 of Hearts/);
+  assert.match(root.innerHTML, /data-team="defense"/);
+  click({ to: "13" });
+  assert.match(root.innerHTML, /class="played p0".*8 of Hearts/);
+  assert.match(root.innerHTML, /data-to="13"[^>]+aria-current="step"/);
+  click({ to: rows[2][1] });
+  assert.equal(root.view.i, 5);
+});
+
+test("unjoined decision does not merge into a partial bidding round", () => {
+  const { root } = fixture({
+    events: [
+      { kind: "bid", seat: 0, action: "Vraag", label: "Bid 1" },
+      { kind: "bid", seat: 0, action: "Vraag alleen", label: "Unjoined Vraag" },
+      { kind: "end", label: "Result", seat: null, action: "Vraag alleen", won: [0, 0, 0, 0] },
+    ],
+  });
+  assert.match(root.innerHTML, /class="jump" data-to="1"[^>]+>Unjoined Vraag/);
+});

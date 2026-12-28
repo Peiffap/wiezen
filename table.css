@@ -24,8 +24,7 @@ header,
 nav,
 .summary,
 .hand,
-.others,
-.moveset {
+.others {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -419,23 +418,6 @@ th:first-child {
   font-weight: 650;
   background: #fff4d6;
 }
-.moves {
-  margin-top: 12px;
-}
-.moveset {
-  margin-top: 7px;
-  position: relative;
-  max-height: 180px;
-  overflow: auto;
-  gap: 4px;
-}
-.moveset button {
-  padding: 3px 8px;
-  font-size: 13px;
-}
-.moveset .mine {
-  border-color: #76a894;
-}
 .hand .suit-start {
   margin-left: clamp(6px, 1cqw, 12px);
 }
@@ -480,8 +462,4 @@ th:first-child {
   .call strong {
     font-size: 16px;
   }
-}
-.moveset strong {
-  font-size: 12px;
-  padding: 0 5px;
 }

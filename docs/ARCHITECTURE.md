@@ -266,7 +266,11 @@ checkpoints each estimate and resumes incomplete jobs after interruption.
 The archive is readable without Rust. Errors preserve completed work.
 `practice_coach.py` polls only the relevant review fragment while work is
 pending. `review.js` handles keyboard and click navigation locally and
-preserves the selected turn when results arrive.
+preserves the selected turn when results arrive. Each review row groups
+one clockwise round of up to four bids or one trick in play order.
+Declarations, the unjoined decision, exchanges and settlement stay
+separate. Clicking the row label selects its first event. A bid or card
+selects that exact event.
 
 For each actor, rotate the seat to zero and restore the pre-exchange hand
 for bidding. Replay only the observed prefix, including public declarations,

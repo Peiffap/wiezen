@@ -173,25 +173,42 @@ export default function ({ parentElement, data }) {
     );
   }
 
+  // The declaration precedes clockwise bidding. The asker's final choice
+  // is a separate decision even when the last bidding round is incomplete.
+  const rounds = [];
+  let bidCount = 0;
+  events.forEach((e, j) => {
+    const label =
+      e.kind === "bid" && e.label !== "Unjoined Vraag"
+        ? "Bidding " + (1 + Math.floor(bidCount++ / 4))
+        : e.label;
+    const prev = rounds.at(-1);
+    if (!prev || prev.label !== label || prev.moves.length === 4) {
+      rounds.push({ label, first: j, moves: [] });
+    }
+    rounds.at(-1).moves.push(e);
+  });
+
   function history() {
-    let group = "";
-    return events
-      .map((e, j) => {
-        const label = e.kind === "bid" ? "Bidding" : e.label;
-        const title = group === label ? "" : `<strong>${esc(label)}</strong>`;
-        group = label;
-        const name = e.seat === null ? "" : names[e.seat];
-        const mark =
-          !state.fixed && e.analysis?.flag ? '<span aria-label="Revisit" class="warning">!</span>' : "";
-        return (
-          title +
-          go(
-            j,
-            `<small>${esc(name)}</small> ${move(e.action)}${mark}`,
-            e.label + " · " + name + " " + e.action,
-            e.seat === 0 && e.context ? "mine" : "",
-          )
-        );
+    return rounds
+      .map(({ label, first, moves }) => {
+        const active = state.i >= first && state.i < first + moves.length;
+        const title = "Jump to " + label;
+        const jump = `<button class="jump" data-to="${first}" aria-label="${esc(title)}" title="${esc(title)}">${esc(label)}</button>`;
+        const actions = moves
+          .map((e, k) => {
+            const name = e.seat === null ? "" : names[e.seat];
+            const mark =
+              !state.fixed && e.analysis?.flag ? '<span aria-label="Revisit" class="warning">!</span>' : "";
+            return go(
+              first + k,
+              `<small>${esc(name)}</small> ${move(e.action)}${mark}`,
+              e.label + " · " + name + " " + e.action,
+              e.seat === 0 && e.context ? "mine" : "",
+            );
+          })
+          .join("");
+        return `<div class="round${active ? " selected" : ""}" role="group" aria-label="${esc(label)}" data-to="${first}">${jump}${actions}</div>`;
       })
       .join("");
   }
@@ -219,10 +236,10 @@ export default function ({ parentElement, data }) {
       ${own.length ? go(next(own, i), "My turn", "Next personal decision") : ""}
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
       ${chart(i)}</main><aside aria-live="polite">${coaching(e, i)}</aside></div>
-      <section class="moves"><small>Move list · use ← and → to step through the deal</small><div class="moveset">${history()}</div></section>`;
+      <section class="moves"><small>Move list · select a round or move, or use ← and →</small><div class="moveset">${history()}</div></section>`;
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {
-      const list = active.parentElement;
+      const list = active.closest(".moveset");
       list.scrollTop =
         sameMove && previousList
           ? previousList.scrollTop
@@ -240,11 +257,16 @@ export default function ({ parentElement, data }) {
   }
   root.tabIndex = 0;
   root.onclick = (event) => {
-    const button = event.target.closest("button");
+    const button = event.target.closest("button, .round");
     if (!button || button.disabled) return;
+    const jump = button.closest?.(".moveset");
     if (button.dataset.mode) state.fixed = button.dataset.mode === "fixed" && data.available;
     else state.i = Number(button.dataset.to);
     paint();
+    if (jump) {
+      const workspace = root.querySelector(".workspace");
+      if (workspace.getBoundingClientRect().top < 0) workspace.scrollIntoView({ block: "start" });
+    }
   };
   root.onkeydown = (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
