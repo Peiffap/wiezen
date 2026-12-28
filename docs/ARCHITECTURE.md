@@ -398,6 +398,13 @@ present in the source directory remains importable even without installing the
 project. See [coverage and limitations](ROADMAP.md) and the [experiment
 commands](../README.md).
 
+The AppTest fixtures load the favicon and dataframe dependencies before
+Streamlit starts timing widget interactions. On a cold environment the
+first page can otherwise time out loading Pillow or NumPy, and the first
+table component can time out loading pandas or PyArrow. Keep the actual
+interaction deadlines enabled. Both history paths are temporary in every
+Python test, and AppTest modules suppress real review workers.
+
 ### Experimental opponent beliefs
 
 `rust/src/belief.rs` stores a small table of log weights per seat and card.
