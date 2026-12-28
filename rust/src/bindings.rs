@@ -458,8 +458,8 @@ fn cards(
         known = review_hands(raw, known, played_by).map_err(PyValueError::new_err)?;
     }
     let complete = fixed || turned_card.is_some();
-    let sampler = DealSampler::with_exchange(
-        known, &records, void_mask, declared, opening, complete, swap,
+    let sampler = DealSampler::from_history(
+        known, played_by, void_mask, declared, opening, complete, swap,
     )
     .map_err(PyValueError::new_err)?;
     let leader = records.first().map_or(seat, |&(p, _)| PlayerId(p));
