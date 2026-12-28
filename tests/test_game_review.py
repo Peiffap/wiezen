@@ -90,6 +90,10 @@ def test_pre_exchange_hand_and_vraag_decision():
     new = game_review.personal_report(view, {}, raw)
     assert new["posthoc_auction"][-1]["phase"] == "ask_alone"
     assert new["posthoc_auction"][-1]["bid_index"] == 4
+    alone = new["posthoc_auction"][-1]
+    alone["advice"] = [dict(action="Redeal", expected_score=0)]
+    record = dict(contract="Redeal", posthoc_auction=[alone])
+    assert game_review._reviews(record)["Deep review"][0].chosen == "Redeal"
 
 
 def test_exports_include_context_personal_points_and_separate_hindsight():
@@ -446,7 +450,7 @@ def test_adaptive_report_preserves_the_comparison_on_shared_deals():
     choice = game_review._compare("Bid 1", "Pass", rows, "bid")
     assert choice.gap == 0.8 and "12 shared" in choice.explanation
     assert "Paired SE" in choice.table and "108" in choice.table
-    assert "35 initial · 12 recheck" in choice.table
+    assert "35 initial · 12 recheck for comparison" in choice.table
     assert "only in the first round" not in choice.explanation
     rows[1].update(paired_gap=0, paired_se=0, paired_samples=2, contender=True)
     choice = game_review._compare("Bid 1", "Pass", rows, "bid")

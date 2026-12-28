@@ -446,7 +446,7 @@ def _reviews(game):
                 continue
             i = item["bid_index"]
             if item.get("phase") == "ask_alone":
-                title, chosen = "Unjoined Vraag", "Vraag alleen"
+                title, chosen = "Unjoined Vraag", game["contract"]
             else:
                 title = f"Bid {i + 1}"
                 chosen = _bid(bids[i]) if i < len(bids) else None
@@ -702,7 +702,10 @@ def automatic_report(events, run=None):
                         _points(estimate.get("actual")),
                         estimate.get("best"),
                         _points(estimate.get("preferred")),
-                        _reported_gap(estimate),
+                        "Top"
+                        if estimate.get("paired")
+                        and estimate.get("best") == event["action"]
+                        else _reported_gap(estimate),
                         "Revisit"
                         if field == "analysis"
                         and estimate.get("flag")

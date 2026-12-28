@@ -31,7 +31,8 @@ function comparison(r, gap) {
 }
 
 function bidStage(o) {
-  if (o.confirmation_samples > 0) return "Rechecked";
+  if (o.confirmation_samples > 0)
+    return o.confirmed === false ? "Rechecked for comparison" : "Rechecked";
   if (o.confirmation_samples === 0) return o.initial_samples ? "Initial only" : "";
   return o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
 }
@@ -213,7 +214,7 @@ export default function ({ parentElement, data }) {
     if (groups.some((g) => (g.top || g.chosen) && g.row.samples === 1))
       html += "<p>Only one sample. The estimate can change substantially with more draws.</p>";
     if (groups.some((g) => g.actions.length > 1))
-      html += "<small>Consecutive private cards in the same suit share one estimate per row.</small>";
+      html += "<small>Private cards of one suit with no live rank between them share one estimate. Ranks played in completed tricks no longer separate them.</small>";
     const priority = (g) => g.top ? 0 : g.chosen ? 1 : contender(g.row) ? 2 : 3;
     if (r.paired != null) groups.sort((a, b) => priority(a) - priority(b));
     const options = groups.map(({ row: o, actions, chosen, top }) => {

@@ -226,7 +226,9 @@ def bid_stage(row):
     initial = row.get("initial_samples")
     extra = row.get("confirmation_samples")
     if extra:
-        return f"{initial} initial · {extra} recheck" if initial else f"{extra} recheck"
+        count = f"{initial} initial · " if initial else ""
+        purpose = " for comparison" if row.get("confirmed") is False else ""
+        return f"{count}{extra} recheck{purpose}"
     if row.get("exact"):
         return "Exact"
     if extra == 0 and initial:
@@ -234,16 +236,23 @@ def bid_stage(row):
     return {True: "Rechecked", False: "Initial"}.get(row.get("confirmed"), "Single")
 
 
-def precision(row):
+def precision(row, top):
     """Keep uncertainty on one option separate from a comparison on shared deals."""
     error = row.get("standard_error")
     fields = {"SE (pts)": f"{error:.2f}" if error is not None else "—"}
     if "paired_gap" in row:
+        comparison = row if "paired" in row else strategy.review_comparison(row, top)
+        compare = row is not top and comparison["paired"]
+        gap = "Top" if row is top else "Unpaired"
+        if compare:
+            gap = _points(comparison["paired_gap"])
+            if comparison["unresolved"]:
+                gap += " · unresolved"
         fields.update(
             {
-                "Paired gap": _points(row.get("paired_gap")),
-                "Shared deals": row.get("paired_samples"),
-                "Paired SE": row.get("paired_se"),
+                "Paired gap": gap,
+                "Shared deals": comparison["paired_samples"] if compare else None,
+                "Paired SE": comparison["paired_se"] if compare else None,
             }
         )
     return fields
@@ -285,7 +294,7 @@ def _show_bids(rows):
                 "Points if played": _points(r["contract_expected_score"]),
                 "Deals played as bid": r["contract_samples"],
                 "Deals sampled": r["samples"],
-                **precision(r),
+                **precision(r, top),
             }
             for r in rows
         ],
@@ -396,7 +405,7 @@ def show_cards(rows, *, practice=False):
             "Your points": _points(row[score]),
             "Gain points": _percent(row[gain]),
             "Deals": row["samples"] if deals is None else deals,
-            **precision(row),
+            **precision(row, top),
         }
         if "paired_gap" not in row:
             option["Gap to best"] = f"{max(0, top[score] - row[score]):.2f}"

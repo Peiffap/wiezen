@@ -243,7 +243,7 @@ def hints(view):
                         "Your points": f"{r['ev']:+.2f}",
                         "Gain points": f"{r['positive']:.1%}",
                         "Samples": r["samples"],
-                        **live_advice.precision(r),
+                        **live_advice.precision(r, top),
                         "Search draws": live_advice.bid_stage(r),
                     }
                     for r in rows

@@ -220,6 +220,7 @@ test("one row and one sample count per explicit private group, including a playe
   click({ to: 4 });
   const html = root.innerHTML;
   assert.match(html, /Equivalent top choice/);
+  assert.match(html, /no live rank between them.*completed tricks/);
   assert.match(html, /class="card best"[^>]+2 of Spades/);
   assert.match(html, /class="card current"[^>]+3 of Spades/);
   assert.doesNotMatch(html, /class="card best"[^>]+[45] of Spades/);
@@ -271,7 +272,7 @@ test("a played bid outside the shortlist can have fresh comparisons", () => {
   };
   paint();
   const aside = root.innerHTML.split("<aside")[1].split("</aside>")[0];
-  assert.match(aside, /Chosen · Rechecked/);
+  assert.match(aside, /Chosen · Rechecked for comparison/);
   assert.match(aside, /3 shared recheck deals/);
   assert.match(aside, /11 initial draws · 3 recheck draws/);
   assert.doesNotMatch(aside, /Initial only|NaN|undefined|<td>14<\/td>/);

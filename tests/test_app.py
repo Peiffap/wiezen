@@ -937,6 +937,41 @@ def test_interchangeable_cards_hide_only_the_single_draw(practice_mode, samples)
         assert list(table["Gap to best"]) == ["0.00"]
 
 
+@pytest.mark.parametrize("practice_mode", [False, True], ids=["assist", "play"])
+def test_hint_compares_only_distinct_choices_on_shared_deals(practice_mode):
+    def panel(rows, bot_table):
+        import live_advice
+
+        live_advice.show_cards(rows, practice=bot_table)
+
+    rows = [
+        dict(
+            card=card,
+            expected_score=score,
+            positive_probability=0.5,
+            pruned_early=False,
+            samples=30,
+            paired_gap=gap,
+            paired_samples=count,
+            paired_se=0.0,
+            contender=True,
+        )
+        for card, score, gap, count in (
+            ("H2", 3, 0, 30),
+            ("H5", 2, 0.3, 2),
+            ("C3", 1, None, 0),
+        )
+    ]
+    if practice_mode:
+        rows = practice_review._options(rows)
+    app = AppTest.from_function(panel, args=(rows, practice_mode)).run()
+    assert not app.exception
+    table = app.dataframe[0].value
+    assert list(table["Paired gap"]) == ["Top", "+0.30 · unresolved", "Unpaired"]
+    assert list(table["Shared deals"].dropna()) == [2]
+    assert list(table["Paired SE"].dropna()) == [0]
+
+
 def test_assist_shows_shared_estimate_and_records_exact_card(monkeypatch):
     # H4 has already been played. The engine can group H3 with H5.
     rows = [
