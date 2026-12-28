@@ -1,4 +1,4 @@
-"""Saved deals, interactive move replay and recurring decisions."""
+"""Saved deals and interactive move replay."""
 
 from hashlib import sha256
 from time import monotonic
@@ -76,58 +76,12 @@ def describe(turn, result, names=SEATS):
     return "Compare the ranks left in this suit. Think about which card you want available the next time it is led."
 
 
-def open_deal(key, label=None):
+def open_deal(key):
     state = st.session_state
     state.practice_page = "Deal review"
     state.review_key = key
     state.last_review_key = key
     state.review_revision = state.get("review_revision", 0) + 1
-    state.pop("review_turn", None)
-    if label:
-        state.review_turn = label
-
-
-def patterns(games):
-    st.subheader("Patterns across deals")
-    st.caption(
-        "A pattern needs the same recommendation on two independent searches, each at least 0.50 points better, in three distinct deals. Each deal counts once per pattern."
-    )
-    found = review.patterns(games)
-    if not found:
-        st.info(
-            "No recurring differences yet. Review more deals to compare similar bidding and play decisions."
-        )
-    numbers = {k: i for i, k in enumerate(reversed(games), 1)}
-    for pattern in found:
-        with st.container(border=True):
-            st.caption(pattern["context"])
-            lesson = {
-                "Playing alone too often": "Playing alone when the engine preferred a redeal",
-                "Declining playable Vraag hands": "Redealing when the engine preferred playing alone",
-            }.get(pattern["lesson"], pattern["lesson"]).replace(" NT", " without trump")
-            st.markdown(f"**{lesson}**")
-            st.write(
-                f"{pattern['count']} of {pattern['total']} reviewed deals with this decision · "
-                f"{pattern['gap']:.2f} expected points per flagged deal on average."
-            )
-            st.caption(
-                "The largest gap in each deal counts. Open an example to compare the two moves."
-            )
-            examples = sorted(pattern["examples"].items(), key=lambda item: -item[1][0])
-            for key, (gap, label) in examples[:3]:
-                game, results = games[key]
-                turn, result = next(
-                    (t, r)
-                    for t, r in zip(review.decisions(game), results)
-                    if t.label == label
-                )
-                if st.button(
-                    f"#{numbers[key]} · {game['date'][:16].replace('T', ' ')} · {game['contract']} · {label} · "
-                    f"{display(turn.chosen)} → {display(result['best'])} · {gap:.2f} pts",
-                    key=f"example-{key}-{label}",
-                ):
-                    st.session_state.review_example = (key, label)
-                    st.rerun()
 
 
 def _events(game):
@@ -279,7 +233,7 @@ def _resume(keys):
         st.error(f"Could not start review. {exc}")
 
 
-def render(page):
+def render():
     state = st.session_state
 
     def active(status):
@@ -287,52 +241,6 @@ def render(page):
 
     def poll():
         _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
-
-    if page == "Patterns":
-        games = {}
-        jobs = None
-
-        @st.fragment
-        def pattern_list():
-            nonlocal jobs, games
-            latest = review.status(review.HISTORY)
-            new_deals = latest.keys() - games.keys() if jobs is not None else set()
-            if jobs is None:
-                games = review.pattern_history(review.HISTORY)
-            else:
-                # The fragment keeps the other deals between ticks. Refresh a
-                # job once more when it finishes so the last decision counts.
-                for k, status in latest.items():
-                    if status == "running" or status != jobs.get(k):
-                        games.update(review.pattern_history(review.HISTORY, k))
-            jobs = latest
-            if not games:
-                st.info(
-                    "Finish a deal in practice or the manual assistant to review it here."
-                )
-                return
-            if new_deals:
-                # Match archive numbering even when several jobs arrive together.
-                games = {
-                    k: games[k] for k in review.summaries(review.HISTORY) if k in games
-                }
-            patterns(games)
-            pending = [
-                k
-                for k, (g, r) in games.items()
-                if not active(jobs.get(k)) and not review.complete(g, r)
-            ][:10]
-            if pending:
-                st.button(
-                    f"Review recent unfinished deals ({len(pending)})",
-                    on_click=_resume,
-                    args=(pending,),
-                )
-            if any(active(status) for status in jobs.values()):
-                poll()
-
-        pattern_list()
-        return
 
     # Keep the selector out of the polling fragment. Its labels only depend
     # on the immutable deal, never on a background estimate.
@@ -352,8 +260,6 @@ def render(page):
     if "review_key" not in state and state.get("last_review_key") in games:
         state.review_key = state.last_review_key
     key = st.selectbox("Saved deals", list(games), format_func=title, key="review_key")
-    if key != state.get("last_review_key"):
-        state.pop("review_turn", None)
     state.last_review_key = key
 
     @st.fragment
@@ -381,7 +287,6 @@ def render(page):
 
         payload.update(
             key=sha256(key.encode()).hexdigest()[:20],
-            focus=state.get("review_turn"),
             revision=state.get("review_revision", 0),
         )
         viewer(data=payload, key="deal_replay")

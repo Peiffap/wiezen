@@ -27,7 +27,6 @@ export default function ({ parentElement, data }) {
   const last = events.length - 1;
   const own = events.flatMap((e, i) => (e.seat === 0 && e.context ? [i] : []));
   const flagged = own.filter((i) => events[i].analysis?.flag);
-  const target = own.find((i) => events[i].label === data.focus);
   const storage = "wiezen-replay-" + data.key;
   let state = root.view;
   try {
@@ -36,7 +35,7 @@ export default function ({ parentElement, data }) {
     /* Browser storage is optional. */
   }
   if (state?.key !== data.key || state.revision !== data.revision || !events[state.i]) {
-    state = { key: data.key, revision: data.revision, i: target ?? flagged[0] ?? own[0] ?? 0, fixed: false };
+    state = { key: data.key, revision: data.revision, i: flagged[0] ?? own[0] ?? 0, fixed: false };
   }
   root.view = state;
   const pct = (n) => (Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "—");

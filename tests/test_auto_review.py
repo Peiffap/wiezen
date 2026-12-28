@@ -171,7 +171,6 @@ def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeyp
     assert rows[-1]["forced"] and rows[-1]["options"][0]["positive"] == 0.5
     assert rows[0]["gap"] == 0 and rows[0]["fixed"]["gap"] == 2
     assert not any(row["flag"] or row["fixed"]["flag"] for row in rows)
-    assert not review.patterns({k: (game, rows) for k in range(4)})
 
 
 def test_partial_manual_log_reconstructs_only_public_cards():

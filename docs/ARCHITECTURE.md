@@ -295,12 +295,7 @@ checkpoints each estimate and resumes incomplete jobs after interruption.
 SQLite keys each new result by deal, seat, turn and perspective.
 Inserts preserve earlier results. Readers overlay checkpoints on older
 inline archives in one transaction. The selector reads summary fields
-once and replay polls only the chosen deal. Patterns use
-`pattern_history(path, key=None)` for the full list or one changed job.
-This projection keeps human coaching fields. The presence of `options`
-and `fixed` records progress, with null values in place of their payloads.
-Use `load_deal` for replay and `history(human_only=True)` for complete
-human estimates. The archive is readable without Rust. Errors preserve
+once and replay polls only the chosen deal. The archive is readable without Rust. Errors preserve
 completed work.
 `practice_coach.py` polls only the relevant review fragment while work is
 pending. `review.js` handles keyboard and click navigation locally and
@@ -326,7 +321,7 @@ The worker processes the human first (60 seconds per bid, 30 per card per
 view), then the other seats when known (5 and 3 seconds). A personal gap
 of at least half a point gets a second private search with a new seed.
 Only the same preferred alternative clearing the threshold twice qualifies
-for coaching. Recurring patterns need three different deals. Forced moves
+for coaching. Forced moves
 get estimates but no grade. Exchanges and declarations appear in sequence
 without a per-action estimate. The optional deep export in `game_review.py`
 is separate from this automatic archive.

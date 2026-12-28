@@ -166,18 +166,18 @@ def navigation():
             st.warning(f"Couldn't resume automatic reviews. {exc}")
         st.session_state.checked_review_jobs = True
     if example := st.session_state.pop("review_example", None):
-        practice_coach.open_deal(*example)
+        practice_coach.open_deal(example[0])
     page = st.segmented_control(
         "Practice",
-        ["Play", "Deal review", "Patterns"],
+        ["Play", "Deal review"],
         default="Play",
         selection_mode="single",
         key="practice_page",
         label_visibility="collapsed",
     )
-    if page in ("Deal review", "Patterns"):
+    if page == "Deal review":
         try:
-            practice_coach.render(page)
+            practice_coach.render()
         except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
             st.error(f"Could not open practice reviews. {exc}")
         st.stop()

@@ -69,7 +69,7 @@ totals. Practice never writes your manual game log.
 
 ## Review a deal
 
-Both modes share **Play**, **Deal review** and **Patterns**. At settlement,
+Both modes share **Play** and **Deal review**. At settlement,
 including a redeal, the app archives the game locally and queues analysis.
 You can start another deal immediately. Select **Review this deal** or pick
 a game from the library. Opening passes form a row. Each new offer starts
@@ -106,9 +106,8 @@ outlines mark other cards in the engine’s preferred group.
 An exact payout needs no simulations. Earlier saved estimates keep their
 original search settings. Exchanges and declarations
 appear without estimates. Large personal gaps get an independent check in
-player view. The archive fills in as decisions finish. A recurring pattern
-requires the same issue on at least three different deals. **Patterns** links
-to the three largest examples, with each deal counting once. Small gaps can
+player view. The archive fills in as decisions finish.
+Small gaps can
 be noise. Adding gaps across turns double-counts related decisions.
 
 New bot games record remaining cards only after settlement. For a manual

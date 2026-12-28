@@ -15,7 +15,6 @@ presentation and navigation. They provide no evidence of playing strength.
 | Review | A shared result could look like many independently measured moves. A match compared the same card with itself. | One row per saved card group with one sample count. Outline the other top cards and mark the played card in gold. Keep old ungrouped estimates intact. |
 | Review | “Win” conflated a positive score with making the contract. The gap, bid stage and sampling error were difficult to interpret. | Show the acting seat's expected points, chance of gaining points, standard error and samples. Show bid survival and conditional outcomes separately. Identify the initial comparison and independent check. |
 | Navigation | Charts came before the explanation on phones. A background refresh read scroll offsets from detached elements and moved keyboard focus. | Put coaching first on narrow screens. Capture the offsets before repaint and restore focus without scrolling. |
-| Patterns | Examples from the same minute could have identical labels. The first three were not necessarily the most useful. | Link the largest gaps with the archive number, turn, chosen move, preferred move and expected gap. |
 
 ## Repeatable checks
 
@@ -35,7 +34,7 @@ presentation and navigation. They provide no evidence of playing strength.
 - With bots, bid Solo slim and play legal cards until settlement. Open
   replay, return to Play and select Next deal. Verify dealer rotation and
   practice totals separately from the manual scoreboard.
-- Open a saved example in Patterns. Compare Player view with Actual deal,
+- Open a saved deal in Review. Compare Player view with Actual deal,
   jump between turns, try Home and End and navigate on a phone. Keep a
   scrollable move list partway down and focus Next move while a new
   estimate arrives. The selection, focus and list position should survive.
