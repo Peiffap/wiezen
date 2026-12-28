@@ -755,11 +755,17 @@ def archive_report(payload):
     return "\n\n".join(lines) + "\n"
 
 
-def automatic_report(events):
+def automatic_report(events, run=None):
     sections = [
-        "## Automatic review",
+        "## Selected review" if run else "## Automatic review",
         "Expected points belong to the acting seat. Only completed estimates are included. Revisit flags use player view alone.",
     ]
+    if run:
+        sections[1] += (
+            f" Your decisions were reviewed {run['completed_utc']} with "
+            f"{run['bid_seconds']} seconds per bid and {run['move_seconds']} seconds per play. "
+            "Other seats retain their original estimates."
+        )
     for field, heading in (
         ("analysis", "Player view"),
         ("fixed", "Actual deal · hindsight"),
@@ -804,22 +810,59 @@ def automatic_report(events):
     return "\n\n".join(sections) if len(sections) > 2 else ""
 
 
-def downloads(stem, record, game=None, results=None, payload=None):
+def personal_report(game, run, raw):
+    """Project the selected personal run onto the existing manual export fields."""
+    auction, plays = [], []
+    for turn, saved in zip(practice_review.decisions(game), raw, strict=True):
+        fixed = saved.get("fixed", [])
+        if turn.card:
+            row = strategy._review_decision(
+                len(turn.inputs["played_records"]), turn.chosen, saved["rows"], fixed
+            )
+            plays.append(row)
+        else:
+            row = dict(
+                bid_index=len(turn.inputs["bids"]),
+                phase=turn.inputs["phase"],
+                advice=saved["rows"],
+            )
+            if fixed:
+                row["hindsight_ranking"] = fixed
+            auction.append(row)
+        row["seed"] = saved["seed"]
+        if fixed:
+            row["fixed_seed"] = saved["fixed_seed"]
+    return dict(
+        posthoc_analysis=plays,
+        posthoc_perspective="actor",
+        posthoc_auction=auction,
+        review_settings=run,
+    )
+
+
+def downloads(stem, record, game=None, results=None, payload=None, *, run=None, raw=()):
     """Build the selected snapshot on demand, outside the polling loop."""
 
+    def selected_record():
+        if not run:
+            return record
+        return {**(record or {}), **personal_report(game, run, raw)}
+
     def markdown():
-        report = export_markdown(record) if record else archive_report(payload)
+        report = (
+            export_markdown(selected_record()) if record else archive_report(payload)
+        )
         if payload:
-            report += "\n" + automatic_report(payload["events"])
+            report += "\n" + automatic_report(payload["events"], run)
         return report
 
     def data():
         if not game:
             return export_json(record)
         snapshot = dict(game, results=results)
-        return export_json(
-            dict(record, automatic_review=snapshot) if record else snapshot
-        )
+        if record:
+            return export_json(dict(selected_record(), automatic_review=snapshot))
+        return export_json({**snapshot, **(selected_record() or {})})
 
     st.caption(
         "Exports include names, cards and saved estimates. Check before sharing."

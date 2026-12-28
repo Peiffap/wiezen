@@ -216,6 +216,67 @@ def test_timed_hindsight_uses_personal_points_and_reports_search_uncertainty():
     assert "Tricks by seat" not in report
 
 
+@pytest.mark.parametrize("manual", [True, False])
+def test_downloads_use_selected_run_without_replacing_saved_advice(monkeypatch, manual):
+    import practice_coach
+
+    record = dict(game(), decision_log=[dict(trick_number=1, chosen_card="H2")])
+    record["review_settings"] = {"completed_utc": "earlier"}
+    view = practice_review.manual_view(record)
+    if not manual:
+        view["source"] = "practice"
+    raw = []
+    for i, turn in enumerate(practice_review.decisions(view)):
+        action = (
+            dict(card=turn.chosen)
+            if turn.card
+            else dict(action=turn.chosen.split()[0], trump=None)
+        )
+        raw.append(
+            dict(
+                rows=[dict(action, expected_score=3, tree_visits=42)],
+                fixed=[dict(action, expected_score=75)],
+                seed=i,
+                fixed_seed=100 + i,
+            )
+        )
+    run = dict(
+        run=4, completed_utc="today", bid_seconds=28, move_seconds=7, fixed_deal=True
+    )
+    result = dict(actual=3, preferred=3, gap=0, best="Vraag", flag=False)
+    payload = practice_coach.replay(view, [result])
+    files = {}
+
+    def collect(label, data, **kwargs):
+        files[kwargs["mime"]] = data
+
+    monkeypatch.setattr(game_review.st, "caption", lambda *_: None)
+    monkeypatch.setattr(game_review.st, "columns", lambda n: [game_review.st] * n)
+    monkeypatch.setattr(game_review.st, "download_button", collect)
+    game_review.downloads(
+        "deal", record if manual else None, view, [result], payload, run=run, raw=raw
+    )
+    data = json.loads(files["application/json"]())
+    assert data["review_settings"] == run
+    assert [b["bid_index"] for b in data["posthoc_auction"]] == [0, 4]
+    assert data["posthoc_auction"][1]["advice"] == raw[1]["rows"]
+    play = data["posthoc_analysis"][0]
+    assert play["record_index"] == 0 and play["chosen_card"] == "H2"
+    assert play["recommendations"][0]["tree_visits"] == 42
+    assert play["chosen_hindsight_score"] == 75
+    assert play["seed"] == 2 and play["fixed_seed"] == 102
+    snapshot = data["automatic_review"] if manual else data
+    assert snapshot["results"] == [result]
+    report = files["text/markdown"]()
+    assert "28 seconds per bid and 7 seconds per play" in report
+    if manual:
+        assert data["decision_log"] == record["decision_log"]
+        assert "Full-deal hindsight" in report
+    assert "posthoc_analysis" not in record and record["review_settings"] == {
+        "completed_utc": "earlier"
+    }
+
+
 @pytest.mark.parametrize(
     "contract,partner,expected",
     [
