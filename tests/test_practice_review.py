@@ -371,7 +371,7 @@ def test_live_hint_groups_explicit_matches_only_on_the_human_turn(monkeypatch):
     assert not app.exception
     assert "2♥ or 3♥" in app.success[0].value and "4♥" not in app.success[0].value
     assert list(app.dataframe[0].value["Card"]) == ["2♥ · 3♥", "4♥", "5♥"]
-    assert not calls[0]["exhaust_candidates"] and "fixed_hands" not in calls[0]
+    assert not calls[0].get("exhaust_candidates") and "fixed_hands" not in calls[0]
     for updates in (dict(actor=1), dict(token="deal-2")):
         app.session_state["view"] = {**view, **updates}
         app.run()

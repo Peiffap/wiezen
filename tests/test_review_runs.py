@@ -52,6 +52,8 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
     assert first["selected"] == original == review.matching_run(first, 60, 30)
     assert first["runs"][0]["done"] == first["runs"][0]["total"] == 8
     assert first["raw"][0]["rows"][0]["effective_samples"] == 7.5
+    assert first["results"][0]["options"][0]["effective_samples"] == 7.5
+    assert first["runs"][0]["policy"] == "reference-v1"
     assert first["raw"][0]["fixed"][0]["expected_score"] == 60
     assert first["results"][0]["options"][0]["ev"] == 60
     assert "rows" not in first["results"][0]
@@ -231,13 +233,14 @@ def test_manual_play_preserves_only_recorded_bids(queue, monkeypatch, sparse):
     assert len(snapshot["raw"]) == 13 + int(sparse)
 
 
-def test_all_actual_bid_choices_use_complete_sweeps(monkeypatch):
+def test_live_and_saved_choices_use_the_reference_policy(monkeypatch):
     import strategy
 
     calls = []
 
     def bid(**kw):
-        calls.append((kw["exhaust_candidates"], "fixed_hands" in kw))
+        assert not kw.get("exhaust_candidates")
+        calls.append("fixed_hands" in kw)
         return [dict(action="Pass", expected_score=0, samples=3)]
 
     monkeypatch.setattr(strategy, "auction_tree_advice", bid)
@@ -247,4 +250,4 @@ def test_all_actual_bid_choices_use_complete_sweeps(monkeypatch):
     review.review(review._fixed_turn(view, turn))
     live = review.live_turn(dict(view, phase="Auction", actor=0, bids=[]))
     review.search(live)
-    assert calls == [(True, False), (True, True), (False, False)]
+    assert calls == [False, True, False]

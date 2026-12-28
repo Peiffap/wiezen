@@ -119,7 +119,7 @@ def _start(db, path):
 
 
 # Bump for changes to review policy that do not change the native binary.
-POLICY = "all-actions-v1"
+POLICY = "reference-v1"
 
 
 @cache
@@ -464,13 +464,11 @@ def _evaluate(turn, seed, seconds):
         return strategy.recommend(
             **turn.inputs,
             samples=1,
-            exhaust_candidates=turn.chosen is not None,
             time_budget_seconds=seconds,
             seed=seed,
         )
     return strategy.auction_tree_advice(
         **turn.inputs,
-        exhaust_candidates=turn.chosen is not None,
         time_budget=seconds,
         seed=seed,
     )
@@ -497,6 +495,11 @@ def _options(rows):
                 positive_probability=positive,
                 representative=row.get("representative"),
                 evaluated_samples=row.get("evaluated_samples"),
+                effective_samples=row.get("effective_samples"),
+                initial_samples=row.get("initial_samples"),
+                contract_samples=row.get("contract_samples"),
+                attempts=row.get("attempts"),
+                pruned_early=row.get("pruned_early"),
                 standard_error=row.get("standard_error"),
                 exact=row.get("exact"),
                 elapsed_ms=row.get("elapsed_ms"),
