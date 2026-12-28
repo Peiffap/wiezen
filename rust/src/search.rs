@@ -155,6 +155,7 @@ impl Evidence<'_> {
         let mut known = self.public;
         known[pos.next as usize] = hand;
         let mut totals = [CardEstimate::default(); 13];
+        let mut scale = belief::LikelihoodScale::default();
         tree.reset();
         for _ in 0..effort() {
             check_time()?;
@@ -168,7 +169,9 @@ impl Evidence<'_> {
                 self.swap,
                 rng,
             )?;
-            let weight = self.belief.map_or(1., |b| b.weight(&sample, pos.next));
+            let weight = self
+                .belief
+                .map_or(1., |b| scale.relative(b.weight(&sample, pos.next)));
             for (i, candidate) in legal.cards().enumerate() {
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
                 totals[i].record(pos, won, weight)?;

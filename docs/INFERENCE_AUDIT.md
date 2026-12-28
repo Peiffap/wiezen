@@ -147,10 +147,10 @@ Multiplication by the common floating-point weight and summation in
 different orders can turn an integer tie into a strict preference in
 `CardEstimate::order`. The chosen card then changes the trajectory.
 This identifies a mechanism capable of moving decisions at fixed work.
-The current API 14 build from `f1255ed` (library `3b4460a895eb`)
+The pre-fix API 14 build from `f1255ed` (library `3b4460a895eb`)
 also changed 20 choices on these seeds with `inference` vs `uniform`.
 Run the same sequence of `position_case`, `position_view` and fixed
-`position_search` calls with the current wheel to compare. The separate
+`position_search` calls with that wheel to compare. The separate
 `follow_count` policy changed 35, but its simulated card evidence
 is deliberately informative after the first voluntary follow.
 The −56 after compulsory leads cannot be assigned to rounding. Timing,

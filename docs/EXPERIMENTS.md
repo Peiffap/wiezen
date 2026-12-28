@@ -830,3 +830,76 @@ through numerical tie breaking. Neither the negative match result nor
 the positive fixed-work estimate establishes a strength difference.
 Keep Rust A. Test exact neutrality before evaluating another weighting
 change. No new rating games or training.
+
+## Exact neutrality under constant inference weights
+
+**28 December 2026.** The [frozen audit](INFERENCE_AUDIT.md) found
+private choices changing on integer payout ties when all likelihoods
+were identical. Inference now divides likelihoods by the first completed
+draw's likelihood within each comparison. One scale spans all actions
+and batches, including the paired errors and effective sample counts.
+Confirmation starts a separate comparison. Each simulated card chooser
+starts with a fresh scale, including inside bid rollouts. Private bidders
+already hold all draws. They use exact unit weights when all likelihoods
+match, otherwise they keep their existing normalization.
+
+This removes the common factor without a tolerance or a contract rule.
+It keeps relative likelihoods up to floating-point rounding. With genuinely
+different weights, summation order and scale can still affect close ties.
+The first draw does not decide whether future observations are informative.
+Simulated bids can create new evidence and `follow_count` updates after
+voluntary follows. Neither case requires agreement with uniform. Rust A
+continues to use its original auction regret weights.
+
+### Fixed-work checks
+
+Control was the `f1255ed` API 14 wheel, SHA-256
+`3b4460a895eb11bb857b768516be076e697d2f87e57fb762b5f3efdef2e54d36`.
+Rust source was unchanged up to base `345aec5`. The patched API 14 wheel
+on CPython 3.11.14 macOS x86-64, rustc 1.101.0, had SHA-256
+`989fe1020ff4a38b668a401c86037fb7f665b519addc3c3d7e6c488328d56d40`.
+These identify local binaries. The historical API 11 binary and its audit
+remain separate.
+
+Use `position_case` from consecutive seeds starting at the deal tag
+times 2⁵⁶. For `forced_open`, append the sole lead via `position_view`,
+then keep the first replies with multiple legal cards. Search stream
+equals the stream tag times 2⁵⁶ plus the zero-based eligible index.
+Compare identical observations, fixed draws and one worker.
+
+| Forced lead replies, 12 draws | Deal / stream tags | Choices differing from uniform, before → after | Visits differing, before → after |
+|---|---|---:|---:|
+| Original 64 | 87 / 88 | 20 → 0 | 64 → 0 |
+| Fresh 96 | 103 / 104 | 34 → 0 | 96 → 0 |
+
+All non-time fields matched uniform exactly after the change. The fourth
+original position switched from ♦J to ♦10. Both methods now return +2
+points, positive probability 8/12 and 781,656 visits. A native regression
+also checks the full action vector and the contract continuation.
+
+Take 96 `ordinary_play` cases (105 / 107) and 32 `ordinary_bid` cases
+(106 / 108, auction phase only) with 16 fixed draws. Rust A and uniform
+each reproduced every non-time field across all 128 decisions. Inference
+and follow counts completed the same number of sweeps as before.
+
+| Policy | Changed plays / bids | Play visits before → after | Bid visits before → after |
+|---|---:|---:|---:|
+| Rust A | 0 / 0 | 81,745,896 → 81,745,896 | 63,555,660 → 63,555,660 |
+| Uniform | 0 / 0 | 81,745,896 → 81,745,896 | 59,598,976 → 59,598,976 |
+| Inference | 5 / 0 | 81,720,900 → 81,746,124 | 76,012,668 → 75,870,300 |
+| Follow count | 0 / 0 | 81,705,856 → 81,698,668 | 76,388,784 → 76,308,004 |
+
+For the 96 card positions, the inference change averaged +0.03 points
+[−0.04,+0.13] against a 48-draw all-action Rust A review (tag 109).
+On the actual development deals it averaged −0.09 [−0.33,+0.07].
+For this second diagnostic, after selection replay each distinct action
+in a temporary `345aec5` Rust test. Complete the game through the native
+table with `positions::choose`, grouping off, eight common streams per
+case starting at 111 × 2⁵⁶ + 8 × index, skipping forced choices. Average
+within case, then resample positions 2,000 times with seed 20261228.
+Case 67, open Miserie, drove most of the difference. Review preferred
+the new ♦5 over ♦7 by 3.5 points. Hindsight gave −42 vs −31.5.
+Neither estimate measures equal-clock strength.
+
+**Status.** Correctness fix for opt-in research policies only. No
+promotion or timed nomination. No match or holdout case entered the test.

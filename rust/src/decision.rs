@@ -166,6 +166,7 @@ pub(super) fn cards(
         profile.begin(candidates.iter().map(|c| c.text()))?;
     }
     let mut estimates = vec![search::CardEstimate::default(); candidates.len()];
+    let mut scale = belief::LikelihoodScale::default();
     let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
     let mut attempts = 0usize;
@@ -210,6 +211,12 @@ pub(super) fn cards(
         attempts += width;
         accepted += evaluated.len() as u64;
         for (row, weight) in evaluated {
+            // Only completed sweeps enter the scale, in sampler order.
+            let weight = if evidence.belief.is_some() {
+                scale.relative(weight)
+            } else {
+                weight
+            };
             let mut values = [0.; 13];
             for (i, totals) in row {
                 let points = estimates[i].record(position, totals, weight)?;

@@ -3,6 +3,20 @@
 //! cards have the same owner across all samples, so their factors cancel.
 use super::{likelihoods::LOG_RATIOS, *};
 
+/// One scale per comparison, shared by every action and every batch.
+/// The first likelihood is a common divisor, so equal draws get exactly
+/// one even if the common weight is not exactly representable. This keeps
+/// integer payout ties exact without rounding away small relative changes.
+#[derive(Default)]
+pub(super) struct LikelihoodScale(Option<f64>);
+
+impl LikelihoodScale {
+    pub fn relative(&mut self, weight: f64) -> f64 {
+        debug_assert!(weight.is_finite() && weight > 0.);
+        weight / *self.0.get_or_insert(weight)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Belief {
     scores: [[i16; 52]; 4],
@@ -161,6 +175,19 @@ impl Belief {
 #[cfg(all(test, feature = "rl"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn constant_weights_are_exact_and_later_evidence_keeps_its_odds() {
+        let w = 0.13_f64.exp();
+        let mut scale = LikelihoodScale::default();
+        for _ in 0..8 {
+            assert_eq!(scale.relative(w), 1.);
+        }
+        assert_eq!(scale.relative(w / 4.), 0.25);
+        assert_eq!(scale.relative(w * 2.), 2.);
+        assert!(scale.relative(f64::from_bits(w.to_bits() + 1)) > 1.);
+    }
+
     fn hand(card: &str) -> Hand {
         let mut h = Hand::default();
         h.insert(Card::parse(card).unwrap()).unwrap();

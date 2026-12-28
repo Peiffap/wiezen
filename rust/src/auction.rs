@@ -346,9 +346,13 @@ impl<'a> Replies<'a> {
                 w.weight = belief.weight(&w.hands, seat);
                 sum += w.weight;
             }
+            // All draws are available here. Avoid a rounded reciprocal
+            // for a constant likelihood, keeping informative prices intact.
+            let first = bidder.worlds[0].weight;
+            let constant = bidder.worlds.iter().all(|w| w.weight == first);
             let scale = bidder.worlds.len() as f64 / sum;
             for w in &mut bidder.worlds {
-                w.weight *= scale;
+                w.weight = if constant { 1. } else { w.weight * scale };
             }
         }
         Ok(bidder)
@@ -445,6 +449,7 @@ pub(super) fn evaluate(
     };
     let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
     let belief = work.belief.as_ref();
+    let mut scale = belief::LikelihoodScale::default();
     let mut budget = plan.budget();
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
@@ -478,6 +483,7 @@ pub(super) fn evaluate(
                 profile.record(plan, &stats, false, true);
             }
             active = finalists(&roots, &stats);
+            scale = belief::LikelihoodScale::default();
             confirmation = Some((
                 vec![OnlineStats::default(); roots.len()],
                 vec![OnlineStats::default(); roots.len()],
@@ -535,29 +541,35 @@ pub(super) fn evaluate(
                             won
                         };
                         let value = score_for_seat(won, spec, 0)?;
-                        rows.push((i, value, stands, weight));
+                        rows.push((i, value, stands));
                     } else {
-                        rows.push((i, 0.0, false, weight));
+                        rows.push((i, 0.0, false));
                     }
                 }
-                Ok(rows)
+                Ok((rows, weight))
             },
         )?;
-        for result in batch_results {
+        for (result, weight) in batch_results {
+            // Rust A's regret weights retain their original arithmetic.
+            let weight = if belief.is_some() {
+                scale.relative(weight)
+            } else {
+                weight
+            };
             work.full += result.len() as u64;
             if let Some(audit) = audit.as_deref_mut() {
                 let mut values = [0.; 28];
-                for &(i, points, _, _) in &result {
+                for &(i, points, _) in &result {
                     values[i] = points;
                 }
-                audit.record(&values[..if alone { 2 } else { roots.len() }], result[0].3);
+                audit.record(&values[..if alone { 2 } else { roots.len() }], weight);
             }
             if confirmation.is_some() {
                 work.confirmations += 1;
             } else {
                 work.draws += 1;
             }
-            for (i, value, stands, weight) in result {
+            for (i, value, stands) in result {
                 let (stats, standing) = match &mut confirmation {
                     Some((s, t)) => (s, t),
                     None => (&mut stats, &mut standing),
@@ -641,7 +653,10 @@ mod tests {
         ];
         let mut state =
             AuctionState::new(PlayerId(0), Card::parse("HA").unwrap(), &[], None).unwrap();
-        state.replay(1, "Solo", None, Some("C")).unwrap();
+        let mut model = Belief::default();
+        let prefix = state;
+        let bid = state.replay(1, "Solo", None, Some("C")).unwrap();
+        model.bid(prefix, 1, bid);
         state.replay(2, "Pass", None, None).unwrap();
         state.replay(3, "Pass", None, None).unwrap();
         let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 21);
@@ -658,6 +673,61 @@ mod tests {
         assert!(rows
             .iter()
             .all(|r| r.finalist.is_none() && r.stats.sum_w == 10.));
+
+        // A fixed deal has a constant non-unit likelihood. Both the
+        // screen and its independent confirmation must count unit draws.
+        assert_ne!(model.weight(&hands, 0), 1.);
+        plan.fixed = 16;
+        plan.review = false;
+        let mut work = AuctionWork {
+            belief: Some(model),
+            ..Default::default()
+        };
+        let confirmed = evaluate(state, hands, None, &[], false, plan, &mut work, None).unwrap();
+        assert_eq!((work.draws, work.confirmations), (8, 8));
+        for (r, expected) in confirmed.iter().zip(rows) {
+            assert_eq!(r.initial, Some(expected.stats.mean()));
+            assert_eq!(r.stats.mean(), expected.stats.mean());
+            assert_eq!(r.stats.sum_w, 8.);
+        }
+    }
+
+    #[test]
+    fn private_bidders_reset_constant_weights_then_use_new_evidence() {
+        let state = AuctionState::new(PlayerId(0), Card::parse("HA").unwrap(), &[], None).unwrap();
+        let mut replies = Replies::new(None, &mut StdRng::seed_from_u64(42));
+        let mut model = Belief::default();
+        // The actor knows their own hand. Identical factors on all the
+        // other seats are constant across compatible private draws.
+        let pass = Bid {
+            action: BidAction::Pass,
+            trump: None,
+        };
+        for p in 1..4 {
+            model.bid(state, p, pass);
+        }
+        replies.belief = Some(model.clone());
+        let hand = suit(Suit::Hearts);
+        let bidder = replies.bidder(0, hand, state).unwrap();
+        assert_ne!(model.weight(&bidder.worlds[0].hands, 0), 1.);
+        assert!(bidder.worlds.iter().all(|w| w.weight == 1.));
+
+        model.bid(
+            state,
+            1,
+            Bid {
+                action: BidAction::Piccolo,
+                trump: None,
+            },
+        );
+        replies.belief = Some(model.clone());
+        let worlds = &replies.bidder(0, hand, state).unwrap().worlds;
+        assert!(worlds.iter().any(|w| w.weight != worlds[0].weight));
+        let sum: f64 = worlds.iter().map(|w| model.weight(&w.hands, 0)).sum();
+        for w in worlds {
+            let expected = model.weight(&w.hands, 0) * worlds.len() as f64 / sum;
+            assert!((w.weight - expected).abs() < 1e-12);
+        }
     }
 
     #[test]
