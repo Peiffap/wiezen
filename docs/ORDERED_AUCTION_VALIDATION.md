@@ -367,6 +367,12 @@ actions compare forecasts to observed frequencies, bias and absolute point
 error with the same denominators. Show branch counts from invitation
 through acceptance, join or overcall into play.
 
+For naturally joined Vraag, also [report individual trick forecasts and
+realizations](VRAAG_TRICKS.md) from both partners' private views. Keep
+losses. The human description of about five tricks for the asker and
+three for the volunteer has no role in the fit, teacher, priors, decision
+criteria, promotion, scoring or rules.
+
 **4. Check the actual clocks.** In a separately authorized quiet slot run
 paired A/B at 60 seconds per bid and 10 seconds per card. Select 64 bid
 and 64 play roots per assessment and confirmation panel before inspecting
