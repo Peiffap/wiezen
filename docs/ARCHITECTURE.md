@@ -326,6 +326,15 @@ a single declarer's return to units per opponent for its existing callers.
 `rust/src/table/tournament.rs`. Python schedules duplicate rotations, persists
 traces and reports results. The native table plays every matched game.
 
+The default `rl_duel(..., trace=rows)` appends six fields per decision
+(seat, action, legal count, microseconds, visits and expected seat points).
+Callers checking `getattr(native, "RL_DUEL_TRACE_VERSION", 1) >= 2` may
+pass the keyword `trace_version=2` to append phase and probability of
+positive settlement, matching `four_clock_match`. Phases are `auction`,
+`alone`, `exchange` and `play`. Missing forecasts remain null. The flag
+changes serialization only. The benchmark session owns consumer adoption
+and log versioning. The API remains 14.
+
 `budget::Plan` controls the shared clock, deterministic fixed work or an
 all-action review. `table/positions.rs` generates and replays private cases.
 `table/benchmark.rs` times a single search and exports work counters.
