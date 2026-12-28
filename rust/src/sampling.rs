@@ -507,12 +507,16 @@ fn subset(mut cards: u64, mut k: usize, rng: &mut StdRng) -> u64 {
     while k > 0 && n > k {
         n -= 1;
         let ways = choose(n, k - 1);
-        if ticket < ways {
-            result |= cards & cards.wrapping_neg();
-            k -= 1;
+        // A random ticket makes this branch hard to predict. Select both
+        // updates from the same comparison, preserving the exact ticket order.
+        let take = ticket < ways;
+        result |= if take {
+            cards & cards.wrapping_neg()
         } else {
-            ticket -= ways;
-        }
+            0
+        };
+        ticket -= if take { 0 } else { ways };
+        k -= usize::from(take);
         cards &= cards - 1;
     }
     if k == 0 {
@@ -677,6 +681,22 @@ pub(super) fn private_draw(
 mod tests {
     use super::*;
     use rand::SeedableRng;
+
+    #[test]
+    fn subset_covers_each_size_on_a_sparse_hand() {
+        let mut rng = StdRng::seed_from_u64(90521);
+        let cards = (1 << 51) | (1 << 38) | (1 << 20) | (1 << 13) | 1;
+        for k in 0..=5 {
+            let mut observed = std::collections::HashSet::new();
+            for _ in 0..256 {
+                let pick = subset(cards, k, &mut rng);
+                assert_eq!(pick & !cards, 0);
+                assert_eq!(pick.count_ones() as usize, k);
+                observed.insert(pick);
+            }
+            assert_eq!(observed.len() as u64, choose(5, k));
+        }
+    }
 
     #[test]
     fn private_counts_match_exact_suit_dp_for_all_void_patterns() {

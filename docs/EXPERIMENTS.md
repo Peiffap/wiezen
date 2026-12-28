@@ -463,3 +463,32 @@ Keep recovery snapshots independent of rated checkpoints.
   known strategy probabilities and baseline values. Clocked search does
   not currently log those probabilities. Keep duplicate-board intervals as
   the primary analysis until a suitable estimator can be validated.
+
+### Private deal sampling cost
+
+Private draws during both bidding and card play unrank a uniformly
+chosen subset from a bitset. Test whether selecting the card bit and
+updating the ticket from the same comparison avoids expensive unpredictable
+branches. Keep the same random draws, combination counts, card order,
+ace restrictions and void handling. This also applies to the neural search
+when sampling a hidden world.
+
+An alternating fixed-work probe compared the old and new samplers on
+512 ordinary auction positions and 512 partial hands with known voids.
+Each pair used the same 512 draws per position per version. Across 16
+pairs, all hand checksums matched. The initial isolated build without
+link-time optimization showed median throughput gains of 62.5% and 14.8%.
+A release build with the project's link-time optimization, independent
+seeds and randomized remaining hands showed 43.9% and 12.6% respectively.
+The new sampler finished faster on 16/16 and 14/16 pairs in that check.
+The control was the sampler at `136d48a`. These local measurements pertain
+only to sampling. Search speed and playing strength require separate checks.
+The probe excludes declarations and exchanges, which retain native tests.
+
+A separate Python-to-Rust comparison of complete self-play batches used
+the same frozen 1.6M weights, 48 trials per card and 192 per bid. Across
+ten alternating pairs of 32 deals the training examples and settlements
+were identical. Relative to the pinned `d6027fc` wheel, median throughput
+was 0.994× and only four pairs ran faster. No measurable end-to-end RL
+benefit was established. Keep the training wheel stable while measuring
+the impact on Rust search.
