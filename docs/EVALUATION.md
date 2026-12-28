@@ -691,6 +691,11 @@ uv run --no-sync python -m experiments.positions report "$D"
   confirmation subset overrepresents close calls. The reviewer prices
   all legal actions on common hidden deals without root elimination or bid shortlisting. These estimates
   share the engine's model assumptions and have sampling error.
+- To compare sampling methods, run `--engine stratified` against
+  `rust_a` and `--engine stratified_ranks` against `contract_ranks`.
+  Use the same binary and clocks for each pair. The report holds rank
+  grouping constant in these comparisons. Fixed draw limits also work
+  with both samplers. Expect different choices when the samples change.
 - To isolate implementation costs use `--fixed 16` with `rust_a` or
   `contract_ranks` on both builds. Set distinct names. Timed runs can
   also use `incumbent_v1` or `incumbent_v2`. Fixed work disables the

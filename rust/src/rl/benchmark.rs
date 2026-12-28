@@ -26,11 +26,12 @@ pub(super) fn position_search<'py>(
     }
     let legal = g.legal();
     let review = engine == "review";
+    let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let mode = match engine {
-        "rust_a" | "review" => 0,
+        "rust_a" | "review" | "stratified" => 0,
         "incumbent_v1" => 3,
         "incumbent_v2" => 4,
-        "contract_ranks" => CONTRACT_RANKS,
+        "contract_ranks" | "stratified_ranks" => CONTRACT_RANKS,
         _ => return Err(PyValueError::new_err("unknown Rust player")),
     };
     if fixed > 4096
@@ -50,13 +51,14 @@ pub(super) fn position_search<'py>(
             let start = Instant::now();
             let choice = if legal.len() == 1 {
                 legal[0]
-            } else if review || fixed > 0 {
+            } else if review || fixed > 0 || stratified {
                 let plan = Plan {
                     started: start,
                     millis: ms,
                     seed: search_seed,
                     fixed,
                     review,
+                    stratified,
                 };
                 let id = baseline::select(&g, plan, &mut counters, review.then_some(&mut details))?;
                 if g.phase != Phase::Exchange {
@@ -146,7 +148,7 @@ mod tests {
                 .unwrap();
             let g = positions::replay(seed, &prefix).unwrap();
             let other = g.sample(&mut StdRng::seed_from_u64(31)).unwrap();
-            let run = |game| {
+            let run = |game, stratified| {
                 let mut work = race::Work::default();
                 let mut review = baseline::Review::default();
                 let plan = Plan {
@@ -155,13 +157,16 @@ mod tests {
                     seed: 54321,
                     fixed: 3,
                     review: true,
+                    stratified,
                 };
                 let id = baseline::select(game, plan, &mut work, Some(&mut review)).unwrap();
                 assert_eq!(review.actions.len(), g.legal().len());
                 assert!(review.actions.iter().all(|row| row.2 == 3));
                 (id, review.actions, budget::last_tree_visits())
             };
-            assert_eq!(run(&g), run(&other), "{scenario}");
+            for stratified in [false, true] {
+                assert_eq!(run(&g, stratified), run(&other, stratified), "{scenario}");
+            }
         }
     }
     #[test]

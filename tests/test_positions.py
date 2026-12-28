@@ -134,3 +134,29 @@ def test_extend_keeps_completed_rows_and_rejects_changed_settings(
     assert list(bench.history(path)) == [0, 1]
     with pytest.raises(ValueError, match="Incompatible"):
         bench.main([*args, "--extend", "--limit", "1"])
+
+
+@compiled
+@pytest.mark.parametrize("engine", ["stratified", "stratified_ranks"])
+@pytest.mark.parametrize(
+    "scenario", ["opening", "alone", "swapped", "late", "troel", "open"]
+)
+def test_stratified_search_is_repeatable_and_keeps_actions_legal(engine, scenario):
+    for seed in range(1000):
+        v = native.position_case(seed, scenario)
+        if v:
+            break
+    assert v
+
+    def run():
+        row = native.position_search(seed, v[0], v[-1], engine, 15000, 99211, 16)
+        row.pop("elapsed_ms")
+        return row
+
+    first = run()
+    assert first == run()
+    assert first["choice"] in v[2]
+    assert 0 < first["draws"] <= 16
+    assert 0 <= first["positive"] <= 1
+    if scenario == "opening":
+        assert first["confirmations"] == 8

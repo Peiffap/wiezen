@@ -684,7 +684,7 @@ pub(super) fn evaluate(
                 vec![OnlineStats::default(); roots.len()],
                 vec![OnlineStats::default(); roots.len()],
             ));
-            budget.deepen();
+            budget.deepen(sample_index);
         }
         let batch_results = budget.batch(
             &sampler,

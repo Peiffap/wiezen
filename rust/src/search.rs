@@ -621,8 +621,8 @@ mod tests {
     #[test]
     fn bid_play_cuts_losing_private_trials_but_never_cuts_a_tie() {
         let mut budget = crate::budget::Budget::new(std::time::Instant::now(), 1000);
-        budget.deepen();
-        budget.deepen();
+        budget.deepen(0);
+        budget.deepen(0);
         for (cards, expected_skips) in [
             (
                 [["CK", "C2"], ["C7", "CJ"], ["CQ", "C10"], ["CA", "C4"]],

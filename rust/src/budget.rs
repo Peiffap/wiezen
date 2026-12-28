@@ -1,6 +1,7 @@
 //! One wall clock shared by the root and all nested decisions. No actor
 //! starts a fresh clock. Only complete, matched candidate sweeps are kept.
 use super::{DealSampler, Hand, SeedableRng, StdRng};
+use rand::Rng;
 use rayon::prelude::*;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -53,6 +54,7 @@ pub(super) struct Plan {
     pub seed: u64,
     pub fixed: usize,
     pub review: bool,
+    pub stratified: bool,
 }
 impl Plan {
     pub fn timed(started: Instant, millis: u64, seed: u64) -> Self {
@@ -62,10 +64,12 @@ impl Plan {
             seed,
             fixed: 0,
             review: false,
+            stratified: false,
         }
     }
     pub fn budget(self) -> Budget {
         let mut clock = Budget::new(self.started, self.millis);
+        clock.strata_start = self.stratified.then_some(0);
         if self.fixed > 0 {
             clock.remaining = Some(self.fixed);
         }
@@ -89,6 +93,7 @@ impl Plan {
 
 pub(super) struct Budget {
     remaining: Option<usize>,
+    strata_start: Option<u64>,
     end: Instant,
     target: Duration,
     cost: Duration,
@@ -107,6 +112,7 @@ impl Budget {
         let rounds = (2. * (millis as f64).sqrt()).max(8.) as u32;
         Self {
             remaining: None,
+            strata_start: None,
             end: start + active,
             target: active / rounds,
             cost: Duration::ZERO,
@@ -114,7 +120,11 @@ impl Budget {
         }
     }
     /// Once the field narrows, spend more on each simulated seat.
-    pub(super) fn deepen(&mut self) {
+    pub(super) fn deepen(&mut self, completed: u64) {
+        // Fresh randomization for the shortlist, independent of screening.
+        if self.strata_start.is_some() {
+            self.strata_start = Some(completed);
+        }
         self.target *= 2;
         self.effort = (self.effort * 2).min(MAX_EFFORT);
     }
@@ -181,7 +191,15 @@ impl Budget {
                 let mut rng = StdRng::seed_from_u64(
                     seed.wrapping_add(index.wrapping_mul(0x9E3779B97F4A7C15)),
                 );
-                let deal = sampler.draw(&mut rng)?;
+                let deal = if let Some(start) = self.strata_start {
+                    let i = index - start;
+                    let stream =
+                        seed ^ 0x4a95_d7ae_72f3_a985 ^ (i >> 8) ^ (u64::from(start != 0) << 63);
+                    let shift = StdRng::seed_from_u64(stream).gen();
+                    sampler.stratified(i as u8, shift, &mut rng)?
+                } else {
+                    sampler.draw(&mut rng)?
+                };
                 let stream = seed ^ (index + 1).wrapping_mul(0xD6E8FEB86659FD93);
                 evaluate(&deal, stream)
             })

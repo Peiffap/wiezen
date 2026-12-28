@@ -105,7 +105,7 @@ def test_live_report_separates_groups_confirms_and_escapes(tmp_path):
     assert "Development · Ordinary deals" in html
     assert "Holdout · Constructed cases" in html
     assert "Diagnostics · Diagnostic cases" in html
-    assert "Review vs confirmation" in html and "Change from first matching run" in html
+    assert "Review vs confirmation" in html and "Change from matched baseline" in html
     assert "Second &lt;script&gt;" in html and "Second <script>" not in html
     assert "Unjoined Vraag" in html and "Forced card" in html and "Exchange" in html
     assert "2,000</td><td>300</td><td>100" in html
@@ -246,3 +246,20 @@ def test_fixed_work_and_result_topics(tmp_path):
     for topic in ("Decision quality", "Search speed", "Choices", "Coverage"):
         assert f'data-topic="{topic}"' in html
     assert 'data-set="dev-ordinary"' in html
+
+
+def test_stratified_comparisons_keep_grouping_constant(tmp_path):
+    write(tmp_path / "cases.jsonl", [case(1)])
+    write(tmp_path / "reviews.jsonl", [review(1)])
+    for key in ["rust_a", "contract_ranks", "stratified", "stratified_ranks"]:
+        folder = tmp_path / "runs" / key
+        folder.mkdir(parents=True)
+        (folder / "settings.json").write_text(json.dumps({"name": key, "engine": key}))
+        write(folder / "results.jsonl", [result(1, 0)])
+    html = render(tmp_path)
+    assert "Stratified</td><td>Rust_a" in html
+    assert "Stratified_ranks</td><td>Contract_ranks" in html
+    assert "Stratified_ranks</td><td>Rust_a" not in html
+    for name in ("Bidding", "Unjoined Vraag", "Card play", "Forced moves", "Exchange"):
+        assert name in html
+    assert 'aria-label="Decision type"' in html

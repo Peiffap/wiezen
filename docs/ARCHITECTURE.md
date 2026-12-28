@@ -199,6 +199,12 @@ in points relative to their highest valued action. This approximate scale
 keeps every legal hand possible. Own actions supply no evidence. All root
 choices share that weight. A zero-length history gives unit weight.
 
+The position benchmark can stratify the outer draws for bidding and
+play. It uses the same completion counts to assign each legal partition
+of unseen cards a distinct index. It spreads samples across this index
+space and keeps the auction evidence weights unchanged. Private searches
+inside each sampled deal and the live assistant use the ordinary sampler.
+
 After half the bidding budget and at least eight completed comparisons,
 the engine shortlists Pass and up to three other bids by expected personal points.
 It increases the target effort for simulated seats and ranks the finalists

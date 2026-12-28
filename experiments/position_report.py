@@ -24,6 +24,18 @@ METHODS = {
         "it searches one card for the whole run. A public card breaks the group. "
         "This saves repeated work in both bidding and play.",
     ),
+    "stratified": (
+        "Sampling experiment",
+        "Counts legal deals and spreads draws across equally likely groups. "
+        "Common hand patterns occupy more space. Each card is tested separately "
+        "using the full rollout policy.",
+    ),
+    "stratified_ranks": (
+        "Combined experiment",
+        "Spreads samples across legal deals in both bidding and play. "
+        "It also searches one card per private sequence, so the two effects "
+        "can be measured together.",
+    ),
     "incumbent_v1": (
         "Card search experiment",
         "Bids like the reference. During play it compares each card with the "
@@ -351,7 +363,7 @@ def _matched_choices(phase, cases, run, reviews):
     return len(common), choices(run), choices(reviews)
 
 
-def _section(cases, reviews, confirmations, runs):
+def _section(cases, reviews, confirmations, runs, engines):
     phases = defaultdict(list)
     for case in cases:
         phase = PHASES[case["phase"]]
@@ -425,7 +437,12 @@ def _section(cases, reviews, confirmations, runs):
                 rates.append(
                     (label, "Deep review", phase, *_relative(common, run, reviews))
                 )
-            for name, base in runs[:index]:
+            # Hold contraction constant when testing the sampler.
+            controls = {"stratified": "rust_a", "stratified_ranks": "contract_ranks"}
+            target = controls.get(engines[label])
+            for name, base in runs if target else runs[:index]:
+                if target and engines[name] != target:
+                    continue
                 common = {
                     i
                     for i in answered & base.keys()
@@ -457,7 +474,7 @@ def _section(cases, reviews, confirmations, runs):
         "Higher is better. A different move can be just as good. Unresolved cases still need a score.",
         [
             ("Against deeper review", "Player|" + columns, quality),
-            ("Change from first matching run", "Player|Baseline|" + columns, paired),
+            ("Change from matched baseline", "Player|Baseline|" + columns, paired),
             (
                 "Original choices rescored on fresh deals",
                 "Player|" + columns,
@@ -524,6 +541,7 @@ def render(directory: Path) -> str:
     reviews = _read(directory / "reviews.jsonl")
     confirmations = _read(directory / "confirmations.jsonl")
     runs, players, scoring = [], [], []
+    engines = {}
     for label, engine, rows, filename in [
         ("Deep review", "review", reviews, "reviews.json"),
         ("Confirmation", "confirm", confirmations, "confirmations.json"),
@@ -564,6 +582,7 @@ def render(directory: Path) -> str:
             )
         )
         runs.append((name, data))
+        engines[name] = spec.get("engine")
 
     groups = defaultdict(list)
     for row in cases.values():
@@ -577,7 +596,7 @@ def render(directory: Path) -> str:
                 results.append(
                     f'<section class="cohort" data-set="{split}-{source}"><h2>{title} ({len(group):,})</h2>'
                 )
-                results.append(_section(group, reviews, confirmations, runs))
+                results.append(_section(group, reviews, confirmations, runs, engines))
                 results.append("</section>")
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     return (

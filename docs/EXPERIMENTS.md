@@ -671,3 +671,49 @@ The combined card set covered 132 deals. Speed depends on the processor.
 These measurements establish a local fixed-work saving. Future clocked
 matches should keep the reference binary fixed and tag the optimized
 binary separately. There is no rating adjustment for throughput.
+
+### Stratifying legal deals by completion count
+
+The ordinary sampler already draws a pattern with nine legal completions
+nine times as often as one with a single completion. Weighting it again
+by that count would give it 81 times the influence. Order within a seat's
+hand carries no extra evidence. Instead, test whether spreading a limited
+number of draws over the legal deals stabilizes the choice.
+
+For each outer draw, Rust converts an integer index into a partition of
+cards. Branches occupy space proportional to their exact completion
+counts, including void constraints. In each block of 256 draws, sample
+one point per equal-probability interval. Visit intervals in bit-reversed
+order with a fresh random XOR shift. Each slot has a uniform marginal
+distribution even if a clock stops the block early. The bid shortlist
+starts a fresh block. Correlation between draws means that effective
+sample counts based on auction weights alone do not measure the change
+in precision. Compare decisions over independent positions.
+
+**Fixed work, 28 December 2026.** First 150 development positions of
+library `bec929d7473b`, native build `0ecd19e50d4f`. Use search seed
+`(49 << 56) + case_id`, one thread, randomized player order, up to 16
+draws per auction decision and 24 per card. The same 60 s bid or 10 s
+card review values both choices. Positive gaps favor stratification.
+Intervals are approximate 95% intervals over deals. The mix includes
+constructed cases and is unsuitable for estimating table frequencies.
+
+| Decision | Rank grouping | Changed | Mean points gained [95%] | Elapsed change |
+|---|---|---:|---:|---:|
+| Bid | Off | 8/45 | −0.15 [−0.47, +0.17] | −2.25% |
+| Bid | On | 5/45 | −0.02 [−0.16, +0.12] | +0.14% |
+| Unjoined Vraag | Off | 0/9 | 0.00 | +0.67% |
+| Unjoined Vraag | On | 0/9 | 0.00 | +2.38% |
+| Card | Off | 40/96 | +0.21 [−0.33, +0.76] | +4.34% |
+| Card | On | 36/96 | +0.13 [−0.35, +0.61] | −0.60% |
+
+Elapsed times include competing machine load. The card result depends
+on one open Miserie deal in each comparison. Removing case 109 without
+grouping gives −0.05 per card. Removing case 25 with grouping gives
+−0.10. Two fresh 10 s reviews still valued those changes at +22.74 and
++23.58 for case 109, +22.11 and +20.67 for case 25. But on three fresh
+1 s searches per player, all four players avoided the expensive mistakes
+on both deals and case 10, where stratification originally hurt. These
+selected repeats diagnose sensitivity to work limits. They do not
+establish a gain. Keep the live player unchanged and compare all four
+players under equal 15 s bid and 1 s card clocks.

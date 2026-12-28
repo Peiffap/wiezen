@@ -10,8 +10,15 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from experiments.position_report import PLAYER_MS, REVIEW_MS, render
-from rl.player_names import LABELS
+from rl.player_names import LABELS as TABLE_LABELS
 from wiezen_core import _wiezen_core as native
+
+# These samplers are experimental position players only.
+LABELS = {
+    **TABLE_LABELS,
+    "stratified": "Rust · stratified deals",
+    "stratified_ranks": "Rust · stratified deals with rank grouping",
+}
 
 # One decision per deal. Preserve the unconditioned sample as a separate group.
 BIDS = dict(
@@ -44,7 +51,14 @@ CARDS = dict(
     solo=40,
 )
 DIAGNOSTICS = dict(forced=16, forced_open=16, exchange=16)
-ENGINES = ("rust_a", "contract_ranks", "incumbent_v1", "incumbent_v2")
+ENGINES = (
+    "rust_a",
+    "contract_ranks",
+    "stratified",
+    "stratified_ranks",
+    "incumbent_v1",
+    "incumbent_v2",
+)
 FIELDS = ("prefix", "actor", "legal", "phase", "contract", "played", "observation")
 
 
@@ -338,9 +352,7 @@ def main(argv=None):
         or args.engine.startswith("incumbent")
         or not 1 <= args.fixed <= 4096
     ):
-        p.error(
-            "Fixed work requires full rollouts or rank grouping with 1 to 4096 draws"
-        )
+        p.error("Fixed work requires a non-incumbent player and 1 to 4096 draws")
     args.split = args.split or ("dev" if args.task == "run" else "all")
     if os.environ.get("RAYON_NUM_THREADS", "1") != "1":
         p.error("Use a single Rayon thread for each independent position")

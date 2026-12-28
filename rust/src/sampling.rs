@@ -70,12 +70,50 @@ fn count_exact_completions(
     Ok(total)
 }
 
+/// Assign one distinct hand partition by its index. With n cards left, a
+/// seat needing k cards owns the next card in exactly k/n of completions.
+/// Ignore order within each hand. The largest product is below 52 * 4^52.
+fn unrank(
+    hands: &mut [Hand; 4],
+    cards: &[Card],
+    mut needs: [u8; 4],
+    mut ways: u128,
+    mut index: u128,
+) -> Result<(), String> {
+    if index >= ways {
+        return Err("deal index out of range".into());
+    }
+    for (n, &card) in cards.iter().enumerate().rev() {
+        for seat in 0..4 {
+            let count = ways * u128::from(needs[seat]) / (n as u128 + 1);
+            if index < count {
+                hands[seat].insert(card)?;
+                needs[seat] -= 1;
+                ways = count;
+                break;
+            }
+            index -= count;
+        }
+    }
+    debug_assert_eq!(needs, [0; 4]);
+    Ok(())
+}
+
+/// Each block uses one draw per equal probability interval. Reversing
+/// bits interleaves halves, quarters, etc. XOR with a fresh random byte
+/// makes each slot marginally uniform even for an incomplete block.
+/// The integer formula also splits deals that straddle a boundary.
+fn stratified_ticket(total: u128, index: u8, shift: u8, jitter: u128) -> u128 {
+    (u128::from(index.reverse_bits() ^ shift) * total + jitter) / 256
+}
+
 fn sample_exact_assignment(
     assigned: &mut [Hand; 4],
     unseen: &[Card],
     needs: [u8; 4],
     voids: [u8; 4],
     rng: &mut StdRng,
+    mut ticket: Option<u128>,
 ) -> Result<bool, String> {
     let mut by_suit: [Vec<Card>; 4] = std::array::from_fn(|_| Vec::new());
     for card in unseen {
@@ -116,7 +154,7 @@ fn sample_exact_assignment(
         if sum == 0 {
             return Ok(false);
         }
-        let mut draw = rng.gen_range(0..sum);
+        let mut draw = ticket.unwrap_or_else(|| rng.gen_range(0..sum));
         let mut chosen = None;
         for (alloc, weight) in weighted {
             if draw < weight {
@@ -126,17 +164,25 @@ fn sample_exact_assignment(
             draw -= weight;
         }
         let alloc = chosen.ok_or("weighted exact-sampler selection failed")?;
-        by_suit[suit].shuffle(rng);
-        let mut offset = 0usize;
-        for player in 0..4 {
-            for card in by_suit[suit]
-                .iter()
-                .skip(offset)
-                .take(usize::from(alloc[player]))
-            {
-                assigned[player].insert(*card)?;
+        if let Some(rank) = &mut ticket {
+            // The chosen allocation covers the Cartesian product of the
+            // assignments of this suit and all later suits.
+            let ways = multinomial4(counts[suit], alloc);
+            unrank(assigned, &by_suit[suit], alloc, ways, draw % ways)?;
+            *rank = draw / ways;
+        } else {
+            by_suit[suit].shuffle(rng);
+            let mut offset = 0usize;
+            for player in 0..4 {
+                for card in by_suit[suit]
+                    .iter()
+                    .skip(offset)
+                    .take(usize::from(alloc[player]))
+                {
+                    assigned[player].insert(*card)?;
+                }
+                offset += alloc[player] as usize;
             }
-            offset += alloc[player] as usize;
         }
         caps = [
             caps[0] - alloc[0],
@@ -451,7 +497,21 @@ impl DealSampler {
     }
 
     pub(super) fn draw(&self, rng: &mut StdRng) -> Result<[Hand; 4], String> {
-        let mut draw = rng.gen_range(0..self.total);
+        let draw = rng.gen_range(0..self.total);
+        self.assign(draw, false, rng)
+    }
+
+    pub(super) fn stratified(
+        &self,
+        index: u8,
+        shift: u8,
+        rng: &mut StdRng,
+    ) -> Result<[Hand; 4], String> {
+        let rank = stratified_ticket(self.total, index, shift, rng.gen_range(0..self.total));
+        self.assign(rank, true, rng)
+    }
+
+    fn assign(&self, mut draw: u128, indexed: bool, rng: &mut StdRng) -> Result<[Hand; 4], String> {
         for b in &self.branches {
             if draw >= b.weight {
                 draw -= b.weight;
@@ -459,6 +519,10 @@ impl DealSampler {
             }
             let mut hands = b.fixed;
             if self.voids == [0; 4] {
+                if indexed {
+                    unrank(&mut hands, &b.unseen, b.needs, b.weight, draw)?;
+                    return Ok(hands);
+                }
                 let mut deck = b.unseen.clone();
                 deck.shuffle(rng);
                 let mut cards = deck.into_iter();
@@ -467,7 +531,14 @@ impl DealSampler {
                         hand.insert(card)?;
                     }
                 }
-            } else if !sample_exact_assignment(&mut hands, &b.unseen, b.needs, self.voids, rng)? {
+            } else if !sample_exact_assignment(
+                &mut hands,
+                &b.unseen,
+                b.needs,
+                self.voids,
+                rng,
+                indexed.then_some(draw),
+            )? {
                 return Err("no completion for a positive-weight allocation".into());
             }
             return Ok(hands);
@@ -681,6 +752,85 @@ pub(super) fn private_draw(
 mod tests {
     use super::*;
     use rand::SeedableRng;
+
+    #[test]
+    fn stratification_keeps_rare_deals_at_their_exact_mass() {
+        // Even when boundaries cut through deals, every possible index
+        // occurs equally often under a random shift and within-slot jitter.
+        for total in [1u128, 3, 12, 257] {
+            let mut mass = vec![0; total as usize];
+            for shift in 0..=255 {
+                for jitter in 0..total {
+                    mass[stratified_ticket(total, 57, shift, jitter) as usize] += 1;
+                }
+            }
+            assert!(mass.iter().all(|&n| n == 256));
+        }
+        // Every power-of-two prefix spreads over the whole space.
+        for k in 1..=8 {
+            let n = 1u128 << k;
+            let mut bins = vec![0; n as usize];
+            for i in 0..n {
+                bins[stratified_ticket(256, i as u8, 177, 19) as usize * n as usize / 256] += 1;
+            }
+            assert!(bins.iter().all(|&v| v == 1));
+        }
+    }
+
+    #[test]
+    fn indexed_sampling_covers_each_exact_deal_once() {
+        use std::collections::BTreeSet;
+        let mut rng = StdRng::seed_from_u64(125);
+        // Seat zero holds all spades. Opponents need 1, 1, 2 cards.
+        // The unknown ace belongs to the last player in 6 of 12 deals.
+        let missing = [12u8, 13, 26, 27];
+        let mut known = [Hand::default(); 4];
+        for i in 0..52 {
+            if missing.contains(&i) {
+                continue;
+            }
+            let seat = match i {
+                0..=12 => 1,
+                13..=25 => 2,
+                26..=38 => 3,
+                _ => 0,
+            };
+            known[seat].insert(Card::from_index(i)).unwrap();
+        }
+        for voids in [[0; 4], [0, 2, 4, 0]] {
+            let sampler = DealSampler::new(known, &[], voids, None, None, true).unwrap();
+            let mut expected = BTreeSet::new();
+            for a in missing {
+                for b in missing {
+                    if a == b || voids[1] & (1 << (a / 13)) != 0 || voids[2] & (1 << (b / 13)) != 0
+                    {
+                        continue;
+                    }
+                    let mut hands = known;
+                    for i in missing {
+                        let seat = if i == a {
+                            1
+                        } else if i == b {
+                            2
+                        } else {
+                            3
+                        };
+                        hands[seat].insert(Card::from_index(i)).unwrap();
+                    }
+                    expected.insert(hands.map(|h| h.0));
+                }
+            }
+            assert_eq!(sampler.total, expected.len() as u128);
+            let actual: BTreeSet<_> = (0..sampler.total)
+                .map(|i| sampler.assign(i, true, &mut rng).unwrap().map(|h| h.0))
+                .collect();
+            assert_eq!(actual, expected);
+            if voids == [0; 4] {
+                assert_eq!(actual.len(), 12);
+                assert_eq!(actual.iter().filter(|h| h[3] & (1 << 12) != 0).count(), 6);
+            }
+        }
+    }
 
     #[test]
     fn subset_covers_each_size_on_a_sparse_hand() {
@@ -915,10 +1065,15 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(20261227);
         for _ in 0..20 {
             let mut hands = known;
-            assert!(
-                sample_exact_assignment(&mut hands, &unseen, [0, 13, 13, 13], voids, &mut rng)
-                    .unwrap()
-            );
+            assert!(sample_exact_assignment(
+                &mut hands,
+                &unseen,
+                [0, 13, 13, 13],
+                voids,
+                &mut rng,
+                None
+            )
+            .unwrap());
             assert!(hands.iter().all(|h| h.len() == 13));
             assert!(hands[1].cards().all(|c| c.suit != Suit::Hearts));
             let mut mask = 0u64;
