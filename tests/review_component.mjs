@@ -221,6 +221,7 @@ test("one row and one sample count per explicit private group, including a playe
   const html = root.innerHTML;
   assert.match(html, /Equivalent top choice/);
   assert.match(html, /no live rank between them.*completed tricks/);
+  assert.match(html, /Option \(3\)/);
   assert.match(html, /class="card best"[^>]+2 of Spades/);
   assert.match(html, /class="card current"[^>]+3 of Spades/);
   assert.doesNotMatch(html, /class="card best"[^>]+[45] of Spades/);

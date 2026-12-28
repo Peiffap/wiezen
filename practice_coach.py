@@ -1,6 +1,7 @@
 """Saved deals and interactive move replay."""
 
 import sqlite3
+from datetime import datetime
 from hashlib import sha256
 from time import monotonic
 
@@ -240,9 +241,10 @@ _poll = st.components.v2.component(
 
 
 def _run_label(run):
-    scope = "My decisions" if run["scope"] == "personal" else "Original review"
-    date = (run["completed_utc"] or "")[:19].replace("T", " ")
-    return f"{scope} · {run['bid_seconds']} s per bid · {run['move_seconds']} s per play · {date} UTC"
+    scope = "Mine" if run["scope"] == "personal" else "Original"
+    # Match the saved deal's local clock and leave room for the time on phones.
+    date = datetime.fromisoformat(run["completed_utc"]).astimezone()
+    return f"{scope} · {run['bid_seconds']}s bid · {run['move_seconds']}s play · {date:%Y-%m-%d %H:%M:%S}"
 
 
 def _saved_reviews(key, snapshot, choices):

@@ -420,11 +420,13 @@ def _compare(title, chosen, rows, kind, multi=False):
                 ]
             )
         if adaptive:
+            pair = live_advice.precision(r, options[0])
+            error = pair.get("Paired SE")
             row.extend(
                 [
-                    _points(r.get("paired_gap")),
-                    r.get("paired_se"),
-                    r.get("paired_samples"),
+                    pair.get("Paired gap"),
+                    f"{error:.3f}" if error is not None else None,
+                    pair.get("Shared deals"),
                 ]
             )
         data.append(row)

@@ -455,6 +455,7 @@ def test_adaptive_report_preserves_the_comparison_on_shared_deals():
     rows[1].update(paired_gap=0, paired_se=0, paired_samples=2, contender=True)
     choice = game_review._compare("Bid 1", "Pass", rows, "bid")
     assert choice.gap is None and "unresolved" in choice.explanation
+    assert "+0.00 · unresolved" in choice.table
     assert (
         "remain in contention"
         in game_review._compare("Bid 1", "Vraag", rows, "bid").explanation

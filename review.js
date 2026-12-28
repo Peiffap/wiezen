@@ -242,7 +242,7 @@ export default function ({ parentElement, data }) {
       if (detail.length) row += `<tr class="conditional ${style}"><td colspan="5">${detail.join(" · ")}</td></tr>`;
       return row;
     }).join("");
-    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>
+    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option (${groups.length})</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>
       <small>Pts = expected points · Gain = chance of scoring above zero. Each option uses its own samples. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.</small>`;
   }
 
