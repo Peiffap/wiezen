@@ -37,3 +37,46 @@ additional draw. It differs from the anchored fit with a prior. The
 four-clock fit instead centers the field on 1500. Its six paired point
 intervals are exploratory. Unavailable intervals never satisfy nomination.
 The neural benchmark escalation rule is separate from changing Rust A.
+
+## Monitoring frozen jobs
+
+Run from the root with a fresh output directory outside the source tree.
+The monitor only reads the league and library. It never schedules a game,
+changes a log, resumes a job or loads a frozen player. Omit either input
+for a single study. Run a separate one-shot check with `--verify` instead
+of the watch flags to replay the positions and complete game prefixes on
+the installed API. This tests legality, actor, menu size, play contract,
+terminal state and observation compatibility. It does not reconstruct
+historical estimates or independently recalculate each payout.
+
+```sh
+R="$HOME/Documents/wiezen/tournament_results"
+OUT="$(mktemp -d "$HOME/Documents/wiezen-audit.XXXXXX")"
+uv run --no-sync python -m experiments.monitor --library "$R/positions-001" --league "$R/reopen-league" --output "$OUT/live" --watch --until-complete
+```
+
+Open the output's index.html. The overview refreshes every 30 seconds.
+Match details are snapshots at the last log change. Reopen them to refresh.
+The reader records settings, estimates and any validation errors in
+audit.json. The file activity heuristic flags possible stalls after four
+minutes without a position or 20 minutes without a game. It cannot prove
+that a process is alive. Inspect process state and the writer's log before
+intervening. The four-board worker pool can wait for an earlier slow board.
+Timings estimate continuous capacity, excluding scheduler delays and pauses.
+
+The match inspector compares the same seat on the same board after an
+identical sequence of actions. Once histories differ the resulting decisions
+are separate. Each observation contributes the fraction of different choices
+over all candidate–reference rotation pairs. Repeated decisions share a
+settlement. Forecast errors describe decisions, while points and Elo count
+each complete board just once. Exported match examples contain replay seeds.
+Keep them local. Position exports contain case IDs, moves, estimates,
+uncertainty and a library digest. They omit deal seeds and hidden hands.
+
+For future libraries use `experiments.positions generate DIR --validation`
+with a fresh seed range. This appends 600 new stratified decisions without
+reassigning the original development, holdout or diagnostic cases. Use
+`--split validation` under a distinct run name. Never treat previously
+inspected development cases as validation. Reports suppress cross-policy
+pairs on different binaries and require matching workers, budgets and streams.
+Same-policy comparisons across builds can diagnose implementation changes.

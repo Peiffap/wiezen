@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wiezen · Duplicate boards</title>
+<style>
+*{box-sizing:border-box}body{max-width:1180px;margin:auto;padding:28px 4%;background:#f7f7f1;color:#153a34;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+a{color:#10674f}header,nav,.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}header{justify-content:space-between}
+article{flex:1;min-width:220px;background:#e1eee7;padding:15px;border-radius:10px;align-self:stretch}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.2}h2{font-size:20px}p,small{color:#46615b}
+b{display:block;font-size:20px}button,input{cursor:pointer;border:1px solid #c1cfc7;background:white;padding:8px 13px;border-radius:6px;color:inherit;font:inherit}
+button[aria-pressed=true]{color:white;background:#13654e}nav{margin:24px 0}
+.scroll{overflow:auto;max-height:510px}table{border-collapse:collapse;white-space:nowrap;width:100%}td,th{text-align:right;border-bottom:1px solid #d5dfd9;padding:7px 10px}
+th{background:#e8ede7;position:sticky;top:0}td:first-child,th:first-child{text-align:left}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}details{margin-top:16px}
+</style>
+<header><a href="index.html">← Benchmark overview</a><span id="status"></span></header>
+<h1 id="title"></h1><div class="row" id="scores"></div><p id="verdict"></p>
+<details><summary>Players, clocks and build records</summary><div id="methods"></div><pre id="manifest"></pre></details>
+<nav id="tabs"></nav><main id="panel"></main>
+<script>
+const data=__DATA__, $=id=>document.getElementById(id);
+function el(tag,text,parent){
+  const node=document.createElement(tag);
+  if(text!=null) node.textContent=text;
+  if(parent) parent.append(node);
+  return node;
+}
+const integer=x=>x.toLocaleString("en"), points=x=>x==null?"—":(x>0?"+":"")+x.toFixed(2);
+const pct=x=>(100*x).toFixed(1)+"%";
+const names=["Candidate","Reference"], total=data.n*8;
+$("status").textContent=data.n+" / "+data.target+" boards · "+data.extra+" pending rotations";
+$("title").textContent=data.labels.join(" vs ");
+function card(label,value,note){
+  const box=el("article",label,$("scores"));
+  el("b",value,box); el("small",note,box);
+}
+names.forEach((name,i)=>{
+  const score=i?-data.total:data.total;
+  card(name+" · "+score+" points",points(score/total)+" per seat",data.positive[i]+" / "+total+" positive ("+pct(data.positive[i]/total)+")");
+  el("p",name+" · "+data.labels[i]+" · "+data.clocks[i].join(" / ")+" ms per card / bid. "+data.descriptions[i],$("methods"));
+});
+card("Board wins / draws / losses",data.wdl.join(" / "),(data.n-data.wdl[1])+" decisive · "+(data.contracts.Redeal||0)+" redeals");
+$("manifest").textContent=JSON.stringify({seed:data.seed,auction:data.rules,workers:data.workers,weights:data.hashes,build:data.build},null,2);
+$("verdict").textContent="Candidate minus reference · "+data.points+" points per seat · "+data.elo+" board Elo. 95% intervals resample complete boards. "+data.verdict;
+const panel=$("panel");
+function table(head,rows){
+  const box=el("div",null,panel); box.className="scroll";
+  const t=el("table",null,box), top=t.createTHead().insertRow();
+  head.forEach(label=>el("th",label,top));
+  const body=t.createTBody();
+  for(const row of rows){const tr=body.insertRow();for(const v of row)tr.insertCell().textContent=v;}
+  return box;
+}
+function show(index){
+  panel.replaceChildren();
+  [...$("tabs").children].forEach((b,i)=>b.setAttribute("aria-pressed",i===index));
+  if(!index){
+    el("h2","Contract mix",panel);
+    table(["Contract","Games","Share"],Object.entries(data.contracts).sort((a,b)=>b[1]-a[1]).map(([k,n])=>[k,n,pct(n/(4*data.n))]));
+    el("p","A redeal earns zero in that rotation. Elo counts each board once with half credit for draws and one extra draw. Interim results are descriptive. A reference change requires a second independent block.",panel);
+    return;
+  }
+  const include=stage=>stage!=="Exchange" && stage.startsWith("Trick") === (index===2);
+  const items=data.work.filter(x=>include(x.stage)).sort((a,b)=>a.stage.localeCompare(b.stage)||a.side-b.side);
+  if(!items.length){el("p","No recorded decisions for this phase.",panel);return;}
+  if(index===1){
+    el("h2","Bid choices",panel);
+    const moves=new Set(data.bids.flatMap(Object.keys));
+    table(["Action",...names],[...moves].map(m=>[m,...data.bids.map(x=>x[m]||0)]));
+  }
+  el("h2","Search work and forecast error",panel);
+  el("p","A tree visit counts a card position in private search, including repeats and interrupted work. Times and forecasts exclude forced moves and exchanges. Each forecast uses the acting seat’s own settlement. Longer deals contribute more decisions.",panel);
+  table(["Stage","Player","Choices","Forced","ms / choice","Over clock","Visits / choice","Visits / s","EV count","EV","Actual","Abs. error","P+","Gained","Brier"],items.map(x=>[
+    x.stage,names[x.side],x.choices||0,x.forced||0,x.choices?(x.micros/x.choices/1000).toFixed(1):"—",x.over??"—",x.choices?integer(Math.round(x.visits/x.choices)):"—",x.micros?integer(Math.round(x.visits*1e6/x.micros)):"—",x.predictions||0,
+    ...["expected","actual","error"].map(k=>x.predictions?points(x[k]/x.predictions):"—"),...["predicted","gained"].map(k=>x.probabilities?pct(x[k]/x.probabilities):"—"),x.probabilities?(x.brier/x.probabilities).toFixed(3):"—"
+  ]));
+  el("p","EV is expected seat points. P+ predicts positive settlement. Brier is its mean squared probability error. Older six-field traces lack probabilities.",panel);
+  const rows=data.changes.filter(x=>include(x.stage));
+  el("h2","Same hand and public history",panel);
+  const changes=rows.reduce((n,x)=>n+x.different/x.pairs,0);
+  el("p",rows.length?rows.length+" shared decisions · "+pct(changes/rows.length)+" disagreement. Each observation gets equal weight across its cross-player rotation pairs. Differences in eventual points can reflect later play.":"No common decisions yet.",panel);
+  if(!rows.length)return;
+  const controls=el("p",null,panel), find=el("input",null,controls);
+  find.placeholder="Seed, action or stage";find.setAttribute("aria-label",find.placeholder);
+  const check=el("input",null,controls);check.type="checkbox";check.checked=true;check.id="diff";
+  el("label"," Disagreements only ",controls).htmlFor="diff";
+  const save=el("button","Export selection",controls);
+  let box, selected;
+  function refresh(){
+    box?.remove();
+    const describe=xs=>xs.map(x=>x.move+" ("+points(x.ev)+" → "+x.points+")").join("  /  ");
+    selected=rows.filter(x=>(!check.checked||x.different)&&[x.seed,x.stage,describe(x.candidate),describe(x.reference)].join(" ").toLowerCase().includes(find.value.toLowerCase()));
+    save.textContent="Export "+selected.length+" cases";
+    box=table(["Deal seed","Seat","Stage","Candidate (EV → points)","Reference (EV → points)","Different"],selected.map(x=>[x.seed,x.seat,x.stage,describe(x.candidate),describe(x.reference),x.different+"/"+x.pairs]));
+  }
+  save.onclick=()=>{
+    const a=el("a");a.download=data.name+"-cases.json";
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({...data,changes:selected},null,2)],{type:"application/json"}));
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
+  find.oninput=check.onchange=refresh;refresh();
+}
+["Overview","Bidding","Card play"].forEach((name,i)=>{el("button",name,$("tabs")).onclick=()=>show(i);});
+show(0);
+</script></html>
