@@ -70,6 +70,17 @@ def save(path, key, view, picks=()):
         insert(db, key, game)
 
 
+def game_by_number(path, number):
+    """Load only the saved game in Review's one-based archive order."""
+    if number < 1 or not Path(path).exists():
+        return None
+    with closing(sqlite3.connect(path)) as db:
+        row = db.execute(
+            "SELECT game FROM deals ORDER BY rowid LIMIT 1 OFFSET ?", (number - 1,)
+        ).fetchone()
+    return json.loads(row[0]) if row else None
+
+
 def summaries(path):
     """Project just the selector fields. The large estimate table stays closed."""
     if not Path(path).exists():

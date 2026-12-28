@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import practice_review
+import review_store
 import strategy
 from experiments.position_data import card_aliases
 from experiments.position_report import action_name
@@ -257,12 +258,9 @@ def main():
             )
         decisions = (position(cases[i], clocks, args.seed + i) for i in args.cases)
     else:
-        games = list(
-            reversed(practice_review.history(practice_review.HISTORY).values())
-        )
-        if not 1 <= args.deal <= len(games):
+        game = review_store.game_by_number(practice_review.HISTORY, args.deal)
+        if game is None:
             parser.error("Select a saved deal number")
-        game = games[args.deal - 1][0]
         turns = list(practice_review.decisions(game, args.seat))
         if not turns or (args.turn is not None and not 1 <= args.turn <= len(turns)):
             parser.error(f"This player has {len(turns)} decisions")

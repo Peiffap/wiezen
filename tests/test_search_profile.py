@@ -1,8 +1,11 @@
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
 
 import practice_review
+import review_store
 import strategy
 from experiments import search_profile as profile
 
@@ -149,3 +152,18 @@ def test_real_archive_profile_uses_seat_points_and_complete_sweeps():
         assert row["selected"] in [*row["labels"], "Redeal"]
         assert sum(o["ms"] for o in profile.summarize(row)) <= row["elapsed_ms"]
         assert "__DATA__" not in profile.render([row])
+
+
+def test_saved_profile_reads_one_game_without_estimates(tmp_path):
+    path = tmp_path / "reviews.db"
+    assert review_store.game_by_number(path, 1) is None and not path.exists()
+    for key, dealer in [("z", 1), ("a", 3), ("b", 2)]:
+        review_store.save(path, key, dict(phase="Done", game_no=1, dealer=dealer))
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE deals SET game='broken' WHERE id='b'")
+        db.execute("UPDATE deals SET results='broken'")
+        db.execute("INSERT INTO estimates VALUES ('a',0,0,0,'broken')")
+    assert review_store.game_by_number(path, 1)["dealer"] == 1
+    assert review_store.game_by_number(path, 2)["dealer"] == 3
+    for invalid in (-1, 0, 4):
+        assert review_store.game_by_number(path, invalid) is None
