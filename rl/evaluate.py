@@ -5,13 +5,13 @@ import hashlib
 import json
 import math
 import os
-import random
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import fmean
 
 from checkpoints import checkpoint
+from duel import elo_delta, estimate, interval, nomination
 from measurement import provenance, valid_scores
 from player_names import LABELS, player_name
 from rotations import ORDERS, rotations
@@ -31,32 +31,6 @@ NATIVE_MODES = {
     "inference": 6,
     "uniform": 7,
 }
-
-
-def elo_delta(points):
-    """Score each board once. One additional draw keeps short sweeps finite."""
-    wins = sum(d > 0 for d in points)
-    half_draws = (points.count(0) + 1) / 2
-    losses = sum(d < 0 for d in points)
-    return 400 * math.log10((wins + half_draws) / (losses + half_draws))
-
-
-def interval(values, statistic, samples=2000):
-    """Resample complete paired boards. Flag a degenerate interval explicitly."""
-    if len(set(values)) < 2:
-        return None
-    rng = random.Random(20261228)
-    estimates = sorted(
-        statistic(rng.choices(values, k=len(values))) for _ in range(samples)
-    )
-    low, high = estimates[int(samples * 0.025)], estimates[int(samples * 0.975)]
-    return (low, high) if low != high else None
-
-
-def estimate(values, statistic):
-    bounds = interval(values, statistic)
-    limits = f"{bounds[0]:+.2f}, {bounds[1]:+.2f}" if bounds else "unavailable"
-    return f"{statistic(values):+.2f} [{limits}]"
 
 
 def challenge_status(points, live=True):
@@ -86,24 +60,6 @@ def challenge_status(points, live=True):
     else:
         decision = "Keep the current benchmark."
     return f"{decision} Decisive win rate {rate:.1%}, lower bound {lower:.1%}, points lower bound {floor:+.2f}."
-
-
-def nomination(gaps, target, card_ms, bid_ms, reference_clock, reference_mode):
-    """The reopening league uses two endpoints, separate from neural screening."""
-    decisive = sum(x != 0 for x in gaps)
-    if (
-        reference_mode != "rust_a"
-        or card_ms < 1000
-        or bid_ms < 15000
-        or (reference_clock and reference_clock != (card_ms, bid_ms))
-    ):
-        return "Diagnostic comparison only. Nomination requires equal league clocks against Rust A."
-    if len(gaps) != target or target < 100 or target % 6 or decisive < 30:
-        return f"No nomination · {len(gaps)}/{target} boards · {decisive} decisive. Require a complete balanced block and ≥30 decisive boards."
-    bounds = [interval(gaps, stat) for stat in (fmean, elo_delta)]
-    if all(b and b[0] > 0 for b in bounds):
-        return "Eligible for independent confirmation on fresh boards. Retain Rust A pending confirmation."
-    return "Keep Rust A. Both lower bounds must be positive."
 
 
 def summarize(candidate, totals, live=False, league=None):

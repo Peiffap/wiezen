@@ -23,6 +23,7 @@ def rows(path):
 def matches(directory):
     groups = defaultdict(lambda: defaultdict(dict))
     identities = {}
+    runs = {}
     for path in sorted(directory.glob("*.jsonl")):
         if path.name == "training.jsonl":
             continue
@@ -55,6 +56,25 @@ def matches(directory):
                 raise ValueError(f"Invalid rotation or seat count in {path}")
             if i in board:
                 raise ValueError(f"Duplicate rotation for deal {r['seed']} in {path}")
+            # A file is the only run identifier for legacy archives. Pool
+            # complete boards across batches, never complementary fragments.
+            run = (
+                path,
+                r.get("started"),
+                r.get("first_seed"),
+                r.get("planned_boards"),
+                r["board"],
+                r.get("bid_simulations"),
+            )
+            if (
+                runs.setdefault((key, r["candidate"], r["seed"]), run) != run
+                or r["board"] < 0
+                or ("first_seed" in r and r["seed"] != r["first_seed"] + r["board"])
+                or ("planned_boards" in r and r["board"] >= r["planned_boards"])
+                or r.get("bid_simulations", 4 * r["simulations"])
+                != 4 * r["simulations"]
+            ):
+                raise ValueError(f"Inconsistent run for deal {r['seed']} in {path}")
             seats = list(rotations(r["board"]))[i][:2]
             if r["mask"] != sum(1 << p for p in seats) or not valid_scores(
                 r["contract"], r["scores"]

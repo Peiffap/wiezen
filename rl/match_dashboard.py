@@ -8,12 +8,13 @@ from itertools import accumulate
 from pathlib import Path
 from statistics import fmean
 
+from duel import candidate_scores
+from duel import completed as completed
+from duel import net as net
 from evaluate import elo_delta, estimate
-from measurement import valid_scores
 from player_names import LABELS as LABELS
 from player_names import player_name
 from progress import rows
-from rotations import rotations
 
 STYLE = """
 body{margin:auto;max-width:1080px;padding:32px 22px;background:#f6f5ee;color:#153a34;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
@@ -27,72 +28,6 @@ td:first-child,th:first-child{text-align:left}th{font-size:14px;background:#e6ed
 .win{color:#077052}.loss{color:#a04021}div{overflow:auto}svg{display:block;width:100%;height:auto}
 a{color:#09634f}
 """
-
-
-# The dashboard must still accept complete logs from retired engines.
-RATED_MODES = LABELS.keys() - {"policy_only"}
-
-
-def completed(games, target):
-    """Validate all four rotations before assigning any points to a board."""
-    if target < 1:
-        raise ValueError("Expected a positive board count")
-    if not games:
-        return []
-    first = games[0]
-    fields = (
-        "auction_rules",
-        "build",
-        "workers",
-        "planned_boards",
-        "first_seed",
-        "started",
-        "bid_simulations",
-        "candidate",
-        "reference",
-        "candidate_mode",
-        "reference_mode",
-        "candidate_hash",
-        "reference_hash",
-        "reference_card_ms",
-        "reference_bid_ms",
-        "simulations",
-        "card_ms",
-        "bid_ms",
-    )
-    boards = []
-    for i, g in enumerate(games):
-        b, r = divmod(i, 4)
-        seats = list(rotations(b))[r]
-        if (
-            b >= target
-            or (g["board"], g["rotation"], g["seed"]) != (b, r, first["seed"] + b)
-            or g["mask"] != sum(1 << seat for seat in seats[:2])
-            or not valid_scores(g["contract"], g["scores"])
-            or g.get("first_seed", first["seed"]) != first["seed"]
-            or g.get("planned_boards", target) <= b
-            or g.get("bid_simulations", 0) != 0
-            or any(g.get(k) != first.get(k) for k in fields)
-            or g["reference_mode"] not in RATED_MODES
-            or g["candidate_mode"] not in RATED_MODES
-            or g.get("simulations", 0) != 0
-            or min(
-                g["card_ms"], g["bid_ms"], g["reference_card_ms"], g["reference_bid_ms"]
-            )
-            <= 0
-        ):
-            raise ValueError(f"Inconsistent paired match at game {i + 1}")
-        if r == 3:
-            boards.append(games[i - 3 : i + 1])
-    return boards
-
-
-def candidate_scores(g):
-    return [s for p, s in enumerate(g["scores"]) if g["mask"] & (1 << p)]
-
-
-def net(g):
-    return sum(candidate_scores(g))
 
 
 def forecasts(games):
