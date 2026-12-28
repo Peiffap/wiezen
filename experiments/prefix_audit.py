@@ -1,19 +1,10 @@
 """Fixed-work comparison of observed and simulated follow evidence."""
 
-import argparse
-import json
-import os
-import subprocess
-import sys
-import sysconfig
-import tempfile
 from collections import defaultdict
-from pathlib import Path
 from statistics import fmean
 from typing import NamedTuple
 
-from rl.duel import interval
-from rl.measurement import digest
+from experiments.rust_probe import collect, estimate
 
 REVISION = "0386e020ed18570c68c5d528d22e8b8a2fee0ce372944a8415540654956d4197"
 
@@ -22,14 +13,6 @@ def instrument(src):
     """Only alter the disposable copy. The prefix control shifts the masks
     for later cards but records no new follow observations.
     """
-    folder = src / "table/positions"
-    folder.mkdir()
-    with folder.with_suffix(".rs").open("a") as out:
-        out.write("\n#[cfg(test)]\npub(crate) mod prefix;\n")
-    with (src / "table/mod.rs").open("a") as out:
-        out.write("\n#[cfg(test)]\npub(crate) use positions::prefix;\n")
-    probe = folder / "prefix.rs"
-    probe.write_bytes(Path(__file__).with_name("prefix_probe.rs").read_bytes())
     search = src / "search.rs"
     code = search.read_text()
     for before, after in [
@@ -54,65 +37,6 @@ def instrument(src):
             raise ValueError(f"Unexpected private card kernel at {before}")
         code = code.replace(before, after)
     search.write_text(code)
-    return probe
-
-
-def probe(work):
-    archive = work / "source.tar"
-    subprocess.run(
-        ["git", "archive", REVISION, "rust", "rust-toolchain.toml", "-o", archive],
-        check=True,
-    )
-    subprocess.run(["tar", "-xf", archive, "-C", work], check=True)
-    source = instrument(work / "rust/src")
-    env = dict(
-        os.environ, PYO3_PYTHON=sys.executable, CARGO_TARGET_DIR=str(work / "target")
-    )
-    if sys.platform == "linux":
-        lib = sysconfig.get_config_var("LIBDIR")
-        if lib:
-            env["LD_LIBRARY_PATH"] = os.pathsep.join(
-                filter(None, (lib, env.get("LD_LIBRARY_PATH")))
-            )
-    run = subprocess.run(
-        [
-            "cargo",
-            "test",
-            "--locked",
-            "--lib",
-            "--release",
-            "--message-format=json-render-diagnostics",
-            "--features",
-            "rl",
-            "-j1",
-            "table::positions::prefix::observed_follows",
-            "--",
-            "--exact",
-            "--test-threads=1",
-            "--nocapture",
-        ],
-        cwd=work / "rust",
-        env=env,
-        stdout=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
-    if run.returncode:
-        raise RuntimeError(f"Rust probe failed\n{run.stdout[-800:]}")
-    artifacts = (
-        json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")
-    )
-    (binary,) = [r["executable"] for r in artifacts if r.get("executable")]
-    print("Test executable", digest(binary))
-    print(
-        "Source",
-        REVISION,
-        "probe",
-        digest(source),
-        "search",
-        digest(work / "rust/src/search.rs"),
-    )
-    return run.stdout
 
 
 MODES = ("inference", "prefix", "online")
@@ -198,12 +122,6 @@ def paired(games, left, right, field):
     ]
 
 
-def estimate(values):
-    limits = interval(values, fmean)
-    bounds = f"[{limits[0]:+.4f}, {limits[1]:+.4f}]" if limits else "unavailable"
-    return f"{fmean(values):+.4f} {bounds}"
-
-
 def report(games):
     print(
         "Positions",
@@ -283,19 +201,9 @@ def report(games):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--rows", type=Path, help="Write individual decisions to a new file"
+    games = collect(
+        __doc__, REVISION, "prefix", "observed_follows", instrument, parse, "audit"
     )
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as tmp:
-        output = probe(Path(tmp))
-    games = parse(output)
-    if args.rows:
-        with args.rows.open("x") as out:
-            for line in output.splitlines():
-                if "audit " in line:
-                    print("audit", line.split("audit ")[1], file=out)
     report(games)
 
 
