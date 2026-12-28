@@ -612,3 +612,88 @@ means, representing two different hands. Game 34 made 13/32 with mean
 −5.63. These fixed-deal replays support declining most of these asks.
 They cannot establish whether those same hands should have asked in
 the first place or what an unchosen Pass would have earned.
+
+## Position benchmark design
+
+Use the same private decisions to screen changes before paying for a full
+match. Keep [duplicate boards](#new-candidate-comparisons) for Elo and for
+confirming that a better decision score transfers to live opponents. An
+engine can change the auctions and positions it encounters in real play.
+
+### Development pilot
+
+The local `tournament_results/reopen-league/positions-pilot/` separates
+48 legal replays from the review estimates already collected in
+`probes-007/timed.jsonl`. Each of 16 deals contributed three decisions.
+All use the current reopening auction. The frozen 2,700,032-deal network
+had 15 seconds per bid and 1 second per card. The Rust full rollout
+reviewer had 60 seconds and 10 seconds, respectively.
+
+| Decision | Same move | Mean estimated gap in seat points | Loss of at least one estimated point |
+|---|---:|---:|---:|
+| First reply to Vraag | 13/16 | −0.71 | 2/16 |
+| Reply after passing | 11/16 | −1.35 | 4/16 |
+| Lead in joined Vraag or Piccolo | 2/16 | −0.46 | 1/16 |
+
+The gap is the reviewer's estimate for the network's move minus its
+estimate for the reviewer's move. Bids use initial all-action values for
+both choices, even when the final selection uses a second search. This
+small, constructed sample illustrates why exact agreement alone can
+mislead. Exclude these deals from future confirmation sets.
+
+### Proposed library
+
+Start with 3,000 decisions from separate deals, with 1,000 bids and
+2,000 card choices. Reserve one third of each group for confirmation on
+unseen deals. Keep two views of the results.
+
+- Sample ordinary positions from fresh legal games played by several
+  versions. Preserve the observed frequencies in this sample.
+- Deliberately cover unusual and difficult situations separately.
+  Include opening and reopened bids, joining, playing alone, suit raises,
+  overcalls, simultaneous contracts, private and public cards, refusals,
+  voids, compulsory openings, leading and following, and defending.
+  Balance early, middle and late play. Report forced choices separately
+  as correctness and latency checks. Keep exchange decisions separate
+  when their search uses a fixed budget.
+
+Save the rules and deal generator revisions, actor, legal actions, decision
+type, contract, trick and a fingerprint of the actor's observation. Only
+the harness sees the original deal seed and replay prefix. Rebuild through
+Rust and verify the actor, observation and legal set before timing. Use
+an independent search seed. Changing unseen cards while preserving the
+observation must leave fixed-work results unchanged. Exclude rating games,
+training data and personal history.
+
+### Scoring a change
+
+1. **Implementation speed.** Give both builds identical draws, random
+   streams and work limits. Verify equivalent decisions, values and counts.
+   Alternate execution order. Report elapsed time and visits per second
+   separately for bidding and play.
+2. **Decision quality.** Freeze a higher-budget review of every legal
+   action, sharing hidden hands across alternatives. Use 60 seconds per
+   bid and 10 per card for the first pass. Use separate random draws to
+   confirm close or high-impact decisions and check a random subset twice
+   to measure reviewer noise. Keep estimates, sample counts, uncertainty,
+   reviewer build and seeds separate from candidate inputs. An unreviewed
+   action has no score. Never assign it zero.
+3. **Equal clocks.** Compare both builds at 15 seconds per bid and 1 per
+   card. Average the reviewer's estimated points for the new choice minus
+   those for the previous choice, paired by deal. Include a 95% interval
+   over deals, frequency of losses of at least one point, hidden deals
+   per second, completed continuations and deadline overruns. Show exact
+   agreement as a secondary metric. Give verified equivalent moves equal
+   credit. Run a smaller check at target clocks with independent deeper
+   review. Keep unresolved comparisons visible.
+4. **Promotion.** Check the untouched set once per shortlisted change.
+   Refresh it after repeated use. Confirm gains against real opponents
+   on new duplicate boards. A deep search can share biases with a player
+   and does not establish optimal play. Only label a decision solved when
+   it has an exact proof from the actor's available information.
+
+The proposed first review costs about 22.2 single-worker hours at full
+budgets. An equal-clock pass for one build costs about 4.7 hours. Reuse
+the frozen reviews across builds. First run a balanced subset for cheap
+screening, then evaluate the full set for promising changes. Measure
+actual throughput before estimating elapsed time under parallel load.
