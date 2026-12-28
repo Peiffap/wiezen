@@ -92,11 +92,17 @@ cursor when the background worker reports progress.
 Keep the SQLite schema and inline legacy records readable without migration.
 Load estimates for the selected deal only.
 
-Group private ranks of one suit at the review root, skipping only cards
-from completed tricks. Independent estimates of interchangeable cards can
-produce false coaching flags. Keep the whole current trick and public
-card identities distinct. Use the same groups for both review views and
-ordinary search for future decisions.
+Use the same rank groups throughout Rust A, including searches inside a
+bid and both review views. Group legal private ranks in one suit, skipping
+only cards from completed tricks. Preserve live public identities and the
+whole current trick. Estimate each group once so interchangeable cards
+cannot create false coaching flags. Keep every legal card selectable.
+
+Use the lowest rank for evaluation. Always executing it could reveal the
+bot's other cards. Sample uniformly within the selected group on a separate
+decision-seeded stream for public replies and bot moves. A tie between
+different groups keeps the original ordering. Preserve the actual played
+card in records and never regroup stored estimates retrospectively.
 
 Grade decisions with information available at the time. For a known deal,
 repeat searches with actual holdings to distinguish the effect of the deal

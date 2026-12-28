@@ -581,10 +581,10 @@ def recommend(
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
-    Set exhaust_candidates for review. It disables pruning and shares the
-    root estimate across consecutive private cards of one suit after ignoring
-    completed tricks. The experimental contract_ranks option uses strict
-    adjacency throughout search.
+    Set exhaust_candidates for review to disable pruning. Throughout Rust A
+    the lowest equivalent private card represents each same-suit run after
+    skipping completed tricks. Public cards and the current trick stay distinct.
+    The experimental contract_ranks option uses strict adjacency instead.
     All legal cards are returned. Only representatives count as evaluations.
     For postgame review only, fixed_hands supplies each seat's actual remaining
     cards. Future actors still search from their own information.

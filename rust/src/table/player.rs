@@ -86,14 +86,25 @@ impl Player {
         } else {
             self.clock.0
         };
+        let execute = |action: usize| {
+            if game.phase == Phase::Play && legal.len() > 1 {
+                let choices =
+                    baseline::card_choices(game, matches!(self.policy, Policy::ContractRanks));
+                choices
+                    .execute(crate::Card::from_index(action as u8), seed)
+                    .index() as usize
+            } else {
+                action
+            }
+        };
         if let Policy::Neural(model) = &self.policy {
             let deadline = (self.simulations == 0).then(|| start + Duration::from_millis(ms));
             let (action, visits, points) =
                 model.choose(game, legal, seed, self.simulations, deadline)?;
             work.estimate = Some(points);
-            return Ok((action, visits));
+            return Ok((execute(action), visits));
         }
-        let action = baseline::choose(game, ms, seed, work)?;
+        let action = execute(baseline::choose(game, ms, seed, work)?);
         if game.phase == Phase::Exchange {
             return Ok((action, 0));
         }
@@ -110,4 +121,39 @@ impl Player {
         }
         Ok((action, count))
     }
+}
+
+#[test]
+fn neural_execution_samples_the_selected_class_without_extra_search_or_stale_history() {
+    use super::{game::ACTIONS, positions};
+    let game = positions::replay(0, &[79]).unwrap();
+    let legal = game.legal();
+    let mut bias = vec![0.; ACTIONS + 1];
+    bias[5] = 100.;
+    let player = Player {
+        policy: Policy::duel(
+            0,
+            Some((vec![0.; 1024], vec![0.], vec![0.; ACTIONS + 1], bias)),
+        )
+        .unwrap(),
+        clock: (0, 0),
+        simulations: 1,
+    };
+    let mut seen = [false; 2];
+    for seed in 0..32 {
+        let run = || {
+            let mut work = player.policy.work();
+            let (action, visits) = player.choose(&game, &legal, seed, &mut work).unwrap();
+            assert_eq!(visits, 1);
+            assert!(matches!(action, 4 | 5));
+            let mut replay = game.clone();
+            replay.step(action).unwrap();
+            assert_eq!(replay.records.last().unwrap().1.index() as usize, action);
+            (action, work.estimate, positions::fingerprint(&replay))
+        };
+        let row = run();
+        assert_eq!(row, run());
+        seen[row.0 - 4] = true;
+    }
+    assert_eq!(seen, [true; 2]);
 }

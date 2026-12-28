@@ -10,7 +10,7 @@ teacher depth, calibration, downstream decisions and compute budgets.
 
 ## Current baseline
 
-1. Draw a legal deal once, and compare every legal bid or card on that deal.
+1. Draw a legal deal once, and compare every legal bid or card group on that deal.
    Play a real continuing auction, including displaced bidders and the choice
    to decline an unjoined Vraag. Score the acting seat's own settlement.
 2. On each future turn give the actor its hand and the public evidence.
@@ -76,7 +76,7 @@ Systematic forecast gaps on rare bids remain a separate problem.
 
 | Experiment | Hypothesis and checks |
 | --- | --- |
-| Wider rank grouping | Game review now skips ranks in completed tricks at the root. [Search-wide grouping](#relative-ranks-inside-the-rust-search) remains experimental. |
+| Wider rank grouping | Rust A uses [relative ranks](#relative-ranks-inside-the-rust-search) throughout search. Keep prior control builds pinned. |
 | Perfect-information continuation | Test a research player that gives simulated actors the sampled deal. Keep root observations identical. Compare at both budgets. Distinguish seeing the deal from solving it exactly. Test small endgames by exhaustive search. |
 | Private search effort | Vary private trials while measuring the cost in complete outer deals. Check whether more time should improve actor decisions, root precision or both. |
 | Statistical stopping | Compare paired score differences on shared draws. Require enough observations and uncertainty bounds valid under repeated inspection. Measure false eliminations against exhaustive candidate runs, including rare large swings. |
@@ -311,6 +311,13 @@ Measure end-to-end search before adopting this idea. The rated match uses
 strict adjacency only.
 
 ### Relative ranks inside the Rust search
+
+**Current reference.** API 14 builds marked `completed_tricks_v1` use the
+completed-trick rule throughout Rust A. The aim is consistent estimates
+for interchangeable choices and no systematic lowest-card tell on public
+bot plays. The change also affects the sampled trajectories and allocation
+of work. The historical match below and earlier strict-adjacency comparisons
+do not establish a strength gain for this policy.
 
 Two isolated builds based on `2f7e573` tested the idea above against strict
 adjacency. Shifting the private legal cards up one rank and adding the mask

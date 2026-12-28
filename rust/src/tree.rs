@@ -42,13 +42,12 @@ thread_local! {
 pub(super) struct Tree {
     edges: Vec<Edge>,
     tails: Vec<Tail>,
-    // Zero disables grouping. Public cards are never interchangeable.
-    mergeable: u64,
+    pub(super) ranks: Ranks,
 }
 
 impl Default for Tree {
     fn default() -> Self {
-        Self::new(false, 0)
+        Self::new(Ranks::default())
     }
 }
 
@@ -118,13 +117,50 @@ fn utilities(pos: Position) -> Result<[f64; 4], String> {
     Ok(scores)
 }
 
-impl Hand {
-    /// Keep the lowest card of each strictly consecutive, private run.
-    /// Mask the deuces so the previous suit's ace never crosses a boundary.
-    pub(super) fn representatives(self, mergeable: u64) -> Self {
-        const DEUCES: u64 = 1 | (1 << 13) | (1 << 26) | (1 << 39);
-        let private = self.0 & mergeable;
-        Self(self.0 & !(private & (private << 1) & !DEUCES))
+/// The only static exceptions to rank symmetry are publicly identifiable
+/// cards. The spent ranks belong to the position, never to the reused tree.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Ranks {
+    pub strict: bool,
+    pub protected: u64,
+    pub declared: bool,
+}
+
+const ACES: u64 = (1 << 12) | (1 << 25) | (1 << 38) | (1 << 51);
+
+impl Ranks {
+    pub fn new(strict: bool, public: u64, declared: bool) -> Self {
+        Self {
+            strict,
+            protected: public | if declared { ACES } else { 0 },
+            declared,
+        }
+    }
+
+    pub fn exposed(mut self, public: &[Hand; 4], opening: Option<Card>) -> Self {
+        for h in public {
+            self.protected |= h.0;
+        }
+        // The forced Troela lead reveals all higher hearts in the caller's
+        // hand. A Troel opening is itself an ace, with no higher ranks.
+        if let Some(card) = opening.filter(|_| self.declared) {
+            self.protected |= 1 << card.index();
+            if card.suit == Suit::Hearts {
+                self.protected |= 0x1fff & (!0u64 << (card.index() + 1));
+            }
+        }
+        self
+    }
+
+    #[inline]
+    pub fn choices(self, legal: Hand, spent: u64) -> Hand {
+        let private = legal.0 & !self.protected;
+        // A private rank reaches the next one. Adding disjoint spent
+        // bits carries that reach through any completed gap. Mask aces
+        // from both sources so no carry can enter the following suit.
+        let gaps = if self.strict { 0 } else { spent & !ACES };
+        let reached = ((private & !ACES) << 1) + gaps;
+        Hand(legal.0 & !(private & reached))
     }
 }
 
@@ -157,17 +193,13 @@ fn expand(legal: Hand, unseen: u64, phase: usize) -> u8 {
 }
 
 impl Tree {
-    pub(super) fn new(contract_ranks: bool, public: u64) -> Self {
+    pub(super) fn new(ranks: Ranks) -> Self {
         let (edges, tails) = SPARE.with(Cell::take);
         Self {
             edges,
             tails,
-            mergeable: if contract_ranks { !public } else { 0 },
+            ranks,
         }
-    }
-
-    pub(super) fn choices(&self, legal: Hand) -> Hand {
-        legal.representatives(self.mergeable)
     }
 
     /// Retain the allocations, never the observations of another player.
@@ -300,7 +332,7 @@ impl Tree {
                 debug_assert!(legal.contains(card));
                 Hand(1 << card.index())
             } else {
-                self.choices(legal)
+                self.ranks.choices(legal, pos.spent)
             };
             let index = if fresh {
                 // All descendants of a new edge are first expansions.
@@ -388,23 +420,98 @@ mod tests {
                 .fold(0u64, |m, c| m | (1 << Card::parse(c).unwrap().index()))
         };
         let hand = Hand(bits("H5 H6 H7 H9 HK HA C2 C3 C4 D8 S2"));
-        assert_eq!(Tree::default().choices(hand), hand);
         assert_eq!(
-            Tree::new(true, 0).choices(hand).0,
+            Ranks::default().choices(hand, bits("H8")).0,
+            bits("H5 HK C2 D8 S2")
+        );
+        assert_eq!(
+            Ranks::new(true, 0, false).choices(hand, bits("H8")).0,
             bits("H5 H9 HK C2 D8 S2")
         );
         assert_eq!(
-            Tree::new(true, bits("H6 C2")).choices(hand).0,
+            Ranks::new(true, bits("H6 C2"), false).choices(hand, 0).0,
             bits("H5 H6 H7 H9 HK C2 C3 D8 S2")
         );
-        assert_eq!(Tree::new(true, hand.0).choices(hand), hand);
+        assert_eq!(Ranks::new(false, hand.0, false).choices(hand, 0), hand);
+    }
+
+    #[test]
+    fn relative_masks_match_a_rank_scan_for_every_one_suit_partition() {
+        // Every rank is either held, spent or still a live boundary.
+        for legal in 1u64..8192 {
+            let other = 0x1fff ^ legal;
+            let mut spent = other;
+            loop {
+                let mut expected = 0;
+                let mut run = false;
+                for i in 0..13 {
+                    let bit = 1 << i;
+                    if spent & bit == 0 {
+                        if !run {
+                            expected |= legal & bit;
+                        }
+                        run = legal & bit != 0;
+                    }
+                }
+                assert_eq!(Ranks::default().choices(Hand(legal), spent), Hand(expected));
+                if spent == 0 {
+                    break;
+                }
+                spent = (spent - 1) & other;
+            }
+        }
+        // Even a spent ace cannot carry a run into the next suit.
+        assert_eq!(
+            Ranks::default().choices(Hand(0b101 << 11), 1 << 12),
+            Hand(0b101 << 11)
+        );
+    }
+
+    #[test]
+    fn losing_card_only_bridges_after_the_partial_trick_finishes_even_in_a_tail() {
+        let c = |s| Card::parse(s).unwrap();
+        let spec = ContractSpec::new(0, None, "Miserie", 0, None, 0).unwrap();
+        let mut pos = Position::new(spec, [0, 3, 4, 3], &Trick::default());
+        pos.play(c("H6"));
+        pos.play(c("HK"));
+        let hands = ["C2 C3", "H5 H7", "H2 C4 C5", "H3 C6 C7"].map(|cards| {
+            Hand(
+                cards
+                    .split_whitespace()
+                    .fold(0, |m, s| m | 1 << c(s).index()),
+            )
+        });
+        let mut tree = Tree::default();
+        assert_eq!(tree.ranks.choices(hands[1], pos.spent), hands[1]);
+        let mut next = pos;
+        next.play(c("H2"));
+        assert_eq!(next.spent, 0);
+        next.play(c("H3"));
+        assert_eq!(next.next, 1);
+        assert_eq!(
+            tree.ranks.choices(hands[1], next.spent),
+            Hand(1 << c("H5").index())
+        );
+        // The second trial restores this same path from the first tail.
+        tree.trial(pos, hands, None, false).unwrap();
+        assert_eq!(tree.tails[0].cards[2], c("H5").index());
+        tree.trial(pos, hands, None, false).unwrap();
+        let mut node = 0;
+        for text in ["H2", "H3", "H5"] {
+            node = tree.edges[node].child as usize;
+            assert_eq!(tree.edges[node].card, c(text).index());
+            assert_eq!(tree.edges[node].visits, 2);
+        }
+        tree.reset();
+        assert_eq!(pos.spent, 0);
+        assert_eq!(tree.ranks.choices(hands[1], pos.spent), hands[1]);
     }
 
     #[test]
     fn grouped_cards_beat_exactly_the_same_outside_cards() {
         for mask in 1u64..8192 {
             let cards = Hand(mask);
-            let kept = cards.representatives(u64::MAX);
+            let kept = Ranks::default().choices(cards, 0);
             let mut first = 0;
             for c in cards.cards() {
                 if kept.contains(c) {
@@ -448,7 +555,7 @@ mod tests {
 
     #[test]
     fn worker_reuses_empty_storage_without_sharing_observations_or_masks() {
-        let mut first = Tree::new(true, 0);
+        let mut first = Tree::new(Ranks::new(true, 3, false));
         first.edges.push(Edge {
             visits: 9,
             total: -2.,
@@ -462,7 +569,7 @@ mod tests {
         let next = Tree::default();
         assert_eq!(next.edges.as_ptr(), allocation);
         assert!(next.edges.is_empty());
-        assert_eq!(next.choices(Hand(3)), Hand(3));
+        assert_eq!(next.ranks.choices(Hand(3), 0), Hand(1));
         assert_eq!(nested.edges.len(), 1);
     }
 

@@ -125,7 +125,7 @@ pub(super) struct Bid {
 /// A fresh bid gives all three other seats a new turn, even after a pass.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AuctionState {
-    pub(super) contract_ranks: bool,
+    pub(super) ranks: crate::tree::Ranks,
     pub(super) dealer: u8,
     pub(super) turned: Card,
     cursor: u8,
@@ -158,7 +158,7 @@ impl AuctionState {
             dealer,
             turned,
             cursor: clockwise[0],
-            contract_ranks: false,
+            ranks: crate::tree::Ranks::new(false, 1 << turned.index(), declaration.is_some()),
             remaining: 4,
             standing: [false; 4],
             primary,

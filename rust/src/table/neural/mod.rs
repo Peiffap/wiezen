@@ -31,13 +31,13 @@ impl Net {
             game,
             legal,
             self,
-            &mut StdRng::seed_from_u64(seed),
+            (&mut StdRng::seed_from_u64(seed), seed),
             n,
             deadline,
             Exploration::Off,
         )?;
         Ok((
-            legal[choice.best],
+            choice.canonical(legal),
             choice.visits.into(),
             choice.expected_points,
         ))
@@ -61,7 +61,7 @@ fn episode(
     play_episode(
         net,
         Game::deal(seed),
-        &mut StdRng::seed_from_u64(seed ^ 0xa5adbd25f93),
+        (&mut StdRng::seed_from_u64(seed ^ 0xa5adbd25f93), seed),
         trials,
         exploration,
         bid_temperature,
@@ -72,7 +72,7 @@ fn episode(
 fn play_episode(
     net: &Net,
     mut game: Game,
-    rng: &mut StdRng,
+    (rng, seed): (&mut StdRng, u64),
     trials: u32,
     exploration: Exploration,
     bid_temperature: f32,
@@ -80,7 +80,9 @@ fn play_episode(
 ) -> Result<TrainingOutcome, String> {
     let mut records = Vec::new();
     let mut bids = Vec::new();
+    let mut turn = 0u64;
     while let Some(p) = game.actor() {
+        turn += 1;
         let legal = game.legal();
         let action = if legal.len() == 1 {
             legal[0]
@@ -92,7 +94,16 @@ fn play_episode(
             } else {
                 trials
             };
-            let decision = search::search(&game, &legal, net, rng, n, None, exploration)?;
+            let decision_seed = seed.wrapping_add(turn.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let decision = search::search(
+                &game,
+                &legal,
+                net,
+                (rng, decision_seed),
+                n,
+                None,
+                exploration,
+            )?;
             // Temperature affects the action only. Keep the full search
             // distribution as the policy target, including rare probes.
             let choice = if game.bidding() && bid_temperature == 0.5 {
@@ -100,15 +111,16 @@ fn play_episode(
             } else {
                 search::draw(&decision.policy, rng)
             };
-            let picked = legal[choice];
+            let picked = decision.execute(&legal, choice, decision_seed);
             if !practice && game.bidding() {
                 let visits = (decision.policy[choice] * n as f32).round() as u32;
-                bids.push((picked, legal[decision.best], visits, p));
+                bids.push((picked, decision.canonical(&legal), visits, p));
             }
             // Practice conditions the deal on the opener's private hand.
             // Avoid teaching opponents about that artificial distribution.
             if !practice || p == 0 {
-                records.push((game.features(), legal, decision.policy, p));
+                let target = decision.target(legal.len());
+                records.push((game.features(), legal, target, p));
             }
             picked
         };

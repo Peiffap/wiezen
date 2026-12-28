@@ -108,7 +108,11 @@ fn choose(g: &Game, grouped: bool, rng: &mut StdRng) -> Result<usize, String> {
     let actor = g.actor().ok_or("no actor")?;
     let hand = g.hands[actor as usize];
     let mut state = g.auction;
-    state.contract_ranks = grouped;
+    // Frozen fixture generator. Keep the two original masks and streams
+    // so regenerating an archived prefix does not follow today's policy.
+    let fixture =
+        |visible| crate::search::Ranks::new(true, if grouped { visible } else { u64::MAX }, false);
+    state.ranks = fixture(1 << state.turned.index());
     match g.phase {
         Phase::Auction | Phase::Alone => {
             let count = if grouped { 12 } else { 8 };
@@ -129,13 +133,13 @@ fn choose(g: &Game, grouped: bool, rng: &mut StdRng) -> Result<usize, String> {
             actor,
             state.turned,
             g.spec.ok_or("missing contract")?,
-            grouped,
+            state.ranks,
             rng,
         )?
         .map_or(KEEP, |c| c.index() as usize)),
         Phase::Play => {
             let visible = g.public.iter().fold(0, |mask, h| mask | h.0);
-            let mut tree = Tree::new(grouped, visible);
+            let mut tree = Tree::new(fixture(visible));
             let card = evidence(g).choose(g.position(), hand, &mut tree, || rng)?;
             Ok(card.index() as usize)
         }

@@ -122,16 +122,16 @@ public information are the only effects on the outer game.
   the best decision on each actual deal would leak hidden information.
   Equivalent resolved contracts share one result within an outer deal.
 - **Play.** In `rust/src/search.rs`, every actor with a choice runs a
-  private search from the current trick and trick counts. All legal cards
-  are tested on each private deal. A forced move needs no search. Exposed
+  private search from the current trick and trick counts. Each distinct
+  legal group is tested on each private deal. A forced move needs no search. Exposed
   cards, voids and the public play history follow the actual outer game.
   The table and every privately simulated seat use the same Rust
   `CardEstimate` ranking. Maximize the acting seat's mean points. Keep
   the first legal card in engine order on a tie (hearts, clubs, diamonds,
-  spades, low to high within each suit). The reference searches every
-  legal card. A research variant groups consecutive private ranks within
-  a suit. Forced leads override grouping and public cards interrupt runs.
-  Equivalent cards return the representative's value with zero extra work.
+  spades, low to high within each suit). Use the lowest legal member for
+  evaluation. When a simulated responder plays publicly, sample uniformly
+  within the winning group from a separate stream derived from the reply
+  seed. Forced leads override grouping and public cards interrupt runs.
   The simulated actor has a smaller search, so its estimates can differ.
 - **Tree.** In `rust/src/tree.rs`, grow a tree of public card sequences
   across private samples for this decision. An edge accumulates its acting
@@ -182,24 +182,49 @@ and follow only compulsory replies outside the last three tricks.
 The proof is bounded by the decision clock and a node cap. If it cannot
 prove every option, normal search proceeds. Exact rows have zero samples.
 
-For game review, Rust removes completed tricks from rank order and
-evaluates the lowest card of each remaining run of legal private cards.
+Rust A removes completed tricks from rank order and evaluates the lowest
+card of each remaining run of same-suit legal private cards. This applies
+to live and fixed-work searches, both review views, exchange continuations,
+standing bid values, private replies and every tree expansion. Each copied
+position tracks the entire trick separately until its fourth card lands.
 The entire current trick stays live. A missing live rank, suit boundary
 or publicly identified card breaks a run. Turned, exchanged, refused
 and exposed cards stay distinct, as do aces under a declaration and
 higher hearts identified by a Troela lead. Both review views use only
 the public prefix and the actor's legal choices for grouping. Actual
 holdings affect only the outer sampler. Every legal card keeps its own row,
-but only the representative contributes evaluated samples. The other
-actors keep their normal search policy. Fixed-work benchmarks, profilers
-and paired audits retain their requested action sets. Each worker can
+but only the representative contributes evaluated samples. Each worker can
 reuse one empty tree allocation. No edge or visit survives a decision.
+
+Native API 14 exposes `RANK_GROUPING = "completed_tricks_v1"`. Record the
+build as well as this policy marker. Historical Rust A results predate the
+change. The named `contract_ranks` and `stratified_ranks` comparators use
+strict adjacency, retaining the same public boundaries. The fixture
+generator keeps the archived choice masks and RNG streams for reproducible
+prefixes. Search on these positions uses the requested current engine.
+
+`position_search` returns the canonical choice. For play, `representatives`
+lists one representative action ID per legal ID in menu order. Profile
+labels and review tuples retain every legal ID. Aliases share estimates,
+draw counts, positive probabilities and paired errors. Their additional
+profile time and visits are zero. `grouped` counts aliases and `full`
+counts evaluated card continuations. A one-group fixed comparison still
+runs the requested draws. A single legal card at the table bypasses search.
+
+For practice and tournament play, `Player::choose` samples uniformly within
+the selected legal group using a separate seed derived from the decision.
+The frozen neural player shares this step. Its search sums the network's
+legal probabilities per group, explores one edge per group at every
+observer node and splits self-play target mass evenly among members.
+Raw network predictions and the checkpoint action space stay unchanged. A singleton consumes no extra random draw. Record the
+physical card in traces, observations and replay. Advice, position checks,
+private tree paths, exchanges and human actions never resample the card.
 
 1. For a choice, compare all active cards on one common hidden deal. Start
    each candidate with the same random stream. A worker completes the entire
    comparison or discards it. Keep the deal fixed as the game unfolds.
 2. On each future turn with a choice, redraw unknown cards from that
-   actor's perspective. Compare every legal reply on each private draw.
+   actor's perspective. Compare every distinct reply on each private draw.
    Use the full-depth tree above to bound recursion. Only the chosen card
    returns to the fixed game. The smaller trees within auction replies
    also bound recursion by playing out the standing contract with UCT.

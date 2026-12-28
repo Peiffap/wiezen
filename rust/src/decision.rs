@@ -32,38 +32,6 @@ impl CardResult {
     }
 }
 
-/// Only completed tricks can be skipped in rank order. Even a losing
-/// card in the current trick stays in the sequence. A public card or
-/// any other live rank outside the private choices interrupts the run.
-fn review_representatives(legal: Hand, evidence: &Evidence<'_>, records: &[(u8, Card)]) -> Hand {
-    let mut live = Hand((1 << 52) - 1);
-    for &(_, card) in &records[..records.len() / 4 * 4] {
-        live.remove(card);
-    }
-    // The declaration constrains aces even after an overcall. A forced
-    // Troela lead also identifies every higher heart in the caller's hand.
-    let distinguished = |card: Card| {
-        evidence.public.iter().any(|h| h.contains(card))
-            || (evidence.declaration.is_some() && card.rank == Rank::Ace)
-            || (matches!(evidence.declaration, Some(("Troela", ..)))
-                && card.suit == Suit::Hearts
-                && evidence.opening.is_some_and(|lead| card.rank > lead.rank))
-    };
-    let mut kept = legal;
-    let mut run = None;
-    for card in live.cards() {
-        if legal.contains(card) && !distinguished(card) {
-            if run == Some(card.suit) {
-                kept.remove(card);
-            }
-            run = Some(card.suit);
-        } else {
-            run = None;
-        }
-    }
-    kept
-}
-
 /// Keep every legal card selectable, but charge only one search per run.
 #[derive(Clone, Copy)]
 pub(super) struct CardChoices {
@@ -72,21 +40,44 @@ pub(super) struct CardChoices {
 }
 
 impl CardChoices {
-    pub(super) fn new(
-        legal: Hand,
-        evidence: &Evidence<'_>,
-        review_history: Option<&[(u8, Card)]>,
-    ) -> Self {
-        let kept = if evidence.contract_ranks {
-            // Experimental policy uses strict adjacency throughout search.
-            let visible = evidence.public.iter().fold(0, |mask, h| mask | h.0);
-            legal.representatives(!visible)
-        } else if let Some(records) = review_history {
-            review_representatives(legal, evidence, records)
-        } else {
-            legal
-        };
-        Self { legal, kept }
+    pub(super) fn new(legal: Hand, ranks: search::Ranks, spent: u64) -> Self {
+        Self {
+            legal,
+            kept: ranks.choices(legal, spent),
+        }
+    }
+
+    fn class(self, card: Card) -> usize {
+        let through = (2u64 << card.index()) - 1;
+        (self.kept.0 & through).count_ones() as usize - 1
+    }
+
+    #[cfg(feature = "rl")]
+    pub(super) fn representatives(self) -> Vec<usize> {
+        let reps: Vec<_> = self.kept.cards().map(|c| c.index() as usize).collect();
+        self.legal.cards().map(|c| reps[self.class(c)]).collect()
+    }
+
+    /// Only a played card needs a physical identity. Keep search seeds,
+    /// future decisions and the outer deal stream independent of this draw.
+    pub(super) fn execute(self, selected: Card, seed: u64) -> Card {
+        debug_assert!(self.legal.contains(selected));
+        if self.legal == self.kept {
+            return selected;
+        }
+        // Representatives delimit contiguous slices of the legal menu.
+        // The neural model can also select a non-representative directly.
+        let through = (2u64 << selected.index()) - 1;
+        let first = (self.kept.0 & through).isolate_highest_one();
+        let next = self.kept.0 & !through;
+        let end = next.isolate_lowest_one().wrapping_sub(1);
+        let members = Hand(self.legal.0 & !(first - 1) & end);
+        if members.len() == 1 {
+            return selected;
+        }
+        let mut rng = StdRng::seed_from_u64(seed ^ 0x7261_6e6b_706c_6179);
+        let i = seeded::ticket32(&mut rng, members.len());
+        members.cards().nth(i as usize).unwrap()
     }
 
     pub(super) fn expand(self, rows: Vec<CardResult>) -> Vec<CardResult> {
@@ -119,6 +110,7 @@ fn invariant_points(
     hands: [Hand; 4],
     actor: u8,
     remaining: &mut usize,
+    ranks: search::Ranks,
 ) -> Result<Option<f64>, String> {
     if *remaining == 0 {
         return Ok(None);
@@ -131,7 +123,7 @@ fn invariant_points(
         return score_for_seat(pos.won, pos.spec, actor).map(Some);
     }
     let p = pos.next as usize;
-    let legal = pos.legal(hands[p]);
+    let legal = ranks.choices(pos.legal(hands[p]), pos.spent);
     // Outside the last three tricks only follow compulsory replies.
     if pos.left > 12 && legal.len() > 1 {
         return Ok(None);
@@ -142,7 +134,7 @@ fn invariant_points(
         let mut rest = hands;
         rest[p].remove(card);
         next.play(card);
-        let Some(points) = invariant_points(next, rest, actor, remaining)? else {
+        let Some(points) = invariant_points(next, rest, actor, remaining, ranks)? else {
             return Ok(None);
         };
         if value.is_some_and(|v| v != points) {
@@ -157,6 +149,7 @@ fn exact_cards(
     pos: Position,
     sampler: &DealSampler,
     candidates: &[Card],
+    ranks: search::Ranks,
 ) -> Result<Option<Vec<CardResult>>, String> {
     // With two cards each the three hidden hands admit at most 6! / 2³
     // allocations. For longer suffixes require a uniquely determined deal.
@@ -176,7 +169,8 @@ fn exact_cards(
                 search::check_time()?;
                 let mut hands = deal?;
                 hands[pos.next as usize].remove(card);
-                let Some(points) = invariant_points(next, hands, pos.next, &mut remaining)? else {
+                let Some(points) = invariant_points(next, hands, pos.next, &mut remaining, ranks)?
+                else {
                     return Ok(None);
                 };
                 if value.is_some_and(|v| v != points) {
@@ -201,19 +195,34 @@ pub(super) fn cards(
     plan: budget::Plan,
     mut audit: Option<&mut Comparison>,
 ) -> Result<Vec<CardResult>, String> {
-    debug_assert!(audit.is_none() || (plan.review && !evidence.contract_ranks));
+    debug_assert!(audit.is_none() || plan.review);
+    if let Some(pairs) = audit.as_deref_mut() {
+        pairs.classes = choices.legal.cards().map(|c| choices.class(c)).collect();
+    }
     let mut budget = plan.budget();
     let timed = plan.fixed == 0 && plan.profile.is_none() && audit.is_none();
     let candidates: Vec<_> = choices.kept.cards().collect();
     if timed && !evidence.contract_ranks {
-        if let Some(Some(results)) = budget.run(|| exact_cards(position, sampler, &candidates))? {
+        if let Some(Some(results)) =
+            budget.run(|| exact_cards(position, sampler, &candidates, evidence.ranks()))?
+        {
             return Ok(choices.expand(results));
         }
     }
     let batch_size = plan.width();
     if let Some(profile) = plan.profile {
-        profile.begin(candidates.iter().map(|c| c.text()))?;
+        profile.begin(choices.legal.cards().map(|c| c.text()))?;
     }
+    let profile_frame = |stats: &[OnlineStats], boundary| {
+        if let Some(profile) = plan.profile {
+            let expanded: Vec<_> = choices
+                .legal
+                .cards()
+                .map(|c| stats[choices.class(c)])
+                .collect();
+            profile.record(plan, &expanded, false, boundary);
+        }
+    };
     let mut estimates = vec![search::CardEstimate::default(); candidates.len()];
     let mut scale = belief::LikelihoodScale::default();
     let mut stats = vec![OnlineStats::default(); candidates.len()];
@@ -239,7 +248,12 @@ pub(super) fn cards(
                         continue;
                     }
                     search::check_time()?;
-                    let _timer = plan.profile.map(|profile| profile.time(i));
+                    let _timer = plan.profile.map(|profile| {
+                        profile.time(
+                            (choices.legal.0 & ((1 << candidate.index()) - 1)).count_ones()
+                                as usize,
+                        )
+                    });
                     let totals = evidence.play(
                         position,
                         *deal,
@@ -276,9 +290,7 @@ pub(super) fn cards(
                 audit.record(&values[..stats.len()], weight);
             }
         }
-        if let Some(profile) = plan.profile {
-            profile.record(plan, &stats, false, false);
-        }
+        profile_frame(&stats, false);
         if !plan.review && accepted >= 120 && stats.len() > 1 {
             let best_lower = stats
                 .iter()
@@ -307,13 +319,15 @@ pub(super) fn cards(
         }
         // Review estimates the played action even when it was compulsory.
         // Future actors still draw private samples on each continuation.
-        if !plan.review && candidates.len() == 1 && accepted > 0 {
+        if !plan.review
+            && candidates.len() == 1
+            && accepted > 0
+            && (plan.fixed == 0 || choices.legal.len() == 1)
+        {
             break;
         }
     }
-    if let Some(profile) = plan.profile {
-        profile.record(plan, &stats, false, true);
-    }
+    profile_frame(&stats, true);
     if accepted == 0 {
         return Err("card budget expired before a complete comparison".into());
     }
@@ -377,7 +391,7 @@ fn compulsory_card_is_exact_but_fixed_work_still_runs_every_review_sweep() {
             pos,
             evidence,
             &sampler,
-            CardChoices::new(remaining[0], &evidence, None),
+            CardChoices::new(remaining[0], evidence.ranks(), pos.spent),
             1,
             plan,
             None,
@@ -404,7 +418,13 @@ fn compulsory_last_lead_still_needs_sampling_if_the_owner_of_a_trump_matters() {
     let mut hands = std::array::from_fn(|p| Hand(1 << (13 * p + 12)));
     let check = |known| {
         let sampler = DealSampler::new(known, &records, [0; 4], None, None, true).unwrap();
-        exact_cards(pos, &sampler, &[Card::parse("SA").unwrap()]).unwrap()
+        exact_cards(
+            pos,
+            &sampler,
+            &[Card::parse("SA").unwrap()],
+            Default::default(),
+        )
+        .unwrap()
     };
     assert!(check([Hand(0), Hand(0), Hand(0), hands[3]]).is_none());
     assert_eq!(check(hands).unwrap()[0].points, 10.);
@@ -435,7 +455,7 @@ fn prove_all_choices_only_when_every_legal_continuation_agrees() {
             hands[1..].fill(Hand(0));
         }
         let sampler = DealSampler::new(hands, &records, [0; 4], None, None, true).unwrap();
-        exact_cards(pos, &sampler, &legal).unwrap()
+        exact_cards(pos, &sampler, &legal, Default::default()).unwrap()
     };
     for reveal in [true, false] {
         let rows = check([[2, 3], [4, 5], [6, 7], [8, 9]], reveal).unwrap();
@@ -452,6 +472,8 @@ fn prove_all_choices_only_when_every_legal_continuation_agrees() {
 pub(super) struct Comparison {
     weight: f64,
     pairs: Vec<OnlineStats>,
+    // Card reviews expose all legal rows, including repeated classes.
+    classes: Vec<usize>,
 }
 impl Comparison {
     pub fn record(&mut self, values: &[f64], weight: f64) {
@@ -468,14 +490,15 @@ impl Comparison {
     }
     #[cfg(feature = "rl")]
     pub fn errors(&self, means: &[f64], best: usize) -> Vec<Option<f64>> {
-        let n = means.len();
-        (0..n)
+        let class = |i: usize| self.classes.get(i).copied().unwrap_or(i);
+        let n = class(means.len() - 1) + 1;
+        (0..means.len())
             .map(|k| {
-                if k == best {
+                if class(k) == class(best) {
                     return Some(0.);
                 }
                 let (i, j) = (best.min(k), best.max(k));
-                let st = self.pairs[i * n + j];
+                let st = self.pairs[class(i) * n + class(j)];
                 if st.n < 2 {
                     return None;
                 }
@@ -484,5 +507,25 @@ impl Comparison {
                 Some((ss.max(0.) * st.n as f64 / (st.n - 1) as f64).sqrt() / self.weight)
             })
             .collect()
+    }
+}
+
+#[test]
+fn execution_is_uniform_inside_one_private_class_and_keeps_public_cards() {
+    // H2, H4, H5 share a class. H3 is spent, H6 public, H7 private.
+    let choices = CardChoices::new(Hand(0b111101), search::Ranks::new(false, 1 << 4, false), 2);
+    let mut counts = [0; 6];
+    for seed in 0..3000 {
+        let played = choices.execute(Card::from_index(0), seed);
+        assert_eq!(played, choices.execute(Card::from_index(3), seed));
+        assert_eq!(played, choices.execute(Card::from_index(0), seed));
+        counts[played.index() as usize] += 1;
+        for card in [4, 5].map(Card::from_index) {
+            assert_eq!(choices.execute(card, seed), card);
+        }
+    }
+    assert_eq!([counts[1], counts[4], counts[5]], [0; 3]);
+    for i in [0, 2, 3] {
+        assert!((850..1150).contains(&counts[i]));
     }
 }

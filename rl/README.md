@@ -156,7 +156,7 @@ checkpoint at startup. Use a fresh output path and record the revision.
 | --- | --- |
 | `neural` | Network-guided search. Pass candidate files or run directories as positional arguments. Use `--reference PATH` for neural opposition. |
 | `rust_a` | Current Rust A. This is the default for `--reference live`. |
-| `contraction` | Rust A with consecutive private ranks grouped within each suit. Public cards remain distinct. |
+| `contraction` | Strictly adjacent private ranks only. Rust A also bridges ranks spent in completed tricks. |
 | `inference` | Rust search that weights legal hands using observed bids and card choices. |
 | `uniform` | Rust search using uniform legal hands. |
 
@@ -304,6 +304,13 @@ It has no equilibrium or optimality guarantee.
   neural seat gets its own search. At later observer turns, pool by
   observation within that decision, with at most 16,384 additional nodes.
   Auction choices constrain legality but do not reweight hidden hands.
+- On builds marked `RANK_GROUPING="completed_tricks_v1"`, combine the
+  network's legal probabilities for each [private card group](../docs/ARCHITECTURE.md#shared-decision-path)
+  before search. PUCT has one edge per group at the root and later observer
+  nodes. Use the lowest legal ID internally. Public replies, self-play and
+  match actions sample uniformly in the chosen group with separate seeded
+  randomness. Keep exchange requests distinct. The exported network,
+  `rl_predict`, feature layout and action IDs stay unchanged.
 - Use PUCT to select by mean return plus 1.5 × prior × √(visits + 1)
   / (edge visits + 1). Use the node's value for an unvisited edge. At the
   first unseen decision for the same observer, stop and back up that
@@ -313,10 +320,11 @@ It has no equilibrium or optimality guarantee.
   evaluating a leaf. Using the same observer avoids treating an opponent's
   gains as the negative of the observer's gains in a four-player auction.
 - During training, mix the root prior with 25% Dirichlet noise (parameter
-  one per legal action), then sample using the temperature for that phase.
+  one per searched option), then sample using the temperature for that phase.
   Matches use the original prior and take the most visited action, breaking
   ties on return. Opponent policy draws and hidden deals remain stochastic.
-  Replay trains masked cross-entropy against the normalized visits and
+  Replay divides a group's visit fraction equally across its original
+  legal IDs. Training uses masked cross-entropy against those targets and
   mean squared error against the acting seat's final settlement. Forced
   moves produce no examples. A full self-play game still supplies the
   final score for training.
@@ -326,7 +334,9 @@ It has no equilibrium or optimality guarantee.
   the card. Manual play supports further requests. A redeal is one neutral
   training episode. A fresh shuffle starts the next episode.
 
-The current search is called `observer_puct_v1` in the logs. The
+The search family is called `observer_puct_v1` in the logs. Record
+the rank grouping marker and exact build separately. Start a fresh run
+when target generation changes. The
 [original pilot](PILOT.md) used the retired search with full continuations.
 Rebuild the RL wheel after upgrading. Old weights still load, but an
 evaluation with a different search is a different player.

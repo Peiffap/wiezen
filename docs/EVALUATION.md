@@ -32,7 +32,7 @@ Keep promotion and independent confirmation separate as specified in
 | `rust_a` | Full continuations, observed-bid weighting, fresh bid shortlist and late card elimination |
 | `inference` | Weights possible hands using public bids and played cards |
 | `uniform` | Control for inference. Only hard public constraints restrict hands |
-| `contraction` | Groups runs of private ranks during bidding and play, called `contract_ranks` on the position dashboard |
+| `contraction` | Strict adjacency only, called `contract_ranks` on the position dashboard. Rust A also skips completed ranks |
 | `neural` | Frozen network with native search. See [training and evaluation](../rl/README.md) for the separate PyTorch environment |
 
 Use `--reference-engine uniform` with `--reference live` for the
@@ -354,9 +354,12 @@ uv run --no-sync python -m experiments.positions report "$D"
 ### Reading the dashboard
 
 The top row explains each player and its clock. A **full rollout**
-continues a sampled deal until the payout is settled. Consecutive rank
-grouping shares that method and searches one representative of an
-uninterrupted run of private ranks. Deep review uses the same information
+continues a sampled deal until the payout is settled. With
+`completed_tricks_v1`, Rust A searches one representative per legal
+private run in remaining rank order. The strict comparator only merges
+adjacent ranks in the original deck. Preserve the build identity on both
+sides. Historical Rust A runs can predate grouping. Count each group once
+for work, even though its estimate appears on every legal card. Deep review uses the same information
 with a longer clock to score every option. Confirmation repeats selected
 positions using independent samples.
 
