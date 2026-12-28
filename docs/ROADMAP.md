@@ -8,9 +8,11 @@ native parity checks, build attribution proposal and safe update procedure.
 - The root project is active. The old ZIP archives, nested project and stale
   Git metadata backup were removed. Local score and replay history, tournament output and the
   active virtual environment remain outside Git.
-- The extension builds with maturin. Python-only and native CI jobs are
-  independent. Ruff and rustfmt check formatting, and Clippy treats warnings
-  as errors. Use the [validation commands](ARCHITECTURE.md).
+- The extension builds with maturin. CI tests the Python-only app, the native
+  app and the [isolated CPU training environment](../rl/README.md) separately.
+  Archived positions guard seed replay and fixed-work search results.
+  Ruff and rustfmt check formatting, and Clippy treats warnings as errors.
+  Use the [validation commands](ARCHITECTURE.md).
 - Public auction and play checks now run before recording actions. They cover
   ownership, remaining capacities, anonymous declarations, repeated bidding,
   forced leads, exchanges, refusals, exposure and redeals. Simulations retain
