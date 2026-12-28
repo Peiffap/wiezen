@@ -240,3 +240,10 @@ Leave manual card advice automatic by default. Allow on-demand advice
 independently of automatic bid analysis. Neither choice changes the
 background review policy. Show the trick target from the shared rules
 once the contract is fixed.
+
+Keep Assist interactive during analysis. Each request owns a snapshot of
+one decision and its own Rust cancellation token. Stop unfinished work
+when the player makes a legal move, corrects the deal, changes the clock
+for this decision, refreshes the analysis or leaves Assist. Check for
+completed advice when accepting the move, even between panel updates.
+Only the advice panel should refresh while the player is entering a move.

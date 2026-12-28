@@ -175,16 +175,18 @@ def _panel(job):
 
 def _advise(state, label, automatic, search, *args, **kwargs):
     job = state.get("advice_job")
-    refresh = st.button(
-        "Refresh analysis" if job or automatic else label, key="refresh_live_analysis"
-    )
+    position = _position(state)
+    key = f"analyse_{position}"
+    if job or automatic or state.get(key):
+        label = "Refresh analysis"
+    refresh = st.button(label, key=key)
     if refresh or (automatic and not job):
         discard(state)
         try:
             job = _start(
                 secrets.token_hex(12),
-                _position(state),
-                automatic and not refresh,
+                position,
+                automatic,
                 search,
                 args,
                 kwargs,

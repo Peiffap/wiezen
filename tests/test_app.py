@@ -752,3 +752,49 @@ def test_pending_card_advice_survives_invalid_entry_only(monkeypatch):
     app.button(key="redo_card").click().run()
     stopped(third)
     assert state["played"][-1] == "H2" and not state["decision_log"]
+
+
+def test_refresh_drops_late_failure_and_logs_answer_before_next_tick(monkeypatch):
+    finish = Event()
+    rows = [
+        dict(
+            card="H3",
+            expected_score=1,
+            positive_probability=0.6,
+            samples=4,
+            pruned_early=False,
+        )
+    ]
+    calls = []
+
+    def search(*args, cancel, **kwargs):
+        calls.append(cancel)
+        if len(calls) == 1:
+            assert cancel.stopped.wait(25)
+            raise RuntimeError("superseded")
+        assert finish.wait(25)
+        return rows
+
+    monkeypatch.setattr(strategy, "recommend", search)
+    app = deal()
+    app.toggle(key="auto_cards").set_value(False).run()
+    click(app, "Everyone says No Troel")
+    for action in ("Miserie", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    for card in ("C2", "D2", "S2"):
+        play(app, card)
+    click(app, "Analyse cards (9s)")
+    first = app.session_state["advice_job"]
+    click(app, "Refresh analysis")
+    with pytest.raises(RuntimeError, match="superseded"):
+        stopped(first)
+    app.run()
+    assert not app.error
+    finish.set()
+    assert app.session_state["advice_job"].future.result(timeout=3) == rows
+    play(app, "H2")
+    assert len(calls) == 2 and not app.error
+    (decision,) = app.session_state["decision_log"]
+    assert decision["chosen_card"] == "H2" and decision["recommendations"] == rows
+    app.button(key="undo_card").click().run()
+    assert not app.session_state["decision_log"]
