@@ -55,7 +55,7 @@ fn search(
     (action, work, worlds)
 }
 
-fn check(g: &Game, tag: u64, n: u64, seed: u64) {
+fn check(g: &Game, tag: u64, n: u64, seed: u64, vary: bool) {
     let bid = g.phase == Phase::Auction;
     let width = g.legal().len();
     let phase = if bid { "bid" } else { "play" };
@@ -64,13 +64,40 @@ fn check(g: &Game, tag: u64, n: u64, seed: u64) {
     } else {
         g.contract().replace(' ', "_")
     };
+    let prefix = if vary { "depth " } else { "" };
     let reviews = [3, 4].map(|j: u64| {
-        let mut r = baseline::Review::default();
-        let (choice, work, _) = search(g, ((tag + j) << 56) + n, 48, 12, 0, Some(&mut r));
-        assert_eq!(work.full + work.auction.full, 48 * width as u64);
-        assert!(r.actions.iter().all(|x| x.2 == 48));
+        let review = |effort| {
+            let mut r = baseline::Review::default();
+            let (choice, work, worlds) =
+                search(g, ((tag + j) << 56) + n, 48, effort, 0, Some(&mut r));
+            assert_eq!(work.full + work.auction.full, 48 * width as u64);
+            assert!(r.actions.iter().all(|x| x.2 == 48));
+            if vary {
+                let visits = budget::last_tree_visits();
+                let private = PRIVATE.get();
+                print!("depth review {seed} {j} {effort} {visits} {private} {choice}");
+                for (id, value, _, _) in &r.actions {
+                    print!(" {id} {value}");
+                }
+                println!();
+            }
+            (choice, r, worlds)
+        };
+        let (choice, r, worlds) = review(12);
+        if vary {
+            for effort in [4, 20] {
+                assert_eq!(review(effort).2, worlds);
+            }
+        }
         (choice, r)
     });
+    if vary && !bid {
+        // Label choices after review with the same conservative groups as
+        // the app. No grouping or score sharing in the searches themselves.
+        let visible = g.public.iter().fold(0, |mask, h| mask | h.0);
+        let cards = Hand(g.legal().iter().fold(0, |mask, &i| mask | (1 << i)));
+        println!("depth ranks {seed} {}", cards.representatives(!visible).0);
+    }
     let best = reviews.each_ref().map(|r| r.0);
     for outer in 0..2 {
         let key = ((tag + 1 + outer) << 56) + n;
@@ -105,7 +132,7 @@ fn check(g: &Game, tag: u64, n: u64, seed: u64) {
                 let final_ess = ess(&worlds[confirmation..]);
                 let [first, second] = best;
                 let [keep1, keep2] = covered;
-                println!("allocation {phase} {n} {seed} {kind} {width} {outer} {inner} {draws} {action} {visits} {private} {full} {distinct} {initial} {final_ess} {first} {second} {keep1} {keep2} {a} {b}");
+                println!("{prefix}allocation {phase} {n} {seed} {kind} {width} {outer} {inner} {draws} {action} {visits} {private} {full} {distinct} {initial} {final_ess} {first} {second} {keep1} {keep2} {a} {b}");
             }
         }
     }
@@ -113,7 +140,19 @@ fn check(g: &Game, tag: u64, n: u64, seed: u64) {
 
 #[test]
 fn allocation_screen() {
-    for (tag, scenario, count) in [(145u64, "ordinary_bid", 32), (151, "ordinary_play", 48)] {
+    block(145, false);
+}
+
+#[test]
+fn review_depth() {
+    block(161, true);
+}
+
+fn block(start: u64, vary: bool) {
+    for (tag, scenario, count) in [
+        (start, "ordinary_bid", 32),
+        (start + 6, "ordinary_play", 48),
+    ] {
         let mut n = 0;
         for seed in tag << 56.. {
             let Some((path, _, _, _, _, _, obs)) = generate(seed, scenario).unwrap() else {
@@ -126,7 +165,7 @@ fn allocation_screen() {
             assert_eq!(fingerprint(&g), obs);
             assert!(g.legal().len() > 1);
             assert_eq!(g.phase == Phase::Auction, scenario == "ordinary_bid");
-            check(&g, tag, n, seed);
+            check(&g, tag, n, seed, vary);
             n += 1;
             if n == count {
                 break;

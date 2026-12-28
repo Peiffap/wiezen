@@ -1334,3 +1334,84 @@ card replies merits a fresh fixed-work check varying reviewer depth
 independently. The sample is small, the intervals are exploratory and
 the bid result is inconclusive. No claim about live strength, nomination,
 training or holdout use.
+
+## Does the choice of reviewer depth change the allocation result?
+
+**Plan after #22.** Use fresh tags 161 (32 bids) and 167 (48 cards)
+with the same selection, Rust source, Wide and Deep schedules and four
+paired candidate streams as above. Make each candidate decision once.
+Reprice it with two independent reviewer streams, each with 48 shared
+outer draws at 4, 12 and 20 private draws. Require identical worlds
+and root weights within a reviewer stream. Review all legal actions at
+each depth. This varies reply effort at fixed coverage. It deliberately
+spends more work at higher review depths. Neither review prices nor
+other hands enter the candidate's information set.
+
+Compare Wide minus Deep points by deal and the paired change in that gap
+from 4 to 20 draws. Keep both reviewers and all repeats together in the
+same 2,000-resample deal bootstrap as above. For each estimate separately
+omit the single largest absolute deal contribution as a sensitivity check.
+Count raw favorite changes, then check whether the two sets of exact
+maximizers overlap. For disjoint sets, check for shared representatives
+using the native postgame rule for consecutive legal private ranks.
+Public cards and suit boundaries break runs. Grouping is diagnostic only.
+
+```sh
+uv run --isolated --no-project --python 3.15.3 python -m experiments.reviewer_depth
+```
+
+Append `--rows NEW_FILE` for the candidate decisions, all-action review
+prices and representative masks. As above, the build uses a disposable
+archive of `5982868` and runs one Rust worker.
+
+**Fresh results.** Entries are means per decision. Intervals are
+deal-clustered 95% intervals. The work columns are per all-action review.
+Wide and Deep themselves averaged 3,889,460 and 4,026,289 visits per bid
+(41,469 and 44,732 private draws) and 1,154,826 and 1,150,552 visits per
+card (12,526 and 12,504 private draws).
+
+| Phase | Review depth | Visits | Private draws | Wide − Deep points | Without largest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bids | 4 | 6,100,076 | 70,972 | +0.211 [−0.020, +0.468] | +0.141 [−0.053, +0.363] |
+| Bids | 12 | 19,104,685 | 233,512 | +0.122 [−0.028, +0.299] | +0.061 [−0.048, +0.200] |
+| Bids | 20 | 33,272,533 | 418,770 | +0.169 [−0.064, +0.466] | +0.077 [−0.097, +0.311] |
+| Cards | 4 | 1,733,976 | 18,815 | +0.091 [−0.027, +0.265] | +0.018 [−0.041, +0.086] |
+| Cards | 12 | 5,157,176 | 55,856 | −0.005 [−0.088, +0.087] | −0.031 [−0.106, +0.043] |
+| Cards | 20 | 8,539,130 | 92,355 | +0.114 [−0.039, +0.328] | +0.028 [−0.060, +0.125] |
+
+**Depth sensitivity.** Raising private effort from 4 to 20 changed
+the paired bid gap by −0.043 [−0.334, +0.199] and the card gap by
++0.023 [−0.054, +0.107]. Removing each largest shift gave +0.060
+[−0.132, +0.256] and −0.004 [−0.072, +0.062]. The aggregate uncertainty
+coexists with substantial changes to individual reviews.
+
+- Bid index 9 switched from +2.395 to −0.810. Wide always chose
+  Piccolo, Deep passed twice. Both reviewers preferred Piccolo to Pass
+  at 4 and Pass to Piccolo at 20. Across all bids, candidates differed
+  on 27/128 comparisons. Reviewers disagreed on 7, 4 and 4 of 32
+  favorites at depths 4, 12 and 20.
+- Open Misérie at card index 27 contributed +3.500, −0.875 and +4.156
+  points at the three depths. It accounted for 5.031 of the 5.69 total
+  change from 12 to 20. Omitting it reduced that mean shift from +0.119
+  [−0.052, +0.367] to +0.014 [−0.078, +0.107]. At depth 12 the two
+  reviewers individually estimated +0.012 and −0.021 across all cards.
+
+**Card disagreements.** On 100/192 candidate comparisons the card
+changed, including 18 within a single equivalent group. Reviewers
+disagreed on 26, 24 and 23 of 48 cards at depths 4, 12 and 20. Shared
+exact maxima explained 3, 3 and 2, then equivalent ranks explained
+another 3, 2 and 6. That leaves 20, 19 and 15 distinct disagreements.
+Holding the reviewer stream fixed while changing depth from 4 to 20
+switched 52/96 favorites. Seven had overlapping best sets and 12 more
+shared representatives, leaving 33 distinct changes.
+
+**Decision.** The previous card advantage for Deep did not replicate
+at the same review depth. No depth gave a clear allocation advantage
+or a reliable shift in the mean gap. The tests share a bounded model
+and say little about equal-clock strength. Keep Rust A unchanged.
+No rating hands, timed comparison or promotion.
+
+On macOS x86-64 the instrumented executable SHA-256 was
+`1872b463fed7d2376c57770f19eede3be4e1c1b248d8cf7b9398ad5b9f624fa1`.
+The exported 640 choices, 480 reviews and 48 masks had SHA-256
+`24ca339b283b95a8a319d607ed1abe12a4a96e62d4f6690f2ed53f96fabee9cb`.

@@ -99,7 +99,7 @@ def collect(description, revision, name, test, instrument, parse, prefix):
     if args.rows:
         with args.rows.open("x") as out:
             for line in output.splitlines():
-                _, marker, row = line.partition(prefix + " ")
+                _, marker, row = line.rpartition(prefix + " ")
                 if marker:
                     print(marker + row, file=out)
     return games
