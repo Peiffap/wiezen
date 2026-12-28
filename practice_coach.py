@@ -188,7 +188,8 @@ def replay(game, results, *, read_only=None):
         moves = [
             e for e in events if e["seat"] == seat and e["kind"] in ("bid", "card")
         ]
-        if len(estimates) != len(moves):
+        required = seat in review.automatic_seats(game)
+        if required and len(estimates) != len(moves):
             complete = False
         turns = [None] * len(moves) if read_only else review.decisions(game, seat)
         for i, (event, turn) in enumerate(zip(moves, turns, strict=True)):
@@ -203,7 +204,7 @@ def replay(game, results, *, read_only=None):
                         "A saved analysis does not match the recorded move."
                     )
                 event.update(context=turn.context, forced=turn.forced)
-                if any(review.missing_estimates(turn, saved, available)):
+                if required and any(review.missing_estimates(turn, saved, available)):
                     complete = False
             if saved:
                 personal = saved.copy()

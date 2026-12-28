@@ -201,7 +201,7 @@ def status(path, key=None):
         return _status(db, key)
 
 
-def _runs(db, key, status):
+def _runs(db, key, status, *, manual):
     if not _has(db, "review_runs"):
         return []
     return [
@@ -216,9 +216,9 @@ def _runs(db, key, status):
         )
         for run, settings, scope, current, completed, count in db.execute(
             """SELECT run,settings,scope,current,completed_utc,
-               (SELECT count(*) FROM review_estimates e WHERE e.run=r.run)
+               (SELECT count(*) FROM review_estimates e WHERE e.run=r.run AND (? OR seat=0))
                FROM review_runs r WHERE id=? ORDER BY completed_utc DESC,run DESC""",
-            (key,),
+            (manual, key),
         )
     ]
 
@@ -240,7 +240,7 @@ def selected(path, key, run=None):
         db.execute("BEGIN")
         game, human = _read(db, key)[key]
         state = _status(db, key).get(key, "")
-        runs = _runs(db, key, state)
+        runs = _runs(db, key, state, manual=game["source"] == "manual")
         original = next((r["run"] for r in runs if r["scope"] == "all"), 0)
         published = next(
             (r["run"] for r in runs if r["completed_utc"] and r["scope"] == "personal"),
@@ -314,7 +314,7 @@ def publish(db, key):
     return "done"
 
 
-def checkpoint(path, key, updates):
+def checkpoint(path, key, updates, *, original_settings=None):
     """Commit each view independently, never holding the lock during search."""
     with write(path) as db:
         game, human = _read(db, key)[key]
@@ -322,6 +322,23 @@ def checkpoint(path, key, updates):
             "SELECT run,settings,scope FROM review_runs WHERE id=? AND current=1",
             (key,),
         ).fetchone()
+        # A pre-versioning worker could have queued a deal without pricing
+        # anything. Give that empty original a build identity on first claim.
+        # Never attribute an existing, unversioned checkpoint to today's build.
+        if (
+            not current
+            and original_settings
+            and not human
+            and not game.get("others")
+            and db.execute(
+                "SELECT 1 FROM jobs WHERE id=? AND state='running'", (key,)
+            ).fetchone()
+        ):
+            current = db.execute(
+                """INSERT INTO review_runs(id,settings,scope,current) VALUES(?,?,'all',1)
+                   RETURNING run,settings,scope""",
+                (key, json.dumps(original_settings(), sort_keys=True)),
+            ).fetchone()
         settings = None
         if current:
             run, encoded, scope = current
