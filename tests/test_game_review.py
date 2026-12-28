@@ -423,3 +423,46 @@ def test_archive_report_separates_hindsight_and_keeps_redeal():
     )
     assert "Player view" in player and "+1.00" in player and "| Revisit |" in player
     assert "-4.00" in actual and "Revisit" not in actual
+
+
+def test_adaptive_report_preserves_the_comparison_on_shared_deals():
+    rows = [
+        dict(
+            action="Vraag", expected_score=6, samples=108, paired_gap=0, contender=True
+        ),
+        dict(
+            action="Pass",
+            expected_score=2,
+            samples=12,
+            paired_gap=0.8,
+            paired_se=0.2,
+            paired_samples=12,
+            contender=False,
+            confirmed=False,
+            initial_score=None,
+        ),
+    ]
+    choice = game_review._compare("Bid 1", "Pass", rows, "bid")
+    assert choice.gap == 0.8 and "12 shared" in choice.explanation
+    assert "Paired SE" in choice.table and "108" in choice.table
+    rows[1].update(paired_gap=0, paired_se=0, paired_samples=2, contender=True)
+    choice = game_review._compare("Bid 1", "Pass", rows, "bid")
+    assert choice.gap is None and "unresolved" in choice.explanation
+    assert (
+        "remain in contention"
+        in game_review._compare("Bid 1", "Vraag", rows, "bid").explanation
+    )
+    rows[1].update(paired_gap=None, paired_samples=0)
+    choice = game_review._compare("Bid 1", "Pass", rows, "bid")
+    assert choice.gap is None and "Unpaired" in choice.explanation
+    report = game_review.automatic_report(
+        [
+            dict(
+                label="Bid 1",
+                seat=0,
+                action="Pass",
+                analysis=dict(actual=2, preferred=6, gap=4, paired=False, flag=True),
+            )
+        ]
+    )
+    assert "Unpaired" in report and "| Revisit |" not in report

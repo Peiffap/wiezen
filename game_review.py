@@ -24,15 +24,18 @@ to predict a different final score.
 For bids, stands measures how often your bid survives the auction. Success
 and points if standing are conditional on that outcome. Rechecked bids
 compete on a fresh set of deals. Initial-only bids did not reach that
-round. Each stage has its own sample count and uncertainty. For card play,
-contract success refers to the declaring side. Effective samples account for
-unequal weights. A pruned option received fewer trials in live analysis.
-Deep review compares every legal card on the same simulated deals.
+round. For card play, contract success refers to the declaring side.
+Effective samples account for unequal weights. Each option has its own
+sample count. The search can stop spending time on less promising choices.
+A paired gap is the engine choice minus the alternative on shared deals.
+It can differ from the difference between the two displayed averages.
+An unresolved comparison does not establish a clear winner.
 Private cards in one suit share an estimate if every intervening rank
 is also private in your hand or was played in a completed trick. A public
 card in hand breaks the run. Shared trial counts describe the same work.
 Hindsight repeats the search on the actual deal when all four hands can be
-reconstructed. SE is the estimated standard error in points. Zero samples
+reconstructed. SE estimates sampling error in points. It does not account
+for model bias or prove that a choice is better. Zero samples
 for a card means its payout was determined without simulation. Elapsed time
 and tree visits describe the search, so do not sum them across options.
 Earlier logs can show contract units instead of seat points.
@@ -261,10 +264,15 @@ def _compare(title, chosen, rows, kind, multi=False):
     personal = all(row.get(score) is not None for row in rows)
     if not personal:
         score = "utility" if legacy_hindsight else "expected_value"
-    options = sorted(
-        rows,
-        key=lambda row: (row.get("confirmed") is not False, row.get(score) or 0),
-        reverse=True,
+    adaptive = "paired_gap" in rows[0]
+    options = (
+        rows
+        if adaptive
+        else sorted(
+            rows,
+            key=lambda row: (row.get("confirmed") is not False, row.get(score) or 0),
+            reverse=True,
+        )
     )
     values = {(_bid(r) if bid else r["card"]): r.get(score) for r in options}
     top = next(iter(values))
@@ -277,7 +285,27 @@ def _compare(title, chosen, rows, kind, multi=False):
             top = chosen
     gap = None
     explanation = "The record lacks an estimate for your choice."
-    if bid and any(r.get("confirmed") is False and _bid(r) == chosen for r in options):
+    if adaptive and chosen in values:
+        # Keep the engine order and the same comparison as interactive replay.
+        normalized = practice_review._options(options)
+        index = list(values).index(chosen)
+        result = practice_review.compare(normalized, normalized[index]["name"])
+        if result["best"] == normalized[index]["name"]:
+            gap = 0
+            explanation = "Your choice shared the top estimate."
+            if any(row["contender"] and row["unresolved"] for row in normalized):
+                explanation += " Other choices remain in contention."
+        elif not result["paired"]:
+            explanation = (
+                "Unpaired estimates. There is no shared comparison for this choice."
+            )
+        else:
+            explanation = f"Gap to {_text(top)} in points · {_reported_gap(result)}."
+            if not result["unresolved"]:
+                gap = result["gap"]
+    elif bid and any(
+        r.get("confirmed") is False and _bid(r) == chosen for r in options
+    ):
         explanation = "Your bid was evaluated only in the first round. Its estimate cannot be compared directly with the rechecked bids."
     elif values.get(chosen) is not None and values[top] is not None:
         gap = values[top] - values[chosen]
@@ -339,6 +367,8 @@ def _compare(title, chosen, rows, kind, multi=False):
     diagnostics = any("standard_error" in r or "tree_visits" in r for r in options)
     if diagnostics:
         headers.extend(["SE (points)", "Elapsed (ms)", "Tree visits"])
+    if adaptive:
+        headers.extend(["Paired gap", "Paired SE", "Shared deals"])
     data = []
     for r in options:
         option = _bid(r) if bid else r["card"]
@@ -384,6 +414,14 @@ def _compare(title, chosen, rows, kind, multi=False):
                     f"{error:.3f}" if error is not None else None,
                     round(elapsed, 1) if elapsed is not None else None,
                     r.get("tree_visits"),
+                ]
+            )
+        if adaptive:
+            row.extend(
+                [
+                    _points(r.get("paired_gap")),
+                    r.get("paired_se"),
+                    r.get("paired_samples"),
                 ]
             )
         data.append(row)
@@ -619,6 +657,18 @@ def archive_report(payload):
     return "\n\n".join(lines) + "\n"
 
 
+def _reported_gap(result):
+    if result.get("paired") is False:
+        return "Unpaired"
+    gap = _points(result.get("gap"))
+    if not result.get("paired") or not result.get("paired_samples"):
+        return gap
+    status = " · unresolved" if result.get("unresolved") else ""
+    se = result.get("paired_se")
+    error = f"{se:.3f}" if se is not None else "—"
+    return f"{gap} · {result['paired_samples']} shared · SE {error}{status}"
+
+
 def automatic_report(events, run=None):
     sections = [
         "## Selected review" if run else "## Automatic review",
@@ -646,9 +696,12 @@ def automatic_report(events, run=None):
                         _points(estimate.get("actual")),
                         estimate.get("best"),
                         _points(estimate.get("preferred")),
-                        _points(estimate.get("gap")),
+                        _reported_gap(estimate),
                         "Revisit"
-                        if field == "analysis" and estimate.get("flag")
+                        if field == "analysis"
+                        and estimate.get("flag")
+                        and not estimate.get("unresolved")
+                        and estimate.get("paired") is not False
                         else "",
                     ]
                 )

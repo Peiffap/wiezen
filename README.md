@@ -114,11 +114,13 @@ player’s final points and **Gain** estimates their chance of finishing above
 zero. A higher average can come with a lower chance of gaining points.
 **Your result** shows the actual settlement for your seat.
 
-**SE** measures sampling error for each option in points. Searches are
-bounded and share draws, so these numbers alone cannot tell you whether
-a gap is reliable. Bids show how often they stand and, when they do, their
-success rate and average payout. Only shortlisted bids get rechecked. If
-your bid missed the shortlist, compare the initial estimates above the table.
+Each option shows its own sample count. Search can spend more time on
+the played move and close alternatives. The **paired gap** compares the
+engine choice with another option using only deals evaluated for both.
+It can differ from subtracting the two displayed averages. **SE** estimates
+sampling error in points. It excludes model bias. Close or unpaired
+estimates can leave the comparison unresolved. Earlier two-stage bid
+reviews retain their initial and rechecked estimates.
 
 - **Player view** uses that player's cards and what was public before the
   decision. This is the view to use for coaching.
