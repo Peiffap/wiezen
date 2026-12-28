@@ -1415,3 +1415,111 @@ On macOS x86-64 the instrumented executable SHA-256 was
 `1872b463fed7d2376c57770f19eede3be4e1c1b248d8cf7b9398ad5b9f624fa1`.
 The exported 640 choices, 480 reviews and 48 masks had SHA-256
 `24ca339b283b95a8a319d607ed1abe12a4a96e62d4f6690f2ed53f96fabee9cb`.
+
+## Aligning private replies by seat and trick
+
+**Hypothesis.** Rust A already assigns private *bid* streams per seat.
+In `Evidence::play`, however, it starts a fresh stream per turn. Two
+moves that change the trick winner can shift subsequent random draws to
+different players. A possible dealer exchange also consumes one seed
+before play. Would matching card reply seeds by seat and trick instead
+reduce noise in comparing actions, including play after bidding?
+
+**Plan from 0164d88.** Use the allocation probe in a temporary archive.
+For each Seat sweep prepare a 13 × 4 array of seeds from the common play
+stream before evaluating any root. Index by trick number and acting
+seat, even if a different player leads. In auctions reserve the original
+first seed for the dealer exchange on every sweep, whether used or not.
+Order is unmodified Rust A. Keep private draws local to each actor, with
+no reuse of cards or choices across roots. Only record counts and root
+estimates. Measure agreement with the first nonforced use of a slot
+within a sweep, excluding repeated terminal contracts served from cache.
+Equal seeds need not yield equal draws when evidence differs.
+
+Run a separate feasibility check (tags 173 and 179, two bids and four
+cards). If the new mapping aligns the actual replies, use fresh tags
+185 and 191 for 32 ordinary bids and 48 card choices. For each policy
+use two independent streams, paired across policies. Each uses 32 sweeps
+at four private draws, including the standard bid shortlist with 16 fresh
+confirmation sweeps at eight draws. Require identical root worlds and
+weights. Compare repeat disagreement, actual work and paired expected
+personal points under two independent Order reviews (48 sweeps across
+every legal action at 12 private draws). Use the same stream numbering
+and whole-deal intervals as in the allocation audit.
+
+For a separate precision check, fix the first review's top two actions.
+Compare their estimated point margin on each repeat, using all 32 card
+sweeps or the first 16 bid sweeps before any pruning. Half the squared
+difference of independent repeats estimates margin variance. Also report
+absolute changes and omit the largest absolute paired contribution per
+metric as a sensitivity check. The feasibility cases never enter estimates.
+
+**Reproduce** with the same toolchain as #23 and optional `--rows NEW_FILE`.
+The command below runs the main block only. The six-case check uses
+the Rust test `seat_pilot` in the same disposable binary.
+
+```sh
+uv run --isolated --no-project --python 3.15.3 python -m experiments.seat_audit
+```
+
+**Alignment and work.** In the pilot, Order matched 17,317/24,081
+nonforced repeated slots after bids and 3,347/6,855 on cards. Seat
+matched all 24,081 and 7,100 respectively. The main block also reached
+100% alignment. Counts below pool matches over searches. Work is the
+mean per decision, including repeated tree positions. Both modes
+evaluated 427.0 roots per bid and 142.7 per card. All 460 exchange calls
+received the original reserved seed. Shortlists and early exits can
+change the number of calls. On Seat each sweep prepares 52 seeds in
+place of per-turn seed draws across trajectories. No timing inference
+is possible from visit counts alone.
+
+| Phase | Mode | Matched slots | Exchanges | Tree visits | Private draws |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bid | Order | 219,631 / 314,451 | 222 | 3,823,870 | 40,716 |
+| Bid | Seat | 316,328 / 316,328 | 238 | 3,831,040 | 40,879 |
+| Card | Order | 103,212 / 204,490 | 0 | 1,031,023 | 11,369 |
+| Card | Seat | 204,160 / 204,160 | 0 | 1,030,609 | 11,352 |
+
+**Results.** Seat changed 13/64 bids and 50/96 cards on matched streams.
+Differences below are Seat minus Order with 95% whole-deal intervals.
+Margin changes are in points and variance in points squared.
+
+| Phase | Metric | Order | Seat | Difference |
+| --- | --- | ---: | ---: | ---: |
+| Bid | Repeat disagreement | 8/32 | 6/32 | −6.3 pp [−25.0, +12.5] |
+| Bid | Absolute margin change | 3.041 | 3.046 | +0.005 [−0.673, +0.737] |
+| Bid | Margin variance | 8.040 | 9.152 | +1.113 [−2.650, +5.550] |
+| Bid | Reviewed points | −0.012 | +0.059 | +0.071 [−0.436, +0.621] |
+| Card | Repeat disagreement | 24/48 | 25/48 | +2.1 pp [−12.5, +16.7] |
+| Card | Absolute margin change | 1.021 | 0.912 | −0.109 [−0.623, +0.337] |
+| Card | Margin variance | 2.508 | 1.058 | −1.450 [−3.914, +0.302] |
+| Card | Reviewed points | +2.534 | +2.584 | +0.050 [−0.067, +0.198] |
+
+- Bid index 22 supplied +5.217 points. On one repeat Order chose
+  Piccolo where Seat passed. Both reviewers strongly preferred Pass.
+  Omitting this deal reduced the point gap to −0.095 [−0.551, +0.334].
+  Omitting the largest variance shift (index 30) gave −0.241
+  [−3.493, +2.865] points squared.
+- Open Misérie at card index 32 supplied +2.042 points and −49.0
+  points squared. Order switched from ♠10 to ♠K, with estimated
+  margins +4.375 and −6.125. Seat chose ♠10 twice (+0.875 and +4.375).
+  Without that deal the point gap was +0.007 [−0.090, +0.128],
+  variance difference −0.438 [−1.633, +0.503] and absolute change
+  difference +0.037 [−0.356, +0.418]. The two reviewers separately
+  put the full card gap at −0.038 and +0.137.
+- Search streams separately gave +0.327 and −0.184 on bids, −0.030
+  and +0.129 on cards. Excluding all seven open Misérie card positions
+  post hoc gave −0.034 [−0.118, +0.050] on the other 41.
+
+**Decision.** Stop this candidate. Seed alignment worked, but the
+small block gives no reliable reduction in instability or improvement
+in expected personal points. Keep Rust A unchanged. No timed nomination,
+training, deployment or holdout use.
+
+The local instrumented test binary SHA-256 was
+`bc8977e1d2d4798218a946e7feb07ee14601d24df8cfadb4f7f87a789ba9a338`.
+The 320 exported decisions had SHA-256
+`a0c3a6f324dddf817f632b443082095e827ca93e8bd2e5b810b6e18d34f489a7`.
+The unmodified extension used for #22 (identical Rust source) matched
+both Order streams at indices 0, 15 and 31 of each phase on actions,
+visits, draws, confirmation counts, root evaluations and eliminations.
