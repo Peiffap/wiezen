@@ -349,8 +349,10 @@ A running manual review finishes uninterrupted by other arrivals.
 SQLite keys each new result by deal, seat, turn and perspective.
 Inserts preserve earlier results. Readers overlay checkpoints on older
 inline archives in one transaction. The selector reads summary fields
-once and replay polls only the chosen deal. The archive is readable without Rust. Errors preserve
-completed work.
+once and replay polls only the chosen deal. Replay checks for missing
+estimates while reconstructing each seat's turns, using the worker's
+criteria for forced moves and actual-deal results. The archive is readable
+without Rust. Errors preserve completed work.
 `practice_coach.py` polls only the relevant review fragment while work is
 pending. `review.js` handles keyboard and click navigation locally and
 preserves the selected turn when results arrive. Each review row groups
