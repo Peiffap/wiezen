@@ -145,17 +145,6 @@ def setup(native):
 
 def navigation():
     """Both tables share the archive without touching the other table's state."""
-    # Streamlit discards unmounted widget state. Keep help and clocks when
-    # switching to a replay or another table and returning to the same turn.
-    for key in (
-        "practice_help",
-        "bid_seconds",
-        "play_seconds",
-        "auto_bids",
-        "auto_cards",
-    ):
-        if key in st.session_state:
-            st.session_state[key] = st.session_state[key]
     if "checked_review_jobs" not in st.session_state:
         try:
             jobs = practice_review.status(practice_review.HISTORY)
@@ -165,22 +154,50 @@ def navigation():
         except (OSError, sqlite3.Error, RuntimeError) as exc:
             st.warning(f"Couldn't resume automatic reviews. {exc}")
         st.session_state.checked_review_jobs = True
-    if example := st.session_state.pop("review_example", None):
-        practice_coach.open_deal(*example)
+    initial = {"practice": "Play", "play": "Play", "review": "Review"}.get(
+        st.query_params.get("mode"), "Assist"
+    )
+    state = st.session_state
+    previous = state.setdefault("practice_page", initial)
+
+    def keep_selection():
+        if state.practice_page is None:
+            state.practice_page = previous
+
     page = st.segmented_control(
-        "Practice",
-        ["Play", "Deal review", "Patterns"],
-        default="Play",
-        selection_mode="single",
+        "Wiezen",
+        ["Play", "Review", "Assist"],
         key="practice_page",
+        on_change=keep_selection,
         label_visibility="collapsed",
     )
-    if page in ("Deal review", "Patterns"):
-        try:
-            practice_coach.render(page)
-        except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
-            st.error(f"Could not open practice reviews. {exc}")
-        st.stop()
+    # Restore a hidden widget on the first run back so Streamlit sends its
+    # value to the browser. Normal phase changes still clear old inputs.
+    hidden = ()
+    if page != "Assist":
+        hidden += (
+            "draft_",
+            "player_name_",
+            "decl_",
+            "bid_action_",
+            "trump_bid_",
+            "expose_",
+            "auto_bids",
+            "auto_cards",
+        )
+    if page != "Play":
+        hidden += ("practice_help",)
+    saved = state.setdefault("hidden_inputs", {})
+    help_on = saved.get("practice_help", state.get("practice_help"))
+    if page == "Review" or (page == "Play" and not help_on):
+        hidden += ("bid_seconds", "play_seconds")
+    for key in state:
+        if key.startswith(hidden):
+            saved.setdefault(key, state[key])
+    for key in list(saved):
+        if not key.startswith(hidden):
+            state[key] = saved.pop(key)
+    return page
 
 
 def hints(view):
@@ -282,9 +299,7 @@ def render():
     )
     if saved:
         st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
-        st.caption(
-            "Saved to Deal review. Analysis runs in the background while you play."
-        )
+        st.caption("Saved to Review. Analysis runs in the background while you play.")
     move = result.move
     if assist and not move:
         hints(view)

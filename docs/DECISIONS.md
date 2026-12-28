@@ -81,9 +81,7 @@ each search so another game can start immediately. Preserve the replay
 cursor when the background worker reports progress.
 
 Keep the SQLite schema and inline legacy records readable without migration.
-Pattern summaries need the human decision and its coaching result. Only the
-presence of a hindsight checkpoint matters for progress. Leave full option
-lists and actual-deal estimates in the archive until replay needs them.
+Load estimates for the selected deal only.
 
 Group consecutive private ranks at the review root. Independent estimates
 of interchangeable cards can produce false coaching flags. Preserve public
@@ -93,8 +91,7 @@ Grade decisions with information available at the time. For a known deal,
 repeat searches with actual holdings to distinguish the effect of the deal
 from a possible decision error. Never use later actions as a prescribed
 continuation. Show positive seat settlement as the win event in both views.
-Use repeated estimates on independent draws for coaching flags and require
-a pattern across multiple games before reporting a recurring issue.
+Use repeated estimates on independent draws for individual coaching flags.
 
 ## Visibility in simulation
 
@@ -186,6 +183,15 @@ are met, run both opponents on the same deals and keep separate relative
 rating curves. Keep the candidate clock fixed and verify that the challenger
 is harder on fresh boards. Report redeals alongside Elo so a tendency to
 pass is visible even if the player beats the initial weights.
+
+## One review library
+
+Use one selector for Play (bots), Review (both tables) and Assist (manual).
+Keep the live tables and any pending score in session while browsing.
+Show each saved deal once, including earlier manual imports. Keep replay,
+exports and manual deep analysis on the same selection. Browsing older
+manual entries must leave both histories unchanged. Automatic review
+continues at settlement and coaching flags belong to individual decisions.
 
 ## Reading automatic reviews
 

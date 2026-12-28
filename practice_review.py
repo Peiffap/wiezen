@@ -5,10 +5,8 @@ import secrets
 import subprocess
 import sys
 import threading
-from collections import defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
-from statistics import fmean
 
 import data_paths
 import review_store
@@ -16,7 +14,6 @@ import rules
 import strategy
 from review_store import history as history
 from review_store import load_deal as load_deal
-from review_store import pattern_history as pattern_history
 from review_store import save as save
 from review_store import status as status
 from review_store import summaries as summaries
@@ -475,68 +472,6 @@ def review_deal(path, key):
                 yield seat, index, fixed, result
 
     review_store.checkpoint(path, key, updates)
-
-
-def lesson(turn, result):
-    chosen, best = turn.chosen, result["best"]
-    if not turn.card:
-        if turn.label == "Unjoined Vraag":
-            return (
-                "Playing alone too often"
-                if best == "Redeal"
-                else "Declining playable Vraag hands"
-            )
-        if chosen == "Pass":
-            return f"Passing instead of {best}"
-        if best == "Pass":
-            return f"Choosing {chosen} over a pass"
-        return f"Choosing {chosen} over {best}"
-    trump = turn.inputs["trump"]
-    if chosen[0] == best[0]:
-        return (
-            "Playing higher than suggested"
-            if strategy.CARD_RANK[chosen] > strategy.CARD_RANK[best]
-            else "Playing lower than suggested"
-        )
-    if chosen[0] == trump:
-        return "Spending a trump instead of keeping it"
-    if best[0] == trump:
-        return "Keeping a trump instead of playing it"
-    return "Choosing a different suit"
-
-
-def patterns(games):
-    """Count a tendency once per deal, even when it recurs on several tricks."""
-    opportunities = defaultdict(set)
-    flags = defaultdict(dict)
-    for key, (game, results) in games.items():
-        if not results:
-            continue
-        for turn, r in zip(decisions(game), results):
-            if turn.forced:
-                continue
-            context = turn.context
-            opportunities[context].add(key)
-            if r["flag"]:
-                category = (context, lesson(turn, r))
-                previous = flags[category].get(key)
-                if previous is None or r["gap"] > previous[0]:
-                    flags[category][key] = (r["gap"], turn.label)
-    return sorted(
-        [
-            dict(
-                context=c,
-                lesson=advice,
-                count=len(items),
-                total=len(opportunities[c]),
-                gap=fmean(v[0] for v in items.values()),
-                examples=items,
-            )
-            for (c, advice), items in flags.items()
-            if len(items) >= 3
-        ],
-        key=lambda p: (-p["count"], -p["gap"]),
-    )
 
 
 if __name__ == "__main__":

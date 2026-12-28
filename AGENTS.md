@@ -41,15 +41,15 @@ Report any push failure immediately. Respect later requests to work locally.
   Reuse the native tournament Game and policy selection. Keep bot results
   out of manual standings. `practice_review.py` reconstructs turns and queues
   background Rust searches. `review_store.py` owns SQLite snapshots and
-  checkpoints. Use the compact pattern projection only for coaching and
-  progress. `practice_coach.py`,
+  checkpoints. Load full estimates only for the selected deal. `practice_coach.py`,
   `review.js` and `review.css` render the replay. Use temporary databases
   and isolate workers in tests. Never expose a hidden deal before settlement
   or use actual-deal estimates to grade a player's decision.
   Test the app build with Cargo feature `rl` as well as the base build.
 - `app.py` drives manual entry. Check legality before mutating session state.
-  `live_advice.py` renders live decisions. `game_review.py` replays completed
-  deals and exports a single game. Guard every interactive simulation with
+  `live_advice.py` renders live decisions. `game_review.py` provides advanced
+  manual analysis and exports the selected game from Review.
+  Guard every interactive simulation with
   `strategy.require_native()`. Keep manual entry and scoring usable without Rust.
   `rules.py` owns auction and public card constraints. `game_history.py`
   owns JSON storage and name-based standings.

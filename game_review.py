@@ -3,13 +3,13 @@
 import hashlib
 import json
 import re
-import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import streamlit as st
 
 import game_history
+import practice_review
 import rules
 import strategy
 
@@ -200,7 +200,7 @@ def scoring_guide(game):
             f"Success earns {stake} points from each other seat. Failure pays {stake} to each. "
             "Add all declarers' settlements, including transfers between declarers."
         )
-    partnership = game.get("partner") is not None
+    partnership = game.get("partner") is not None or len(game.get("side") or []) == 2
     subject = "The partners together" if partnership else "The declarer"
     goal = f"{subject} must take at least {target} tricks."
     if partnership:
@@ -241,7 +241,7 @@ def _summary(game):
         f"**{_text(game['contract'])}** · {side} · Target {_text(target)} · "
         f"Trump {_text(game.get('trump') or 'none')}\n\n"
         + (
-            f"All payouts were fixed after {sum(tricks)} tricks. "
+            f"All payouts were fixed after {sum(tricks)} trick{'s' if sum(tricks) != 1 else ''}. "
             + (
                 "The unplayed cards can be reconstructed for hindsight.\n\n"
                 if game.get("review_settings", {}).get("fixed_deal")
@@ -627,7 +627,7 @@ def _run_control(game, index, state, persist):
         (turns * bid_seconds + nplays * move_seconds) * (2 if known else 1), 60
     )
     st.caption(
-        f"{turns} bidding decisions and {nplays} plays · About {minutes} min {seconds} s plus overhead. "
+        f"Bids {turns} · Plays {nplays} · About {minutes} min {seconds} s plus overhead. "
         + (
             "Each decision gets separate searches for your original perspective and the actual deal. "
             if known
@@ -659,101 +659,180 @@ def _run_control(game, index, state, persist):
     return game
 
 
-def _display(game, index, state, persist):
-    st.markdown(_summary(game))
-    with st.expander("Deal, auction and play"):
-        st.markdown(scoring_guide(game))
-        st.markdown(_deal(game))
-    if (
-        game.get("bids")
-        and game.get("turned_card")
-        and st.button("Open interactive replay", key=f"replay_{index}")
-    ):
-        import practice_review
-
-        try:
-            view = practice_review.manual_view(game)
-            # Old manual entries have no archive ID. The replay input stays
-            # stable when an export or a deeper analysis is saved later.
-            key = (
-                game.get("review_key")
-                or "import-"
-                + hashlib.sha256(
-                    json.dumps([index, view], sort_keys=True).encode()
-                ).hexdigest()
-            )
-            list(practice_review.decisions(view))
-            practice_review.archive_manual(key, view)
-            state.review_example = (key, None)
-            st.rerun()
-        except (
-            OSError,
-            sqlite3.Error,
-            ValueError,
-            KeyError,
-            IndexError,
-            TypeError,
-        ) as exc:
-            st.warning(f"Could not open this replay. {exc}")
-    with st.expander("Advanced export analysis"):
-        game = _run_control(game, index, state, persist)
-    st.subheader("Export this game")
-    st.caption(
-        "Both files include player names, cards, saved estimates and a prompt for a follow-up session. Review before sharing."
-    )
-    stem = f"wiezen-game-{index + 1}"
-    left, right = st.columns(2)
-    right.download_button(
-        "Download game JSON",
-        export_json(game),
-        file_name=stem + ".json",
-        mime="application/json",
-    )
-    left.download_button(
-        "Download Markdown report",
-        export_markdown(game),
-        file_name=stem + ".md",
-        mime="text/markdown",
-    )
-    with st.expander("How to read the estimates"):
-        st.markdown(GUIDE)
-    for heading, group in _reviews(game).items():
-        st.subheader(heading)
-        st.caption(_note(heading, game))
-        st.markdown(_overview(group))
-        for d in group:
-            with st.expander(
-                f"{d.title} · You chose {_text(d.chosen)} · Top estimate {_text(d.top)}"
-            ):
-                st.markdown(d.explanation)
-                st.markdown(d.table)
-
-
-def render(state, persist):
-    history = state.game_history
-    if not history:
-        st.info("Completed games will appear here after you apply their score.")
-        return
-    labels = {}
-    for i in reversed(range(len(history))):
-        game = history[i]
+def manual_entries(history):
+    """Match the original manual import IDs, including log position for repeated games."""
+    for index in reversed(range(len(history))):
+        game = history[index]
         names = game_history.player_names(game)
         if (
             not names
             or not game.get("contract")
-            or game.get("declarer") not in range(4)
+            or type(game.get("declarer")) is not int
+            or game["declarer"] not in range(4)
         ):
-            st.warning(f"Log entry {i + 1} is incomplete or invalid.")
+            st.warning(f"Log entry {index + 1} is incomplete or invalid.")
             continue
-        labels[i] = (
-            f"Game {game.get('game_no', i + 1)} · {game['contract']} · {names[game['declarer']]} · Entry {i + 1}"
-        )
-    if not labels:
-        return
-    index = st.selectbox(
-        "Completed game", list(labels), format_func=labels.get, key="review_game"
-    )
+        key = game.get("review_key")
+        if not isinstance(key, str):
+            key = None
+        if not key and game.get("bids") and game.get("turned_card"):
+            try:
+                view = practice_review.manual_view(game)
+                key = (
+                    "import-"
+                    + hashlib.sha256(
+                        json.dumps([index, view], sort_keys=True).encode()
+                    ).hexdigest()
+                )
+            except (KeyError, TypeError, IndexError, ValueError, AttributeError):
+                pass  # Older logs can still have live advice and an export.
+        label = f"Manual · Game {game.get('game_no', index + 1)} · {game['contract']} · {names[game['declarer']]} · Entry {index + 1}"
+        yield key or f"log-{index}", index, label
+
+
+def advanced(index, persist):
+    state = st.session_state
+    game = state.game_history[index]
+    with st.expander("Advanced manual analysis"):
+        game = _run_control(game, index, state, persist)
+        for heading, group in _reviews(game).items():
+            st.subheader(heading)
+            st.caption(_note(heading, game))
+            st.markdown(_overview(group))
+            for d in group:
+                with st.expander(
+                    f"{d.title} · You chose {_text(d.chosen)} · Top estimate {_text(d.top)}"
+                ):
+                    st.markdown(d.explanation)
+                    st.markdown(d.table)
+        st.markdown(GUIDE)
+    return game
+
+
+def legacy(stem, record):
     try:
-        _display(history[index], index, state, persist)
+        st.markdown(_summary(record))
+        st.markdown(_deal(record))
+        downloads(stem, record)
     except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
-        st.warning(f"Log entry {index + 1} is incomplete or invalid. {exc}")
+        st.warning(f"Incomplete manual entry. {exc}")
+
+
+def archive_report(payload):
+    names = payload["names"]
+    events = payload["events"]
+    lines = [
+        f"# Wiezen · {_text(payload['contract'])}",
+        f"Dealer seat {payload['dealer']} · Turned card {payload['turned']} · Trump {payload['trump'] or 'none'}",
+        "Declaring seats · " + (", ".join(map(str, payload["side"])) or "none"),
+        _table(
+            ["Seat", "Player", "Tricks", "Points"],
+            [
+                [p, name, events[-1]["won"][p], _points(payload["scores"][p], 0)]
+                for p, name in enumerate(names)
+            ],
+        ),
+        scoring_guide(payload),
+        "## Table rules",
+        TABLE_RULES,
+        "## Deal, auction and play",
+        "Your hand after any exchange · " + " ".join(payload["hands"][0]),
+        _table(
+            ["Turn", "Seat", "Action", "Winner"],
+            [
+                [event["label"], event["seat"], event["action"], event.get("winner")]
+                for event in events[:-1]
+            ],
+        ),
+        "## Reading the estimates",
+        GUIDE,
+        "## Suggested follow-up prompt",
+        PROMPT,
+    ]
+    return "\n\n".join(lines) + "\n"
+
+
+def automatic_report(events):
+    sections = [
+        "## Automatic review",
+        "Expected points belong to the acting seat. Only completed estimates are included. Revisit flags use player view alone.",
+    ]
+    for field, heading in (
+        ("analysis", "Player view"),
+        ("fixed", "Actual deal · hindsight"),
+    ):
+        rows = []
+        for event in events:
+            estimate = event.get(field)
+            if estimate:
+                rows.append(
+                    [
+                        event["label"],
+                        event["seat"],
+                        event["action"],
+                        _points(estimate.get("actual")),
+                        estimate.get("best"),
+                        _points(estimate.get("preferred")),
+                        _points(estimate.get("gap")),
+                        "Revisit"
+                        if field == "analysis" and estimate.get("flag")
+                        else "",
+                    ]
+                )
+        if rows:
+            sections.extend(
+                [
+                    f"### {heading}",
+                    _table(
+                        [
+                            "Turn",
+                            "Seat",
+                            "Choice",
+                            "Expected points",
+                            "Top",
+                            "Top points",
+                            "Gap",
+                            "Flag",
+                        ],
+                        rows,
+                    ),
+                ]
+            )
+    return "\n\n".join(sections) if len(sections) > 2 else ""
+
+
+def downloads(stem, record, game=None, results=None, payload=None):
+    """Build the selected snapshot on demand, outside the polling loop."""
+
+    def markdown():
+        report = export_markdown(record) if record else archive_report(payload)
+        if payload:
+            report += "\n" + automatic_report(payload["events"])
+        return report
+
+    def data():
+        if not game:
+            return export_json(record)
+        snapshot = dict(game, results=results)
+        return export_json(
+            dict(record, automatic_review=snapshot) if record else snapshot
+        )
+
+    st.caption(
+        "Exports include names, cards and saved estimates. Check before sharing."
+    )
+    left, right = st.columns(2)
+    left.download_button(
+        "Download Markdown report",
+        markdown,
+        file_name=stem + ".md",
+        mime="text/markdown",
+        on_click="ignore",
+    )
+    right.download_button(
+        "Download game JSON",
+        data,
+        file_name=stem + ".json",
+        mime="application/json",
+        on_click="ignore",
+    )

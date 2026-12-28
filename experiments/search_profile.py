@@ -158,9 +158,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--library", type=Path, help="Directory containing cases.jsonl")
-    source.add_argument(
-        "--deal", type=int, help="Saved deal number shown in Deal review"
-    )
+    source.add_argument("--deal", type=int, help="Saved deal number shown in Review")
     source.add_argument(
         "--report", type=Path, help="Regenerate an HTML report from a timing JSONL"
     )

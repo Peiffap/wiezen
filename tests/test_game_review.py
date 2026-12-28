@@ -6,6 +6,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import game_review
+import practice_review
 import rules
 import strategy
 
@@ -261,13 +262,13 @@ def test_native_review_full_deal():
 def _app():
     script = """
 import streamlit as st
-import game_review
+import practice_coach
 state = st.session_state
 state.setdefault("game_history", GAMES)
 def persist(records):
     state.game_history = records
     return True
-game_review.render(state, persist)
+practice_coach.render(persist)
 """
     return AppTest.from_string(script.replace("GAMES", repr([game(), game()]))).run()
 
@@ -276,8 +277,9 @@ def test_selected_game_only_saved_after_explicit_run(simulations):
     app = _app()
     assert not app.exception and not simulations
     assert len(app.get("download_button")) == 2
-    assert app.selectbox[0].value == 1
-    app.selectbox[0].select(0).run()
+    assert "Entry 2" in app.selectbox[0].options[0]
+    key = list(game_review.manual_entries([game()]))[0][0]
+    app.selectbox[0].select(key).run()
     app.slider[0].set_value(118)
     app.slider[1].set_value(27)
     app.button(key="posthoc_0").click().run()
@@ -299,16 +301,11 @@ def test_native_guard_and_failed_review_never_save(monkeypatch, simulations):
     assert app.session_state["game_history"] == [game(), game()]
     monkeypatch.setattr(strategy, "require_native", unavailable)
     app.run()
-    assert [button.key for button in app.button] == ["replay_1"]
+    assert [button.label for button in app.button] == ["Analyze this deal"]
     assert len(app.get("download_button")) == 2
-    app.button(key="replay_1").click().run()
-    import practice_review
-
-    assert not app.exception
-    assert app.session_state["review_example"][0] in practice_review.history(
-        practice_review.HISTORY
-    )
-    assert not practice_review.status(practice_review.HISTORY)
+    app.button[0].click().run()
+    assert app.error and not app.exception
+    assert not practice_review.HISTORY.exists()
     with pytest.raises(RuntimeError, match="Engine unavailable"):
         game_review.deep_review(game(), 1, 1, lambda *_: None)
 
@@ -335,3 +332,59 @@ def test_short_deep_review_uses_only_recorded_turns():
     report = game_review.export_markdown(result)
     assert "Full-deal hindsight is unavailable" in report
     assert "## Full-deal hindsight" not in report
+
+
+def test_shared_archive_links_imports_and_only_queues_on_request(simulations):
+    import hashlib
+
+    first = practice_review.manual_view(game())
+    key = (
+        "import-"
+        + hashlib.sha256(json.dumps([0, first], sort_keys=True).encode()).hexdigest()
+    )
+    practice_review.save(practice_review.HISTORY, key, first)
+    app = _app()
+    assert not app.exception
+    saved = app.selectbox(key="review_key")
+    assert len(app.selectbox) == 1 and len(saved.options) == 2
+    assert saved.value == key
+    assert app.button(key="posthoc_0")
+    newer = next(
+        k for k, index, _ in game_review.manual_entries([game(), game()]) if index == 1
+    )
+    saved.select(newer).run()
+    assert app.button(key="posthoc_1") and not app.exception
+    assert list(practice_review.summaries(practice_review.HISTORY)) == [key]
+    assert not practice_review.status(practice_review.HISTORY)
+    next(b for b in app.button if b.label == "Analyze this deal").click().run()
+    assert not app.exception
+    assert practice_review.status(practice_review.HISTORY) == {newer: "queued"}
+    assert len(app.selectbox[0].options) == 2 and app.selectbox[0].value == newer
+    assert app.session_state["game_history"] == [game(), game()]
+
+
+def test_archive_report_separates_hindsight_and_keeps_redeal():
+    import practice_coach
+
+    view = dict(
+        dealer=3,
+        turned="S2",
+        hand=list(rules.HEARTS),
+        declaration=None,
+        contract="Redeal",
+        records=[],
+        scores=[0] * 4,
+        exchange=None,
+        bids=[(p, "Pass", None) for p in range(4)],
+    )
+    estimate = dict(actual=1, preferred=3, gap=2, best="Vraag", flag=True)
+    payload = practice_coach.replay(
+        view, [dict(estimate, fixed=dict(estimate, actual=-4))]
+    )
+    report = game_review.archive_report(payload)
+    assert "Redeal" in report and "Bid 4" in report
+    player, actual = game_review.automatic_report(payload["events"]).split(
+        "### Actual deal"
+    )
+    assert "Player view" in player and "+1.00" in player and "| Revisit |" in player
+    assert "-4.00" in actual and "Revisit" not in actual
