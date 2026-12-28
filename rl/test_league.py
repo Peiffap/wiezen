@@ -5,6 +5,21 @@ from league import ANCHOR, collect, fit, render
 from test_progress import board
 
 
+def test_partial_schedule_stays_live_and_contributes_only_finished_boards(tmp_path):
+    from match_dashboard import render as dashboard
+
+    games = [
+        dict(json.loads(row), planned_boards=102, candidate_hash="abcdef")
+        for row in board(10)
+    ]
+    path = tmp_path / "games.jsonl"
+    path.write_text("".join(json.dumps(g) + "\n" for g in games))
+    with pytest.raises(ValueError, match="planned match length"):
+        dashboard(games, 1)
+    assert "LIVE" in dashboard(games, 102)
+    assert len(collect([path])[0][0][-1]) == 1
+
+
 def test_fit_uses_paths_to_anchor_and_excludes_disconnected_ratings():
     a, b, c, d = [("observer_puct_v1", letter, 100, 2500) for letter in "abcd"]
     matches = [

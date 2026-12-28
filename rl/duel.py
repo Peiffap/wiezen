@@ -69,6 +69,8 @@ def completed(games, target):
     if not games:
         return []
     first = games[0]
+    if first.get("planned_boards", target) != target:
+        raise ValueError("Board target differs from the planned match length")
     fields = (
         "auction_rules",
         "build",
@@ -107,7 +109,6 @@ def completed(games, target):
             or g["mask"] != sum(1 << seat for seat in seats[:2])
             or not valid_scores(g["contract"], g["scores"])
             or g.get("first_seed", first["seed"]) != first["seed"]
-            or g.get("planned_boards", target) <= b
             or g.get("bid_simulations", 0) != 0
             or any(g.get(k) != first.get(k) for k in fields)
             or g["reference_mode"] not in RATED_MODES

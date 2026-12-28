@@ -46,7 +46,10 @@ def collect(paths):
     builds = set()
     for path in paths:
         games = list(rows(path))
-        boards = completed(games, (len(games) + 3) // 4 or 1)
+        if not games:
+            continue
+        # A live log may contain only a prefix of its declared schedule.
+        boards = completed(games, games[0].get("planned_boards", (len(games) + 3) // 4))
         if not boards:
             continue
         first = games[0]
