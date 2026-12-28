@@ -1,0 +1,296 @@
+"""One real SQLite queue, synthetic analyses and no background process."""
+
+import os
+import sqlite3
+from contextlib import closing
+from types import SimpleNamespace
+
+import pytest
+from test_review_storage import redeal
+
+import practice_review as review
+import strategy
+
+
+@pytest.fixture
+def queue(tmp_path, monkeypatch):
+    launches, calls = [], []
+
+    def spawn(*args, **kwargs):
+        launches.append(args)
+        return SimpleNamespace(pid=os.getpid(), wait=lambda: None)
+
+    def evaluate(turn, seed, seconds):
+        calls.append((turn.actor, turn.label, "fixed_hands" in turn.inputs, seconds))
+        return [
+            dict(
+                action=turn.chosen,
+                expected_score=seconds,
+                samples=8,
+                positive_probability=0.25,
+                effective_samples=7.5,
+            )
+        ]
+
+    monkeypatch.setattr(review.subprocess, "Popen", spawn)
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    monkeypatch.setattr(review, "engine_build", lambda: "engine-A")
+    return tmp_path / "synthetic.db", launches, calls
+
+
+def test_identical_settings_share_automatic_and_personal_results(queue):
+    path, launches, calls = queue
+    view = redeal()
+    review.enqueue(path, "deal", view)
+    original = review.request_review(path, "deal", 60, 30)
+    assert review.request_review(path, "deal", 60, 30) == original
+    with pytest.raises(ValueError, match="already active"):
+        review.request_review(path, "deal", 4, 2)
+    assert len(launches) == 1
+    review._worker(path)
+    first = review.selected(path, "deal")
+    assert len(calls) == 8
+    assert first["selected"] == original == review.matching_run(first, 60, 30)
+    assert first["runs"][0]["done"] == first["runs"][0]["total"] == 8
+    assert first["raw"][0]["rows"][0]["effective_samples"] == 7.5
+    assert first["results"][0]["options"][0]["effective_samples"] == 7.5
+    assert first["runs"][0]["policy"] == review.POLICY
+    assert first["raw"][0]["fixed"][0]["expected_score"] == 60
+    assert first["results"][0]["options"][0]["ev"] == 60
+    assert "rows" not in first["results"][0]
+    again = review.request_review(path, "deal", 4, 2)
+    assert again != original
+    assert review.selected(path, "deal")["selected"] == original
+    review._worker(path)
+    selected = review.selected(path, "deal")
+    assert selected["active"] is None
+    assert selected["selected"] == again
+    assert selected["game"]["others"] == first["game"]["others"]
+    assert selected["results"][0]["fixed"]["actual"] == 4
+    assert review.selected(path, "deal", 0)["results"] == first["results"]
+    assert review.request_review(path, "deal", 60, 30) == original
+    assert review.request_review(path, "deal", 4, 2) == again
+    assert len(launches) == 2 and len(calls) == 10
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM review_estimates").fetchone() == (10,)
+        assert not db.execute(
+            "SELECT 1 FROM review_estimates WHERE json_type(result,'$.options') IS NOT NULL"
+        ).fetchone()
+
+
+def test_policy_change_never_reuses_or_finishes_a_previous_run(queue, monkeypatch):
+    path, _, calls = queue
+    view = redeal()
+    old = review.request_review(path, "deal", 7, 3, view=view)
+    monkeypatch.setattr(review, "POLICY", "changed-confirmation")
+    review._worker(path)
+    snapshot = review.selected(path, "deal")
+    assert snapshot["status"].startswith("paused:") and not calls
+    assert review.matching_run(snapshot, 7, 3) is None
+    assert review.request_review(path, "deal", 7, 3) != old
+
+
+def test_retry_stale_engine_and_atomic_personal_publication(queue, monkeypatch):
+    path, launches, calls = queue
+    view = dict(redeal(), source="manual")
+    first = review.request_review(path, "deal", 3, 2, view=view)
+    review._worker(path)
+    assert review.selected(path, "deal", 0)["results"] == []
+    pending = review.request_review(path, "deal", 7, 2)
+    original = review._evaluate
+
+    def fail_fixed(turn, seed, seconds):
+        if "fixed_hands" in turn.inputs:
+            raise RuntimeError("interruption")
+        return original(turn, seed, seconds)
+
+    monkeypatch.setattr(review, "_evaluate", fail_fixed)
+    review._worker(path)
+    snapshot = review.selected(path, "deal")
+    assert snapshot["selected"] == first and snapshot["active"] == pending
+    assert snapshot["status"].startswith("error:")
+    assert snapshot["runs"][-1]["done"] == 1
+    assert snapshot["results"][0]["actual"] == 3
+    with pytest.raises(ValueError, match="completed review"):
+        review.selected(path, "deal", pending)
+    monkeypatch.setattr(review, "_evaluate", original)
+    monkeypatch.setattr(review, "engine_build", lambda: "engine-B")
+    assert review.matching_run(snapshot, 7, 2) is None
+    review.resume(path, ["deal"])
+    review._worker(path)
+    assert review.selected(path, "deal")["status"].startswith("paused:")
+    assert len(calls) == 3
+    other = review.request_review(path, "deal", 7, 2)
+    assert other != pending
+    review._worker(path)
+    monkeypatch.setattr(review, "engine_build", lambda: "engine-A")
+    assert review.request_review(path, "deal", 7, 2) == pending
+    review._worker(path)
+    assert len(calls) == 6 and calls[-1] == (0, "Bid 1", True, 7)
+    assert review.selected(path, "deal")["selected"] == pending
+    assert len(launches) == 5
+
+
+def test_personal_early_finish_and_live_clock_separation(queue, monkeypatch):
+    path, _, calls = queue
+    view = dict(redeal(), source="manual")
+    del view["remaining"]
+    run = review.request_review(path, "one", 3, 2, view=view)
+    review._worker(path)
+    snapshot = review.selected(path, "one")
+    assert calls == [(0, "Bid 1", False, 3)]
+    assert snapshot["selected"] == run
+    assert "fixed" not in snapshot["raw"][0]
+    assert not snapshot["runs"][0]["fixed_deal"]
+    assert snapshot["runs"][0]["total"] == 1
+    monkeypatch.setattr(
+        review, "engine_build", lambda: pytest.fail("Archive needs no native build")
+    )
+    assert review.selected(path, "one") == snapshot
+
+
+@pytest.mark.parametrize(
+    "bid,card", [(0, 1), (121, 30), (1, 0), (120, 31), (True, 1), (5, 0.5)]
+)
+def test_bad_request_never_creates_archive(queue, bid, card):
+    path, _, _ = queue
+    with pytest.raises(ValueError):
+        review.request_review(path, "bad", bid, card, view=redeal())
+    assert not path.exists()
+
+
+def test_interrupted_automatic_opponents_resume_after_personal_publication(
+    queue, monkeypatch
+):
+    path, _, calls = queue
+    review.enqueue(path, "deal", redeal())
+    evaluate = review._evaluate
+
+    def interrupt(turn, *args):
+        if turn.actor == 1:
+            raise RuntimeError("opponents interrupted")
+        return evaluate(turn, *args)
+
+    monkeypatch.setattr(review, "_evaluate", interrupt)
+    review._worker(path)
+    original = review.selected(path, "deal")
+    assert original["status"].startswith("error:")
+    assert len(calls) == 2
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    personal = review.request_review(path, "deal", 17, 6)
+    review._worker(path)
+    paused = review.selected(path, "deal")
+    assert paused["active"] == original["selected"]
+    assert paused["status"].startswith("paused:")
+    assert paused["selected"] == personal
+    review.resume(path, ["deal"])
+    review._worker(path)
+    done = review.selected(path, "deal")
+    assert done["selected"] == personal and done["status"] == "done"
+    assert done["results"][0]["seconds"] == 17
+    assert len(calls) == 10
+    assert set(done["game"]["others"]) == {1, 2, 3}
+    assert review.history(path)["deal"] == (done["game"], done["results"])
+    assert review.selected(path, "deal", 0)["results"] == original["results"]
+
+
+def test_legacy_fixed_placeholder_survives_personal_replacement(queue):
+    path, _, _ = queue
+    review.save(path, "legacy", redeal())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            """UPDATE deals SET results='[{"forced":true,"options":null,"fixed":null}]'"""
+        )
+    before = review.selected(path, "legacy")
+    assert before["raw"] == [] and before["results"][0]["fixed"] is None
+    review.request_review(path, "legacy", 15, 3)
+    review._worker(path)
+    latest = review.selected(path, "legacy")
+    assert latest["results"][0]["fixed"]["actual"] == 15
+    assert review.selected(path, "legacy", 0)["results"] == before["results"]
+    assert review.history(path)["legacy"][1] == latest["results"]
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_manual_play_preserves_only_recorded_bids(queue, monkeypatch, sparse):
+    from test_game_review import game
+
+    path, _, _ = queue
+    record = game()
+    if sparse:
+        record["bids"] = [dict(seat=0, action="Solo", trump=None)]
+    else:
+        del record["bids"], record["turned_card"]
+    view = review.manual_view(record)
+    calls = []
+
+    def evaluate(turn, seed, seconds):
+        calls.append(
+            (turn.card, seconds, len(turn.inputs["bids"]), "fixed_hands" in turn.inputs)
+        )
+        return (
+            [dict(card=turn.chosen, expected_score=4, samples=1)]
+            if turn.card
+            else [dict(action="Solo", trump=None, expected_score=0, samples=1)]
+        )
+
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    review.request_review(path, "log", 8, 3, view=view)
+    review._worker(path)
+    snapshot = review.selected(path, "log")
+    assert snapshot["status"] == "done"
+    assert calls == ([(False, 8, 0, False), (False, 8, 0, True)] if sparse else []) + [
+        (True, 3, int(sparse), fixed) for _ in range(13) for fixed in (False, True)
+    ]
+    assert snapshot["runs"][0]["total"] == len(calls)
+    assert len(snapshot["raw"]) == 13 + int(sparse)
+
+
+def test_live_and_saved_choices_use_the_reference_policy(monkeypatch):
+    from test_auto_review import solo
+
+    calls = []
+
+    def bid(**kw):
+        assert not kw.get("exhaust_candidates")
+        calls.append((kw["focus"], "fixed_hands" in kw))
+        return [dict(action="Pass", expected_score=0, samples=3)]
+
+    monkeypatch.setattr(strategy, "auction_tree_advice", bid)
+    view = redeal()
+    (turn,) = review.decisions(view)
+    review.review(turn)
+    review.review(review._fixed_turn(view, turn))
+    live = review.live_turn(dict(view, phase="Auction", actor=0, bids=[]))
+    review.search(live)
+    assert calls == [("Pass", False), ("Pass", True), (None, False)]
+
+    def card(**kw):
+        assert not kw.get("exhaust_candidates")
+        calls.append((kw["focus"], "fixed_hands" in kw))
+        return [dict(card="H2", expected_score=0, samples=3)]
+
+    monkeypatch.setattr(strategy, "recommend", card)
+
+    game = review.manual_view(solo())
+    bid_turn, lead, *_ = review.decisions(game)
+    review.search(bid_turn)
+    review.review(lead)
+    review.review(review._fixed_turn(game, lead))
+    assert calls[3:] == [("Solo NT", False), ("H2", False), ("H2", True)]
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native paired review")
+def test_native_focus_keeps_played_bid_and_unjoined_choice_in_both_views():
+    game = redeal()
+    game["bids"][0] = (0, "Vraag", "S")
+    opening, alone = review.decisions(game)
+    for turn in (opening, alone):
+        for view in (turn, review._fixed_turn(game, turn)):
+            options = review._options(review._evaluate(view, 51, 0.1))
+            played = next(o for o in options if o["name"] == turn.chosen)
+            assert played["paired"] and played["paired_samples"] > 0
+            assert played["paired_stage"] in ("screen", "confirm")
+            assert played["confirmation_samples"] is not None
+            if turn is alone:
+                assert {o["name"] for o in options} == {"Redeal", "Vraag alleen"}

@@ -1,19 +1,19 @@
 """Review completed deals in a separate process, checkpointing each estimate."""
 
+import hashlib
 import os
 import secrets
 import subprocess
 import sys
 import threading
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 
 import data_paths
 import review_store
 import rules
 import strategy
-from review_store import history as history
-from review_store import load_deal as load_deal
 from review_store import save as save
 from review_store import status as status
 from review_store import summaries as summaries
@@ -46,10 +46,12 @@ def manual_view(record):
         players=record.get("players", []),
         game_no=record.get("game_no"),
         dealer=record["dealer"],
-        turned=record["turned_card"],
+        turned=record.get("turned_card"),
         declaration=declaration[:2] if declaration else None,
         hand=hand,
-        bids=[(b["seat"], b["action"], b.get("trump")) for b in record["bids"]],
+        bids=[
+            (b["seat"], b["action"], b.get("trump")) for b in record.get("bids") or ()
+        ],
         contract=record["contract"],
         side=side,
         trump=record["trump"],
@@ -116,13 +118,89 @@ def _start(db, path):
         threading.Thread(target=proc.wait, daemon=True).start()
 
 
+# Bump for changes to review policy that do not change the native binary.
+POLICY = "reference-focus-v1"
+
+
+@cache
+def _digest(filename):
+    with open(filename, "rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
+
+
+def engine_build():
+    # Always check the mapped extension before using its cached digest.
+    return _digest(strategy.require_native().__file__)
+
+
+def _settings(bid_seconds, move_seconds):
+    if (
+        type(bid_seconds) is not int
+        or not 1 <= bid_seconds <= 120
+        or type(move_seconds) is not int
+        or not 1 <= move_seconds <= 30
+    ):
+        raise ValueError("Choose 1–120 seconds per bid and 1–30 seconds per play")
+    return dict(
+        bid_seconds=bid_seconds,
+        move_seconds=move_seconds,
+        build=engine_build(),
+        policy=POLICY,
+        confirmation_gap=MIN_GAP,
+        opponent_bid_seconds=OPPONENT_BID_SECONDS,
+        opponent_move_seconds=OPPONENT_CARD_SECONDS,
+    )
+
+
+def matching_run(snapshot, bid_seconds, move_seconds):
+    settings = _settings(bid_seconds, move_seconds)
+    return next(
+        (
+            r["run"]
+            for r in snapshot["runs"]
+            if all(r[k] == v for k, v in settings.items())
+        ),
+        None,
+    )
+
+
+def request_review(path, key, bid_seconds, move_seconds, *, view=None):
+    """Reuse a completed personal result or queue only its missing estimates."""
+    settings = _settings(bid_seconds, move_seconds)
+    game = review_store.snapshot(view, ()) if view is not None else None
+    with review_store.write(path) as db:
+        if game:
+            review_store.insert(db, key, game)
+        elif not db.execute("SELECT 1 FROM deals WHERE id=?", (key,)).fetchone():
+            raise KeyError(key)
+        run = review_store.request(db, key, settings, "personal")
+        _start(db, path)
+        return run
+
+
 def enqueue(path, key, view, picks=()):
     """Insert once. Repeated UI renders never rerun a completed or failed job."""
     game = review_store.snapshot(view, picks)
     with review_store.write(path) as db:
         review_store.insert(db, key, game)
-        db.execute("INSERT OR IGNORE INTO jobs(id,state) VALUES(?, 'queued')", (key,))
+        if not db.execute("SELECT 1 FROM jobs WHERE id=?", (key,)).fetchone():
+            _queue_original(db, key)
         _start(db, path)
+
+
+def _queue_original(db, key):
+    # A previous release can have saved estimates but no jobs table.
+    # Do not relabel or repeat them under the current engine identity.
+    saved = db.execute(
+        """SELECT results!='[]' OR EXISTS (SELECT 1 FROM estimates WHERE id=deals.id)
+           OR CASE WHEN json_valid(game) THEN json_type(game,'$.others') IS NOT NULL END
+           FROM deals WHERE id=?""",
+        (key,),
+    ).fetchone()
+    if saved and saved[0]:
+        db.execute("INSERT INTO jobs(id,state) VALUES(?, 'queued')", (key,))
+    elif saved:
+        review_store.request(db, key, _settings(BID_SECONDS, CARD_SECONDS), "all")
 
 
 def resume(path, keys):
@@ -130,13 +208,17 @@ def resume(path, keys):
     if not Path(path).exists():
         return
     with review_store.write(path) as db:
-        db.executemany(
-            """INSERT INTO jobs(id,state) SELECT id, 'queued' FROM deals WHERE id=?
-            ON CONFLICT(id) DO UPDATE SET state='queued',pid=NULL
-            WHERE state LIKE 'error:%'""",
-            ((key,) for key in keys),
-        )
+        for key in keys:
+            job = db.execute("SELECT state FROM jobs WHERE id=?", (key,)).fetchone()
+            if not job:
+                _queue_original(db, key)
+            elif job[0].startswith(("error:", "paused:")):
+                db.execute("UPDATE jobs SET state='queued',pid=NULL WHERE id=?", (key,))
         _start(db, path)
+
+
+class BuildMismatch(RuntimeError):
+    """The incomplete run must never mix estimates from different engines."""
 
 
 def _worker(path):
@@ -149,9 +231,13 @@ def _worker(path):
         try:
             paused = review_deal(path, key)
             state = "queued" if paused else "done"
+        except BuildMismatch as exc:
+            state = f"paused: {exc}"
         except Exception as exc:
             state = f"error: {type(exc).__name__}: {exc}"
         with review_store.write(path) as db:
+            if state == "done":
+                state = review_store.publish(db, key)
             db.execute("UPDATE jobs SET state=?,pid=NULL WHERE id=?", (state, key))
             key = _next(db)
             if key is not None:
@@ -173,6 +259,7 @@ class Turn:
     inputs: dict
     forced: bool = False
     actor: int = 0
+    budget: int | None = None
 
     @property
     def card(self):
@@ -180,6 +267,8 @@ class Turn:
 
     @property
     def seconds(self):
+        if self.budget is not None:
+            return self.budget
         if self.actor:
             return OPPONENT_CARD_SECONDS if self.card else OPPONENT_BID_SECONDS
         return CARD_SECONDS if self.card else BID_SECONDS
@@ -279,8 +368,31 @@ def decisions(game, seat=0):
     partner = None
     if contract in ("Troel", "Troela"):
         partner = records[0][0] if records else game["leader"]
-    spec = rules.resolve(bids, dealer, turned, declaration, caller, partner)
-    if spec and spec["contract"] == "Vraag alleen" and spec["declarer"] == 0:
+    if not bids and phase == "Done" and contract != "Redeal":
+        # Some manual logs only recorded play. Their side retains declarer order.
+        side = game["side"]
+        spec = dict(
+            contract=contract,
+            target=rules.TARGETS[contract],
+            declarer=side[0],
+            partner=side[1]
+            if contract in ("Vraag + meegaan", "Troel", "Troela")
+            else None,
+            miserie_players=side if contract in rules.MULTI and len(side) > 1 else None,
+        )
+    elif (
+        phase == "Done"
+        and contract != "Redeal"
+        and rules.next_bidder(dealer, bids) is not None
+    ):
+        # Some saved auctions omit the closing passes. Only use the recorded
+        # standing bid when it agrees with the settled contract below.
+        spec = rules.standing_contract(
+            bids, dealer, turned, declaration, caller, partner
+        )
+    else:
+        spec = rules.resolve(bids, dealer, turned, declaration, caller, partner)
+    if bids and spec and spec["contract"] == "Vraag alleen" and spec["declarer"] == 0:
         yield Turn(
             "Unjoined Vraag",
             None if phase == "Alone" else contract,
@@ -290,7 +402,8 @@ def decisions(game, seat=0):
     if contract == "Redeal" or phase == "Alone":
         return
     if (
-        contract == "Miserie"
+        spec
+        and contract == "Miserie"
         and dealer not in game["side"]
         and dealer in (spec.get("miserie_players") or [spec["declarer"]])
     ):
@@ -346,33 +459,51 @@ def live_turn(view):
     return next(t for t in decisions(view) if t.chosen is None)
 
 
-def search(turn, *, bid_seconds=None, card_seconds=None):
-    seed = secrets.randbits(63)
+def _evaluate(turn, seed, seconds):
     if turn.card:
-        rows = strategy.recommend(
+        return strategy.recommend(
             **turn.inputs,
             samples=1,
-            exhaust_candidates=turn.chosen is not None,
-            time_budget_seconds=turn.seconds if card_seconds is None else card_seconds,
+            focus=turn.chosen,
+            time_budget_seconds=seconds,
             seed=seed,
         )
-    else:
-        rows = strategy.auction_tree_advice(
-            **turn.inputs,
-            time_budget=turn.seconds if bid_seconds is None else bid_seconds,
-            seed=seed,
+    return strategy.auction_tree_advice(
+        **turn.inputs,
+        time_budget=seconds,
+        focus=turn.chosen,
+        seed=seed,
+    )
+
+
+def search(turn, *, bid_seconds=None, card_seconds=None):
+    seconds = card_seconds if turn.card else bid_seconds
+    return _options(
+        _evaluate(
+            turn, secrets.randbits(63), turn.seconds if seconds is None else seconds
         )
+    )
+
+
+def _options(rows):
     options = []
     for row in rows:
         positive = row.get("positive_probability", row.get("success_probability"))
         options.append(
             dict(
-                name=row["card"] if turn.card else bid_label(row),
+                name=row["card"] if "card" in row else bid_label(row),
                 ev=row["expected_score"],
                 positive=positive,
                 positive_probability=positive,
                 representative=row.get("representative"),
+                **strategy.review_comparison(row, rows[0]),
+                confirmation_samples=row.get("confirmation_samples"),
                 evaluated_samples=row.get("evaluated_samples"),
+                effective_samples=row.get("effective_samples"),
+                initial_samples=row.get("initial_samples"),
+                contract_samples=row.get("contract_samples"),
+                attempts=row.get("attempts"),
+                pruned_early=row.get("pruned_early"),
                 standard_error=row.get("standard_error"),
                 exact=row.get("exact"),
                 elapsed_ms=row.get("elapsed_ms"),
@@ -389,35 +520,46 @@ def search(turn, *, bid_seconds=None, card_seconds=None):
 
 
 def compare(options, chosen):
-    """Compare on a common sample if the chosen bid missed the shortlist."""
+    """Keep standalone means separate from the difference on shared trials."""
     best = options[0]
     actual = next(option for option in options if option["name"] == chosen)
-    if actual.get("representative") and actual["representative"] == best.get(
-        "representative"
-    ):
-        best = actual
-    field = "initial" if actual["confirmed"] is False else "ev"
+    same = actual is best or (
+        actual["representative"] is not None
+        and actual["representative"] == best["representative"]
+    )
+    gap = actual["paired_gap"] if actual["paired"] else best["ev"] - actual["ev"]
     return dict(
-        best=best["name"],
-        actual=actual[field],
-        preferred=best[field],
-        gap=best[field] - actual[field],
-        initial=field == "initial",
+        best=chosen if same else best["name"],
+        actual=actual["ev"],
+        preferred=best["ev"],
+        gap=0 if same else gap,
+        initial=False,
+        paired=same or actual["paired"],
+        paired_samples=actual["paired_samples"],
+        paired_stage=actual["paired_stage"],
+        paired_se=0 if same else actual["paired_se"],
+        unresolved=not same and actual["unresolved"],
     )
 
 
+def _clear_loss(result):
+    return not result["unresolved"] and result["gap"] >= MIN_GAP
+
+
 def review(turn):
-    options = search(turn)
+    seed = secrets.randbits(63)
+    rows = _evaluate(turn, seed, turn.seconds)
+    options = _options(rows)
     result = compare(options, turn.chosen)
-    result.update(options=options, seconds=turn.seconds, flag=False)
+    result.update(
+        options=options, rows=rows, seed=seed, seconds=turn.seconds, flag=False
+    )
     if turn.forced:
         result["forced"] = True
-    elif (
-        not turn.actor and "fixed_hands" not in turn.inputs and result["gap"] >= MIN_GAP
-    ):
+    elif not turn.actor and "fixed_hands" not in turn.inputs and _clear_loss(result):
         repeat = compare(search(turn), turn.chosen)
         result["repeat"] = repeat
-        result["flag"] = repeat["best"] == result["best"] and repeat["gap"] >= MIN_GAP
+        result["flag"] = repeat["best"] == result["best"] and _clear_loss(repeat)
     return result
 
 
@@ -445,7 +587,9 @@ def _fixed_turn(game, turn):
 
 def missing_estimates(turn, saved, available):
     """Which views still need work? Old forced moves may be placeholders."""
-    player = not saved or (turn.forced and "options" not in saved)
+    player = not saved or (
+        turn.forced and "options" not in saved and "rows" not in saved
+    )
     return player, available and "fixed" not in saved
 
 
@@ -464,9 +608,25 @@ def review_deal(path, key):
     """Return whether a practice review paused for a queued manual deal."""
     paused = False
 
-    def updates(game, human, db):
+    def updates(game, human, db, settings):
         nonlocal paused
-        for seat in range(4) if fixed_available(game) else (0,):
+        if settings:
+            try:
+                current_build = engine_build()
+            except (OSError, RuntimeError) as exc:
+                raise BuildMismatch(str(exc)) from exc
+            if (
+                settings["policy"] != POLICY
+                or settings["build"] != current_build
+                or settings["confirmation_gap"] != MIN_GAP
+            ):
+                raise BuildMismatch(
+                    "This review needs its original engine and review policy."
+                )
+        opponents = fixed_available(game) and (
+            not settings or settings["scope"] == "all"
+        )
+        for seat in range(4) if opponents else (0,):
             prior = game.get("others", {}).get(seat, []) if seat else human
             for index, fixed, turn in _updates(game, seat, prior):
                 # The previous estimate is committed before the iterator advances.
@@ -476,10 +636,80 @@ def review_deal(path, key):
                 ):
                     paused = True
                     return
-                yield seat, index, fixed, review(turn)
+                if settings:
+                    clock = "move_seconds" if turn.card else "bid_seconds"
+                    turn = replace(
+                        turn, budget=settings["opponent_" + clock if seat else clock]
+                    )
+                result = review(turn)
+                if "rows" in result:
+                    # New runs store only native rows. Old archives expect options.
+                    if settings:
+                        del result["options"]
+                    else:
+                        del result["rows"]
+                yield seat, index, fixed, result
 
-    review_store.checkpoint(path, key, updates)
-    return paused
+    conflict = review_store.checkpoint(path, key, updates)
+    return paused or conflict
+
+
+def _project(game, results):
+    for other in game.get("others", {}).values():
+        for entry in other:
+            for view in (entry, entry.get("fixed")):
+                if view and "rows" in view:
+                    view["options"] = _options(view.pop("rows"))
+    raw = []
+    for result in results:
+        if "rows" not in result:
+            continue
+        rows = result.pop("rows")
+        entry = dict(rows=rows, seed=result["seed"])
+        result["options"] = _options(rows)
+        fixed = result.get("fixed")
+        if fixed and "rows" in fixed:
+            rows = fixed.pop("rows")
+            entry.update(fixed=rows, fixed_seed=fixed["seed"])
+            fixed["options"] = _options(rows)
+        raw.append(entry)
+    return raw
+
+
+def selected(path, key, run=None):
+    """Project the same committed estimates for replay and lossless exports."""
+    snapshot = review_store.selected(path, key, run)
+    game, human = snapshot["game"], snapshot["results"]
+    snapshot["raw"] = _project(game, human)
+    if not snapshot["runs"]:
+        return snapshot
+    available = fixed_available(game)
+    for r in snapshot["runs"]:
+        r["fixed_deal"] = available
+        all_seats = available and r["scope"] == "all"
+        count = sum(all_seats or p == 0 for p, *_ in (*game["bids"], *game["records"]))
+        if game["contract"] in ("Vraag alleen", "Redeal"):
+            asker = next((p for p, name, _ in game["bids"] if name == "Vraag"), None)
+            if (
+                asker is not None
+                and (all_seats or asker == 0)
+                and all(name in ("Pass", "Vraag") for _, name, _ in game["bids"])
+            ):
+                count += 1
+        r["total"] = count * (2 if available else 1)
+    return snapshot
+
+
+def load_deal(path, key):
+    snapshot = selected(path, key)
+    return snapshot["game"], snapshot["results"]
+
+
+def history(path):
+    games = review_store.history(path)
+    for game, results in games.values():
+        _project(game, results)
+    return games
 
 
 if __name__ == "__main__":

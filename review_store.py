@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -54,6 +54,15 @@ def write(path):
                     result TEXT NOT NULL,
                     PRIMARY KEY(id, seat, turn, fixed)
                     ) WITHOUT ROWID""")
+        # No rewrite of deals, inline results or existing checkpoint keys.
+        db.execute("""CREATE TABLE IF NOT EXISTS review_runs (
+                    run INTEGER PRIMARY KEY, id TEXT NOT NULL REFERENCES deals(id),
+                    settings TEXT NOT NULL, scope TEXT NOT NULL, current INTEGER NOT NULL,
+                    completed_utc TEXT, UNIQUE(id, settings))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS review_estimates (
+                    run INTEGER NOT NULL REFERENCES review_runs(run), seat INTEGER NOT NULL,
+                    turn INTEGER NOT NULL, fixed INTEGER NOT NULL, result TEXT NOT NULL,
+                    PRIMARY KEY(run, seat, turn, fixed)) WITHOUT ROWID""")
         yield db
 
 
@@ -108,7 +117,7 @@ def _read(db, key=None):
         if "others" in data:
             data["others"] = {int(p): rows for p, rows in data["others"].items()}
         games[deal] = data, json.loads(results)
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='estimates'").fetchone():
+    if not _has(db, "estimates"):
         return games
 
     for deal, seat, turn, fixed, result in db.execute(
@@ -117,59 +126,225 @@ def _read(db, key=None):
         + " ORDER BY id, seat, turn, fixed",
         args,
     ):
-        game, rows = games[deal]
-        if seat:
-            rows = game.setdefault("others", {}).setdefault(seat, [])
-        if fixed:
-            rows[turn]["fixed"] = json.loads(result)
-        elif turn == len(rows):
-            rows.append(json.loads(result))
-        else:
-            # Old forced moves were saved as placeholders with no estimate.
-            rows[turn].update(json.loads(result))
+        _add(games[deal], seat, turn, fixed, json.loads(result))
     return games
 
 
-def _load(path, key=None):
-    if not Path(path).exists():
+def _add(deal, seat, turn, fixed, result):
+    game, rows = deal
+    if seat:
+        rows = game.setdefault("others", {}).setdefault(seat, [])
+    if fixed:
+        rows[turn]["fixed"] = result
+    elif turn == len(rows):
+        rows.append(result)
+    else:
+        # Old forced moves were saved as placeholders with no estimate.
+        rows[turn].update(result)
+
+
+def request(db, key, settings, scope):
+    """Claim a settings identity under the same lock as its queue entry."""
+    encoded = json.dumps(settings, sort_keys=True)
+    found = db.execute(
+        "SELECT run, completed_utc, current FROM review_runs WHERE id=? AND settings=?",
+        (key, encoded),
+    ).fetchone()
+    state = db.execute("SELECT state FROM jobs WHERE id=?", (key,)).fetchone()
+    if found and found[1]:
+        return found[0]
+    if state and state[0] in ("queued", "running"):
+        if found and found[2]:
+            return found[0]
+        raise ValueError("A different review is already active for this deal")
+    if (
+        state
+        and state[0].startswith("error:")
+        and not db.execute("SELECT 1 FROM review_runs WHERE id=?", (key,)).fetchone()
+    ):
+        raise ValueError("Resume the original review before recalculating")
+    db.execute("UPDATE review_runs SET current=0 WHERE id=?", (key,))
+    run = db.execute(
+        """INSERT INTO review_runs(id, settings, scope, current) VALUES(?,?,?,1)
+           ON CONFLICT(id,settings) DO UPDATE SET current=1 RETURNING run""",
+        (key, encoded, scope),
+    ).fetchone()[0]
+    # New requests join the back of their priority group. Retries keep their place.
+    if not found:
+        db.execute("DELETE FROM jobs WHERE id=?", (key,))
+    db.execute(
+        """INSERT INTO jobs(id,state) VALUES(?, 'queued')
+               ON CONFLICT(id) DO UPDATE SET state='queued', pid=NULL""",
+        (key,),
+    )
+    return run
+
+
+def _has(db, table):
+    return db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone()
+
+
+def _status(db, key=None):
+    if not _has(db, "jobs"):
         return {}
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("BEGIN")
-        return _read(db, key)
-
-
-def history(path):
-    return _load(path)
-
-
-def load_deal(path, key):
-    """Read one snapshot and its estimates in a single consistent transaction."""
-    return _load(path, key)[key]
+    if key is not None:
+        return dict(db.execute("SELECT id, state FROM jobs WHERE id=?", (key,)))
+    return dict(db.execute("SELECT id, state FROM jobs"))
 
 
 def status(path, key=None):
     if not Path(path).exists():
         return {}
     with closing(sqlite3.connect(path)) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='jobs'").fetchone():
-            return {}
-        if key is not None:
-            return dict(db.execute("SELECT id, state FROM jobs WHERE id=?", (key,)))
-        return dict(db.execute("SELECT id, state FROM jobs"))
+        return _status(db, key)
+
+
+def _runs(db, key, status):
+    if not _has(db, "review_runs"):
+        return []
+    return [
+        dict(
+            **json.loads(settings),
+            run=run,
+            scope=scope,
+            completed_utc=completed,
+            state="done" if completed else status if current else "paused: superseded",
+            current=bool(current),
+            done=count,
+        )
+        for run, settings, scope, current, completed, count in db.execute(
+            """SELECT run,settings,scope,current,completed_utc,
+               (SELECT count(*) FROM review_estimates e WHERE e.run=r.run)
+               FROM review_runs r WHERE id=? ORDER BY completed_utc DESC,run DESC""",
+            (key,),
+        )
+    ]
+
+
+def _estimates(db, run, *, opponents_only=False):
+    for seat, turn, fixed, value in db.execute(
+        """SELECT seat, turn, fixed, result FROM review_estimates
+            WHERE run=? AND seat>=? ORDER BY seat, turn, fixed""",
+        (run, int(opponents_only)),
+    ):
+        yield seat, turn, fixed, json.loads(value)
+
+
+def selected(path, key, run=None):
+    """Read the published player review and original opponents together."""
+    if not Path(path).exists():
+        raise KeyError(key)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("BEGIN")
+        game, human = _read(db, key)[key]
+        state = _status(db, key).get(key, "")
+        runs = _runs(db, key, state)
+        original = next((r["run"] for r in runs if r["scope"] == "all"), 0)
+        published = next(
+            (r["run"] for r in runs if r["completed_utc"] and r["scope"] == "personal"),
+            original,
+        )
+        choice = published if run is None else run or original
+        if choice != original and not any(
+            r["run"] == choice and r["completed_utc"] for r in runs
+        ):
+            raise ValueError("No completed review for this deal and selection")
+        if original:
+            for row in _estimates(db, original, opponents_only=choice != original):
+                _add((game, human), *row)
+        if choice != original:
+            human = []
+            for row in _estimates(db, choice):
+                _add((game, human), *row)
+        active = next(
+            (r["run"] for r in runs if not r["completed_utc"] and r["current"]),
+            None,
+        )
+        return dict(
+            game=game,
+            results=human,
+            runs=runs,
+            selected=choice,
+            active=active,
+            status=state,
+        )
+
+
+def history(path):
+    """Bulk export in one snapshot, independent of the number of saved deals."""
+    if not Path(path).exists():
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("BEGIN")
+        games = _read(db)
+        if _has(db, "review_runs"):
+            for key, seat, turn, fixed, result in db.execute(
+                """WITH visible AS (
+                       SELECT id, run, scope, row_number() OVER (
+                         PARTITION BY id ORDER BY scope='personal' DESC, completed_utc DESC, run DESC
+                       ) AS priority
+                       FROM review_runs WHERE completed_utc IS NOT NULL OR scope='all'
+                   )
+                   SELECT id,seat,turn,fixed,result FROM visible JOIN review_estimates USING(run)
+                   WHERE (seat=0 AND priority=1) OR (seat<>0 AND scope='all')
+                   ORDER BY id,seat,turn,fixed"""
+            ):
+                if seat == 0 and turn == 0 and not fixed:
+                    games[key][1].clear()
+                _add(games[key], seat, turn, fixed, json.loads(result))
+        return games
+
+
+def publish(db, key):
+    """Publish a complete run and retain any interrupted opponent work."""
+    db.execute(
+        """UPDATE review_runs SET completed_utc=?
+               WHERE id=? AND current=1 AND completed_utc IS NULL""",
+        (datetime.now(UTC).isoformat(), key),
+    )
+    if db.execute(
+        """SELECT 1 FROM review_runs WHERE id=? AND scope='all'
+                      AND completed_utc IS NULL""",
+        (key,),
+    ).fetchone():
+        db.execute("UPDATE review_runs SET current=(scope='all') WHERE id=?", (key,))
+        return "paused: The original automatic review still has missing estimates."
+    return "done"
 
 
 def checkpoint(path, key, updates):
-    """Read legacy or current data, then commit each new estimate independently."""
+    """Commit each view independently, never holding the lock during search."""
     with write(path) as db:
         game, human = _read(db, key)[key]
+        current = db.execute(
+            "SELECT run,settings,scope FROM review_runs WHERE id=? AND current=1",
+            (key,),
+        ).fetchone()
+        settings = None
+        if current:
+            run, encoded, scope = current
+            settings = dict(**json.loads(encoded), scope=scope)
+            human = []
+            game.pop("others", None)
+            for row in _estimates(db, run):
+                _add((game, human), *row)
     with closing(sqlite3.connect(path)) as db:
-        for seat, index, fixed, result in updates(game, human, db):
+        for seat, index, fixed, result in updates(game, human, db, settings):
             with db:
-                inserted = db.execute(
-                    """INSERT INTO estimates(id, seat, turn, fixed, result)
-                       VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
-                    (key, seat, index, fixed, json.dumps(result)),
-                )
+                if current:
+                    inserted = db.execute(
+                        """INSERT INTO review_estimates(run,seat,turn,fixed,result)
+                           VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING""",
+                        (run, seat, index, fixed, json.dumps(result)),
+                    )
+                else:
+                    inserted = db.execute(
+                        """INSERT INTO estimates(id,seat,turn,fixed,result)
+                           VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING""",
+                        (key, seat, index, fixed, json.dumps(result)),
+                    )
                 if not inserted.rowcount:
-                    # Another reviewer already reached this decision.
-                    return
+                    return True  # Reload before deciding whether to publish.
+    return False

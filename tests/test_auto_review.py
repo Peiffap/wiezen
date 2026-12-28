@@ -126,9 +126,9 @@ def test_public_live_turn_has_no_fixed_or_future_information(monkeypatch):
     assert review.search(play, card_seconds=0.1)[0]["positive"] == 0.6
     assert calls[0]["time_budget"] == 0.5 and calls[1]["time_budget_seconds"] == 0.1
     assert calls[1]["samples"] == 1
-    assert calls[1]["exhaust_candidates"] is False
+    assert not calls[1].get("exhaust_candidates")
     review.search(list(review.decisions(game))[-1])
-    assert calls[2]["exhaust_candidates"] is True
+    assert not calls[2].get("exhaust_candidates")
 
 
 def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeypatch):
@@ -139,7 +139,7 @@ def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeyp
     review.save(path, "manual", game)
     calls = []
 
-    def search(turn):
+    def search(turn, seed, seconds):
         fixed = turn.inputs.get("fixed_hands")
         calls.append((turn.actor, turn.label, bool(fixed)))
         if fixed:
@@ -147,12 +147,16 @@ def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeyp
             assert (
                 sum(map(len, fixed.values())) + len(turn.inputs.get("played", [])) == 52
             )
-        option = dict(name=turn.chosen, ev=1, positive=0.5, samples=10, confirmed=None)
+        field = "card" if turn.card else "action"
+        option = dict(
+            expected_score=1, positive_probability=0.5, samples=10, confirmed=None
+        )
+        option[field] = turn.chosen
         if (fixed or turn.actor) and not turn.forced:
-            return [dict(option, name="Other", ev=3), option]
+            return [dict(option, expected_score=3, **{field: "Other"}), option]
         return [option]
 
-    monkeypatch.setattr(review, "search", search)
+    monkeypatch.setattr(review, "_evaluate", search)
     review.review_deal(path, "manual")
     review.review_deal(path, "manual")
     game, rows = review.history(path)["manual"]
@@ -229,6 +233,7 @@ def test_exchange_reversed_only_for_bidding_and_resume_skips_saved_work(
 @pytest.fixture
 def local_worker(tmp_path, monkeypatch):
     """Drive the worker synchronously while keeping the real PID claim checks."""
+    monkeypatch.setattr(review, "engine_build", lambda: "test")
     launches = []
 
     def spawn(*args, **kwargs):
@@ -349,6 +354,8 @@ def test_opponent_turn_uses_public_exposure_and_clockwise_prefix():
 
 
 def test_worker_start_failure_preserves_deal(tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "engine_build", lambda: "test")
+
     def fail(*args, **kwargs):
         raise OSError("worker unavailable")
 

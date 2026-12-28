@@ -26,4 +26,5 @@ def isolate_histories(request, tmp_path, monkeypatch):
     monkeypatch.setattr(game_history, "HISTORY_FILE", tmp_path / "log.json")
     monkeypatch.setattr(practice_review, "HISTORY", tmp_path / "practice.db")
     if hasattr(request.module, "AppTest"):
+        monkeypatch.setattr(practice_review, "engine_build", lambda: "test")
         monkeypatch.setattr(practice_review, "_start", lambda db, path: None)
