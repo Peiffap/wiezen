@@ -717,3 +717,98 @@ The frequency of asking fell sharply while returning players still joined
 nearly every time. Check both choices on identical hands, including hands
 where the network prefers Pass. Better payouts on selected contracts alone
 cannot tell us whether the network is missing profitable requests.
+
+### Reopening at 2,100,032 deals
+
+The checkpoint with SHA-256 prefix `0de35d12408f` took 0 of 62 opportunities
+to join after an earlier pass on 256 new self-play deals. It explored 44 of
+those joins. Mean policy probability was 0.43% and mean search share 0.40%.
+There were 102 Piccolo games, 80 redeals and no Vraag partnerships.
+
+To distinguish exploration from estimation, freeze these weights and
+replay 512 separate ordinary deals starting at seed 18014398510591984.
+Follow the most visited move from neural search without root noise, using
+768 trials per bid and 192 per card. At every auction decision and the first
+two nonforced cards, compare two searches at a quarter of those budgets
+with identical starting histories, root noise and random seeds. Exclude
+exchanges and the separate play-alone decision. All variants use private
+observations and the clockwise reopening rules in `4378e39`.
+
+The experimental search adapts [KataGo's forced playouts and policy
+target pruning](https://arxiv.org/pdf/1902.10565#page=5). For a move
+already visited, prioritize deficits below the square root of twice its
+noisy prior times total root visits. Preserve the leader and trim visits
+from challengers in the training target while their PUCT scores remain
+below the leader's. Discard remaining singleton challengers and normalize.
+
+| Position | Count | Ordinary | Forced | Forced with pruning | Change vs ordinary, 95% interval |
+|---|---:|---:|---:|---:|---:|
+| Auction | 2,820 | 0.01422 | 0.05728 | 0.00777 | −0.00645 [−0.00732, −0.00555] |
+| Card | 742 | 0.01379 | 0.01916 | 0.01465 | +0.00087 [+0.00012, +0.00167] |
+
+Values are mean sums of squared differences from the deeper search's
+visit distribution. Intervals use 4,000 paired resamples of deal seeds.
+Pruning improved imitation during bidding but worsened it on early cards.
+It reduced the average number of bids receiving positive target weight
+from 17.52 to 2.52. None of the three searches preferred joining on any
+of 1,098 legal offers, including both first and returning responders.
+A higher budget using the same evaluator can reproduce its errors.
+Keep the existing training targets. No weights were trained on this probe.
+
+### Where does the preference for passing arise?
+
+At the first Meegaan offer on each of 420 deals, compare joining with
+passing. On 371 deals with a card choice, compare the deeper search's
+first card with its runner-up. For every comparison sample 256 legal
+worlds from the acting seat's view. Play the two actions on each world
+with matched random streams. After that, every actor samples from the
+frozen policy on their own observation. Record the original seat's value
+at its next three nonforced decisions and use the exact payout once
+settled. Evaluate each predicted difference using **512 additional worlds**
+from a disjoint part of the stream, played to settlement.
+
+| First action minus alternative | First prediction | Independent payout | Mean absolute gap error at first / second / third prediction |
+|---|---:|---:|---:|
+| Meegaan minus Pass | −4.09 | −2.81 | 1.59 / 1.24 / 1.21 |
+| Leading card minus runner-up | +0.43 | +0.16 | 0.65 / 0.52 / 0.47 |
+
+The first leaf undervalued joining by 1.28 points [1.14, 1.41] on
+average. It favored passing on all 420 deals. Independent settlements
+favored joining on 24, only seven by more than two estimated standard
+errors before any multiple-testing correction. For example, on seed
+18014398510592371 joining went from −2.78 relative to passing at the
+first leaf to +1.71 in the independent check. On seed 18014398510592441
+an apparent +2.20 at settlement on 256 worlds became −0.19 on the next
+512. A small sample can also overstate the case for changing the bid.
+
+These are restricted pairwise estimates. The policy samples its replies
+without further tree search, and the world sampler does not condition
+private hands on the likelihood of voluntary bids. An overbid can beat
+both alternatives. Longer rollouts consume more work per world.
+
+### Does spending more on each rollout help at fixed cost?
+
+Give each pair the number of network evaluations used by 96 shared
+first-leaf worlds in bidding or 24 in play. This is a compute proxy.
+It excludes card logic and wall time. Compare only complete paired
+samples within the cap. Break ties with equal weight. Score the chosen
+action using the separate 512-world settlement estimates above.
+
+| Position | Stop at own decision | Mean paired worlds | Absolute gap error | Change in expected seat points vs first [95%] |
+|---|---|---:|---:|---:|
+| Join or pass | First | 96.0 | 1.59 | 0 |
+| | Second | 53.2 | 1.50 | −0.035 [−0.077, −0.003] |
+| | Third | 37.5 | 1.62 | −0.071 [−0.126, −0.025] |
+| | Settlement | 14.0 | 2.18 | −0.209 [−0.288, −0.137] |
+| Early card | First | 24.0 | 0.70 | 0 |
+| | Second | 13.5 | 0.82 | −0.030 [−0.091, +0.020] |
+| | Third | 9.5 | 0.95 | −0.032 [−0.083, +0.015] |
+| | Settlement | 3.9 | 2.85 | −0.047 [−0.097, −0.001] |
+
+The second bid prediction reduced average error slightly but introduced
+nine decisions to join. Together those choices lost expected points
+relative to always passing in this restricted comparison. The intervals
+are exploratory and unadjusted for testing multiple depths. Keep the
+first-leaf search. Test selective corrections on independent positions
+before changing either training or tournament play. None of these probes
+estimates Elo or compares full engines at long clocks.
