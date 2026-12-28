@@ -190,8 +190,14 @@ Use one selector for Play (bots), Review (both tables) and Assist (manual).
 Keep the live tables and any pending score in session while browsing.
 Show each saved deal once, including earlier manual imports. Keep replay,
 exports and manual deep analysis on the same selection. Browsing older
-manual entries must leave both histories unchanged. Automatic review
-continues at settlement and coaching flags belong to individual decisions.
+manual entries must leave both histories unchanged. Coaching flags belong
+to individual decisions.
+
+In Assist, a terminal card creates a session-only preview. Applying the
+score confirms the result and queues analysis once. Until then the player
+can undo through the opening lead, including across completed tricks.
+Discard later advice and redo choices when the recorded line changes.
+Bot results and redeals still enter the queue immediately.
 
 ## Reading automatic reviews
 
@@ -209,6 +215,12 @@ success and conditional points separate from the overall chance of gaining
 points. Hindsight has no coaching flags. Preserve the stored estimates.
 
 ## Live entry
+
+Use four fixed suit rows for manual card entry with ranks two to ace.
+Show only eligible choices. Keep unplayable cards visible in your own
+hand. Distinguish known holdings from possible plays at an opponent's
+seat. An edit before the first bid keeps compatible selections and resets
+declarations and advice tied to the previous hand or turned card.
 
 Keep the full hand visible while following suit. Only legal cards can
 send a play. For another seat at a manual table, offer all cards that

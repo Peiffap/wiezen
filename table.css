@@ -1,3 +1,4 @@
+#entry,
 #review,
 #table {
   --jade: #09614e;
@@ -462,4 +463,39 @@ th:first-child {
   .call strong {
     font-size: 16px;
   }
+}
+.record-cards {
+  container-type: inline-size;
+  display: grid;
+  gap: 6px;
+}
+.suit-row {
+  display: grid;
+  grid-template-columns: 1.15em repeat(13, minmax(0, 1fr));
+  gap: clamp(2px, 0.75cqw, 8px);
+  align-items: center;
+  font-size: clamp(14px, 3.8cqw, 21px);
+}
+.suit-row .card,
+.suit-row .space {
+  height: clamp(40px, 9.5cqw, 66px);
+}
+.suit-row .card {
+  width: 100%;
+  padding: 3px 0;
+  font-size: inherit;
+  border-bottom: 3px solid var(--suit);
+  touch-action: manipulation;
+}
+.suit-row .card.selected {
+  color: white;
+  border-color: var(--suit);
+  background: var(--suit);
+}
+.suit-row .space {
+  border-radius: 6px;
+  background: #e9eee9;
+}
+.suit-row .card:hover:enabled {
+  box-shadow: 0 0 0 2px var(--gold);
 }

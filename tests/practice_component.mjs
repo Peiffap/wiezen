@@ -238,3 +238,19 @@ test("the public contract goal distinguishes separate and combined targets and s
   const partnership = { ...values, phase: "Play", target: 8, contract: "Troel" };
   assert.match(fixture(partnership).html, /At least 8 tricks together/);
 });
+
+test("Assist shows every actor's remaining choices in suit rows and separates known cards", () => {
+  const {html} = fixture({
+    manual: true, phase: "Play", actor: 0, contract: "Miserie",
+    menu: [[8,"H10",null],[0,"H2",null]], hand:["C5","H10","H2"],
+    known: [[],["CJ"],[],["SA"]], left:[3,3,3,3]
+  });
+  const grid = html.split('class="record-cards"')[1];
+  assert.equal((grid.match(/class="suit-row"/g) || []).length,4);
+  assert.match(grid, /2 of Hearts.*10 of Hearts/);
+  assert.match(grid, /<span class="card unavailable"[^>]+5 of Clubs/);
+  assert.doesNotMatch(grid, /J of Clubs|A of Spades/);
+  assert.equal((html.match(/data-id=/g) || []).length, 2);
+  assert.match(html,/Left · 1 of 3 known.*J of Clubs/);
+  assert.match(html,/Right · 1 of 3 known.*A of Spades/);
+});

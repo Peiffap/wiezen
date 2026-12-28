@@ -9,6 +9,7 @@ import streamlit as st
 from safetensors import SafetensorError
 
 import data_paths
+import manual_entry
 import practice_coach
 import practice_review
 import rules
@@ -329,6 +330,42 @@ def render():
 board = table_component("wiezen_table", "practice", "table")
 
 
+def remember_play(state, actor, card):
+    """Checkpoint only mutable facts, after the proposed card passes validation."""
+    state.undo_plays.append(
+        dict(
+            lead=state.lead,
+            trump=state.trump,
+            trick=list(state.trick),
+            tricks_won=list(state.tricks_won),
+            voids={p: set(suits) for p, suits in state.voids.items()},
+            decisions=len(state.decision_log),
+        )
+    )
+    if state.redo_cards and state.redo_cards[-1] == (actor, card):
+        state.redo_cards.pop()
+    else:
+        state.redo_cards.clear()
+
+
+def undo_play():
+    state = st.session_state
+    if not state.undo_plays or state.phase not in ("play", "score"):
+        return
+    before = state.undo_plays.pop()
+    state.redo_cards.append(state.played_records.pop())
+    state.played.pop()
+    del state.decision_log[before.pop("decisions") :]
+    state.update(
+        **before, phase="play", recommendations=[], recommendation_position_key=None
+    )
+    state.play_revision += 1
+    state.pop("pending_manual", None)
+    for name in ("review_key", "last_review_key"):
+        if state.get(name) == state.manual_key:
+            state.pop(name)
+
+
 def validate_manual_card(state, actor, card):
     """Apply the same public constraints to the picker and to typed input."""
     rules.validate_play(
@@ -361,7 +398,7 @@ def possible_cards(state, actor):
         yield card
 
 
-def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
+def manual_table(state, actor, *, bids=None, cards=()):
     """Reuse the bot table. Accept clicks only from this exact manual position."""
     bidding = bids is not None
     alone = state.phase == "ask_alone"
@@ -378,7 +415,7 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
         if actor != 0:
             cards = possible_cards(state, actor)
         menu = [(strategy.DECK.index(c), c, None) for c in cards]
-    token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}"
+    token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}-{state.play_revision}"
     view = dict(
         manual=True,
         token=token,
@@ -400,7 +437,10 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
         leader=state.lead,
         refused=state.refused,
         exchange=state.exchange[1:] if state.exchange else None,
-        open=exposed,
+        known=manual_entry.known_hands(state),
+        left=[
+            13 - sum(p == seat for p, _ in state.played_records) for seat in range(4)
+        ],
         contract=state.contract,
         trump=state.trump,
     )

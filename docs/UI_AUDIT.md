@@ -29,9 +29,15 @@ presentation and navigation. They provide no evidence of playing strength.
   to you. The two is possible only for Left. Enter the two, three and four
   of diamonds clockwise, discard the three of clubs and check the previous
   trick and new leader.
+- Change the turned card before the first bid and return to the hand picker.
+  Confirm the selection survives a trip to Review and the rank columns
+  stay fixed at phone width. With two open declarers, switch the active
+  seat and verify cards assigned to the first are unavailable to the second.
 - For an early settlement, repeat with only Left declaring Miserie. Enter
   the twos of clubs, diamonds, spades and hearts. Check the four deltas,
-  open Review, return to Assist and apply the score once. Open Review last
+  open Review and return to Assist. Undo the two of hearts, play the
+  three instead and apply the score once. Verify only the corrected line
+  appears in storage. Open Review last
   deal and verify one entry with both downloads and manual deep analysis.
 - With bots, bid Solo slim and play legal cards until settlement. Open
   replay, return to Play and select Next deal. Verify dealer rotation and
@@ -44,8 +50,8 @@ presentation and navigation. They provide no evidence of playing strength.
 ## Remaining work and integration notes
 
 - The picker can only test consistency. An opponent’s revoke can surface
-  several plays later. A correction workflow would need to invalidate
-  dependent moves and cached advice. There is no undo in this change.
+  several plays later. Undo back to the mistake and enter the corrected
+  sequence before applying the score.
 - On small screens the manual text form, help and standings can still
   require scrolling. Long auctions and several open hands deserve more
   testing with real players. Streamlit

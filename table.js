@@ -99,3 +99,18 @@ function felt(data, { actor, trick, calls, won, scores, current, label, action, 
   }
   return `<div class="felt"><div class="layout">${data.names.map(seat).join("")}${center}</div>${footer}</div>`;
 }
+
+// Keep rank columns fixed while unavailable cards disappear.
+function cardRows(actions, { picked = new Set(), locked, held } = {}) {
+  return '<div class="record-cards">' + Object.keys(suits).map((s) => {
+    const cells = [...ranks].map((r) => {
+      const c = s + (r === "T" ? "10" : r);
+      if (!actions.has(c)) {
+        return held?.has(c) ? card(c, "unavailable") : '<span class="space"></span>';
+      }
+      const selected = picked.has(c);
+      return card(c, selected ? "selected" : "", c === locked ? undefined : actions.get(c));
+    });
+    return `<div class="suit-row" data-suit="${s}" role="group" aria-label="${suits[s]}"><b class="suit" aria-hidden="true">${glyph[s]}</b>${cells.join("")}</div>`;
+  }).join("") + "</div>";
+}

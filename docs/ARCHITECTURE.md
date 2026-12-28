@@ -3,10 +3,19 @@
 ## Manual entry and persistence
 
 The Streamlit entry point is `app.py`. Session state holds the active deal.
+`manual_entry.py` projects public ownership and checks edits from the
+`entry.js` picker. A revision orders rapid clicks and a token binds the
+selection to a particular deal, phase, seat and request. The text fields
+and picker share one draft. Partial exposure checks use the same legal
+completion test as the full 13-card check at submission.
 The [auction diagram](RULES.md#auction-state-diagram) follows the live
 phases. Reveal the dealer's last card before declarations. Before play,
 resolve the surviving contract's partner, exchange or exposed hands.
-Once payouts are fixed the user reviews and applies the settlement. `live_advice.py`
+Assist checkpoints the lead, trump, trick, counts, voids and advice log
+length before accepting each validated play. Undo restores those facts and
+increments the component revision. A different play clears the redo list.
+The pending result can be replayed in memory. Persist the score before
+queuing its review so corrections cannot leave stale jobs. `live_advice.py`
 renders the ranked bids and legal plays. `practice_coach.py` selects the deal
 for replay. `game_review.py` provides manual deep review and single-deal
 Markdown and JSON downloads for both tables. A completed

@@ -90,6 +90,12 @@ def test_troel_declaration_partner_and_forced_opening():
     play(app, "HA")
     assert app.session_state["played"] == ["HA"]
     assert app.session_state["trump"] == "H"
+    app.button(key="undo_card").click().run()
+    assert app.session_state["trump"] is None and not app.session_state["played"]
+    play(app, "H2")
+    assert app.error and not app.session_state["played"]
+    app.button(key="redo_card").click().run()
+    assert app.session_state["played"] == ["HA"] and app.session_state["trump"] == "H"
 
 
 def test_bid_again_after_overcall_including_opening_passers():
@@ -465,17 +471,33 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
         play(app, suit + "2")
     assert app.session_state["phase"] == "score"
     key = app.session_state["manual_key"]
-    assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
-    game, _ = practice_review.history(practice_review.HISTORY)[key]
-    assert game["source"] == "manual" and not practice_review.fixed_available(game)
+    assert not practice_review.history(practice_review.HISTORY)
     click(app, "Review this deal")
     assert app.selectbox(key="review_key").value == key
+    assert not any(b.label == "Analyze this deal" for b in app.button)
     app.segmented_control(key="practice_page").select("Assist").run()
     assert app.session_state["phase"] == "score"
-    assert len(practice_review.history(practice_review.HISTORY)) == 1
-
+    app.button(key="undo_card").click().run()
+    assert not app.exception
+    assert app.session_state["phase"] == "play"
+    assert app.session_state["trick"] == [(1, "C2"), (2, "D2"), (3, "S2")]
+    assert app.session_state["tricks_won"] == [0] * 4
+    assert "pending_manual" not in app.session_state
+    assert not practice_review.history(practice_review.HISTORY)
+    app.segmented_control[0].select("Review").run()
+    assert app.info
+    app.segmented_control[0].select("Assist").run().run()
+    assert app.session_state["played"] == ["C2", "D2", "S2"]
+    play(app, "H3")
+    assert app.session_state["phase"] == "score"
+    assert not app.session_state["redo_cards"]
     click(app, "Apply calculated score and start next game")
+    assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
+    view, _ = practice_review.history(practice_review.HISTORY)[key]
+    assert view["source"] == "manual" and not practice_review.fixed_available(view)
+    assert view["records"][-1] == [0, "H3"]
     (game,) = game_history.load_history()
+    assert game["played_records"] == view["records"]
     assert game["ended_early"] and len(game["played_records"]) == 4
     assert game["score_changes"] == [7, -21, 7, 7]
     assert app.session_state["scores"] == game["score_changes"]
@@ -569,3 +591,63 @@ def test_single_selector_preserves_assist_draft_and_settings():
     assert app.slider(key="play_seconds").value == 7
     assert not app.toggle(key="auto_cards").value
     assert not app.exception
+
+
+def test_correct_card_across_trick_boundary_and_reject_stale_click(monkeypatch):
+    from types import SimpleNamespace
+
+    app = ordinary_auction()
+    for action in ("Vraag", "Meegaan", "Pass", "Pass"):
+        bid(app, action)
+    for card in ("C2", "D2", "S2"):
+        play(app, card)
+    old = {}
+
+    def board(*, data, **kwargs):
+        if not old:
+            old.update(token=data["token"], action=str(strategy.DECK.index("H2")))
+        return SimpleNamespace(move=old)
+
+    monkeypatch.setattr(practice, "board", board)
+    app.run()
+    assert app.session_state["played"][-1] == "H2"
+    assert app.session_state["tricks_won"] == [1, 0, 0, 0]
+    play(app, "H3")
+    for _ in range(2):
+        app.button(key="undo_card").click().run()
+    app.run()
+    assert app.session_state["played"] == ["C2", "D2", "S2"]
+    assert app.session_state["lead"] == 1
+    assert app.session_state["tricks_won"] == [0] * 4
+    assert app.session_state["voids"][0] == set()
+    assert app.session_state["recommendation_position_key"] is None
+    app.button(key="undo_card").click().run()
+    assert app.session_state["voids"][3] == set()
+    app.button(key="redo_card").click().run()
+    assert app.session_state["voids"][3] == {"C"}
+    play(app, "H4")
+    assert app.session_state["lead"] == 0
+    assert not app.session_state["redo_cards"]
+    assert app.session_state["played"] == ["C2", "D2", "S2", "H4"]
+
+
+def test_correct_setup_before_bidding_retains_valid_selections():
+    app = ordinary_auction()
+    key = app.session_state["manual_key"]
+    click(app, "Edit turned card")
+    assert app.text_input(key="draft_turned").value == "H2"
+    assert not app.session_state["declarations"]
+    app.text_input(key="draft_turned").input("H3").run()
+    click(app, "Edit hand")
+    assert app.text_input(key="draft_hand").value == HEARTS
+    assert app.selectbox(key="draft_dealer").value == 0
+    app.text_input(key="draft_hand").input(HEARTS.replace("H4", "C4"))
+    click(app, "Save hand and turn up dealer's card")
+    assert app.text_input(key="draft_turned").value == "H3"
+    click(app, "Reveal trump and continue")
+    click(app, "Edit hand")
+    app.text_input(key="draft_hand").input(HEARTS.replace("H3", "C3"))
+    click(app, "Save hand and turn up dealer's card")
+    assert app.text_input(key="draft_turned").value == ""
+    assert app.session_state["manual_key"] == key
+    assert not practice_review.history(practice_review.HISTORY)

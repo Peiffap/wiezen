@@ -1,0 +1,17 @@
+#entry {
+  max-width: 930px;
+}
+#entry header strong {
+  background: var(--jade);
+  border-radius: 16px;
+  color: white;
+  padding: 5px 13px;
+}
+#entry .known {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 12px;
+}
+#entry h2 {
+  font-size: clamp(20px, 4cqw, 27px);
+}
