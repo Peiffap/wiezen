@@ -8,9 +8,8 @@ from html import escape
 from pathlib import Path
 from statistics import fmean
 
-# Keep player clocks and explanations in sync with the benchmark driver.
-PLAYER_MS = (15_000, 1_000)
-REVIEW_MS = (60_000, 10_000)
+from experiments.position_data import PLAYER_MS, REVIEW_MS, load
+
 METHODS = {
     "rust_a": (
         "Reference player",
@@ -73,7 +72,7 @@ METHODS = {
 }
 
 
-def _card(name, engine, rows, total, file, fixed=0):
+def _card(name, engine, rows, total, file, fixed=0, native=None):
     role, description = METHODS.get(
         engine, ("Recorded player", "This run has no saved search description.")
     )
@@ -97,6 +96,8 @@ def _card(name, engine, rows, total, file, fixed=0):
         status = "Running"
     else:
         status = "No recent results"
+    if native:
+        counts += f" · build {escape(native[:12])}"
     progress = "Sample pending" if total is None else f"{len(rows):,} / {total:,}"
     return f"""<article><div class="role">{role}</div>
 <div class="bar"><h3>{escape(name)}</h3><small>{clock}</small></div>
@@ -111,27 +112,17 @@ PHASES = {
     "exchange": "Exchange",
     "play": "Card",
 }
-SPLITS = {"dev": "Development", "holdout": "Holdout", "diagnostic": "Diagnostics"}
+SPLITS = {
+    "dev": "Development",
+    "validation": "Validation",
+    "holdout": "Holdout",
+    "diagnostic": "Diagnostics",
+}
 SOURCES = {
     "ordinary": "Ordinary deals",
     "constructed": "Constructed cases",
     "diagnostic": "Diagnostic cases",
 }
-
-
-def _read(path):
-    """A final record may still be flushing, including a partial UTF-8 character."""
-    data = {}
-    if path.exists():
-        with path.open("rb") as stream:
-            for line in stream:
-                if not line.endswith(b"\n"):
-                    break
-                row = json.loads(line)
-                if row["id"] in data:
-                    raise ValueError(f"Duplicate position {row['id']} in {path}")
-                data[row["id"]] = row
-    return data
 
 
 def _table(headers, rows):
@@ -231,6 +222,8 @@ def _work(rows):
         count(visits / len(rows)) if visits is not None else "—",
         count(draws),
         count(full),
+        count(_total(rows, "grouped")),
+        count(_total(rows, "eliminated")),
         *(count(_rate(rows, k)) for k in ("visits", "draws", "full")),
     )
 
@@ -395,10 +388,16 @@ def _review_board(case, row, phase):
         context=context,
         choice=action_name(row["choice"], phase),
         options=options,
+        errors={
+            action_name(a, phase): se
+            for (a, _, _), se in zip(
+                row.get("actions", []), row.get("gap_se", []), strict=False
+            )
+        },
     )
 
 
-def _review_panel(phases, reviews):
+def _review_panel(phases, reviews, runs):
     bids = [c for c in phases.get("Bid", []) if c["id"] in reviews]
     summary = ""
     if bids:
@@ -428,7 +427,14 @@ def _review_panel(phases, reviews):
         summary = "<p>No bids reviewed yet for this position set.</p>"
     boards = {
         phase: [
-            _review_board(c, reviews[c["id"]], phase)
+            dict(
+                _review_board(c, reviews[c["id"]], phase),
+                players={
+                    name: action_name(run[c["id"]]["choice"], phase)
+                    for name, run in runs
+                    if c["id"] in run
+                },
+            )
             for c in sorted(group, key=lambda c: c["id"])
             if c["id"] in reviews
         ]
@@ -475,7 +481,8 @@ def _matched_choices(phase, cases, run, reviews):
     return len(common), choices(run), choices(reviews)
 
 
-def _section(cases, reviews, confirmations, runs, engines):
+def _section(cases, reviews, confirmations, runs, specs):
+    engines = {key: spec.get("engine") for key, spec in specs.items()}
     phases = defaultdict(list)
     for case in cases:
         phase = PHASES[case["phase"]]
@@ -557,12 +564,19 @@ def _section(cases, reviews, confirmations, runs, engines):
             }
             target = controls.get(engines[label])
             for name, base in runs if target else runs[:index]:
+                if specs[name].get("workers") != specs[label].get("workers"):
+                    continue
+                if engines[name] != engines[label] and specs[name].get(
+                    "native"
+                ) != specs[label].get("native"):
+                    continue
                 if target and engines[name] != target:
                     continue
                 common = {
                     i
                     for i in answered & base.keys()
                     if _budget(run[i]) == _budget(base[i])
+                    and run[i].get("search_seed") == base[i].get("search_seed")
                 }
                 if common:
                     matched = [c for c in group if c["id"] in common]
@@ -611,7 +625,7 @@ def _section(cases, reviews, confirmations, runs, engines):
         [
             (
                 "Search work and timing",
-                "Player|Decision|Done|Visits|Visits/turn|Draws|Evaluations|Visits/s|Draws/s|Evaluations/s",
+                "Player|Decision|Done|Visits|Visits/turn|Draws|Evaluations|Grouped|Eliminated|Visits/s|Draws/s|Evaluations/s",
                 work,
             ),
             (
@@ -649,41 +663,34 @@ def _section(cases, reviews, confirmations, runs, engines):
         "Only selected positions receive a second review.",
         [("Coverage", "Decision|Cases|Reviewed|Confirmed", status)],
     )
-    page.append(_review_panel(phases, reviews))
+    page.append(_review_panel(phases, reviews, runs))
     return "".join(page)
 
 
-def render(directory: Path) -> str:
-    cases = _read(directory / "cases.jsonl")
-    reviews = _read(directory / "reviews.jsonl")
-    confirmations = _read(directory / "confirmations.jsonl")
+def render(directory: Path, snapshot=None) -> str:
+    manifest, cases, jobs = snapshot or load(directory)
+    reviews, confirmations = jobs[0][3], jobs[1][3]
     runs, players, scoring = [], [], []
-    engines = {}
-    for label, engine, rows, filename in [
-        ("Deep review", "review", reviews, "reviews.json"),
-        ("Confirmation", "confirm", confirmations, "confirmations.json"),
-    ]:
-        path = directory / filename
-        spec = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    specs = {}
+    for kind, spec, path, rows, _ in jobs[:2]:
+        engine = kind
+        label = "Deep review" if kind == "review" else "Confirmation"
         total = spec.get("total", len(cases) if engine == "review" else None)
         scoring.append(
-            _card(label, engine, list(rows.values()), total, path.with_suffix(".jsonl"))
+            _card(
+                label,
+                engine,
+                list(rows.values()),
+                total,
+                path,
+                native=spec.get("native"),
+            )
         )
-    settings = sorted(
-        (directory / "runs").glob("*/settings.json"),
-        key=lambda p: (p.stat().st_mtime_ns, p),
-    )
-    specs = [json.loads(p.read_text(encoding="utf-8")) for p in settings]
-    names = [s["name"].removeprefix("Rust · ") for s in specs]
-    for path, spec, label in zip(settings, specs, names, strict=True):
+    names = [s["name"].removeprefix("Rust · ") for _, s, _, _, _ in jobs[2:]]
+    for (_, spec, path, data, selected), label in zip(jobs[2:], names, strict=True):
         name = label[:1].upper() + label[1:]
         if names.count(label) > 1:
             name += f" · {path.parent.name}"
-        data = _read(path.parent / "results.jsonl")
-        split = spec.get("split", "all")
-        total = sum(split == "all" or c["split"] == split for c in cases.values())
-        if spec.get("limit") is not None:
-            total = min(total, spec["limit"])
         fixed = spec.get("fixed", 0)
         if fixed:
             for row in data.values():
@@ -693,13 +700,18 @@ def render(directory: Path) -> str:
                 name,
                 spec.get("engine"),
                 list(data.values()),
-                spec.get("total", total),
-                path.parent / "results.jsonl",
+                spec.get("total", len(selected)),
+                path,
                 fixed,
+                spec.get("native"),
             )
         )
         runs.append((name, data))
-        engines[name] = spec.get("engine")
+        specs[name] = spec
+    if len({s.get("native") for s in specs.values()}) > 1:
+        players.append(
+            "<p>Different native builds. Cross-policy comparisons require the same binary and worker count. Scores against the reviewer remain separate.</p>"
+        )
 
     groups = defaultdict(list)
     for row in cases.values():
@@ -713,11 +725,12 @@ def render(directory: Path) -> str:
                 results.append(
                     f'<section class="cohort" data-set="{split}-{source}"><h2>{title} ({len(group):,})</h2>'
                 )
-                results.append(_section(group, reviews, confirmations, runs, engines))
+                results.append(_section(group, reviews, confirmations, runs, specs))
                 results.append("</section>")
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     return (
         template.replace("<!--count-->", f"{len(cases):,}")
+        .replace("<!--library-->", manifest["library"] if manifest else "unverified")
         .replace("<!--review-->", "".join(scoring))
         .replace(
             "<!--players-->",

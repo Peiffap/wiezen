@@ -399,3 +399,33 @@ def test_inference_and_uniform_have_distinct_rust_routes_and_no_model():
     assert player(games[0], "candidate")[0] == "inference"
     assert player(games[0], "reference")[0] == "uniform"
     assert "overcalls" in render(games, 1)
+
+
+def test_league_gate_is_separate_from_neural_screening():
+    def status(gaps, clock=None, mode="rust_a"):
+        return evaluate.nomination(gaps, 102, 1000, 15000, clock, mode)
+
+    wins = [1] * 90 + [-1] * 12
+    assert "confirmation" in status(wins)
+    assert "Keep Rust A" in status([1] * 90 + [-30] * 12)
+    assert "No nomination" in status(wins[:-1])
+    assert "No nomination" in status([1] * 29 + [0] * 73)
+    assert "Diagnostic" in status(wins, (1500, 15000))
+    assert "Diagnostic" in status(wins, mode="uniform")
+    assert "Keep Rust A" in status([1] * 102)
+
+
+def test_partial_rotation_and_changed_provenance_cannot_enter_standings():
+    from match_dashboard import completed
+    from test_progress import board
+
+    games = list(map(json.loads, board(8)))
+    assert not completed(games[:3], 1)
+    for change in (
+        dict(contract="Redeal"),
+        dict(workers=8),
+        dict(build={"native": "other"}),
+        dict(scores=[0.5, -0.5, 0, 0]),
+    ):
+        with pytest.raises(ValueError):
+            completed([*games[:3], games[3] | change], 1)

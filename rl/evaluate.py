@@ -5,12 +5,14 @@ import hashlib
 import json
 import math
 import os
-import random
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import fmean
 
 from checkpoints import checkpoint
+from duel import elo_delta, estimate, interval, nomination
+from measurement import provenance, valid_scores
 from player_names import LABELS, player_name
 from rotations import ORDERS, rotations
 
@@ -29,32 +31,6 @@ NATIVE_MODES = {
     "inference": 6,
     "uniform": 7,
 }
-
-
-def elo_delta(points):
-    """Score each board once. One additional draw keeps short sweeps finite."""
-    wins = sum(d > 0 for d in points)
-    half_draws = (points.count(0) + 1) / 2
-    losses = sum(d < 0 for d in points)
-    return 400 * math.log10((wins + half_draws) / (losses + half_draws))
-
-
-def interval(values, statistic, samples=2000):
-    """Resample complete paired boards. Flag a degenerate interval explicitly."""
-    if len(set(values)) < 2:
-        return None
-    rng = random.Random(20261228)
-    estimates = sorted(
-        statistic(rng.choices(values, k=len(values))) for _ in range(samples)
-    )
-    low, high = estimates[int(samples * 0.025)], estimates[int(samples * 0.975)]
-    return (low, high) if low != high else None
-
-
-def estimate(values, statistic):
-    bounds = interval(values, statistic)
-    limits = f"{bounds[0]:+.2f}, {bounds[1]:+.2f}" if bounds else "unavailable"
-    return f"{statistic(values):+.2f} [{limits}]"
 
 
 def challenge_status(points, live=True):
@@ -86,7 +62,7 @@ def challenge_status(points, live=True):
     return f"{decision} Decisive win rate {rate:.1%}, lower bound {lower:.1%}, points lower bound {floor:+.2f}."
 
 
-def summarize(candidate, totals, live=False):
+def summarize(candidate, totals, live=False, league=None):
     # Each policy occupied eight seats per board, including any redeals.
     left, right = zip(*totals, strict=True)
     differences = [(a - b) / 8 for a, b in totals]
@@ -98,7 +74,11 @@ def summarize(candidate, totals, live=False):
         f"gap {estimate(differences, fmean)}  boards W/D/L {wins}/{ties}/{losses}  "
         f"ΔElo {estimate(differences, elo_delta)}"
     )
-    summary += "\n" + challenge_status(differences, live)
+    summary += "\n" + (
+        nomination(differences, *league)
+        if league
+        else challenge_status(differences, live)
+    )
     return summary
 
 
@@ -112,6 +92,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
     mode = ENGINES[args.engine]
     name = player_name(mode, candidate)
     identity = dict(
+        **getattr(args, "identity", {}),
         candidate_hash=fingerprint(candidate),
         reference_hash=fingerprint(args.reference),
     )
@@ -135,20 +116,15 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 **({"trace": trace} if args.trace else {}),
             )
             label, scores, visits, seconds = result
-            if (
-                not all(len(v) == 4 for v in (scores, visits, seconds))
-                or sum(scores) != 0
-            ):
+            if not all(
+                len(v) == 4 for v in (scores, visits, seconds)
+            ) or not valid_scores(label, scores):
                 raise ValueError("Expected four seat records and zero-sum settlement")
             yield (
                 seats,
                 dict(
                     **identity,
-                    **(
-                        {"trace": trace, "auction_rules": args.auction_rules}
-                        if args.trace
-                        else {}
-                    ),
+                    **({"trace": trace} if args.trace else {}),
                     screen=work,  # Existing log field for per-seat search counters.
                     candidate=str(candidate),
                     reference=args.reference,
@@ -205,7 +181,16 @@ def evaluate(args, candidate, weights, reference, match, stream):
                     flush=True,
                 )
             totals.append((left, right))
-    return summarize(name, totals, live=reference is None)
+    league = None
+    if args.engine != "neural":
+        league = (
+            args.boards,
+            args.card_ms,
+            args.bid_ms,
+            args.reference_clock,
+            args.reference_engine,
+        )
+    return summarize(name, totals, live=reference is None, league=league)
 
 
 def parse_args(argv=None):
@@ -324,6 +309,8 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     os.environ.setdefault("RAYON_NUM_THREADS", "1")
+    if os.environ["RAYON_NUM_THREADS"] != "1":
+        raise SystemExit("Use one Rayon thread per worker")
     if args.engine == "neural" or args.reference_engine == "neural":
         from model import load
 
@@ -335,8 +322,14 @@ def main(argv=None):
         or getattr(native, "API_VERSION", 0) < 12
     ):
         raise SystemExit("Rebuild the Wiezen extension with RL support")
-    if args.trace:
-        args.auction_rules = native.AUCTION_RULES
+    args.auction_rules = getattr(native, "AUCTION_RULES", None)
+    args.identity = dict(
+        build=provenance(native),
+        auction_rules=args.auction_rules,
+        planned_boards=args.boards,
+        first_seed=args.seed,
+        started=time.time(),
+    )
     # Freeze paths once, even if a separate trainer publishes more weights.
     if args.reference != "live":
         args.reference = str(checkpoint(args.reference))

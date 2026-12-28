@@ -121,3 +121,16 @@ def test_saved_open_hand_feature_ids_are_stable():
     n = strategy.require_native()
     prefix = [52, 52, 52, 73, 52, 52, 52, 1, 3, 5, 0, 14, 21, 13]
     assert n.position_view(8955001, prefix)[-1] == "ba189d613ad272c5"
+
+
+def test_live_scores_exclude_incomplete_out_of_order_boards():
+    from experiments.live import render
+
+    meta = dict(boards=2, seed=3, clocks=[(100, 1500)] * 4)
+    rows = [
+        (i, "Solo", [75, -25, -25, -25], 0, 0, [(0, 0, 0, 0)] * 4)
+        for i in [3, 5, 1, 8, 2, 4]
+    ]
+    html = render(meta, rows)
+    assert "1 complete boards" in html and "+300 pts" in html and "+450 pts" not in html
+    assert "unavailable" in ratings.points_interval([0])
