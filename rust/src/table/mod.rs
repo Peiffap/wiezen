@@ -4,6 +4,8 @@ mod baseline;
 mod benchmark;
 mod game;
 mod neural;
+#[cfg(test)]
+mod ordered_probe;
 mod player;
 mod positions;
 mod practice;

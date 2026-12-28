@@ -13,6 +13,8 @@ mod budget;
 mod decision;
 mod evidence;
 mod likelihoods;
+#[cfg(all(test, feature = "rl"))]
+mod ordered;
 mod profile;
 mod sampling;
 mod scoring;

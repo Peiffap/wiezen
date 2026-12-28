@@ -6,9 +6,22 @@ type Standing = (Bid, Option<u8>, [bool; 4]);
 /// Keep separate play histories for distinct resolved contracts. In particular,
 /// two samples of the same anonymous Troel bid may expose different partners.
 #[derive(Default)]
-struct Trials(Vec<(ContractSpec, [Hand; 4], search::Tree)>);
+struct Trials(
+    Vec<(ContractSpec, [Hand; 4], search::Tree)>,
+    #[cfg(all(test, feature = "rl"))] usize,
+);
 impl Trials {
     fn points(&mut self, seat: u8, state: AuctionState, hands: [Hand; 4]) -> Result<f64, String> {
+        // Offline price convergence can use more worlds than a single
+        // bounded tree supports. Keep reuse capped, not the sample size.
+        #[cfg(all(test, feature = "rl"))]
+        {
+            if self.1 == budget::MAX_EFFORT {
+                self.0.clear();
+                self.1 = 0;
+            }
+            self.1 += 1;
+        }
         let spec = state
             .standing_contract(&hands)?
             .ok_or("missing standing contract")?;
@@ -84,6 +97,8 @@ impl Bidder {
         seed: u64,
         count: usize,
     ) -> Result<Self, String> {
+        #[cfg(all(test, feature = "rl"))]
+        crate::ordered::count_worlds(count);
         let mut public = [Hand::default(); 4];
         public[seat as usize] = hand;
         if seat != state.dealer {
@@ -223,6 +238,21 @@ impl Bidder {
         self.rank(state, None).map(|(bid, _)| bid)
     }
 
+    pub(super) fn price(
+        &mut self,
+        mut state: AuctionState,
+        bid: Bid,
+        width: usize,
+    ) -> Result<f64, String> {
+        search::check_time()?;
+        state.advance(self.seat, bid);
+        if state.bid.action == BidAction::Vraag {
+            self.vraag_value(state, width, true)
+        } else {
+            self.standing_value(state)
+        }
+    }
+
     fn rank(&mut self, state: AuctionState, observed: Option<Bid>) -> Result<(Bid, f64), String> {
         let mut observed_value = f64::NEG_INFINITY;
         // Bound the extra invitation and opt-out layers to roughly quadratic
@@ -234,14 +264,7 @@ impl Bidder {
         };
         let mut value = f64::NEG_INFINITY;
         for bid in state.legal_bids() {
-            search::check_time()?;
-            let mut next = state;
-            next.advance(self.seat, bid);
-            let candidate = if next.bid.action == BidAction::Vraag {
-                self.vraag_value(next, width, true)?
-            } else {
-                self.standing_value(next)?
-            };
+            let candidate = self.price(state, bid, width)?;
             if observed == Some(bid) {
                 observed_value = candidate;
             }
@@ -260,7 +283,7 @@ type Observation = (AuctionState, u8, Bid);
 /// A two-point regret scale discounts implausible choices. Temper the
 /// product because these small searches are noisy and rebids correlated.
 /// Every physically possible world retains some support.
-fn evidence_weight(
+pub(super) fn evidence_weight(
     history: &[Observation],
     deal: &[Hand; 4],
     declaration: Declaration<'_>,
