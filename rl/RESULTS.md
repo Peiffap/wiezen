@@ -812,3 +812,28 @@ are exploratory and unadjusted for testing multiple depths. Keep the
 first-leaf search. Test selective corrections on independent positions
 before changing either training or tournament play. None of these probes
 estimates Elo or compares full engines at long clocks.
+
+### Does the result depend on short searches?
+
+Repeat the decision pairs with disjoint simulation streams and larger
+forward-call budgets. Reuse the independent 512-world payout estimates.
+The entries show the change in estimated seat points from stopping at the
+third private decision instead of the first, with 95% paired intervals.
+
+| Budget multiple | Meegaan or Pass | Early card |
+|---|---:|---:|
+| 4× | +0.002 [−0.011, +0.016] | +0.059 [+0.011, +0.112] |
+| 8× | +0.002 [−0.011, +0.016] | +0.057 [+0.012, +0.106] |
+| 16× | +0.007 [−0.0002, +0.019] | +0.039 [−0.002, +0.084] |
+
+The direction changed with more compute. At 8×, the deeper estimate
+reduced average absolute error by 0.38 points in the auction and 0.11 in
+play. It still favored joining on only four hands. These estimates come
+from the same positions across budgets and are exploratory.
+
+The separate confirmation uses 512 fresh deals from seed 18014398510671984,
+the same checkpoint, the 8× allowance and only the third versus first
+decision. Use 8,000 paired resamples per phase and 97.5% intervals for
+the two selected-action comparisons. Require positive lower bounds for
+both phases before proposing a full implementation. Promotion still
+requires timed games against the reference.

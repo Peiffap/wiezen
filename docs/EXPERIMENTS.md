@@ -36,6 +36,7 @@ experiments over time. Compare versions by revision and method.
 | [Paired v1 and adaptive v2](../rl/RESULTS.md#paired-search-pilot-100--2500-ms) | Experimental | Both use frozen neural estimates to schedule work and full scores to choose. The six-board pilots against A were inconclusive. |
 | Full-settlement shortlist | Fixed-work study | Rechecking discarded cards changed the shortlist in about 61% of the fresh Vraag replay decisions. |
 | Incumbent v1 | Experimental Rust challenger | Compare each card with the current leader and stop when paired evidence rules it out. Strength under evaluation. |
+| [Incumbent v2](#incumbent-v2-against-rust-a) | Keep Rust A | Paired pruning in bidding and play drew the match 13/76/13. Only 26 of 102 boards were decisive. |
 
 The [four-clock study](EVALUATION.md#four-clock-rust-a-comparison-seed-150427)
 found the highest total score at the longest clock on its sample.
@@ -441,6 +442,55 @@ that count. Evaluate only the latest missed milestone on restart. The
 Changing deal difficulty and redeal frequency affect error, so compare
 policies on paired held-out observations before drawing conclusions.
 Keep recovery snapshots independent of rated checkpoints.
+
+### Incumbent v2 against Rust A
+
+The first reopening match used `d6027fca25fa` for both sides on seeds
+31010000–31010101. Four workers played 408 games at 15 seconds per bid
+and 1 second per card alongside local training. The candidate combined
+v1's card search and v2's bidding changes. The match measures the package.
+
+**Keep Rust A at 1500.** The candidate won 13 boards, drew 76 and lost
+13. Its paired advantage was +0.14 points per seat [−0.41, +0.75] and
+0.0 board Elo [−33.84, +33.84]. Both intervals use 2,000 resamples of
+whole boards. The league dashboard's separate Bradley–Terry fit gives
+1500 [1433, 1567] for v2. Only 26 boards were decisive, below the required 30.
+All four rotations redealt on 45 boards. On 56 boards including those
+45, the four seat payouts remained identical across rotations.
+
+| Searched decisions | v2 | A |
+|---|---:|---:|
+| Bids | 993 | 998 |
+| Passes | 681 | 655 |
+| Visits per bid | 205,022,213 | 200,090,292 |
+| Milliseconds per bid | 14,980 | 14,980 |
+| Cards outside closed Miserie | 3,469 | 3,466 |
+| Visits per such card | 12,190,722 | 13,691,161 |
+| Milliseconds per such card | 872 | 984 |
+| Joined / offers | 20 / 411 | 22 / 408 |
+| Accepted alone / unjoined | 9 / 103 | 9 / 112 |
+
+Closed Miserie card IDs also encode exchanges, so the table excludes
+those games from card counts. Across the complete traces five searches
+exceeded their clocks. One A bid ran 1.06 ms over, one A card 0.38 ms
+over and three v2 cards 4.07–32.94 ms over. The candidate pruned
+16,786 bids and skipped 3.37 million subsequent bid evaluations. Its card
+search can end as soon as one card survives. It used less clock time
+and visited fewer positions per card on average.
+
+Compare decisions only while all rotations share the entire public
+history. Among 415 such auction decisions and 120 card decisions,
+cross-engine action disagreement averaged 4.0% and 18.8%. Even within
+one engine, repeated searches on the same random stream disagreed on
+2.7% and 15.0% for v2, and 2.2% and 16.7% for A. Time limits can change
+the number of completed draws.
+
+On 31010097, v2 passed and A joined. A separate 60-second private
+review also joined for an estimated +0.46. The joining rotation scored
+−8 and the passing rotation redealt. On 31010096, both players and the
+10-second review picked different cards, yet both rated seats scored
+−3. These examples cannot identify the best move from one realization.
+Keep the seeds out of tuning and confirmation.
 
 ### Research directions
 
