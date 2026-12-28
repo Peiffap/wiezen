@@ -14,6 +14,7 @@ _BUILD_INSTRUCTIONS = (
     "in the project root and restart the app."
 )
 _NATIVE_API_VERSION = 14
+REVIEW_CARD_SECONDS = 30
 
 try:
     from wiezen_core import _wiezen_core as _rust_core
@@ -536,7 +537,8 @@ def recommend(
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
-    Set exhaust_candidates to disable pruning. The experimental contract_ranks
+    Set exhaust_candidates for review. It disables pruning and shares the
+    root estimate across consecutive private cards. The experimental contract_ranks
     option shares estimates across adjacent private ranks of the same suit.
     All legal cards are returned. Only representatives count as evaluations.
     For postgame review only, fixed_hands supplies each seat's actual remaining
@@ -745,6 +747,10 @@ def _review_decision(index, card, ranked, hindsight):
     """Keep simulated public estimates separate from revealed-deal comparisons."""
     best = ranked[0] if ranked else {}
     chosen = next((row for row in ranked if row["card"] == card), {})
+    if chosen.get("representative") and chosen["representative"] == best.get(
+        "representative"
+    ):
+        best = chosen
     fixed = next((row for row in hindsight if row["card"] == card), {})
     played_score = fixed.get("expected_score")
     best_score = hindsight[0]["expected_score"] if hindsight else None
@@ -771,7 +777,7 @@ def _review_decision(index, card, ranked, hindsight):
 
 
 def analyse_recorded_game(
-    game, time_budget_per_move=0.65, seed=20261226, progress=None
+    game, time_budget_per_move=REVIEW_CARD_SECONDS, seed=20261226, progress=None
 ):
     """Reanalyse every decision by seat 0 from the recorded public history.
 

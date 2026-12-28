@@ -29,6 +29,8 @@ round. Each stage has its own sample count and uncertainty. For card play,
 contract success refers to the declaring side. Effective samples account for
 unequal weights. A pruned option received fewer trials in live analysis.
 Deep review compares every legal card on the same simulated deals.
+Consecutive private cards in one suit share an estimate. Their trial
+counts describe the same work.
 Hindsight repeats the search on the actual deal when all four hands can be
 reconstructed. SE is the estimated standard error in points. Zero samples
 for a card means its payout was determined without simulation. Elapsed time
@@ -349,6 +351,13 @@ def _compare(title, chosen, rows, kind, multi=False):
     )
     values = {(_bid(r) if bid else r["card"]): r.get(score) for r in options}
     top = next(iter(values))
+    if not bid and options[0].get("representative"):
+        if any(
+            r["card"] == chosen
+            and r.get("representative") == options[0]["representative"]
+            for r in options
+        ):
+            top = chosen
     gap = None
     explanation = "The record lacks an estimate for your choice."
     if bid and any(r.get("confirmed") is False and _bid(r) == chosen for r in options):
@@ -401,7 +410,14 @@ def _compare(title, chosen, rows, kind, multi=False):
         headers.append("Tricks by seat")
     else:
         headers.extend(
-            ["Positive", "Contract success", "Trials", "Effective", "Pruned"]
+            [
+                "Positive",
+                "Contract success",
+                "Trials",
+                "Effective",
+                "Pruned",
+                "Representative",
+            ]
         )
     diagnostics = any("standard_error" in r or "tree_visits" in r for r in options)
     if diagnostics:
@@ -440,6 +456,7 @@ def _compare(title, chosen, rows, kind, multi=False):
                     r.get("samples"),
                     r.get("effective_samples"),
                     r.get("pruned_early"),
+                    r.get("representative"),
                 ]
             )
         if diagnostics:
@@ -599,7 +616,11 @@ def _run_control(game, index, state, persist):
         "Seconds per bid", 1, 120, 45, disabled=not turns, key="review_bid_seconds"
     )
     move_seconds = right.slider(
-        "Seconds per play", 1, 30, 15, key="review_play_seconds"
+        "Seconds per play",
+        1,
+        30,
+        strategy.REVIEW_CARD_SECONDS,
+        key="review_play_seconds",
     )
     known = count == 52 or strategy.review_remaining(game) is not None
     minutes, seconds = divmod(

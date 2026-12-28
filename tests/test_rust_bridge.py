@@ -226,7 +226,7 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
             observation.play.refused,
         ) == (3, "S2", None, None, [])
         assert config.seed == 100 + len(prefix)
-        assert 0 < config.time_budget_ms <= 650
+        assert 0 < config.time_budget_ms <= 1000 * strategy.REVIEW_CARD_SECONDS
         assert config.exhaust_candidates
         if config.fixed_hands is not None:
             assert seen[-1] == (observation, False)

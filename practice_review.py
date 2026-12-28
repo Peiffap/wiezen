@@ -18,9 +18,9 @@ import rules
 import strategy
 
 BID_SECONDS = 60
-CARD_SECONDS = 10
+CARD_SECONDS = strategy.REVIEW_CARD_SECONDS
 OPPONENT_BID_SECONDS = 5
-OPPONENT_CARD_SECONDS = 1
+OPPONENT_CARD_SECONDS = 3
 MIN_GAP = 0.5
 HISTORY = Path(__file__).with_name("practice_history.sqlite3")
 
@@ -506,6 +506,8 @@ def search(turn, *, bid_seconds=None, card_seconds=None):
                 ev=row["expected_score"],
                 positive=positive,
                 positive_probability=positive,
+                representative=row.get("representative"),
+                evaluated_samples=row.get("evaluated_samples"),
                 standard_error=row.get("standard_error"),
                 exact=row.get("exact"),
                 elapsed_ms=row.get("elapsed_ms"),
@@ -525,6 +527,10 @@ def compare(options, chosen):
     """Compare on a common sample if the chosen bid missed the shortlist."""
     best = options[0]
     actual = next(option for option in options if option["name"] == chosen)
+    if actual.get("representative") and actual["representative"] == best.get(
+        "representative"
+    ):
+        best = actual
     field = "initial" if actual["confirmed"] is False else "ev"
     return dict(
         best=best["name"],

@@ -160,11 +160,14 @@ export default function ({ parentElement, data }) {
         html += `<small>Independent recheck · ${move(r.repeat.best)} · ${pts(r.repeat.gap)} pts</small>`;
     }
     const bids = e.kind === "bid";
+    const shared = !bids && r.options.some((o) => o.representative && o.name !== o.representative);
+    if (shared)
+      html += "<p>Consecutive private cards in the same suit share one estimate. Any card in the top group counts as a match.</p>";
     const options = r.options
       .map(
         (o) => `<tr class="${o.name === e.action ? "chosen" : ""}">
       <td>${move(o.name)}${o.name === e.action ? " · " + player : ""}</td><td>${pts(o.ev)}</td><td>${pct(o.positive)}</td>
-      ${bids ? `<td>${pct(o.stands)}</td><td>${pts(o.initial)}</td>` : ""}<td>${o.samples ?? "—"}</td></tr>`,
+      ${bids ? `<td>${pct(o.stands)}</td><td>${pts(o.initial)}</td>` : ""}<td>${o.representative && o.name !== o.representative ? "= " + move(o.representative) : o.exact ? "Exact" : (o.samples ?? "—")}</td></tr>`,
       )
       .join("");
     return (

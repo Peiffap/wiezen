@@ -54,14 +54,7 @@ impl SearchProfile {
     }
 
     // Sample at most once per 5% of the clock plus stage boundaries.
-    pub fn record(
-        &self,
-        plan: budget::Plan,
-        stats: &[OnlineStats],
-        scale: f64,
-        recheck: bool,
-        boundary: bool,
-    ) {
+    pub fn record(&self, plan: budget::Plan, stats: &[OnlineStats], recheck: bool, boundary: bool) {
         let elapsed = plan.started.elapsed();
         let mut t = self.0.lock().unwrap();
         if !boundary && elapsed < t.next {
@@ -75,8 +68,8 @@ impl SearchProfile {
                 (
                     s.n,
                     s.effective_n(),
-                    s.mean() * scale,
-                    (s.n > 1).then(|| s.standard_error() * scale),
+                    s.mean(),
+                    (s.n > 1).then(|| s.standard_error()),
                     time.as_secs_f64() * 1000.,
                     visits,
                 )

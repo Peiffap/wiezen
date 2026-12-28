@@ -475,7 +475,7 @@ pub(super) fn evaluate(
             && plan.halfway(stats[0].n)
         {
             if let Some(profile) = plan.profile {
-                profile.record(plan, &stats, 1., false, true);
+                profile.record(plan, &stats, false, true);
             }
             active = finalists(&roots, &stats);
             confirmation = Some((
@@ -573,12 +573,12 @@ pub(super) fn evaluate(
         sample_index += batch_size as u64;
         if let Some(profile) = plan.profile {
             let current = confirmation.as_ref().map_or(&stats, |(s, _)| s);
-            profile.record(plan, current, 1., confirmation.is_some(), false);
+            profile.record(plan, current, confirmation.is_some(), false);
         }
     }
     if let Some(profile) = plan.profile {
         let current = confirmation.as_ref().map_or(&stats, |(s, _)| s);
-        profile.record(plan, current, 1., confirmation.is_some(), true);
+        profile.record(plan, current, confirmation.is_some(), true);
     }
     if stats.iter().all(|stat| stat.n == 0) {
         return Err("bid budget expired before a complete comparison".into());

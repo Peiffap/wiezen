@@ -412,3 +412,51 @@ def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(monkeypatch
         assert (
             review._fixed_turn(game, turn).inputs["fixed_hands"] == fixed["fixed_hands"]
         )
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
+@pytest.mark.parametrize("fixed", [False, True])
+def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
+    hand = "C2 C4 C5 C6 C7 C8 H2 H4 H6 D4 D6 S4 S6".split()
+    other = sorted(set(strategy.DECK) - set(hand))
+    # Distribute the four aces evenly to avoid a compulsory declaration.
+    aces = [s + "A" for s in rules.SUITS]
+    rest = [c for c in other if c not in aces]
+    other = [*aces[:2], *rest[:11], aces[2], *rest[11:23], aces[3], *rest[23:]]
+    hands = {0: hand, 1: other[:13], 2: other[13:26], 3: other[26:]}
+    turn = review.Turn(
+        "Trick 1",
+        "C8",
+        "Piccolo",
+        dict(
+            hand=hand,
+            played=[],
+            played_records=[],
+            trick=[],
+            tricks_won=[0] * 4,
+            seat=0,
+            leader=0,
+            trump=None,
+            voids={},
+            dealer=3,
+            turned_card=hands[3][-1],
+            contract="Piccolo",
+            declarer=0,
+            fixed_hands=hands if fixed else None,
+        ),
+    )
+    options = review.search(turn, card_seconds=0.25)
+    clubs = [r for r in options if r["name"] in ("C4", "C5", "C6", "C7", "C8")]
+    assert len(clubs) == 5 and len(options) == 13
+    assert {r["representative"] for r in clubs} == {"C4"}
+    assert next(r for r in options if r["name"] == "C2")["representative"] == "C2"
+    assert (
+        len(
+            {(r["ev"], r["positive"], r["standard_error"], r["samples"]) for r in clubs}
+        )
+        == 1
+    )
+    assert sum(r["evaluated_samples"] for r in clubs) == clubs[0]["samples"] > 0
+    assert review.compare(clubs, "C8")["best"] == "C8"
+    assert review.compare(clubs, "C8")["gap"] == 0
+    assert turn.seconds == 30

@@ -716,7 +716,7 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
     for private, fixed in zip(calls[::2], calls[1::2], strict=True):
         assert "fixed_hands" not in private
         assert private == {k: v for k, v in fixed.items() if k != "fixed_hands"}
-        assert private["time_budget_seconds"] == 0.65
+        assert private["time_budget_seconds"] == strategy.REVIEW_CARD_SECONDS
         assert private["exhaust_candidates"] is True
     assert first["regret_estimate"] == 36
     assert first["score_gap"] == first["best_expected_score"] == 36

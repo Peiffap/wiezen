@@ -3,6 +3,7 @@
 use super::*;
 use search::{Evidence, Position};
 
+#[derive(Clone, Copy)]
 pub(super) struct CardResult {
     pub card: Card,
     pub points: f64,
@@ -31,16 +32,27 @@ impl CardResult {
     }
 }
 
-fn multiplier(pos: Position) -> f64 {
-    let spec = pos.spec;
-    if spec.partner.is_none()
-        && pos.next == spec.declarer.0
-        && spec.independent.iter().filter(|&&b| b).count() <= 1
-    {
-        3.
-    } else {
-        1.
+// A representative and its private neighbours have identical outcomes.
+// Keep every legal card selectable, but charge only one search per run.
+fn expand(rows: Vec<CardResult>, all: &[Card], kept: Hand) -> Vec<CardResult> {
+    if rows.len() == all.len() {
+        return rows;
     }
+    let mut output = Vec::with_capacity(all.len());
+    for r in rows {
+        for &card in all
+            .iter()
+            .skip_while(|&&c| c != r.card)
+            .take_while(|&&c| c == r.card || !kept.contains(c))
+        {
+            output.push(CardResult {
+                card,
+                alias: (card != r.card).then_some(r.card),
+                ..r
+            });
+        }
+    }
+    output
 }
 
 /// Prove a single actor payout without assuming any policy for later players.
@@ -133,23 +145,23 @@ pub(super) fn cards(
     mut audit: Option<&mut Comparison>,
 ) -> Result<Vec<CardResult>, String> {
     debug_assert!(audit.is_none() || (plan.review && !evidence.contract_ranks));
-    let multiplier = multiplier(position);
     let mut budget = plan.budget();
-    // Profiling, grouped actions and fixed-work benchmarks count actual
-    // sweeps. Never substitute a partial proof for a matched comparison.
-    if plan.fixed == 0 && plan.profile.is_none() && audit.is_none() && !evidence.contract_ranks {
-        if let Some(Some(results)) = budget.run(|| exact_cards(position, sampler, &candidates))? {
-            return Ok(results);
-        }
-    }
-    let batch_size = plan.width();
-    // Search one representative, then expand the original legal cards in
-    // display order. Never merge across a public card or a suit boundary.
+    // In a game review group only the real choice at this turn. Leave the
+    // policy used by later actors untouched. A paired benchmark or profiler
+    // must keep its requested actions and sample accounting intact.
+    let timed = plan.fixed == 0 && plan.profile.is_none() && audit.is_none();
+    let group = evidence.contract_ranks || (plan.review && timed);
     let all = candidates;
     let visible = evidence.public.iter().fold(0, |mask, h| mask | h.0);
     let legal_bits = Hand(all.iter().fold(0, |mask, c| mask | (1 << c.index())));
-    let kept = legal_bits.representatives(if evidence.contract_ranks { !visible } else { 0 });
+    let kept = legal_bits.representatives(if group { !visible } else { 0 });
     let candidates: Vec<_> = kept.cards().collect();
+    if timed && !evidence.contract_ranks {
+        if let Some(Some(results)) = budget.run(|| exact_cards(position, sampler, &candidates))? {
+            return Ok(expand(results, &all, kept));
+        }
+    }
+    let batch_size = plan.width();
     if let Some(profile) = plan.profile {
         profile.begin(candidates.iter().map(|c| c.text()))?;
     }
@@ -202,14 +214,14 @@ pub(super) fn cards(
             for (i, totals) in row {
                 let points = estimates[i].record(position, totals, weight)?;
                 values[i] = points;
-                stats[i].add(points / multiplier, points > 0., weight);
+                stats[i].add(points, points > 0., weight);
             }
             if let Some(audit) = audit.as_deref_mut() {
                 audit.record(&values[..stats.len()], weight);
             }
         }
         if let Some(profile) = plan.profile {
-            profile.record(plan, &stats, multiplier, false, false);
+            profile.record(plan, &stats, false, false);
         }
         if !plan.review && accepted >= 120 && stats.len() > 1 {
             let best_lower = stats
@@ -244,7 +256,7 @@ pub(super) fn cards(
         }
     }
     if let Some(profile) = plan.profile {
-        profile.record(plan, &stats, multiplier, false, true);
+        profile.record(plan, &stats, false, true);
     }
     if accepted == 0 {
         return Err("card budget expired before a complete comparison".into());
@@ -252,18 +264,13 @@ pub(super) fn cards(
 
     let mut order: Vec<_> = (0..candidates.len()).filter(|&i| stats[i].n > 0).collect();
     order.sort_by(|&a, &b| estimates[a].order(estimates[b]));
-    let mut output = Vec::with_capacity(all.len());
-    for i in order {
-        let st = stats[i];
-        let error = st.standard_error() * multiplier;
-        let representative = candidates[i];
-        for &card in all
-            .iter()
-            .skip_while(|&&c| c != representative)
-            .take_while(|&&c| c == representative || !kept.contains(c))
-        {
-            output.push(CardResult {
-                card,
+    let rows = order
+        .into_iter()
+        .map(|i| {
+            let st = stats[i];
+            let error = st.standard_error();
+            CardResult {
+                card: candidates[i],
                 points: estimates[i].mean(),
                 positive: st.wins_w / st.sum_w,
                 samples: st.n as usize,
@@ -271,11 +278,11 @@ pub(super) fn cards(
                 standard_error: error.is_finite().then_some(error),
                 attempts,
                 pruned: pruned[i],
-                alias: (card != representative).then_some(representative),
-            });
-        }
-    }
-    Ok(output)
+                alias: None,
+            }
+        })
+        .collect();
+    Ok(expand(rows, &all, kept))
 }
 
 #[test]
