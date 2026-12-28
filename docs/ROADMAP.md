@@ -23,7 +23,7 @@
 | Area | Evidence | Limit |
 | --- | --- | --- |
 | Rules and UI | `test_rules.py` and `test_app.py` cover invalid entries, forced leads, exposure, redeals, completed hands, restart and stale writes using temporary logs. | Streamlit AppTest does not exercise browser layout or multi-process file locking. |
-| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and manual and native scoring. | Native auction settlement has separate Rust tests. |
+| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and manual and native scoring. | An independent check derives settlement from every possible distribution of remaining tricks for representative seat assignments. It does not check card reachability. |
 | Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Inner replies use bounded search and simplify later overcalls. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
 | Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. Rust tests check fixed-hand validation and postgame access. | Matching a fixed set of results cannot establish playing strength. |
@@ -58,8 +58,9 @@ before promotion. Historical trials are recorded in [the research log](EXPERIMEN
    weights and candidate values exactly. Add shared deal fixtures for all
    contracts, seat rotations and the public PyO3 interface. Retain the
    current score vectors as an independent oracle.
-3. **Reduce drift.** Separate remaining auction, contract and policy code from
-   PyO3 exports. Introduce validated record types at the Python boundary.
+3. **Reduce drift.** Native bidding rules, settlement and evidence checks now
+   live outside the PyO3 exports. Investigate deriving resolved contracts
+   directly from typed bids and validating manual records once on import.
    Keep native replay parity checks for exposed hands, refusals, swaps and
    multi-declarer contracts. Keep ratings anchored to a fixed opponent pool.
 4. **Review Piccolo's reward.** Compare opportunities, bid frequencies and
@@ -81,8 +82,8 @@ Keep performance tuning and new gameplay variants separate from this baseline.
    against `search::play_contract` with the dealer's exchange decision.
    The provisional evaluation can skip the exchange. Isolate that effect
    on private test positions before changing bidding behavior.
-2. Share exchange and exposure transitions between the table and
-   simulated continuations. Compare `Game::play` and `Evidence::record`
+2. Guard the shared exchange and exposure transitions in `transitions.rs`.
+   Compare `Game::play` and `Evidence::record`
    after every card, especially on voids and public hands. Keep private
    facts out of the shared public state.
 3. Check completed and partial manual histories against the same opening

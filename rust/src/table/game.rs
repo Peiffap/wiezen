@@ -2,7 +2,6 @@
 //! Only the acting seat's observations are visible to a player.
 use crate::{
     sampling::{self, Exchange},
-    score_for_seat,
     search::Position,
     transitions, AuctionState, Bid, BidAction, Card, ContractKind, ContractSpec, Hand, PlayedCard,
     PlayerId, Rank, Trick,
@@ -261,13 +260,10 @@ impl Game {
         if self.phase != Phase::Done {
             return Err("deal is not settled".into());
         }
-        let mut scores = [0.0; 4];
-        if let Some(spec) = self.spec {
-            for (p, value) in scores.iter_mut().enumerate() {
-                *value = score_for_seat(self.won, spec, p as u8)? as f32;
-            }
+        match self.spec {
+            Some(spec) => Ok(spec.scores(self.won)?.map(|value| value as f32)),
+            None => Ok([0.; 4]),
         }
-        Ok(scores)
     }
 
     pub(super) fn sample(&self, rng: &mut StdRng) -> Result<Self, String> {

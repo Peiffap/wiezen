@@ -1,6 +1,7 @@
 //! One advisory boundary. Observation contains only the actor's information.
 //! A known outer deal for postgame analysis is a separate search setting.
 use super::*;
+use evidence::{play_evidence, review_hands};
 use pyo3::{exceptions::PyValueError, types::PyDict};
 
 type Hands = HashMap<u8, Vec<String>>;
@@ -513,4 +514,77 @@ fn cards(
             Ok(row.unbind())
         })
         .collect()
+}
+
+#[pyfunction]
+pub(super) fn contract_utility_fast(
+    contract: &str,
+    target: u8,
+    side_tricks: u8,
+    declarer_tricks: u8,
+) -> PyResult<i32> {
+    let kind = ContractKind::parse(contract).map_err(PyValueError::new_err)?;
+    kind.validate_target(contract, target)
+        .map_err(PyValueError::new_err)?;
+    if side_tricks > 13
+        || declarer_tricks > side_tricks
+        || (!kind.is_partnership() && side_tricks != declarer_tricks)
+    {
+        return Err(PyValueError::new_err("inconsistent trick totals"));
+    }
+    contract_utility_value(kind, target, side_tricks, declarer_tricks)
+        .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (contract, target, tricks_won, declarer, partner=None, miserie_players=None))]
+pub(super) fn score_game_fast(
+    contract: &str,
+    target: u8,
+    tricks_won: Vec<u8>,
+    declarer: u8,
+    partner: Option<u8>,
+    miserie_players: Option<Vec<u8>>,
+) -> PyResult<(Option<i32>, Vec<i32>)> {
+    let declarer = PlayerId::try_from(declarer).map_err(PyValueError::new_err)?;
+    let partner = partner
+        .map(PlayerId::try_from)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
+    if tricks_won.len() != 4 || tricks_won.iter().map(|v| *v as usize).sum::<usize>() > 13 {
+        return Err(PyValueError::new_err(
+            "scoring requires four trick totals summing to at most 13",
+        ));
+    }
+    let won: [u8; 4] = tricks_won
+        .try_into()
+        .map_err(|_| PyValueError::new_err("four trick totals required"))?;
+    let contract = if contract == "Vraag" && partner.is_none() {
+        "Vraag alleen"
+    } else {
+        contract
+    };
+    let kind = ContractKind::parse(contract).map_err(PyValueError::new_err)?;
+    kind.validate_partner(declarer, partner)
+        .map_err(PyValueError::new_err)?;
+    kind.validate_target(contract, target)
+        .map_err(PyValueError::new_err)?;
+    let mask =
+        declarer_mask(kind, declarer, miserie_players.as_deref()).map_err(PyValueError::new_err)?;
+    if !scoring::payouts_fixed(
+        kind,
+        target,
+        declarer.0,
+        mask,
+        won,
+        13 - won.iter().sum::<u8>(),
+    ) {
+        return Err(PyValueError::new_err(
+            "remaining tricks can change settlement",
+        ));
+    }
+    let (utility, changes) = scoring::settle(won, kind, target, declarer, partner, mask)
+        .map_err(PyValueError::new_err)?;
+    debug_assert_eq!(changes.iter().sum::<i32>(), 0);
+    Ok((utility, changes.to_vec()))
 }

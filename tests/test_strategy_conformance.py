@@ -754,3 +754,53 @@ def test_open_miserie_hindsight_uses_exact_settled_result():
         row["expected_score"] == -42 and row["positive_probability"] == 0
         for row in rows
     )
+
+
+def test_every_partial_settlement_against_final_score_vectors(monkeypatch):
+    """Check all four-seat totals without using either implementation's cutoff."""
+    from itertools import combinations_with_replacement
+
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    for name, vector in EXPECTED.items():
+        partner = 0 if name in ("Vraag + meegaan", "Troel", "Troela") else None
+        groups = [None]
+        if name in ("Piccolo", "Miserie", "Miserie op tafel"):
+            groups.extend(([2, 0], [2, 0, 3]))
+        for players in groups:
+            outcomes = {}
+            for n in range(13, -1, -1):
+                for seats in combinations_with_replacement(range(4), n):
+                    won = tuple(seats.count(p) for p in range(4))
+                    if n == 13:
+                        if partner is not None:
+                            u = vector[won[0] + won[2]]
+                            result = (u, -u, u, -u)
+                        else:
+                            units = [0] * 4
+                            for p in players or [2]:
+                                units[p] = vector[won[p]]
+                            result = tuple(4 * u - sum(units) for u in units)
+                    else:
+                        # Any seat could receive the next trick. A single
+                        # unresolved child also makes this prefix unresolved.
+                        children = {
+                            outcomes[won[:p] + (won[p] + 1,) + won[p + 1 :]]
+                            for p in range(4)
+                        }
+                        result = children.pop() if len(children) == 1 else None
+                    outcomes[won] = result
+                    args = (name, rules.TARGETS[name], won, 2, partner, players)
+                    assert strategy.payouts_fixed(*args[:4], players) == (
+                        result is not None
+                    )
+                    if result is not None:
+                        assert strategy.score_game(*args)["score_changes"] == list(
+                            result
+                        )
+                    if _wiezen_core is not None:
+                        try:
+                            _, actual = _wiezen_core.score_game_fast(*args)
+                        except ValueError as exc:
+                            assert result is None and "change settlement" in str(exc)
+                        else:
+                            assert tuple(actual) == result

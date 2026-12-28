@@ -77,7 +77,7 @@ fn exploration(available: usize, visits: usize) -> f64 {
 fn utilities(pos: Position) -> Result<[f64; 4], String> {
     let spec = pos.spec;
     if spec.kind.independent() {
-        let changes = independent_changes(pos.won, spec)?;
+        let changes = spec.scores(pos.won)?;
         let unit = contract_utility_value(spec.kind, spec.target, 0, 0)?.abs() as f64;
         let players = spec.independent.iter().filter(|v| **v).count() as f64;
         return Ok(std::array::from_fn(|seat| {
