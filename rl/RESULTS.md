@@ -1061,3 +1061,55 @@ and 17.89 ms beyond its card clock, including cleanup. Rust A typically
 returned 15 ms early. In 5,980 timed neural choices only two exceeded
 the limit by more than 50 ms. Investigate freeing the search tree and
 reserving return time in both phases before another neural rating.
+
+## Full reopening at 2.8 million deals
+
+The earlier [Vraag fix](#opening-passers-can-join-vraag) let opening
+passers join. This is a separate comparison of the last restricted
+auction (`af67c99`) with full clockwise reopening (`02c495d`). Both
+versions permit a returning player to join Vraag. Full reopening also
+lets that player overbid.
+
+Freeze the 2,800,000-deal network trained under full reopening in all
+four seats. Run each revision's native `rl_training_outcomes` on 1,024
+ordinary deals from seed 18014398516291984 with standard exploration,
+bid temperature 0.5 and 192/48 trials per bid/card. Pair the same deals
+and bootstrap 5,000 times over whole pairs. The deals match, but the
+search can consume randomness differently. The revision also changed
+the order in which the pass features are emitted.
+
+| Outcome | Restricted | Full reopening | Change in percentage points [95% interval] |
+|---|---:|---:|---:|
+| Vraag announced | 813 | 827 | +1.37 [+0.59, +2.25] |
+| Vraag + meegaan played | 23 | 1 | −2.15 [−3.12, −1.27] |
+| Vraag alone played | 62 | 35 | −2.64 [−4.00, −1.27] |
+| Piccolo | 289 | 513 | +21.88 [+18.85, +24.80] |
+| Miserie | 43 | 63 | +1.95 [+0.88, +3.12] |
+| Redeal | 396 | 199 | −19.24 [−21.97, −16.60] |
+
+The final contract label changed on 331 deals (32.3%, interval 29.5–35.2%).
+Of 279 returning opportunities to join, 227 became Piccolo bids,
+six became Miserie bids and 46 passed. Of 196 prior redeals that became
+Piccolo, the 198 declarers averaged −0.86 points [−2.93, +1.22].
+This is a selected subset. The evidence supports a change in auction
+behavior for these weights. It cannot establish a strength gain, a
+change in Rust A's play or how a network trained from scratch would bid.
+
+### How often search considers joining
+
+On 131,072 ordinary self-play deals following 2,756,608, Meegaan was
+legal 267,831 times. Search visited it 221,158 times at least once,
+but gave it just 435,477 visits in total, averaging 1.63 of 192 per
+opportunity. It led the search 10 times, was sampled 116 times and
+survived as the final partnership 75 times. Earlier passers joined
+14 times in 50,390 opportunities. Piccolo accounted for 70,264 deals.
+
+These results are consistent with an exploration problem. A very small
+policy prior can yield few visits, and the visit proportions become the
+next policy targets. The logs cannot establish a local minimum or how
+often joining was profitable. Each block already resets AdamW and replay
+while retaining the weights. Before changing the learning rate, compare
+the values of Pass, Meegaan and the strongest overbid on fresh, matched
+private hands with enough independent search per alternative. Keep those
+hands separate from rating boards. Judge any intervention on held-out
+points, calibration and performance in play as well as bidding.
