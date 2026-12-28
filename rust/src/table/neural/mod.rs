@@ -188,7 +188,7 @@ fn rl_training_outcomes(
         ));
     }
     let net = Net::new(weights).map_err(PyValueError::new_err)?;
-    py.allow_threads(|| {
+    py.detach(|| {
         (0..games)
             .into_par_iter()
             .map(|i| {

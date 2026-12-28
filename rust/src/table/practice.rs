@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{BidAction, Card, ContractKind, Hand, PlayerId};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::collections::BTreeMap;
 
 type Seat = (String, u64, u64, Option<Weights>);
@@ -271,8 +271,8 @@ impl PracticeTable {
         let action = if let [only] = legal.as_slice() {
             *only
         } else {
-            let seed = self.rng.gen();
-            py.allow_threads(|| {
+            let seed = self.rng.random();
+            py.detach(|| {
                 self.pool
                     .install(|| bot.choose(&self.game, &legal, seed, &mut bot.policy.work()))
             })
@@ -291,7 +291,7 @@ impl PracticeTable {
                 "Finish this hand before dealing again",
             ));
         }
-        self.game = Game::deal_at(self.rng.gen(), Some((self.game.auction.dealer + 1) % 4));
+        self.game = Game::deal_at(self.rng.random(), Some((self.game.auction.dealer + 1) % 4));
         self.version += 1;
         Ok(())
     }

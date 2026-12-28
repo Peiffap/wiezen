@@ -4,7 +4,7 @@ use super::{
     network::{Net, SCALE},
     Game,
 };
-use rand::{rngs::StdRng, Rng};
+use rand::{rngs::StdRng, RngExt};
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -35,7 +35,7 @@ impl Node {
     fn explore(&mut self, rng: &mut StdRng, pass: Option<usize>) {
         // Independent exponential samples normalized to Dirichlet(1,...,1).
         let noise: Vec<_> = (0..self.prior.len())
-            .map(|_| -rng.sample::<f32, _>(rand::distributions::Open01).ln())
+            .map(|_| -rng.sample::<f32, _>(rand::distr::Open01).ln())
             .collect();
         let sum: f32 = noise.iter().sum();
         // In auctions, split exploration between random noise and the
@@ -69,7 +69,7 @@ impl Node {
 }
 
 pub(super) fn draw(policy: &[f32], rng: &mut StdRng) -> usize {
-    let mut remaining = rng.gen::<f32>();
+    let mut remaining = rng.random::<f32>();
     for (i, p) in policy.iter().enumerate() {
         remaining -= p;
         if remaining < 0. {
@@ -82,7 +82,7 @@ pub(super) fn draw(policy: &[f32], rng: &mut StdRng) -> usize {
 /// Temperature 0.5 gives each action weight proportional to visits².
 pub(super) fn draw_squared(policy: &[f32], rng: &mut StdRng) -> usize {
     let weights = || policy.iter().map(|&p| f64::from(p).powi(2));
-    let mut remaining = f64::from(rng.gen::<f32>()) * weights().sum::<f64>();
+    let mut remaining = f64::from(rng.random::<f32>()) * weights().sum::<f64>();
     for (i, weight) in weights().enumerate() {
         remaining -= weight;
         if remaining < 0. {

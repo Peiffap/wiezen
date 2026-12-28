@@ -90,4 +90,6 @@ to rebuild the extension. Run rustfmt in check mode, release check and tests,
 strict Clippy, and the real-extension benchmark. Follow the exact commands
 in [architecture](docs/ARCHITECTURE.md). Also exercise a clean Python-only
 checkout. Fake bridge tests alone cannot establish PyO3 compatibility.
-Do not commit build products or generated logs.
+Run the separate [locked RL tests](rl/README.md#install-alongside-the-app)
+after changing dependencies or native packaging. Check seeded archives after
+a generator upgrade. Do not commit build products or generated logs.

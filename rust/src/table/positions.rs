@@ -4,9 +4,10 @@ use super::{
     baseline::{self, evidence, Work},
     game::{bid_id, Game, Phase, ACCEPT, DECLINE, KEEP},
 };
+use crate::seeded;
 use crate::{auction::Bidder, search::Tree};
 use pyo3::{exceptions::PyValueError, prelude::*};
-use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 
 type View = (Vec<usize>, u8, Vec<usize>, String, String, usize, String);
 
@@ -37,7 +38,7 @@ pub(super) fn rl_recheck(
     }
     let mut work = Work::default();
     let action = py
-        .allow_threads(|| baseline::choose(&game, millis, search_seed, &mut work))
+        .detach(|| baseline::choose(&game, millis, search_seed, &mut work))
         .map_err(PyValueError::new_err)?;
     Ok((actor, action, work.estimate))
 }
@@ -111,7 +112,8 @@ fn choose(g: &Game, grouped: bool, rng: &mut StdRng) -> Result<usize, String> {
     match g.phase {
         Phase::Auction | Phase::Alone => {
             let count = if grouped { 12 } else { 8 };
-            let mut bidder = Bidder::sample(actor, hand, state, g.declaration, rng.gen(), count)?;
+            let mut bidder =
+                Bidder::sample(actor, hand, state, g.declaration, rng.random(), count)?;
             if g.phase == Phase::Alone {
                 Ok(if bidder.standing_value(state)? > 0. {
                     ACCEPT
@@ -153,8 +155,8 @@ const OPEN: usize = 73;
 fn script(g: &Game, scenario: &str, rng: &mut StdRng) -> Result<Option<Vec<usize>>, String> {
     let declaration = g.declaration.map(|d| d.0);
     let turned = g.auction.turned.suit as usize;
-    let independent = *[PICCOLO, CLOSED, OPEN].choose(rng).unwrap();
-    let mut path = vec![PASS; rng.gen_range(0..4)];
+    let independent = *seeded::pick(&[PICCOLO, CLOSED, OPEN], rng).unwrap();
+    let mut path = vec![PASS; seeded::length(rng, 0..4)];
     match scenario {
         "ordinary_bid" | "ordinary_play" => return Ok(Some(vec![])),
         "declaration" => return Ok(declaration.map(|_| path)),
@@ -168,28 +170,28 @@ fn script(g: &Game, scenario: &str, rng: &mut StdRng) -> Result<Option<Vec<usize
         "join" => {
             path.clear();
             path.push(ASK);
-            path.extend(vec![PASS; rng.gen_range(0..3)]);
+            path.extend(vec![PASS; seeded::length(rng, 0..3)]);
         }
         "reopened" => {
             // The current actor passed before the Vraag, so it must have
             // crossed the dealer since the start of this auction.
-            let passes = rng.gen_range(1..4);
+            let passes = seeded::length(rng, 1..4);
             path = vec![PASS; passes];
             path.push(ASK);
-            path.extend(vec![PASS; rng.gen_range((3 - passes)..3)]);
+            path.extend(vec![PASS; seeded::length(rng, (3 - passes)..3)]);
         }
         "overcall" => {
             path.extend([ASK, JOIN, independent, PASS]);
-            if rng.gen() {
+            if rng.random() {
                 path.push(PASS);
             }
         }
         "suit_raise" => {
-            let other = (turned + rng.gen_range(1..4)) % 4;
-            path.push(56 + 4 * rng.gen_range(0..4) + other);
-            path.extend(vec![PASS; rng.gen_range(0..3)]);
+            let other = (turned + seeded::length(rng, 1..4)) % 4;
+            path.push(56 + 4 * seeded::length(rng, 0..4) + other);
+            path.extend(vec![PASS; seeded::length(rng, 0..3)]);
         }
-        "simultaneous" => path.extend(vec![independent; rng.gen_range(1..=2)]),
+        "simultaneous" => path.extend(vec![independent; seeded::length(rng, 1..3)]),
         "alone" => path.extend([ASK, PASS, PASS, PASS]),
         "exchange" | "swapped" | "refused" => {
             let reply = if scenario == "refused" { CLOSED } else { PASS };
@@ -199,11 +201,11 @@ fn script(g: &Game, scenario: &str, rng: &mut StdRng) -> Result<Option<Vec<usize
             if declaration.is_some() {
                 return Ok(Some(vec![PASS; 4]));
             }
-            if rng.gen_ratio(1, 3) {
+            if rng.random_ratio(1, 3) {
                 path.extend([ASK, PASS, PASS, PASS, ACCEPT]);
             } else {
                 let mut responses = [JOIN, PASS, PASS];
-                responses.shuffle(rng);
+                seeded::shuffle(&mut responses, rng);
                 path.push(ASK);
                 path.extend(responses);
             }
@@ -220,15 +222,15 @@ fn script(g: &Game, scenario: &str, rng: &mut StdRng) -> Result<Option<Vec<usize
                 "closed" => CLOSED,
                 "open" => OPEN,
                 "multi" => independent,
-                "abondance" => 56 + 4 * rng.gen_range(0..4) + suit,
-                _ => *[74 + suit, 78, 79].choose(rng).unwrap(),
+                "abondance" => 56 + 4 * seeded::length(rng, 0..4) + suit,
+                _ => *seeded::pick(&[74 + suit, 78, 79], rng).unwrap(),
             };
             path.push(bid);
             if bid != 79 {
                 let mut replies = [PASS; 3];
                 if scenario == "multi" {
-                    replies[..rng.gen_range(1..=2)].fill(bid);
-                    replies.shuffle(rng);
+                    replies[..seeded::length(rng, 1..3)].fill(bid);
+                    seeded::shuffle(&mut replies, rng);
                 }
                 path.extend(replies);
             }
@@ -288,7 +290,7 @@ pub(super) fn generate(seed: u64, scenario: &str) -> Result<Option<View>, String
         // refusal examples only when a co-declarer actually refused.
         let mut options = g.legal();
         options.retain(|&id| id != KEEP && id % 13 < 4);
-        let Some(&request) = options.choose(&mut rng) else {
+        let Some(&request) = seeded::pick(&options, &mut rng) else {
             return Ok(None);
         };
         g.step(request)?;
@@ -300,7 +302,7 @@ pub(super) fn generate(seed: u64, scenario: &str) -> Result<Option<View>, String
 
     // Sample one decision uniformly within this deal. Finish the game
     // without consulting the sampled index or any future settlement.
-    let grouped = rng.gen();
+    let grouped = rng.random();
     let mut candidates = Vec::new();
     while let Some(actor) = g.actor() {
         let legal = g.legal();
@@ -315,7 +317,7 @@ pub(super) fn generate(seed: u64, scenario: &str) -> Result<Option<View>, String
         g.step(action)?;
         prefix.push(action);
     }
-    let Some(&end) = candidates.choose(&mut rng) else {
+    let Some(&end) = seeded::pick(&candidates, &mut rng) else {
         return Ok(None);
     };
     prefix.truncate(end);

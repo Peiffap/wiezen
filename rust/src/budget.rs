@@ -1,7 +1,7 @@
 //! One wall clock shared by the root and all nested decisions. No actor
 //! starts a fresh clock. Only complete, matched candidate sweeps are kept.
 use super::{DealSampler, Hand, SeedableRng, StdRng};
-use rand::Rng;
+use rand::RngExt;
 use rayon::prelude::*;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -197,7 +197,7 @@ impl Budget {
                     let i = index - start;
                     let stream =
                         seed ^ 0x4a95_d7ae_72f3_a985 ^ (i >> 8) ^ (u64::from(start != 0) << 63);
-                    let shift = StdRng::seed_from_u64(stream).gen();
+                    let shift = StdRng::seed_from_u64(stream).random();
                     sampler.stratified(i as u8, shift, &mut rng)?
                 } else {
                     sampler.draw(&mut rng)?

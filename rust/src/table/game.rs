@@ -1,12 +1,13 @@
 //! Deal and public action history shared across practice, tournaments and training.
 //! Only the acting seat's observations are visible to a player.
+use crate::seeded;
 use crate::{
     sampling::{self, Exchange},
     search::Position,
     transitions, AuctionState, Bid, BidAction, Card, ContractKind, ContractSpec, Hand, PlayedCard,
     PlayerId, Rank, Trick,
 };
-use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 
 pub(super) const ACCEPT: usize = 80;
 pub(super) const DECLINE: usize = 81;
@@ -67,9 +68,9 @@ impl Game {
 
     pub(super) fn deal_at(seed: u64, dealer: Option<u8>) -> Self {
         let mut rng = StdRng::seed_from_u64(seed);
-        let dealer = dealer.unwrap_or_else(|| rng.gen_range(0..4));
+        let dealer = dealer.unwrap_or_else(|| rng.random_range(0..4));
         let mut deck = std::array::from_fn::<_, 52, _>(|i| Card::from_index(i as u8));
-        deck.shuffle(&mut rng);
+        seeded::shuffle(&mut deck, &mut rng);
         let mut hands = [Hand::default(); 4];
         for (i, card) in deck.iter().enumerate() {
             hands[(dealer as usize + 1 + i) % 4].0 |= 1 << card.index();
@@ -438,7 +439,8 @@ mod tests {
                 assert_eq!(drawn.hands[p as usize], g.hands[p as usize]);
                 assert_eq!(drawn.features(), f);
                 assert_eq!(drawn.legal(), legal);
-                g.step(*legal.choose(&mut rng).unwrap()).unwrap();
+                g.step(*crate::seeded::pick(&legal, &mut rng).unwrap())
+                    .unwrap();
             }
             assert_eq!(g.scores().unwrap().iter().sum::<f32>(), 0.);
             assert!(g.step(52).is_err());

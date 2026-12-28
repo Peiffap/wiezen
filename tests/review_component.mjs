@@ -10,6 +10,8 @@ const { default: render } = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
 
+// Node and browsers can persist sessionStorage across renders and test cases.
+let nextDeal = 0;
 function fixture(values = {}) {
   const bid = { kind: "bid", label: "Bid 1", seat: 0, action: "Miserie", context: "Opening auction" };
   const result = (value, positive) => ({
@@ -20,7 +22,7 @@ function fixture(values = {}) {
     options: [{ name: "Miserie", ev: value, positive, samples: 30 }],
   });
   const data = {
-    key: "test",
+    key: `test-${++nextDeal}`,
     revision: 0,
     names: ["You", "Left", "<script>", "Right"],
     dealer: 0,

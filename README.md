@@ -6,13 +6,21 @@ and play. The assistant checks the information available at the table.
 
 ## Run locally
 
-Use uv, Python 3.10–3.13 (the checkout selects 3.11) and a stable Rust toolchain.
+Use uv 0.14.0 or newer and rustup. The checkout selects Python 3.15.3
+and Rust 1.101.0. Python 3.12–3.15 is supported.
 From the repository root run
 
 ```sh
 uv sync --locked
 uv run streamlit run app.py
 ```
+
+The default installation includes the app and developer tools. To run
+only the app, use `uv sync --locked --no-dev` and
+`uv run --locked --no-dev streamlit run app.py`. A manual-only checkout
+can use `uv sync --locked --no-install-project` followed by
+`uv run --no-sync streamlit run app.py`. Use a clean checkout for this
+because an existing local extension stays importable.
 
 After editing Rust or pulling a change to the native interface, rebuild with
 `uv sync --locked --reinstall-package wiezen-assistant` and restart Streamlit.
