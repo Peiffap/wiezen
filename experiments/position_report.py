@@ -14,7 +14,7 @@ METHODS = {
     "rust_a": (
         "Reference player",
         "A full rollout plays one possible deal until the points are settled. "
-        "This player tests each legal card separately and can drop clear losers later. "
+        "Card search can drop clear losers after the initial comparisons. "
         "In bidding it narrows the field to Pass and up to three leading bids.",
     ),
     "contract_ranks": (
@@ -42,14 +42,12 @@ METHODS = {
     "stratified": (
         "Sampling experiment",
         "Counts legal deals and spreads draws across equally likely groups. "
-        "Common hand patterns occupy more space. Each card is tested separately "
-        "using the full rollout policy.",
+        "Common hand patterns occupy more space. It uses full rollouts.",
     ),
     "stratified_ranks": (
         "Combined experiment",
         "Spreads samples across legal deals in both bidding and play. "
-        "It also searches one card per private sequence, so the two effects "
-        "can be measured together.",
+        "It groups only consecutive private ranks, just like the strict grouping control.",
     ),
     "incumbent_v1": (
         "Retired card search experiment",
@@ -78,10 +76,29 @@ METHODS = {
 }
 
 
-def _card(name, engine, rows, total, file, fixed=0, native=None):
+def method(engine, build):
     role, description = METHODS.get(
         engine, ("Recorded player", "This run has no saved search description.")
     )
+    if build.get("rank_grouping") == "completed_tricks_v1" and engine in (
+        "rust_a",
+        "review",
+        "confirm",
+        "uniform",
+        "inference",
+        "follow_count",
+        "stratified",
+    ):
+        description += (
+            " Search groups equivalent private cards across gaps left by completed tricks. "
+            "The lowest card represents each group."
+        )
+    return role, description
+
+
+def _card(name, engine, rows, total, file, spec):
+    role, description = method(engine, spec.get("build", {}))
+    native, fixed = spec.get("native"), spec.get("fixed", 0)
     if fixed:
         clock = f"Up to {fixed:,} draws per decision"
         role = "Fixed work test"
@@ -394,6 +411,13 @@ def _review_board(case, row, phase):
         context=context,
         choice=action_name(row["choice"], phase),
         options=options,
+        aliases={
+            action_name(a, phase): action_name(rep, phase)
+            for a, rep in zip(
+                case["legal"], row.get("representatives", []), strict=False
+            )
+            if a != rep
+        },
         errors={
             action_name(a, phase): se
             for (a, _, _), se in zip(
@@ -690,7 +714,7 @@ def render(directory: Path, snapshot=None) -> str:
                 list(rows.values()),
                 total,
                 path,
-                native=spec.get("native"),
+                spec,
             )
         )
     names = [s["name"].removeprefix("Rust · ") for _, s, _, _, _ in jobs[2:]]
@@ -709,8 +733,7 @@ def render(directory: Path, snapshot=None) -> str:
                 list(data.values()),
                 spec.get("total", len(selected)),
                 path,
-                fixed,
-                spec.get("native"),
+                spec,
             )
         )
         runs.append((name, data))

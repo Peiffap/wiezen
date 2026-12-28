@@ -220,7 +220,7 @@
     <p>
       Move the slider to see cumulative time, visits and completed samples. Each option starts on the same hidden
       deals as its competitors. Rechecked bids get new deals. Their EV uses just that stage. Other bids keep their
-      initial estimates. Grouping adds the costs of all suits. The final choice is highlighted at the end.
+      initial estimates. Grouping adds the costs of all suits. For equivalent cards, only the representative carries search costs. The final choice is highlighted at the end.
     </p>
     <p>
       <b>After flag</b> counts work after an option first fell clearly behind at a recorded checkpoint. Each
@@ -264,7 +264,7 @@
         shared = r.elapsed_ms - sum(r.options, "ms");
       $("context").innerHTML =
         `<div class="hand">${r.hand.map(card).join("")} &nbsp; Turned ${card(r.turned)}</div>
- <small>${esc(r.title.replaceAll("_", " "))} · ${esc(r.contract || phase(r))} · Seat ${r.actor + 1}${r.played_action ? " · Played " + label(r.played_action) : ""}</small>`;
+ <small>${esc(r.title.replaceAll("_", " "))} · ${esc(r.contract || phase(r))} · Seat ${r.actor + 1}${r.played_action ? " · Played " + label(r.played_action) : ""} · Native build ${esc(r.build?.slice(0, 12) || "unknown")}</small>`;
       $("stats").innerHTML =
         stat("Final choice", label(r.selected)) +
         stat("Measured time", sec(r.elapsed_ms)) +
@@ -298,7 +298,8 @@
           name: o.name,
           cost,
           visits,
-          draws: n + (check ? initial[i][0] : 0),
+          alias: o.alias,
+          draws: o.alias ? 0 : n + (check ? initial[i][0] : 0),
           first: initial[i][4],
           ev: n ? ev : initial[i][0] ? initial[i][2] : null,
           flag: o.flag_ms != null && o.flag_ms <= ms ? o.flag_ms : null,
@@ -319,7 +320,7 @@
               later = sum(opts, "later"),
               o = opts[0],
               single = opts.length === 1;
-            return `<tr class="${end && opts.some((x) => x.name === r.selected) ? "chosen" : ""}"><td>${label(key)}${single ? "" : " × " + opts.length}</td>
+            return `<tr class="${end && opts.some((x) => x.name === r.selected) ? "chosen" : ""}"><td>${label(key)}${o.alias ? " · shares " + label(o.alias) : ""}${single ? "" : " × " + opts.length}</td>
   <td><div class="bar"><i style="width:${pct(first, max)}"></i><i class="second" style="width:${pct(cost - first, max)}"></i></div></td><td>${fmt(cost)}</td><td>${pct(cost, ms)}</td><td>${fmt(sum(opts, "draws"))}</td><td>${fmt(sum(opts, "visits"))}</td><td>${single ? points(o.ev) + (o.rechecked ? " *" : "") : "—"}</td><td>${single && o.flag != null ? sec(o.flag) : "—"}</td><td class="${later > 0 ? "warn" : ""}">${fmt(later)}</td></tr>`;
           })
           .join("") +

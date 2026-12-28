@@ -26,7 +26,7 @@ def provenance(native):
     except (OSError, subprocess.CalledProcessError):
         revision = dirty = None
     binary = getattr(native, "__file__", None)
-    return dict(
+    build = dict(
         checkout=revision,
         dirty=dirty,
         native=digest(binary) if binary else None,
@@ -37,6 +37,9 @@ def provenance(native):
         platform=platform.platform(),
         rayon=os.environ.get("RAYON_NUM_THREADS"),
     )
+    if hasattr(native, "RANK_GROUPING"):
+        build["rank_grouping"] = native.RANK_GROUPING
+    return build
 
 
 def valid_scores(contract, scores):

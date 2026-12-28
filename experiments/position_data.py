@@ -71,25 +71,72 @@ def validate_rows(spec, manifest, selected, rows, kind):
             )
         ):
             raise ValueError(f"Invalid {kind} result for position {i}")
-        if kind != "run" and budget:
-            actions = row["actions"]
-            if (
-                [a for a, _, _ in actions] != legal
-                or any(
-                    n != row["draws"] or n <= 0 or not math.isfinite(v)
-                    for _, v, n in actions
-                )
-                or len(row["gap_se"]) != len(legal)
-                or len(row["positive_actions"]) != len(legal)
-                or any(not 0 <= p <= 1 for p in row["positive_actions"])
-                or any(
-                    se is not None and (se < 0 or not math.isfinite(se))
-                    for se in row["gap_se"]
-                )
-                or row["value"] != max(v for _, v, _ in actions)
-                or row["value"] != actions[legal.index(row["choice"])][1]
-            ):
-                raise ValueError(f"Invalid paired estimates for position {i}")
+        if budget:
+            validate_estimates(case, row, review=kind != "run")
+
+
+def validate_estimates(case, row, *, review):
+    """Check native work and matched estimates before append and on read."""
+    legal = case["legal"]
+    aliases = {}
+    if case["phase"] == "play":
+        grouped = row.get("grouped", 0)
+        if "representatives" in row:
+            aliases = card_aliases(legal, row["representatives"])
+            if len(aliases) != grouped or row["choice"] in aliases:
+                raise ValueError(f"Invalid card aliases for position {case['id']}")
+        # A reviewer completes every comparison. Players may prune options.
+        maximum = (len(legal) - grouped) * row["draws"]
+        if (
+            not 0 <= grouped < len(legal)
+            or not row["draws"] <= row["full"] <= maximum
+            or (review and row["full"] != maximum)
+        ):
+            raise ValueError(f"Invalid card work for position {case['id']}")
+    if not review:
+        return
+    actions = row["actions"]
+    best = legal.index(row["choice"])
+    if (
+        [a for a, _, _ in actions] != legal
+        or any(
+            n != row["draws"] or n <= 0 or not math.isfinite(v) for _, v, n in actions
+        )
+        or len(row["gap_se"]) != len(legal)
+        or len(row["positive_actions"]) != len(legal)
+        or any(not 0 <= p <= 1 for p in row["positive_actions"])
+        or any(
+            se is not None and (se < 0 or not math.isfinite(se)) for se in row["gap_se"]
+        )
+        or row["value"] != max(v for _, v, _ in actions)
+        or row["value"] != actions[best][1]
+        or row["positive"] != row["positive_actions"][best]
+    ):
+        raise ValueError(f"Invalid paired estimates for position {case['id']}")
+
+    if aliases:
+        estimates = {
+            a: (v, p, se)
+            for (a, v, _), p, se in zip(
+                actions, row["positive_actions"], row["gap_se"], strict=True
+            )
+        }
+        if any(estimates[a] != estimates[rep] for a, rep in aliases.items()):
+            raise ValueError(f"Inconsistent alias scores for position {case['id']}")
+
+
+def card_aliases(legal, representatives):
+    """Read native classes in legal order. Never infer them from tied values."""
+    aliases = {}
+    current = None
+    for card, rep in zip(legal, representatives, strict=True):
+        if card == rep:
+            current = card
+        elif rep != current or rep >= card or rep // 13 != card // 13:
+            raise ValueError("Invalid card representative")
+        else:
+            aliases[card] = rep
+    return aliases
 
 
 def needs_confirmation(row):

@@ -273,7 +273,7 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
                 play_us=1500000,
                 play_visits=12,
                 draws=15,
-                grouped_cards=2 if engine == "contraction" else 0,
+                grouped_cards=2,
             )
         ] * 4
 
@@ -293,8 +293,7 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)
     assert ratings[left][0] > ratings[right][0] == 1500
     page = render(games, 1)
-    if engine == "contraction":
-        assert "16 legal cards reused a representative" in page
+    assert page.count("16 legal cards reused a representative") == 2
     assert (
         "16 cards eliminated" in page
         and "120 visits" in page
