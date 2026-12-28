@@ -94,7 +94,7 @@ test("personal and actual estimates are distinct and never filled in from one an
   assert.match(root.innerHTML, /No estimate saved/);
   assert.doesNotMatch(root.innerHTML, /25\.0%/);
   data.revision++;
-  data.focus = "Trick 1";
+  data.events[4].analysis = { flag: true };
   paint();
   assert.equal(root.view.i, 4);
   assert.equal(root.view.fixed, false);

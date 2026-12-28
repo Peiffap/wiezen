@@ -85,7 +85,7 @@ def summaries(path):
         }
 
 
-def _read(db, key=None, *, human_only=False, patterns=False):
+def _read(db, key=None):
     """Overlay per-turn checkpoints on any older inline estimates, without migration."""
     games = {}
     where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
@@ -94,32 +94,14 @@ def _read(db, key=None, *, human_only=False, patterns=False):
     ):
         data = json.loads(game)
         data.setdefault("source", "practice")
-        if human_only:
-            data.pop("others", None)
-        elif "others" in data:
+        if "others" in data:
             data["others"] = {int(p): rows for p, rows in data["others"].items()}
-        rows = json.loads(results)
-        if patterns:
-            # Older archives embed both views in each human row.
-            for row in rows:
-                for field in ("options", "fixed"):
-                    if field in row:
-                        row[field] = None
-        games[deal] = data, rows
+        games[deal] = data, json.loads(results)
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='estimates'").fetchone():
         return games
 
-    if human_only:
-        where += " AND seat=0" if where else " WHERE seat=0"
-    # Patterns need the presence of options and hindsight for progress,
-    # never their values. Avoid even parsing a fixed-deal checkpoint.
-    result_sql = (
-        "CASE WHEN fixed THEN 'null' ELSE json_replace(result, '$.options', NULL) END"
-        if patterns
-        else "result"
-    )
     for deal, seat, turn, fixed, result in db.execute(
-        f"SELECT id, seat, turn, fixed, {result_sql} FROM estimates"
+        "SELECT id, seat, turn, fixed, result FROM estimates"
         + where
         + " ORDER BY id, seat, turn, fixed",
         args,
@@ -137,26 +119,21 @@ def _read(db, key=None, *, human_only=False, patterns=False):
     return games
 
 
-def _load(path, key=None, *, human_only=False, patterns=False):
+def _load(path, key=None):
     if not Path(path).exists():
         return {}
     with closing(sqlite3.connect(path)) as db:
         db.execute("BEGIN")
-        return _read(db, key, human_only=human_only, patterns=patterns)
+        return _read(db, key)
 
 
-def pattern_history(path, key=None):
-    """Human coaching and completion only. Options and fixed values are omitted."""
-    return _load(path, key, human_only=True, patterns=True)
+def history(path):
+    return _load(path)
 
 
-def history(path, *, human_only=False):
-    return _load(path, human_only=human_only)
-
-
-def load_deal(path, key, *, human_only=False):
+def load_deal(path, key):
     """Read one snapshot and its estimates in a single consistent transaction."""
-    return _load(path, key, human_only=human_only)[key]
+    return _load(path, key)[key]
 
 
 def status(path, key=None):

@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-import game_history
 import practice_review as review
 import strategy
 from wiezen_core import _wiezen_core
@@ -134,7 +133,7 @@ def test_compare_uses_initial_scores_when_chosen_bid_was_screened():
     assert review.compare([a, b], "Pass")["gap"] == 2.5
 
 
-def test_rechecks_and_patterns_need_consistent_evidence(monkeypatch):
+def test_rechecks_need_consistent_evidence(monkeypatch):
     (turn,) = review.decisions(deal())
     trials = iter(
         [
@@ -148,12 +147,7 @@ def test_rechecks_and_patterns_need_consistent_evidence(monkeypatch):
     monkeypatch.setattr(review, "search", lambda _: next(trials))
     noisy, close, flag = [review.review(turn) for _ in range(3)]
     assert not noisy["flag"] and not close["flag"] and flag["flag"]
-    games = {k: (deal(), [r]) for k, r in enumerate([noisy, close, flag, flag])}
-    assert not review.patterns(games)
-    games[4] = (deal(), [flag])
-    (row,) = review.patterns(games)
-    assert (row["count"], row["total"], row["gap"]) == (3, 5, 2)
-    assert row["lesson"] == "Passing instead of Vraag"
+    assert flag["repeat"]["best"] == "Vraag"
 
 
 def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
@@ -181,15 +175,10 @@ def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
-def test_review_screen_preserves_table_and_opens_pattern_examples(
-    tmp_path, monkeypatch
-):
+def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypatch):
     path = tmp_path / "practice.db"
     monkeypatch.setattr(review, "HISTORY", path)
     monkeypatch.setattr(review, "search", lambda _: estimates())
-    monkeypatch.setattr(
-        game_history, "load_history", lambda: pytest.fail("Manual log read")
-    )
     for i in range(3):
         review.save(path, str(i), deal(), [])
         review.review_deal(path, str(i))
@@ -197,13 +186,8 @@ def test_review_screen_preserves_table_and_opens_pattern_examples(
     app.query_params["mode"] = "practice"
     app.run()
     original = app.session_state["practice_match"]["table"].view()
-    app.segmented_control(key="practice_page").select("Patterns").run()
+    app.segmented_control(key="practice_page").select("Review").run()
     assert not app.exception
-    examples = [b for b in app.button if b.key and b.key.startswith("example-")]
-    assert [b.label.split()[0] for b in examples] == ["#3", "#2", "#1"]
-    assert all("Pass → Vraag · 2.00 pts" in b.label for b in examples)
-    examples[0].click().run()
-    assert not app.exception and app.session_state["practice_page"] == "Deal review"
     import practice_coach
 
     key = app.session_state["review_key"]
@@ -274,7 +258,7 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     assert "fixed_hands" not in calls[0][0] and calls[0][0]["bids"] == []
     assert app.session_state["practice_match"]["table"].view() == original
     assert "Suggested move" in app.success[0].value
-    app.segmented_control(key="practice_page").select("Deal review").run()
+    app.segmented_control(key="practice_page").select("Review").run()
     app.segmented_control(key="practice_page").select("Play").run()
     assert not app.exception and app.toggle(key="practice_help").value
     assert app.slider(key="bid_seconds").value == 3

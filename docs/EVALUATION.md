@@ -485,7 +485,7 @@ uv run --no-sync python -m experiments.search_profile --library tournament_resul
 uv run --no-sync python -m experiments.search_profile --deal 7 --seat 0 --turn 1 --output tournament_results/deal-7-turn-1.jsonl
 ```
 
-The second command uses the number shown in **Deal review**. Seats start
+The second command uses the number shown in **Review**. Seats start
 at zero for you and proceed clockwise. The turn number counts that seat's
 bids and cards starting at one. Omit `--turn` to profile the whole hand.
 The search sees only that player's hand and public observations before

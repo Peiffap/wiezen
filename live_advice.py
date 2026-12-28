@@ -29,11 +29,14 @@ def search_controls(*, practice=False):
         st.warning(str(exc))
         return False
     st.caption("Rust · Monte Carlo estimates")
-    st.slider("Seconds per bid", 1, 120, 30, key="bid_seconds")
-    st.slider("Seconds per play", 1, 30, 9, key="play_seconds")
+    st.session_state.setdefault("bid_seconds", 30)
+    st.session_state.setdefault("play_seconds", 9)
+    st.slider("Seconds per bid", 1, 120, key="bid_seconds")
+    st.slider("Seconds per play", 1, 30, key="play_seconds")
     if not practice:
+        st.session_state.setdefault("auto_cards", True)
         st.toggle("Analyse bids automatically", key="auto_bids")
-        st.toggle("Analyse cards automatically", value=True, key="auto_cards")
+        st.toggle("Analyse cards automatically", key="auto_cards")
     return True
 
 

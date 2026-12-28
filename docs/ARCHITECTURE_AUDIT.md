@@ -1,9 +1,7 @@
 # Architecture audit against 00143d0
 
 Keep the native table and search in one Rust library. Keep the two durable
-records and worker scheduling in Python. The largest measured avoidable
-cost in this review was materializing estimates that the Patterns page
-never displays. The changes below preserve API 14, table rules, archive
+records and worker scheduling in Python. The changes below preserve API 14, table rules, archive
 formats and the live policy.
 
 ## Who should own each state?
@@ -73,32 +71,9 @@ manual leaderboard.
 The extracted [store](../review_store.py) has no dependency on Streamlit or
 the engine. The scheduler still owns job transitions under the store's
 write transaction. The old imports remain available to UI and offline
-callers. A selected replay reads one full deal. Patterns reads human results
-only, replaces option arrays with null in SQLite and skips decoding fixed
-results. Key presence preserves forced-turn and hindsight completion.
-Legacy inline estimates still require decoding. No database migration or
-backfill is needed.
-
-| Local measurement | Before | With projection |
-| --- | ---: | ---: |
-| Load human results for Patterns | 621.7 ms | 301.2 ms |
-| Load, compute patterns and check completion | 753.8 ms | 487.4 ms |
-| Peak Python allocation during load | 40.4 MiB | 4.1 MiB |
-
-The same synthetic SQLite file contained 200 copies of the Solo fixture,
-14 turns per seat, four seats, both estimate views and 28 bid options then
-13 down to one card option. Each path ran once to warm up and seven times
-for the median, with collection before each run. A separate `tracemalloc`
-pass measured allocations, excluding SQLite's native memory. Both paths
-returned the same 200-deal tendency and complete results. These shared-host
-times exclude Streamlit rendering. They measure a different query from the
-earlier single-deal replay comparison.
-
-Keep `decisions` shared between live hints and postgame estimates.
-`lesson` and `patterns` are pure aggregations. The next profile should
-count turns reconstructed by both `complete` and `patterns` on refresh.
-A combined traversal could save work but must handle partially reviewed
-deals. The offline `experiments.search_profile --deal` reader can select
+callers. A selected replay reads one full deal. Legacy inline estimates
+remain available without backfill or migration. Keep `decisions` shared
+between live hints and postgame estimates. The offline `experiments.search_profile --deal` reader can select
 one key from summaries before loading one deal. That change belongs to
 the benchmark owner.
 

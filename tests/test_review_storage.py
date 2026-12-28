@@ -102,20 +102,18 @@ def test_late_writer_cannot_replace_a_checkpoint(tmp_path, monkeypatch):
     assert review.load_deal(path, "one")[1] == [{"seat": 0, "fixed_deal": False}]
 
 
-def test_selector_and_patterns_skip_unneeded_estimates(tmp_path, monkeypatch):
+def test_selector_skips_unneeded_estimates(tmp_path, monkeypatch):
     path = tmp_path / "reviews.db"
     monkeypatch.setattr(review, "review", estimate)
     for key in ["older", "newer"]:
         review.save(path, key, redeal())
         review.review_deal(path, key)
     # A broken opponent checkpoint elsewhere must not affect the selected
-    # deal, its labels or the human-only data used to derive patterns.
+    # deal or the selector labels.
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE estimates SET result='bad JSON' WHERE id='older' AND seat=2")
     assert list(review.summaries(path)) == ["newer", "older"]
     assert review.load_deal(path, "newer")[0]["others"][2][0]["seat"] == 2
-    games = review.history(path, human_only=True)
-    assert all("others" not in g and review.complete(g, r) for g, r in games.values())
 
 
 def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch):
@@ -135,43 +133,13 @@ def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch):
         review, "history", lambda *_args, **_kw: pytest.fail("Read the entire archive")
     )
     app = AppTest.from_string(
-        'import practice_coach\npractice_coach.render("Deal review")',
+        "import practice_coach\npractice_coach.render()",
         default_timeout=20,
     )
     app.run()
     assert not app.exception and calls == ["second"]
     app.selectbox(key="review_key").select("first").run()
     assert not app.exception and calls == ["second", "first"]
-
-
-def test_pattern_projection_preserves_progress_and_ignores_hindsight(
-    tmp_path, monkeypatch
-):
-    path = tmp_path / "reviews.db"
-
-    def result(turn):
-        return dict(options=[dict(name="Vraag")], best="Vraag", gap=1.5, flag=True)
-
-    monkeypatch.setattr(review, "review", result)
-    for key in ("first", "second", "third"):
-        review.save(path, key, redeal())
-        review.review_deal(path, key)
-    full = review.history(path)
-    compact = review.pattern_history(path)
-    assert review.patterns(compact) == review.patterns(full)
-    assert review.patterns(compact)[0]["count"] == 3
-    assert review.pattern_history(path, "first") == {"first": compact["first"]}
-    assert "others" not in compact["first"][0]
-    assert full["first"][1][0]["options"] and full["first"][1][0]["fixed"]
-    assert compact["first"][1][0]["options"] is None
-    assert compact["first"][1][0]["fixed"] is None
-    with closing(sqlite3.connect(path)) as db, db:
-        db.execute("UPDATE estimates SET result='bad JSON' WHERE fixed=1")
-        db.execute("DELETE FROM estimates WHERE id='third' AND fixed=1")
-    latest = review.pattern_history(path)
-    assert review.patterns(latest) == review.patterns(full)
-    assert review.complete(*latest["first"])
-    assert not review.complete(*latest["third"])
 
 
 def test_missing_deal_read_never_creates_archive(tmp_path):
@@ -181,7 +149,7 @@ def test_missing_deal_read_never_creates_archive(tmp_path):
     assert not path.exists()
 
 
-def test_inline_progress_and_forced_placeholders_survive_projection(tmp_path):
+def test_inline_progress_and_forced_placeholders_survive_loading(tmp_path):
     path = tmp_path / "legacy.db"
     game = redeal()
     game.update(
@@ -206,8 +174,8 @@ def test_inline_progress_and_forced_placeholders_survive_projection(tmp_path):
             "INSERT INTO deals VALUES ('game',?,?)",
             (json.dumps(game), json.dumps(inline)),
         )
-    saved, rows = review.pattern_history(path)["game"]
-    assert rows[:-1] == [dict(flag=False, options=None, fixed=None)] * 13
+    saved, rows = review.load_deal(path, "game")
+    assert rows == inline
     assert rows[-1] == dict(forced=True)
     assert not review.complete(saved, rows)
     rows[-1].update(options=None, fixed=None)

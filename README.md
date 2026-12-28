@@ -46,7 +46,7 @@ and let reviews drain before switching releases. See the
 
 ## Play against three bots
 
-Choose **Play against bots** at the top or open `/?mode=practice`.
+Choose **Play** at the top or open `/?mode=practice`.
 A fresh hand starts with you left of the dealer. In the sidebar, choose
 each seat and its card and bid clocks in seconds, then **Deal a new table**.
 Choose the reference Rust full-rollout player or a frozen network.
@@ -69,10 +69,22 @@ totals. Practice never writes your manual game log.
 
 ## Review a deal
 
-Both modes share **Play**, **Deal review** and **Patterns**. At settlement,
+Open **Review** or `/?mode=review` to browse bot and manual games together.
+Switching between **Play**, **Review** and **Assist** keeps your live table,
+analysis clocks and pending manual score in this session. At settlement,
 including a redeal, the app archives the game locally and queues analysis.
 You can start another deal immediately. Select **Review this deal** or pick
-a game from the library. Opening passes form a row. Each new offer starts
+a game from **Saved deals**. **Review last deal** in Assist opens the most
+recent manual settlement in the session.
+
+Download a Markdown report or JSON for the selected game below the replay.
+Each file contains the estimates available when the view last updated.
+Player view and actual-deal hindsight are separate. A linked manual JSON
+export keeps the score log fields and adds `automatic_review` with the
+archive snapshot and estimates. Both formats may contain private cards
+and names. Check before sharing.
+
+Opening passes form a row. Each new offer starts
 another row with its responses. Joins and matching bids stay on that row.
 Select a row to jump to its start, click any bid or card, or
 select a point on the charts. Use the arrow keys to step, **My turn**
@@ -106,10 +118,8 @@ outlines mark other cards in the engine’s preferred group.
 An exact payout needs no simulations. Earlier saved estimates keep their
 original search settings. Exchanges and declarations
 appear without estimates. Large personal gaps get an independent check in
-player view. The archive fills in as decisions finish. A recurring pattern
-requires the same issue on at least three different deals. **Patterns** links
-to the three largest examples, with each deal counting once. Small gaps can
-be noise. Adding gaps across turns double-counts related decisions.
+player view. The archive fills in as decisions finish.
+Small gaps can be noise. Adding gaps across turns double-counts related decisions.
 
 New bot games record remaining cards only after settlement. For a manual
 game that stopped early, two exposed opponents can still identify the
@@ -120,6 +130,8 @@ It is separate from the manual scoreboard and can contain private hands.
 Nothing is uploaded.
 
 ## At the table
+
+Choose **Assist** for manual entry. This is the default when you open the app.
 
 1. **Enter the deal.** Enter four distinct names clockwise, starting with you.
    Choose the dealer. Enter all 13 cards, for example
@@ -150,19 +162,18 @@ Nothing is uploaded.
 4. **Save the result.** Once all payouts are fixed, verify the changes and apply
    the score. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
-5. **Review and export.** Open **Review & export** and select a saved deal.
-   Use **Open interactive replay** to bring an older recorded game into
-   the shared library. Under **Advanced export analysis**, the separate
-   **Run deep review** command replays your bids and recorded plays using only the facts
+5. **Review a manual game.** Select it in **Review**. Older entries open
+   without writing to the archive. **Analyze this deal** queues a compatible
+   entry on request. Incomplete logs may only support a report.
+   After scoring, open **Advanced manual analysis** and choose **Run deep
+   review** to replay your bids and recorded plays using only the facts
    available then. The default is 45 seconds per bid and 30 per play.
    One bid and 13 plays have a budget of 7 minutes 15 seconds per view.
    When all four hands can be reconstructed, hindsight uses the same
    budget again. Early settlements and exact payouts can save time.
    Successful reviews replace earlier deep estimates while preserving the
-   original live advice. Download the Markdown report for a discussion or
-   JSON for programmatic analysis. Both include the rules, payouts, choices,
-   estimates, card history and a prompt for another session. Player names
-   are included. Nothing is sent to another session automatically.
+   original live advice and automatic estimates. Exports include the rules,
+   payouts, choices, estimates, card history and a prompt for another session.
 
 [Table rules](docs/RULES.md) includes an auction diagram, IWWA scoring and
 the local Piccolo extension. Completed games are stored locally in
