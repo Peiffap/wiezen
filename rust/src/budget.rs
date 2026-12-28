@@ -89,6 +89,8 @@ pub(super) struct Plan<'p> {
     pub seed: u64,
     pub fixed: usize,
     pub review: bool,
+    /// Index in the original legal menu. Never changes eligibility to win.
+    pub focus: Option<usize>,
     pub stratified: bool,
     pub cancel: Option<&'p SearchCancelToken>,
     pub profile: Option<&'p crate::profile::SearchProfile>,
@@ -101,6 +103,7 @@ impl Plan<'_> {
             seed,
             fixed: 0,
             review: false,
+            focus: None,
             stratified: false,
             profile: None,
             cancel: None,

@@ -500,8 +500,9 @@ impl Sweep<'_> {
             if means.len() != legal.len() {
                 return Err("incomplete action estimates".into());
             }
-            let best = legal.iter().position(|&a| a == choice).unwrap();
-            for (action, se) in legal.iter().zip(review.pairs.errors(&means, best)) {
+            for action in &legal {
+                let i = review.actions.iter().position(|r| r.0 == *action).unwrap();
+                let se = review.gaps[i].se;
                 writeln!(
                     out,
                     "gap_se {action} {}",
