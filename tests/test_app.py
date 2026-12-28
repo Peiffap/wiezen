@@ -479,6 +479,8 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert game["ended_early"] and len(game["played_records"]) == 4
     assert game["score_changes"] == [7, -21, 7, 7]
     assert app.session_state["scores"] == game["score_changes"]
+    assert app.text_input(key="draft_hand").value == ""
+    assert app.selectbox(key="draft_dealer").value == 1
     click(app, "Review last deal")
     assert app.selectbox(key="review_key").value == key
     assert len(app.selectbox[0].options) == 1 and app.button(key="posthoc_0")
@@ -560,7 +562,9 @@ def test_single_selector_preserves_assist_draft_and_settings():
     app.segmented_control[0].select("Review").run()
     assert app.info and not app.exception
     app.segmented_control[0].select("Assist").run()
-    assert app.text_input(key="draft_hand").value == "H2 H3"
+    # The server can retain a value without sending it back to the browser.
+    hand = app.text_input(key="draft_hand")
+    assert hand.value == "H2 H3" and hand.proto.set_value
     assert app.selectbox(key="draft_dealer").value == 2
     assert app.slider(key="play_seconds").value == 7
     assert not app.toggle(key="auto_cards").value

@@ -157,39 +157,46 @@ def navigation():
     initial = {"practice": "Play", "play": "Play", "review": "Review"}.get(
         st.query_params.get("mode"), "Assist"
     )
-    st.session_state.setdefault("practice_page", initial)
+    state = st.session_state
+    previous = state.setdefault("practice_page", initial)
+
+    def keep_selection():
+        if state.practice_page is None:
+            state.practice_page = previous
+
     page = st.segmented_control(
         "Wiezen",
         ["Play", "Review", "Assist"],
-        required=True,
         key="practice_page",
+        on_change=keep_selection,
         label_visibility="collapsed",
     )
-    # Streamlit discards unmounted widgets. Keep only the hidden table's
-    # draft fields and settings. Normal phase changes still clear old inputs.
-    hidden = []
-    if page != "Play":
-        hidden.append("practice_help")
-    if page == "Review" or (
-        page == "Play" and not st.session_state.get("practice_help")
-    ):
-        hidden.extend(("bid_seconds", "play_seconds"))
+    # Restore a hidden widget on the first run back so Streamlit sends its
+    # value to the browser. Normal phase changes still clear old inputs.
+    hidden = ()
     if page != "Assist":
-        hidden.extend(
-            (
-                "draft_",
-                "player_name_",
-                "decl_",
-                "bid_action_",
-                "trump_bid_",
-                "expose_",
-                "auto_bids",
-                "auto_cards",
-            )
+        hidden += (
+            "draft_",
+            "player_name_",
+            "decl_",
+            "bid_action_",
+            "trump_bid_",
+            "expose_",
+            "auto_bids",
+            "auto_cards",
         )
-    for key in st.session_state:
-        if key.startswith(tuple(hidden)):
-            st.session_state[key] = st.session_state[key]
+    if page != "Play":
+        hidden += ("practice_help",)
+    saved = state.setdefault("hidden_inputs", {})
+    help_on = saved.get("practice_help", state.get("practice_help"))
+    if page == "Review" or (page == "Play" and not help_on):
+        hidden += ("bid_seconds", "play_seconds")
+    for key in state:
+        if key.startswith(hidden):
+            saved.setdefault(key, state[key])
+    for key in list(saved):
+        if not key.startswith(hidden):
+            state[key] = saved.pop(key)
     return page
 
 

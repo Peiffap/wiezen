@@ -260,9 +260,9 @@ with st.container():
         labels = ["You", "To your left", "Across from you", "To your right"]
         for i, col in enumerate(cols):
             with col:
-                names.append(
-                    st.text_input(labels[i], value=defaults[i], key=f"player_name_{i}")
-                )
+                key = f"player_name_{i}"
+                state.setdefault(key, defaults[i])
+                names.append(st.text_input(labels[i], key=key))
         if st.button("Save players and continue", type="primary"):
             clean = [n.strip() for n in names]
             if any(not n for n in clean):
@@ -312,10 +312,10 @@ with st.container():
             "The dealer moves one seat left after scoring, an all-pass auction or a declined Vraag."
         )
         dealer_options = [f"{players[i]}{' (you)' if i == 0 else ''}" for i in range(4)]
+        state.setdefault("draft_dealer", state.dealer)
         dealer_idx = st.selectbox(
             "Who is dealing this game?",
             range(4),
-            index=state.dealer,
             key="draft_dealer",
             format_func=lambda i: dealer_options[i],
         )
