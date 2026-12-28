@@ -1718,3 +1718,53 @@ backup by caller and zero-based path length. Counts reconciled with
 all 300,746,480 visits. Choices, work and action estimates matched the
 counter-free control throughout and the unmodified extension at effort
 4 (SHA-256 prefix `88e6806129f7`).
+
+## Defer edges on a new private path
+
+**Exact work reduction from c1b7320.** On the final private card draw,
+each forced candidate enters its own branch once before reset. In
+auction pricing only the last world of that local comparison guarantees
+no future use. Nested Vraag comparisons have their own widths. Exchange
+trees can be reused across samples, with at most one call per requested
+card per sample. A temporary version stopped storing descendants of a
+new edge on those final draws. It matched every path, but saved only
+24.0%, 8.9% and 4.0% of edge creations at efforts 4, 12 and 32.
+
+Instead, after a new edge, follow the same first-expansion order through
+settlement. Store a long continuation as the cards and four utilities.
+On a revisit restore the original child before filtering legal siblings,
+including when that card is absent. This preserves the history lost by
+the earlier eight-card experiment. A short continuation uses normal
+edges based on its actual length, including early settlements.
+
+| Private draws | Edges before | Edges after | Compact continuations | Record bytes saved |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 22,129,864 | 2,419,852 | 970,038 | 65.0% |
+| 12 | 63,798,413 | 7,158,830 | 2,798,760 | 64.7% |
+| 32 | 164,335,439 | 18,906,157 | 7,071,995 | 64.8% |
+| Total | 250,263,716 | 28,484,839 | 10,840,793 | 64.8% |
+
+Temporary counters summed records created, excluding root sentinels.
+An edge occupied 16 bytes and a continuation 88 on this build. Restoring
+children costs extra records. Nine of 186 searches, all with at most ten
+cards left, used 1.4–6.0% more record bytes. These counts do not measure
+peak memory, allocation traffic, throughput or strength.
+
+**Reproduction.** Scan `position_case` from `tag << 48` with
+`tag = 0xe701 + 2*i` in zero-based scenario order. Take the first
+multi-choice ordinary_bid (12 auctions), ordinary_play (20), declaration,
+simultaneous, reopened, alone, multi, open, swapped, void, late, troel,
+troela, solo, piccolo and abondance cases (two each except three each
+for multi and late). Use `((tag+1)<<48)+n` for zero-based case n per
+scenario, one worker and six fixed Rust A review sweeps at each effort.
+
+Both versions matched the control on 1,926 action rows, all decisions,
+work counters and two ordered checksums covering trial boundaries,
+legal masks, seats, cards and terminal tricks over 275,401,884 visits.
+Separately, comparing fully expanded copies after each of 1,536 trials
+matched all 1,062,540 edge records in sibling order, including availability,
+visits and score bits. Uninstrumented extensions (SHA-256 prefixes
+`88e6806129f7` and `ec1c9f75a5d4`) matched all 158 non-time results.
+These included the 62 effort-four reviews plus Rust A, contract_ranks,
+uniform, inference, follow_count and stratified at 16 sweeps on the first
+case of each scenario. The policy and full-depth settlement stay unchanged.

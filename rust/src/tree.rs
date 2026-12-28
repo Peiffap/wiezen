@@ -8,7 +8,9 @@ use std::cell::Cell;
 // A private tree has at most 13 forced alternatives per draw, each with
 // at most 52 edges. A particular branch can occur only once per draw.
 // Auction trees evaluate a single contract once per draw.
-const _: () = assert!(13 * budget::MAX_EFFORT * 52 <= u16::MAX as usize);
+// Child links use the high bit for a path waiting to be expanded.
+const TAIL: u16 = 1 << 15;
+const _: () = assert!(13 * budget::MAX_EFFORT * 52 < TAIL as usize);
 const _: () = assert!(budget::MAX_EFFORT <= u8::MAX as usize);
 
 #[derive(Default, Clone, Copy)]
@@ -22,15 +24,24 @@ struct Edge {
     available: u8,
 }
 
+// A newly reached branch has a single continuation. Preserve each card
+// and the backed-up utility until another trial needs that child.
+struct Tail {
+    cards: [u8; 52],
+    end: u8,
+    utility: [f64; 4],
+}
+
 // A worker can run thousands of short private searches. Recycle the
-// largest empty edge buffer on that worker. Concurrent or nested trees
+// largest empty buffers on that worker. Concurrent or nested trees
 // still own distinct vectors. No grouping mask or observation is shared.
 thread_local! {
-    static SPARE: Cell<Vec<Edge>> = const { Cell::new(Vec::new()) };
+    static SPARE: Cell<(Vec<Edge>, Vec<Tail>)> = const { Cell::new((Vec::new(), Vec::new())) };
 }
 
 pub(super) struct Tree {
     edges: Vec<Edge>,
+    tails: Vec<Tail>,
     // Zero disables grouping. Public cards are never interchangeable.
     mergeable: u64,
 }
@@ -46,11 +57,14 @@ impl Drop for Tree {
         if self.edges.capacity() == 0 {
             return;
         }
-        self.edges.clear();
+        self.reset();
         let _ = SPARE.try_with(|slot| {
             let mut spare = slot.take();
-            if self.edges.capacity() > spare.capacity() {
-                std::mem::swap(&mut self.edges, &mut spare);
+            if self.edges.capacity() > spare.0.capacity() {
+                std::mem::swap(&mut self.edges, &mut spare.0);
+            }
+            if self.tails.capacity() > spare.1.capacity() {
+                std::mem::swap(&mut self.tails, &mut spare.1);
             }
             slot.set(spare);
         });
@@ -131,10 +145,23 @@ fn nth_card(mut mask: u64, skip: usize) -> u8 {
     mask.trailing_zeros() as u8
 }
 
+fn expand(legal: Hand, unseen: u64, phase: usize) -> u8 {
+    if unseen.is_power_of_two() {
+        unseen.trailing_zeros() as u8
+    } else {
+        let skip = (phase
+            + legal.0.wrapping_mul(0x9E3779B97F4A7C15).rotate_left(17) as u32 as usize)
+            % unseen.count_ones() as usize;
+        nth_card(unseen, skip)
+    }
+}
+
 impl Tree {
     pub(super) fn new(contract_ranks: bool, public: u64) -> Self {
+        let (edges, tails) = SPARE.with(Cell::take);
         Self {
-            edges: SPARE.with(Cell::take),
+            edges,
+            tails,
             mergeable: if contract_ranks { !public } else { 0 },
         }
     }
@@ -143,9 +170,44 @@ impl Tree {
         legal.representatives(self.mergeable)
     }
 
-    /// Retain the allocation, never the observations of another player.
+    /// Retain the allocations, never the observations of another player.
     pub(super) fn reset(&mut self) {
         self.edges.clear();
+        self.tails.clear();
+    }
+
+    fn push_child(&mut self, parent: usize, edge: Edge) -> usize {
+        let index = self.edges.len();
+        assert!(index < TAIL as usize, "private tree bound");
+        self.edges.push(edge);
+        self.edges[parent].child = index as u16;
+        index
+    }
+
+    /// Restore the previous play before filtering siblings. Even an absent
+    /// card must remain in the sibling list for future hands. The contract
+    /// and public path determine the same acting seat on every visit.
+    fn restore_child(&mut self, parent: usize, depth: usize, seat: u8) {
+        let link = self.edges[parent].child;
+        if link & TAIL == 0 {
+            return;
+        }
+        let tail = &self.tails[(link ^ TAIL) as usize];
+        self.push_child(
+            parent,
+            Edge {
+                card: tail.cards[depth],
+                child: if depth + 1 < tail.end as usize {
+                    link
+                } else {
+                    0
+                },
+                visits: 1,
+                available: 1,
+                total: tail.utility[seat as usize],
+                sibling: 0,
+            },
+        );
     }
 
     /// UCT with availability counts. A card absent in a sampled holding
@@ -183,23 +245,16 @@ impl Tree {
         if unseen == 0 || explored * explored > self.edges[parent].visits {
             return best;
         }
-        let card = if unseen.is_power_of_two() {
-            unseen.trailing_zeros() as u8
-        } else {
-            let skip = (phase
-                + legal.0.wrapping_mul(0x9E3779B97F4A7C15).rotate_left(17) as u32 as usize)
-                % unseen.count_ones() as usize;
-            nth_card(unseen, skip)
-        };
-        let index = self.edges.len();
-        self.edges.push(Edge {
-            card,
-            sibling: self.edges[parent].child,
-            available: 1,
-            ..Edge::default()
-        });
-        self.edges[parent].child = u16::try_from(index).expect("private tree bound");
-        index
+        let card = expand(legal, unseen, phase);
+        self.push_child(
+            parent,
+            Edge {
+                card,
+                sibling: self.edges[parent].child,
+                available: 1,
+                ..Edge::default()
+            },
+        )
     }
 
     pub(super) fn contract(
@@ -230,8 +285,11 @@ impl Tree {
             self.edges.reserve(64);
             self.edges.push(Edge::default());
         }
-        let mut path = [(0u32, 0u8); 52];
+        let mut path = [(0u16, 0u8); 52];
         let mut len = 0;
+        let mut stored = 0;
+        let mut cards = [0; 52];
+        let mut fresh = false;
         let mut parent = 0;
         let mut forced = first;
         let mut iteration = self.edges[0].visits as usize;
@@ -244,22 +302,59 @@ impl Tree {
             } else {
                 self.choices(legal)
             };
-            let edge = self.select(parent, choices, iteration + len);
-            if len == 0 && first.is_some() {
-                // Give all forced alternatives the same exploration phase.
-                iteration = self.edges[edge].visits as usize;
-            }
-            path[len] = (edge as u32, pos.next);
+            let index = if fresh {
+                // All descendants of a new edge are first expansions.
+                cards[len] = expand(choices, choices.0, iteration + len);
+                path[len].1 = pos.next;
+                cards[len]
+            } else {
+                self.restore_child(parent, len, pos.next);
+                let edge = self.select(parent, choices, iteration + len);
+                let selected = self.edges[edge];
+                if len == 0 && first.is_some() {
+                    // Give all forced alternatives the same exploration phase.
+                    iteration = selected.visits as usize;
+                }
+                path[len] = (edge as u16, pos.next);
+                stored += 1;
+                parent = edge;
+                fresh = selected.visits == 0;
+                selected.card
+            };
             len += 1;
-            let card = Card::from_index(self.edges[edge].card);
+            let card = Card::from_index(index);
             hand.remove(card);
             pos.play(card);
-            parent = edge;
         }
         let utility = utilities(pos)?;
+        // Even a long deal can settle in the next trick. Use ordinary
+        // edges when the actual continuation is smaller than a tail.
+        if (len - stored) * std::mem::size_of::<Edge>() < std::mem::size_of::<Tail>() {
+            for i in stored..len {
+                parent = self.push_child(
+                    parent,
+                    Edge {
+                        card: cards[i],
+                        available: 1,
+                        ..Edge::default()
+                    },
+                );
+                path[i].0 = parent as u16;
+            }
+            stored = len;
+        } else {
+            // At most one tail per new edge, so its index also fits.
+            debug_assert!(self.tails.len() < TAIL as usize);
+            self.edges[parent].child = TAIL | self.tails.len() as u16;
+            self.tails.push(Tail {
+                cards,
+                end: len as u8,
+                utility,
+            });
+        }
         budget::record_visits(len as u64);
         self.edges[0].visits += 1;
-        for &(edge, seat) in &path[..len] {
+        for &(edge, seat) in &path[..stored] {
             self.edges[edge as usize].visits += 1;
             self.edges[edge as usize].total += utility[seat as usize];
         }
@@ -414,6 +509,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn deferred_child_survives_a_draw_where_it_is_illegal() {
+        let spec = ContractSpec::new(0, None, "Miserie", 0, None, 0).unwrap();
+        let pos = Position::new(spec, [0, 4, 4, 3], &Trick::default());
+        let hands = [["C2", "SA"], ["C4", "S2"], ["C5", "S3"], ["CA", "S4"]].map(|pair| {
+            let mut hand = Hand::default();
+            for text in pair {
+                hand.insert(Card::parse(text).unwrap()).unwrap();
+            }
+            hand
+        });
+        let lead = Card::parse("C2").unwrap();
+        let mut tree = Tree::default();
+        let run = |tree: &mut Tree, deal| {
+            assert_eq!(
+                tree.trial(pos, deal, Some(lead), true).unwrap(),
+                [1, 4, 4, 4]
+            );
+        };
+        run(&mut tree, hands);
+        let root = tree.edges[0].child as usize;
+        assert_eq!(tree.edges.len(), 2);
+        assert_eq!(tree.edges[root].child, TAIL);
+        let mut other = hands;
+        other.swap(1, 2);
+        run(&mut tree, other);
+        let new = tree.edges[root].child as usize;
+        let old = tree.edges[new].sibling as usize;
+        assert_eq!(tree.edges[new].card, Card::parse("C5").unwrap().index());
+        assert_eq!(tree.edges[old].card, Card::parse("C4").unwrap().index());
+        assert_eq!(tree.edges[old].available, 1);
+        assert_eq!(tree.edges[old].total, 1.);
+        run(&mut tree, hands);
+        assert_eq!(tree.edges[root].child as usize, new);
+        assert_eq!(tree.edges[old].available, 2);
+        assert_eq!(tree.edges[old].visits, 2);
+        assert_eq!(tree.edges[old].total, 2.);
+        assert_eq!(tree.edges[new].visits, 1);
+        tree.reset();
+        assert!(tree.tails.is_empty());
+        // The declarer can instead win the first trick and end the trial.
+        let mut short = hands;
+        short.swap(0, 3);
+        let ace = Card::parse("CA").unwrap();
+        assert_eq!(
+            tree.trial(pos, short, Some(ace), true).unwrap(),
+            [1, 4, 4, 3]
+        );
+        assert!(tree.tails.is_empty());
+        assert_eq!(tree.edges.len(), 5);
+        assert!(tree.edges.iter().all(|edge| edge.visits == 1));
     }
 
     #[test]
