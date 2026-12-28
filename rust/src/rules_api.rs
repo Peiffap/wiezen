@@ -3,6 +3,10 @@ use super::*;
 use pyo3::exceptions::PyValueError;
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(validate_position, m)?)?;
+    m.add_function(wrap_pyfunction!(declaration, m)?)?;
+    m.add_function(wrap_pyfunction!(partner_lead, m)?)?;
+    m.add_function(wrap_pyfunction!(forced_opening, m)?)?;
     m.add_function(wrap_pyfunction!(legal_cards, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner, m)?)?;
     m.add_function(wrap_pyfunction!(play_prefix, m)?)?;
@@ -133,4 +137,77 @@ fn payouts_fixed(
         won,
         13 - won.iter().sum::<u8>(),
     ))
+}
+
+fn parse_hand(cards: Vec<String>) -> PyResult<Hand> {
+    let mut hand = Hand::default();
+    for text in cards {
+        hand.insert(Card::parse(&text).map_err(PyValueError::new_err)?)
+            .map_err(PyValueError::new_err)?;
+    }
+    Ok(hand)
+}
+
+#[pyfunction]
+fn declaration(cards: Vec<String>) -> PyResult<Option<&'static str>> {
+    Ok(parse_hand(cards)?.declaration())
+}
+
+#[pyfunction]
+fn partner_lead(cards: Vec<String>, label: &str) -> PyResult<String> {
+    Ok(parse_hand(cards)?
+        .partner_lead(label)
+        .map_err(PyValueError::new_err)?
+        .text())
+}
+
+#[pyfunction]
+fn forced_opening(
+    hands: HashMap<u8, Vec<String>>,
+    label: &str,
+    caller: u8,
+) -> PyResult<(u8, String)> {
+    let deal = evidence::parse_seat_map(hands).map_err(PyValueError::new_err)?;
+    (0..4)
+        .find_map(|p| {
+            bidding::troel_forced_card(&deal, label, caller, p).map(|card| (p, card.text()))
+        })
+        .ok_or_else(|| PyValueError::new_err("No matching Troel/Troela partner"))
+}
+
+/// Prove that at least one complete deal exists. Construction counts
+/// legal allocations deterministically and never draws a hidden hand.
+#[pyfunction]
+#[pyo3(signature=(owners, plays, declared, opening, exchange))]
+fn validate_position(
+    owners: Vec<(u8, String)>,
+    plays: Vec<(u8, String)>,
+    declared: Option<(&str, u8, Option<u8>)>,
+    opening: Option<&str>,
+    exchange: Option<(u8, String, String, u8)>,
+) -> PyResult<()> {
+    let records = parse_records(plays)?;
+    let mut known = [Hand::default(); 4];
+    for (p, text) in owners {
+        let owner = PlayerId::try_from(p).map_err(PyValueError::new_err)?;
+        let card = Card::parse(&text).map_err(PyValueError::new_err)?;
+        evidence::record_owner(&mut known, &records, owner, card).map_err(PyValueError::new_err)?;
+    }
+    let opening = opening
+        .map(Card::parse)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
+    let swap = if let Some((dealer, turned, requested, owner)) = exchange {
+        Some(sampling::Exchange {
+            dealer: PlayerId::try_from(dealer).map_err(PyValueError::new_err)?,
+            owner: PlayerId::try_from(owner).map_err(PyValueError::new_err)?,
+            turned: Card::parse(&turned).map_err(PyValueError::new_err)?,
+            requested: Card::parse(&requested).map_err(PyValueError::new_err)?,
+        })
+    } else {
+        None
+    };
+    DealSampler::with_exchange(known, &records, [0; 4], declared, opening, true, swap)
+        .map_err(|why| PyValueError::new_err(format!("Cannot form a legal deal: {why}")))?;
+    Ok(())
 }

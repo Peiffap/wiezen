@@ -5,7 +5,7 @@ use crate::{
     sampling::{self, Exchange},
     search::Position,
     transitions, AuctionState, Bid, BidAction, Card, ContractKind, ContractSpec, Hand, PlayedCard,
-    PlayerId, Rank, Trick,
+    PlayerId, Trick,
 };
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 
@@ -79,14 +79,10 @@ impl Game {
     }
 
     pub(super) fn start(hands: [Hand; 4], dealer: u8, turned: Card) -> Self {
-        let declaration = hands.iter().enumerate().find_map(|(p, hand)| {
-            let name = match hand.cards().filter(|c| c.rank == Rank::Ace).count() {
-                3 => "Troel",
-                4 => "Troela",
-                _ => return None,
-            };
-            Some((name, p as u8, None))
-        });
+        let declaration = hands
+            .iter()
+            .enumerate()
+            .find_map(|(p, hand)| hand.declaration().map(|name| (name, p as u8, None)));
         let auction = AuctionState::new(PlayerId(dealer), turned, &[], declaration)
             .expect("generated declaration and clockwise order");
         Self {

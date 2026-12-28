@@ -2,7 +2,7 @@
 use crate::{sampling, Card, ContractKind, Hand, PlayerId};
 use std::collections::{HashMap, HashSet};
 
-fn parse_seat_map(raw: HashMap<u8, Vec<String>>) -> Result<[Hand; 4], String> {
+pub(super) fn parse_seat_map(raw: HashMap<u8, Vec<String>>) -> Result<[Hand; 4], String> {
     let mut hands = [Hand::default(); 4];
     for (seat, cards) in raw {
         let p = PlayerId::try_from(seat)?;
@@ -40,7 +40,7 @@ pub(super) fn review_hands(
 
 /// Public cards constrain the deal used for play, even when already played.
 /// The exchange is reversed only for auction evidence and ace-count checks.
-fn record_owner(
+pub(super) fn record_owner(
     known: &mut [Hand; 4],
     records: &[(u8, Card)],
     owner: PlayerId,

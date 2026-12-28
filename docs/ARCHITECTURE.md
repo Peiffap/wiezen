@@ -24,13 +24,20 @@ the personal run into `posthoc_auction`, `posthoc_analysis` and
 `review_settings` at download time. The manual log retains the original
 `auction_log`, `decision_log` and any previous deep review.
 
-`rules.py` supplies priorities, targets, legal actions, speaker order, contract
-resolution and validation against public information. Before recording a
-play the app selects the expected seat and checks ownership, duplicate cards,
-forced openings and follow-suit evidence. The validator checks remaining
-capacities against every subset of seats, accounting for possible ace owners.
-A feasible hidden deal means the available evidence permits that play.
-An opponent's revoke may become detectable only after a later play.
+`rules.py` translates manual and stored records for the native rules.
+Before recording a play, Assist checks the proposed seat and card,
+turned card, refusals, exchange, exposed holdings and ordered plays.
+The native validator builds the same constrained deal sampler used for
+advice. It counts legal completions without drawing any cards. A positive
+count means the recorded facts permit the play. A revoke can become
+detectable only after a later play.
+
+The Python generators `rules.ordinary_owners` and
+`rules.declaration_owners` have been retired. Use `rules.validate_play`
+to check a proposed play or `rules.validate_open_hands(..., partial=True)`
+to check partial public holdings. Supply an anonymous declaration as
+`(name, caller, None)` until the partner is known. Invalid evidence raises
+`ValueError`. No guessed hand or partner is returned.
 
 `data_paths.py` resolves the data directory once at startup. It defaults
 to the directory containing the app. An explicit `WIEZEN_DATA_DIR` must

@@ -306,6 +306,32 @@ impl Hand {
             true
         }
     }
+    fn declaration(self) -> Option<&'static str> {
+        match self.cards().filter(|c| c.rank == Rank::Ace).count() {
+            3 => Some("Troel"),
+            4 => Some("Troela"),
+            _ => None,
+        }
+    }
+
+    fn partner_lead(self, label: &str) -> Result<Card, String> {
+        match label {
+            "Troel" => {
+                let mut aces = self.cards().filter(|c| c.rank == Rank::Ace);
+                if let (Some(ace), None) = (aces.next(), aces.next()) {
+                    return Ok(ace);
+                }
+                Err("Troel partner must hold exactly one ace".into())
+            }
+            "Troela" => self
+                .cards()
+                .filter(|c| c.suit == Suit::Hearts)
+                .max_by_key(|c| c.rank)
+                .ok_or_else(|| "Troela partner must hold the highest outside heart".into()),
+            _ => Err("expected Troel or Troela".into()),
+        }
+    }
+
     fn following(self, lead: Suit) -> Self {
         let suited = self.0 & (0x1fff << (13 * lead as u8));
         if suited == 0 {

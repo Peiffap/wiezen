@@ -13,7 +13,7 @@ native parity checks, build attribution proposal and safe update procedure.
   Archived positions guard seed replay and fixed-work search results.
   Ruff and rustfmt check formatting, and Clippy treats warnings as errors.
   Use the [validation commands](ARCHITECTURE.md).
-- Public auction and play checks now run before recording actions. They cover
+- Rust checks public auctions and feasible play before recording actions. Checks cover
   ownership, remaining capacities, anonymous declarations, repeated bidding,
   forced leads, exchanges, refusals, exposure and redeals. Simulations retain
   public declaration facts even after an overcall.
