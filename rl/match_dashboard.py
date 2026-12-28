@@ -76,8 +76,12 @@ def completed(games, target):
     return boards
 
 
+def candidate_scores(g):
+    return [s for p, s in enumerate(g["scores"]) if g["mask"] & (1 << p)]
+
+
 def net(g):
-    return sum(s for p, s in enumerate(g["scores"]) if g["mask"] & (1 << p))
+    return sum(candidate_scores(g))
 
 
 def forecasts(games):
@@ -112,8 +116,7 @@ def signed(n):
     return f'<b class="{color}">{n:+g}</b>'
 
 
-def chart(points, target):
-    running = [0, *accumulate(points)]
+def chart(running, target):
     scale = 66 / max(1, *map(abs, running))
     coords = [(12 + 960 * i / target, 78 - n * scale) for i, n in enumerate(running)]
     line = " ".join(f"{x:.2f},{y:.2f}" for x, y in coords)
@@ -195,7 +198,8 @@ def render(games, target):
     first = games[0]
     points = [sum(map(net, b)) for b in boards]
     gaps = [p / 4 for p in points]
-    total = sum(points)
+    running = list(accumulate(points, initial=0))
+    match_points = running[-1]
     wins = sum(p > 0 for p in points)
     ties = points.count(0)
     contracts = Counter(g["contract"] for b in boards for g in b)
@@ -245,10 +249,10 @@ def render(games, target):
             "<div><table><tr><th>Player</th><th>Phase</th><th>Recorded / choices</th>"
             "<th>Mean estimate</th><th>Mean payout</th><th>Mean absolute error</th></tr>"
         )
-        for side, phase, count, total, predicted, actual, error in estimates:
+        for side, phase, count, choices, predicted, actual, error in estimates:
             label = left if side == "Candidate" else right
             body.append(
-                f"<tr><td>{label}</td><td>{phase}</td><td>{count:,} / {total:,}</td>"
+                f"<tr><td>{label}</td><td>{phase}</td><td>{count:,} / {choices:,}</td>"
                 f"<td>{predicted:+.2f}</td><td>{actual:+.2f}</td><td>{error:.2f}</td></tr>"
             )
         body.append("</table></div>")
@@ -273,30 +277,39 @@ def render(games, target):
                 f"<p>{label} · {visits:,} visits · {visits / seconds:,.0f}/s · {seconds:,.1f} search seconds</p>"
             )
     body.append(f"""<p>Checkpoint {escape(first["candidate"])} · {first["card_ms"]} ms per card · {first["bid_ms"]:,} ms per bid · {right} {first["reference_card_ms"]} / {first["reference_bid_ms"]:,} ms · {escape(first["reference"])}</p>
-    <section><article>{left} points<strong>{signed(total)}</strong>{total / (8 * n):+.2f} per seat</article>
-    <article>{right} points<strong>{signed(-total)}</strong>{-total / (8 * n):+.2f} per seat</article>
+    <section><article>{left} points<strong>{signed(match_points)}</strong>{match_points / (8 * n):+.2f} per seat</article>
+    <article>{right} points<strong>{signed(-match_points)}</strong>{-match_points / (8 * n):+.2f} per seat</article>
     <article>{left} W / D / L<strong>{wins} / {ties} / {n - wins - ties}</strong>By complete board</article>
     <article>Games scored<strong>{n * 4} / {target * 4}</strong>{contracts["Redeal"]} redeals included</article></section>
-    <h2>Cumulative candidate points</h2>{chart(points, target)}
+    <h2>Cumulative candidate points</h2>{chart(running, target)}
     <p>Each deal is played four times. Each of the four players gets every hand once.
     Dashed line marks zero. Hover over a point for the running total.</p>
     <p><b>{left} advantage per seat</b> {estimate(gaps, fmean)} points · <b>Provisional Δ Elo</b> {estimate(gaps, elo_delta)}</p>
     <small>95% intervals resample complete boards. Elo gives ties half credit and adds one draw. Small samples are uncertain.
     {"The final block of six seat layouts is incomplete." if n % 6 else ""}</small>
-    <h2>Board results</h2><p>Each cell shows the contract and points for the two candidate seats together. {right} receives the opposite.
-    Hover for seat details. The latest complete board appears first.</p>
-    <div><table><tr><th>Board</th><th>Game 1</th><th>Game 2</th><th>Game 3</th><th>Game 4</th><th>Total</th></tr>""")
+    <h2>Board results</h2><p>Each game shows the combined points for {left} with both seat payouts underneath.
+    In a partnership game the two seats can be opponents and their payouts can cancel.
+    Hover for all four seats. The latest complete board appears first.</p>
+    <div><table><tr><th>Board</th><th>Game 1</th><th>Game 2</th><th>Game 3</th><th>Game 4</th><th>Board total</th><th>Running total</th></tr>""")
     for i in reversed(range(n)):
         body.append(f'<tr><td title="Deal seed {boards[i][0]["seed"]}">{i + 1}</td>')
         for g in boards[i]:
             seats = ", ".join(
-                f"{left if g['mask'] & 1 << p else right} {s:+g}"
+                f"Seat {p + 1} · {left if g['mask'] & 1 << p else right} {s:+g}"
                 for p, s in enumerate(g["scores"])
             )
-            body.append(
-                f'<td title="{seats}">{escape(g["contract"])} {signed(net(g))}</td>'
+            a, b = candidate_scores(g)
+            detail = (
+                ""
+                if g["contract"] == "Redeal"
+                else f"<br><small>{a:+g} / {b:+g}</small>"
             )
-        body.append(f"<td>{signed(points[i])}</td></tr>")
+            body.append(
+                f'<td title="{seats}">{escape(g["contract"])} {signed(a + b)}{detail}</td>'
+            )
+        body.append(
+            f"<td>{signed(points[i])}</td><td>{signed(running[i + 1])}</td></tr>"
+        )
     body.append(
         f"</table></div><h2>Contracts played</h2><p>Includes all completed rotations. Points include both declaring and defending.</p><div><table><tr><th>Contract</th><th>Games</th><th>{left}</th><th>{right}</th></tr>"
     )

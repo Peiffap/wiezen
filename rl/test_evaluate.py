@@ -356,8 +356,26 @@ def test_forecasts_match_seat_and_filter_missing_predictions_and_exchanges():
         ("Candidate", "Bid", 1, 2, 0.0, 5.0, 5.0),
         ("Reference", "Card", 2, 2, -6.0, -5.0, 2.0),
     ]
-    assert "Mean absolute error" in render(games, 1)
+    page = render(games, 1)
+    assert "Mean absolute error" in page
+    assert 'points<strong><b class="win">+40</b></strong>+5.00 per seat' in page
+    assert 'points<strong><b class="loss">-40</b></strong>-5.00 per seat' in page
     assert "Mean absolute error" not in render(games[:3], 1)
+
+
+def test_troela_opposing_seats_cancel_without_erasing_previous_points():
+    from match_dashboard import render
+    from test_progress import board
+
+    games = list(map(json.loads, board(8)))
+    troela = list(map(json.loads, board(9, 1)))
+    for game in troela:
+        game.update(contract="Troela", scores=[4, 4, -4, -4])
+    page = render(games + troela, 2)
+    assert 'Troela <b class="">+0</b><br><small>+4 / -4</small>' in page
+    assert '<td><b class="">+0</b></td><td><b class="win">+40</b></td>' in page
+    assert "<title>Board 2 · +40</title>" in page
+    assert 'points<strong><b class="win">+40</b></strong>+2.50 per seat' in page
 
 
 def test_inference_and_uniform_have_distinct_rust_routes_and_no_model():
