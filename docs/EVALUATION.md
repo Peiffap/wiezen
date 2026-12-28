@@ -511,6 +511,13 @@ Compare its screen count with the longest running bid on the same hand.
 Grouping adds evaluations across suits that may share a sampled deal.
 Use individual rows to inspect close bids or rare alternatives.
 
+The hand belongs to the acting seat. Seats in the dashboard start at
+one. Read the public Troel or Troela declaration and its caller separately
+from the clockwise bids preceding the decision. A declaration can restrict
+the opening menu before anyone bids. Older profiles without that field
+show “Declaration unrecorded”. Never infer it from the winning contract
+or fill in a partner using the full deal.
+
 A Rust `SearchProfile` records inclusive time and inner tree visits per
 root option. Each frame stores elapsed milliseconds, a recheck flag and
 one row per label in engine order. The six fields are completed samples,
