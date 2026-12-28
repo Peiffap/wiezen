@@ -271,3 +271,8 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     assert "fixed_hands" not in calls[0][0] and calls[0][0]["bids"] == []
     assert app.session_state["practice_match"]["table"].view() == original
     assert "Suggested move" in app.success[0].value
+    app.segmented_control(key="practice_page").select("Deal review").run()
+    app.segmented_control(key="practice_page").select("Play").run()
+    assert not app.exception and app.toggle(key="practice_help").value
+    assert app.slider(key="bid_seconds").value == 3
+    assert len(calls) == 1 and "Suggested move" in app.success[0].value

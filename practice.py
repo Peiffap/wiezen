@@ -143,6 +143,11 @@ def setup(native):
 
 def navigation():
     """Both tables share the archive without touching the other table's state."""
+    # Streamlit discards unmounted widget state. Keep help and clocks when
+    # switching to a replay or another table and returning to the same turn.
+    for key in ("practice_help", "bid_seconds", "play_seconds", "auto_bids"):
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
     if "checked_review_jobs" not in st.session_state:
         try:
             if practice_review.HISTORY.exists() and strategy._rust_core is not None:

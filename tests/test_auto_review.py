@@ -336,3 +336,42 @@ def test_worker_start_failure_preserves_deal(tmp_path, monkeypatch):
     review.enqueue(path, "practice", exchanged())
     assert review.status(path) == {"practice": "error: worker unavailable"}
     assert review.history(path)["practice"][0]["contract"] == "Miserie"
+
+
+def test_two_exposed_opponents_identify_last_hand_only_for_hindsight():
+    record = solo()
+    hands = [list(strategy.DECK[p * 13 : p * 13 + 13]) for p in range(4)]
+    hands[0][1], hands[1][0] = hands[1][0], hands[0][1]
+    hands[1][2], hands[2][1] = hands[2][1], hands[1][2]
+    record.update(
+        hand=hands[0],
+        score_changes=[28, -28, -28, 28],
+        contract="Miserie op tafel",
+        declarer=1,
+        miserie_players=[1, 2],
+        bids=[
+            dict(seat=p, action="Miserie op tafel" if p in (1, 2) else "Pass")
+            for p in (0, 1, 2, 3, 0)
+        ],
+        played_records=[
+            (0, "H2"),
+            (1, "H3"),
+            (2, "D2"),
+            (3, "S2"),
+            (1, "C3"),
+            (2, "C4"),
+            (3, "S3"),
+            (0, "C2"),
+        ],
+        open_hands={p: hands[p] for p in (1, 2)},
+    )
+    game = review.manual_view(record)
+    assert review.fixed_available(game)
+    assert set(game["remaining"][3]) == set(strategy.DECK[41:])
+    opening, _, lead, _ = review.decisions(game)
+    assert "fixed_hands" not in opening.inputs
+    assert "open_hands" not in opening.inputs
+    assert set(lead.inputs["open_hands"]) == {1, 2}
+    assert set(review._fixed_turn(game, opening).inputs["fixed_hands"][3]) == set(
+        strategy.DECK[39:]
+    )

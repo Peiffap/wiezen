@@ -34,6 +34,19 @@ def manual_view(record):
     side = record.get("miserie_players") or [record["declarer"]]
     if record.get("partner") is not None:
         side = [*side, record["partner"]]
+    exposed = {
+        int(p): sorted(set(cards) - played)
+        for p, cards in (record.get("open_hands") or {}).items()
+    }
+    hand = sorted(set(record["hand"]) - played)
+    remaining = record.get("remaining")
+    if remaining is None and len(records) < 52 and exposed:
+        # Even an early settlement can identify the last hidden hand when
+        # two opponents played open. Use the exact complement, never a guess.
+        known = {**exposed, 0: hand}
+        if len(known) >= 3:
+            unseen = set(rules.DECK).difference(played, *known.values())
+            remaining = {p: known.get(p, sorted(unseen)) for p in range(4)}
     return dict(
         phase="Done",
         source="manual",
@@ -42,20 +55,17 @@ def manual_view(record):
         dealer=record["dealer"],
         turned=record["turned_card"],
         declaration=declaration[:2] if declaration else None,
-        hand=sorted(set(record["hand"]) - played),
+        hand=hand,
         bids=[(b["seat"], b["action"], b.get("trump")) for b in record["bids"]],
         contract=record["contract"],
         side=side,
         trump=record["trump"],
         records=records,
-        open={
-            int(p): sorted(set(cards) - played)
-            for p, cards in (record.get("open_hands") or {}).items()
-        },
+        open=exposed,
         exchange=exchange[1:] if exchange else None,
         refused=record.get("refused") or [],
         scores=record["score_changes"],
-        remaining=record.get("remaining"),
+        remaining=remaining,
     )
 
 
