@@ -272,14 +272,21 @@ of unseen cards a distinct index. It spreads samples across this index
 space and keeps the auction evidence weights unchanged. Private searches
 inside each sampled deal and the live assistant use the ordinary sampler.
 
-After half the bidding budget and at least eight completed comparisons,
-the engine shortlists Pass and up to three other bids by expected personal points.
-It increases the target effort for simulated seats and ranks the finalists
-on fresh common draws. Initial-only alternatives stay visible separately.
-Without a completed second round, use the initial comparison. The unjoined
-decision compares the weighted solo estimate directly with zero. These
-are experimental methods for reducing selection bias, with no guarantee
-of better calibration.
+With native `AUCTION_POLICY="paired_screen_v1"`, Rust A screens bids
+on paired points, always retaining Pass. After half the bidding budget
+and at least eight completed comparisons, the engine rechecks all survivors
+on deeper fresh common draws. Even Pass alone gets a new estimate. The
+[screening rule](EXPERIMENTS.md#adaptive-auction-screening) describes the
+uncertainty margin and its limitations. The position control
+`fixed_shortlist` keeps the earlier three non-Pass slots and Pass.
+The other named experiments retain their original auction allocation.
+Record `build.rust_a_auction` from the loaded binary. Previously saved
+results keep their original interpretation.
+
+Initial-only alternatives stay visible separately. If no fresh sweep
+completes, use the initial estimates of surviving bids. An unjoined
+asker compares the weighted solo estimate directly with zero. Full
+reviews continue to compare every legal option on every draw.
 
 The private three-hidden-hand sampler groups cards by eligible seats and
 counts subsets with a binomial lookup table. Impossible suit allocations get

@@ -192,6 +192,16 @@ def test_review_shares_card_estimates_in_legal_order_and_counts_work_once(monkey
     assert position_report._review_board(case, old, "Card")["aliases"] == {}
 
 
+def test_auction_description_uses_the_recorded_reference():
+    old = provenance(SimpleNamespace())
+    new = provenance(SimpleNamespace(AUCTION_POLICY="paired_screen_v1"))
+    assert "rust_a_auction" not in old
+    assert "three leading" in position_report.method("rust_a", old)[1]
+    assert "all survivors" in position_report.method("rust_a", new)[1]
+    assert "three leading" in position_report.method("fixed_shortlist", new)[1]
+    assert "every legal" in position_report.method("review", new)[1]
+
+
 def test_grouping_description_uses_recorded_native_capability():
     old = provenance(SimpleNamespace())
     new = provenance(SimpleNamespace(RANK_GROUPING="completed_tricks_v1"))

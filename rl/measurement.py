@@ -39,6 +39,8 @@ def provenance(native):
     )
     if hasattr(native, "RANK_GROUPING"):
         build["rank_grouping"] = native.RANK_GROUPING
+    if hasattr(native, "AUCTION_POLICY"):
+        build["rust_a_auction"] = native.AUCTION_POLICY
     return build
 
 

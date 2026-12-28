@@ -48,7 +48,7 @@ pub(super) struct SearchConfig {
 pyo3::import_exception!(concurrent.futures, CancelledError);
 
 #[pyfunction]
-#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=false))]
+#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=true))]
 pub(super) fn evaluate(
     py: Python<'_>,
     mut observation: Observation,

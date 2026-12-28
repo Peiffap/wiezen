@@ -235,6 +235,14 @@ chosen bid missed the shortlist. Keep standing probability, conditional
 success and conditional points separate from the overall chance of gaining
 points. Hindsight has no coaching flags. Preserve the stored estimates.
 
+## Reference bidding
+
+On builds marked `paired_screen_v1`, use the same paired auction screen
+for live advice, Rust A at the table and Rust A in benchmarks. Keep
+all-action review separate from screening. Identify the allocation by
+the recorded native build. Preserve the earlier shortlist as an explicit
+position control and leave archived estimates intact.
+
 ## Live entry
 
 Use four fixed suit rows for manual card entry with ranks two to ace.

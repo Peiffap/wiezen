@@ -80,11 +80,11 @@ def _check_cancel(cancel):
         raise SearchCancelled("search cancelled")
 
 
-def _evaluate(observation, config, profile, cancel, *, adaptive_auction=False):
+def _evaluate(observation, config, profile, cancel, *, adaptive_auction=None):
     evaluate = require_native().evaluate
     options = {} if cancel is None else {"cancel": cancel}
-    if adaptive_auction:
-        options["adaptive_auction"] = True
+    if adaptive_auction is not None:
+        options["adaptive_auction"] = adaptive_auction
     return evaluate(observation, config, profile, **options)
 
 
@@ -985,13 +985,13 @@ def auction_tree_advice(
     *,
     cancel=None,
     exhaust_candidates=False,
-    adaptive_auction=False,
+    adaptive_auction=None,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
     exhaust_candidates keeps all legal bids on the same deals throughout.
-    Fixed-hand review always does so. adaptive_auction opts into screening
-    on live-style searches only. It never changes full review.
+    Fixed-hand review always does so. By default use the native reference.
+    adaptive_auction=False selects the fixed shortlist for comparisons.
     For postgame review only, fixed_hands supplies all four pre-exchange hands.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """

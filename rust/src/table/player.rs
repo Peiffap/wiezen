@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 // The numeric mode is part of the Python interface. Retired IDs stay invalid.
 pub(super) enum Policy {
     RustA,
-    AdaptiveAuction,
+    FixedShortlist,
     ContractRanks,
     Inference(baseline::Inference),
     Uniform,
@@ -31,8 +31,8 @@ impl Policy {
 
     pub(super) fn named(engine: &str) -> Result<Self, String> {
         match engine {
-            "rust_a" => Ok(Self::RustA),
-            "adaptive_auction" => Ok(Self::AdaptiveAuction),
+            "rust_a" | "adaptive_auction" => Ok(Self::RustA),
+            "fixed_shortlist" => Ok(Self::FixedShortlist),
             "contract_ranks" => Ok(Self::ContractRanks),
             "inference" => Ok(Self::Inference(baseline::Inference::Pairwise)),
             "uniform" => Ok(Self::Uniform),
@@ -50,7 +50,7 @@ impl Policy {
             },
             uniform: matches!(self, Self::Uniform),
             auction: crate::auction::AuctionWork {
-                adaptive: matches!(self, Self::AdaptiveAuction),
+                adaptive: matches!(self, Self::RustA),
                 ..Default::default()
             },
             ..Default::default()
@@ -162,4 +162,24 @@ fn neural_execution_samples_the_selected_class_without_extra_search_or_stale_his
         seen[row.0 - 4] = true;
     }
     assert_eq!(seen, [true; 2]);
+}
+
+#[test]
+fn rust_a_uses_the_same_auction_policy_by_name_and_duel_mode() {
+    for policy in [
+        Policy::named("rust_a").unwrap(),
+        Policy::duel(0, None).unwrap(),
+        Policy::named("adaptive_auction").unwrap(),
+    ] {
+        assert!(policy.work().auction.adaptive);
+    }
+    for name in [
+        "fixed_shortlist",
+        "inference",
+        "uniform",
+        "contract_ranks",
+        "follow_count",
+    ] {
+        assert!(!Policy::named(name).unwrap().work().auction.adaptive);
+    }
 }

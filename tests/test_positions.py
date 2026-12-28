@@ -16,6 +16,7 @@ compiled = pytest.mark.skipif(
 def test_position_players_include_the_research_samplers():
     assert set(bench.ENGINES) == {
         "rust_a",
+        "fixed_shortlist",
         "contract_ranks",
         "uniform",
         "inference",
@@ -387,9 +388,11 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
             assert row["confirm_n"] == trial["confirmations"]
             assert row["screen_n"] == 96 - trial["confirmations"]
 
-    control = run("rust_a")
+    assert native.AUCTION_POLICY == "paired_screen_v1"
+    assert run("rust_a") == plain
+    control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
-    assert control == run("rust_a", trace=False)
+    assert control == run("fixed_shortlist", trace=False)
     assert sum(bool(r["confirm_n"]) for r in control_rows) == 4
     # More than four bids can survive. Compare screening separately.
     assert sum(r["screen_n"] for r in trace) < sum(r["screen_n"] for r in control_rows)

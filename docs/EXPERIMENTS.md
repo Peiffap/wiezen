@@ -1970,9 +1970,9 @@ the reliability of final comparisons under a common work budget.
 
 ## Adaptive auction screening
 
-**Candidate only, from 03b9170.** Can we spend fewer continuations on
+**Candidate evaluated against 03b9170.** Can we spend fewer continuations on
 clearly inferior bids without losing a competitive rare overcall?
-The reference still confirms the top three non-Pass bids and Pass.
+The original reference confirmed the top three non-Pass bids and Pass.
 The [earlier shortlist](#what-did-the-bid-shortlist-miss) and
 [rare-bid audit](#can-the-shortlist-drop-a-competitive-rare-bid)
 found both missed alternatives and noisy fresh winners. A small or
@@ -2014,7 +2014,8 @@ the saving automatically.
 
 Use the native `position_search` call with the original synthetic
 observation, distinct search seed, `fixed=N` and `trace_bids=True`.
-Compare `rust_a` and `adaptive_auction`, then use independent `review`
+Compare `fixed_shortlist` and `rust_a` on builds marked `paired_screen_v1`
+(or `rust_a` and `adaptive_auction` in the candidate PR), then use independent `review`
 streams for all-action repricing. Use a new `SearchProfile` for each
 instrumented call. Frames retain the entire legal order. Time and visits
 can include an interrupted sweep. Only completed samples affect estimates.
@@ -2029,7 +2030,7 @@ separately, retain repeat disagreements and group uncertainty by deal.
   `confirm_` fields are stage-specific. Unsupported stages have zero
   samples and null value. The deterministic decline of unjoined Vraag
   costs no evaluations. Only its acceptance is priced.
-- `reason` is `gap` for a statistical cut, `rank` for a reference shortlist
+- `reason` is `gap` for a statistical cut, `rank` for a fixed shortlist
   exclusion, `confirmed` for fresh work or `screen` for initial work only.
   On a cut, `screen_n` is the last completed sweep for that bid. `witness`,
   `gap` (witness minus bid), `gap_se` and `threshold` use the last shared
@@ -2039,8 +2040,8 @@ separately, retain repeat disagreements and group uncertainty by deal.
 Profiles also include `declaration` as a pair of name and zero-based
 public caller, or null. No partner or forced opening is added.
 
-For advice the keyword `adaptive_auction=True` explicitly requests this
-candidate. Both `exhaust_candidates=True` and supplying fixed hands disable
+For advice use the native default for Rust A or `adaptive_auction=False`
+for the earlier shortlist. Both `exhaust_candidates=True` and supplying fixed hands disable
 screening and confirmation. Known hands bypass the outer evidence only.
 The benchmark and review paths do not change app defaults or saved data.
 

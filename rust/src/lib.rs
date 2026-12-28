@@ -517,6 +517,7 @@ mod tests {
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 14)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;
+    m.add("AUCTION_POLICY", "paired_screen_v1")?;
     #[cfg(feature = "rl")]
     table::register(m)?;
     m.add_class::<profile::SearchProfile>()?;

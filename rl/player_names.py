@@ -8,6 +8,7 @@ LABELS = {
     "follow_count": "Rust · follow-suit counts",
     "uniform": "Rust · uniform legal hands",
     "rust_a": "Rust · full rollouts",
+    "fixed_shortlist": "Rust · fixed bid shortlist",
     "incumbent_v1": "Rust · early card pruning",
     "incumbent_v2": "Rust · early bid and card pruning",
     "contract_ranks": "Rust · consecutive rank grouping",
