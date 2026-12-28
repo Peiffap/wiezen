@@ -8,7 +8,7 @@ env:
   UV_VERSION: "0.14.0"
 
 jobs:
-  manual-without-extension:
+  missing-extension:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -19,7 +19,8 @@ jobs:
       - run: uv run --no-sync python -c "from wiezen_core import _wiezen_core; assert _wiezen_core is None"
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync ruff check .
-      - run: uv run --no-sync python -m pytest -q
+      - name: Reject play and scoring with no engine and preserve saved downloads
+        run: uv run --no-sync python -m pytest -q tests/test_native_required.py
 
   rust-and-python:
     runs-on: ubuntu-latest

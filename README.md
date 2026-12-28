@@ -17,10 +17,7 @@ uv run streamlit run app.py
 
 The default installation includes the app and developer tools. To run
 only the app, use `uv sync --locked --no-dev` and
-`uv run --locked --no-dev streamlit run app.py`. A manual-only checkout
-can use `uv sync --locked --no-install-project` followed by
-`uv run --no-sync streamlit run app.py`. Use a clean checkout for this
-because an existing local extension stays importable.
+`uv run --locked --no-dev streamlit run app.py`.
 
 After editing Rust or pulling a change to the native interface, rebuild with
 `uv sync --locked --reinstall-package wiezen-assistant` and restart Streamlit.
@@ -30,9 +27,12 @@ To test an update while playing, use a separate worktree with its own
 environment and histories on an unused port, for example
 `uv run streamlit run app.py --server.port 8505`.
 
-The sidebar confirms Rust is ready. Without the extension you can record
-and score games and export saved games. The app disables analysis until a
-compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
+**Play, Assist and scoring require the current Rust extension.** If the
+extension is missing, incompatible or replaced, use Review to read saved
+results and download games. Rebuild and restart before playing or running
+new analyses. Without the engine, downloads retain recorded points and
+omit calculated payout tables and reconstruction of missing scores.
+See the [build guide](docs/ARCHITECTURE.md).
 
 ## Keep data across releases
 

@@ -12,7 +12,6 @@ import practice_coach
 import practice_review as review
 import review_store
 import rules
-import strategy
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
@@ -71,7 +70,6 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
             review._claim(db, "old", os.getpid())
         review._worker(review.HISTORY)
 
-    monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(review, "_evaluate", evaluate)
     monkeypatch.setattr(game_review, "downloads", lambda *a, **kw: downloads.append(kw))
     monkeypatch.setattr(practice_coach, "viewer", lambda data, key: views.append(data))

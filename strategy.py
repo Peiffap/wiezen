@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import rules
 
 _BUILD_INSTRUCTIONS = (
-    "Wiezen requires the current Rust engine for simulations. "
+    "Wiezen requires the current Rust engine for play, scoring and simulations. "
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
@@ -21,8 +21,7 @@ _native_error = None
 try:
     import wiezen_core
 except (ImportError, OSError) as exc:
-    # Preserve the loader failure for simulation callers. Standings and
-    # archives can still be opened while the local engine is being repaired.
+    # Preserve the loader error while allowing read-only archive access.
     _native_error = exc
     _rust_core = None
 else:
@@ -156,7 +155,6 @@ def trick_winner(trick, trump):
 
 _TARGETS = rules.TARGETS
 _PARTNERSHIPS = {"Vraag + meegaan", "Troel", "Troela"}
-_INDIVIDUAL_STAKES = {"Piccolo": 5, "Miserie": 7, "Miserie op tafel": 14}
 
 
 def _validate_contract(contract, target, declarer, partner):
@@ -174,7 +172,7 @@ def _validate_contract(contract, target, declarer, partner):
 def _validate_trump(contract, trump):
     if contract == "Solo" and trump is None:
         return
-    if contract in _INDIVIDUAL_STAKES:
+    if contract in rules.MULTI:
         if trump is not None:
             raise ValueError(f"{contract} has no trump")
     elif trump not in tuple(SUITS) or (contract == "Troela" and trump != "H"):
@@ -231,14 +229,6 @@ def _canonical_contract(contract, target):
     return canonical, target
 
 
-def _scorer(name):
-    if getattr(_rust_core, "API_VERSION", None) == _NATIVE_API_VERSION:
-        method = getattr(_rust_core, name, None)
-        if callable(method) and not wiezen_core.binary_changed():
-            return method
-    return None
-
-
 def contract_utility(contract, target, side_tricks, declarer_tricks):
     """Per-opponent utility for the declaring side, shared by every AI path."""
     contract, target = _canonical_contract(contract, target)
@@ -249,25 +239,9 @@ def contract_utility(contract, target, side_tricks, declarer_tricks):
         or (contract not in _PARTNERSHIPS and side_tricks != declarer_tricks)
     ):
         raise ValueError("Invalid side and declarer trick totals")
-    if native := _scorer("contract_utility_fast"):
-        return int(native(contract, target, side_tricks, declarer_tricks))
-    if contract in _PARTNERSHIPS or contract == "Vraag alleen":
-        margin = side_tricks - target
-        if margin < 0:
-            return 2 * margin - (2 if contract == "Vraag alleen" else 4)
-        rate = 2 if contract in ("Troel", "Troela") else 1
-        return rate * (2 + margin) * (2 if side_tricks == 13 else 1)
-    if contract in _INDIVIDUAL_STAKES:
-        stake = _INDIVIDUAL_STAKES[contract]
-        return stake if declarer_tricks == target else -stake
-    if contract == "Abondance":
-        points = {9: 5, 10: 6, 11: 8, 12: 9}[target]
-        return points if side_tricks >= target else -points
-    if contract == "Solo":
-        return 25 if declarer_tricks == 13 else -25
-    if contract == "Solo slim":
-        return 30 if declarer_tricks == 13 else -30
-    raise AssertionError(f"Unhandled canonical contract: {contract}")
+    return require_native().contract_utility_fast(
+        contract, target, side_tricks, declarer_tricks
+    )
 
 
 def _multi_declarers(contract, declarer, miserie_players):
@@ -275,7 +249,7 @@ def _multi_declarers(contract, declarer, miserie_players):
         return ()
     players = tuple(_seat(p) for p in miserie_players)
     if (
-        contract not in _INDIVIDUAL_STAKES
+        contract not in rules.MULTI
         or players[0] != declarer
         or len(set(players)) != len(players)
         or len(players) > 3
@@ -286,22 +260,12 @@ def _multi_declarers(contract, declarer, miserie_players):
     return players if len(players) > 1 else ()
 
 
-def _individual_changes(contract, won, players):
-    """Add the separate three-against-one settlements, including mutual payments."""
-    stake = _INDIVIDUAL_STAKES[contract]
-    units = [0] * 4
-    for p in players:
-        units[p] = stake if won[p] == _TARGETS[contract] else -stake
-    total = sum(units)
-    return [4 * unit - total for unit in units]
-
-
 def payouts_fixed(contract, target, won, declarer, players=None):
     """Call at a trick boundary with validated seats and totals."""
     left = 13 - sum(won)
     if left == 0:
         return True
-    if contract in _INDIVIDUAL_STAKES:
+    if contract in rules.MULTI:
         return all(won[p] > target for p in (players or [declarer]))
     if contract.startswith("Abondance") or contract in ("Solo", "Solo slim"):
         return won[declarer] >= target or won[declarer] + left < target
@@ -332,28 +296,14 @@ def score_game(
     declarer_tricks = tricks_won[declarer]
     side_tricks = declarer_tricks + (tricks_won[partner] if partner is not None else 0)
     multi = _multi_declarers(normalized, declarer, miserie_players)
-    # The native scorer checks settlement itself. Only the manual fallback
-    # needs a separate cutoff check.
-    if native := _scorer("score_game_fast"):
-        utility, changes = native(
-            normalized,
-            resolved_target,
-            list(tricks_won),
-            declarer,
-            partner,
-            list(multi) or None,
-        )
-    elif not payouts_fixed(normalized, resolved_target, tricks_won, declarer, multi):
-        raise ValueError("Remaining tricks can change settlement")
-    elif multi:
-        utility = None
-        changes = _individual_changes(normalized, tricks_won, multi)
-    else:
-        utility = contract_utility(
-            normalized, resolved_target, side_tricks, declarer_tricks
-        )
-        changes = _settlement(utility, declarer, partner)
-
+    utility, changes = require_native().score_game_fast(
+        normalized,
+        resolved_target,
+        list(tricks_won),
+        declarer,
+        partner,
+        list(multi) or None,
+    )
     if sum(changes) != 0:
         raise AssertionError("Wiezen settlement must be zero-sum.")
     return {
@@ -367,16 +317,6 @@ def score_game(
         "score_changes": changes,
         **({"miserie_players": list(multi)} if multi else {}),
     }
-
-
-def _settlement(utility, declarer, partner):
-    if partner is None:
-        changes = [-utility] * 4
-        changes[_seat(declarer)] = 3 * utility
-    else:
-        changes = [-utility] * 4
-        changes[_seat(declarer)] = changes[_seat(partner)] = utility
-    return changes
 
 
 def _recorded_target(game, contract):

@@ -27,13 +27,7 @@ def bid_name(row):
 
 
 def search_controls(*, practice=False):
-    """Manual scorekeeping stays available even on a machine without Rust."""
     st.subheader("Analysis")
-    try:
-        strategy.require_native()
-    except RuntimeError as exc:
-        st.warning(str(exc))
-        return False
     st.caption("Rust · Monte Carlo estimates")
     st.session_state.setdefault("bid_seconds", 30)
     st.session_state.setdefault("play_seconds", 9)
@@ -43,7 +37,6 @@ def search_controls(*, practice=False):
         st.session_state.setdefault("auto_cards", True)
         st.toggle("Analyse bids automatically", key="auto_bids")
         st.toggle("Analyse cards automatically", key="auto_cards")
-    return True
 
 
 def _percent(value):

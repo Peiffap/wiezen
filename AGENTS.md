@@ -61,8 +61,8 @@ Report any push failure immediately. Respect later requests to work locally.
 - `app.py` drives manual entry. Check legality before mutating session state.
   `live_advice.py` renders live decisions. `game_review.py` reads earlier manual
   reports and exports the selected game and review.
-  Guard every interactive simulation with
-  `strategy.require_native()`. Keep manual entry and scoring usable without Rust.
+  Require `strategy.require_native()` for both tables, scoring and simulations.
+  Keep recorded results and downloads accessible without the engine.
   `rules.py` owns auction and public card constraints. `game_history.py`
   owns JSON storage and name-based standings.
 - `strategy.py` is the Python entry point for scoring, simulation, advice
@@ -82,8 +82,8 @@ Report any push failure immediately. Respect later requests to work locally.
   full-depth tree in `rust/src/tree.rs` and the shared deadline in
   `rust/src/budget.rs` at all budgets. Use the current full-rollout
   reference for advice and review. Keep experimental policies out of live play.
-  Keep every simulation in Rust. Python may orchestrate tables, validate
-  public facts, display results and score manually entered games.
+  Keep simulations and scoring in Rust. Python orchestrates tables,
+  checks input and displays results. Never add a Python scoring fallback.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
   duplicate rotations together when comparing performance. Share the
   live scoreboard during a run. After each benchmark give a short review
@@ -100,8 +100,9 @@ Use the project Python via uv. Run focused tests, Ruff, then `uv run pytest -q`.
 After native edits run `uv sync --locked --reinstall-package wiezen-assistant`
 to rebuild the extension. Run rustfmt in check mode, release check and tests,
 strict Clippy, and the real-extension benchmark. Follow the exact commands
-in [architecture](docs/ARCHITECTURE.md). Also exercise a clean Python-only
-checkout. Fake bridge tests alone cannot establish PyO3 compatibility.
+in [architecture](docs/ARCHITECTURE.md). Run `tests/test_native_required.py`
+in a clean checkout without the extension. Fake bridge tests alone cannot
+establish PyO3 compatibility.
 Run the separate [locked RL tests](rl/README.md#install-alongside-the-app)
 after changing dependencies or native packaging. Check seeded archives after
 a generator upgrade. Do not commit build products or generated logs.

@@ -8,7 +8,7 @@ native parity checks, build attribution proposal and safe update procedure.
 - The root project is active. The old ZIP archives, nested project and stale
   Git metadata backup were removed. Local score and replay history, tournament output and the
   active virtual environment remain outside Git.
-- The extension builds with maturin. CI tests the Python-only app, the native
+- The extension builds with maturin. CI tests missing-engine behavior, the native
   app and the [isolated CPU training environment](../rl/README.md) separately.
   Archived positions guard seed replay and fixed-work search results.
   Ruff and rustfmt check formatting, and Clippy treats warnings as errors.
@@ -28,7 +28,7 @@ native parity checks, build attribution proposal and safe update procedure.
 | Area | Evidence | Limit |
 | --- | --- | --- |
 | Rules and UI | `test_rules.py` and `test_app.py` cover invalid entries, forced leads, exposure, redeals, completed hands, restart and stale writes using temporary logs. | Streamlit AppTest does not exercise browser layout or multi-process file locking. |
-| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and manual and native scoring. | An independent check derives settlement from every possible distribution of remaining tricks for representative seat assignments. It does not check card reachability. |
+| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and the native scorer. | An independent check derives settlement from every possible distribution of remaining tricks for representative seat assignments. It does not check card reachability. |
 | Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Inner replies use bounded search and simplify later overcalls. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
 | Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. Rust tests check fixed-hand validation and postgame access. | Matching a fixed set of results cannot establish playing strength. |
@@ -94,7 +94,7 @@ Keep performance tuning and new gameplay variants separate from this baseline.
    facts out of the shared public state.
 3. Check completed and partial manual histories against the same opening
    leader rules. Test trick reconstruction with inferred Troel trump.
-   Preserve manual scoring and validation when the extension is absent.
+   Block both live tables and scoring when the extension is absent.
 4. Distinguish exchange actions from card plays by phase in neural
    data processing. Inspect closed Miserie exclusions in
    `rl/overnight.py` before restarting any training.

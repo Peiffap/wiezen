@@ -24,9 +24,18 @@ content = st.container()
 if page != "Assist":
     live_advice.reconcile(state, active=False)
     live_advice.panel(None)
+if page != "Review":
+    try:
+        native = strategy.require_native()
+    except RuntimeError as exc:
+        live_advice.reconcile(state, active=False)
+        with content:
+            st.error(str(exc))
+            st.info("Open Review to read saved results and download games.")
+        st.stop()
 if page == "Play":
     with content:
-        practice.render()
+        practice.render(native)
     st.stop()
 
 
@@ -318,8 +327,8 @@ with content:
             start_new_deal(rotate=False)
             st.rerun()
 
-        analysis_enabled = live_advice.search_controls()
-        live_advice.reconcile(state, active=analysis_enabled)
+        live_advice.search_controls()
+        live_advice.reconcile(state, active=True)
         if state.get("latest_manual"):
             st.button(
                 "Review last deal",
@@ -539,7 +548,7 @@ with content:
             state.bids.append({"seat": seat, "action": action, **detail})
             st.rerun()
 
-        if seat == 0 and analysis_enabled:
+        if seat == 0:
             live_advice.auction_adviser(state)
 
     if state.phase == "ask_alone":
@@ -557,7 +566,7 @@ with content:
             start_new_deal(rotate=True)
             st.rerun()
 
-        if asker == 0 and analysis_enabled:
+        if asker == 0:
             live_advice.auction_adviser(state)
 
     # Resolve contract
@@ -738,7 +747,7 @@ with content:
             except ValueError as exc:
                 st.error(str(exc))
 
-        if expected == 0 and remaining and not forced and analysis_enabled:
+        if expected == 0 and remaining and not forced:
             live_advice.play_adviser(state, remaining, open_hands)
 
     # Automatic scoring and next game
@@ -851,7 +860,7 @@ with content:
                 start_new_deal(scored=True)
                 st.rerun()
 
-live_advice.panel(state.get("advice_job") if analysis_enabled else None)
+live_advice.panel(state.get("advice_job"))
 
 with st.container():
     # General rules / priority reference

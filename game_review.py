@@ -115,6 +115,10 @@ def scoring_guide(game):
     target = rules.TARGETS.get(contract)
     if target is None:
         return "No scoring guide is available for this recorded contract."
+    try:
+        strategy.require_native()
+    except RuntimeError:
+        return "Rebuild the Rust extension to calculate the scoring guide."
     if contract in rules.MULTI:
         stake = strategy.contract_utility(contract, target, target, target)
         return (
@@ -154,11 +158,12 @@ def _summary(game):
         side += " + " + _text(names[game["partner"]])
     target = game.get("target", rules.TARGETS.get(game["contract"]))
     tricks = game.get("tricks_won") or [None] * 4
-    changes = (
-        strategy.cumulative_scores([game])
-        if game.get("score_changes") or game.get("tricks_won")
-        else [None] * 4
-    )
+    changes = [None] * 4
+    if game.get("score_changes") or game.get("tricks_won"):
+        try:
+            changes = strategy.cumulative_scores([game])
+        except RuntimeError:
+            pass  # The log has no recorded deltas and Rust cannot reconstruct them.
     return (
         f"**{_text(game['contract'])}** · {side} · Target {_text(target)} · "
         f"Trump {_text(game.get('trump') or 'none')}\n\n"
