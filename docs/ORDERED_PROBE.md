@@ -126,7 +126,7 @@ but ignore these six settings. Append five fields.
 | 14 | Initial private continuation effort, 1–32. Use 4 for parity with fixed-work native searches. Confirmation doubles effort up to 32. |
 | 15–16 | Inner likelihood worlds and invitation width. Use `0 0` for outer-only B and both controls. For full B use the same bounds as fields 7–8. |
 
-The probe rejects forced roots, exchanges and finished deals. The root
+Ordinary sweeps reject forced roots, exchanges and finished deals. The root
 bidder uses relative seat zero as in advice. Reported seat and fingerprint
 refer to the replayed table. Fixed hands enter only the outer sampler.
 Other actors use private draws with public information and omit their own
@@ -219,7 +219,11 @@ pairing. Seat numbers are absolute and zero-based, including at a rotated
 auction root. The actor is always the player whose decision is being
 priced. Before the lead there is only one decision-maker. A forecast for
 another seat's tricks from that view cannot stand in for that seat's own
-estimate. No separate non-acting private views are generated.
+estimate. No separate non-acting private views are generated. To retain both partners'
+first turns, `joined` with `review` or `fixed` also prices a compulsory card
+in a joined contract. Keep these observations separate from decision
+quality measures. For a partnership member's card, the action's positive
+mass divided by W gives the chance the partnership makes the contract.
 
 - For a proposed Vraag or Meegaan keep `standing=1` to condition on that
   specific bid surviving and the partnership playing together. A Pass

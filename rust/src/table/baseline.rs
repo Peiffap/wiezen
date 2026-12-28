@@ -178,7 +178,7 @@ fn auction(
     })
 }
 
-fn play(
+pub(super) fn play(
     g: &Game,
     actor: u8,
     plan: Plan,

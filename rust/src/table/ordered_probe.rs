@@ -324,10 +324,18 @@ impl Sweep<'_> {
     fn run(self, g: &Game) -> Result<String, String> {
         self.outer.validate()?;
         let legal = g.legal();
+        // Both partners' first turns matter for role forecasts, even if
+        // following suit leaves no choice. Never change bot execution.
+        let forced_forecast = self.joined
+            && self.mode != "select"
+            && g.phase == Phase::Play
+            && g.spec
+                .is_some_and(|s| s.kind == ContractKind::VraagWithPartner)
+            && legal.len() == 1;
         if !(1..=4096).contains(&self.draws)
             || !(1..=budget::MAX_EFFORT).contains(&self.effort)
             || self.seed == self.outer.seed
-            || legal.len() < 2
+            || (legal.len() < 2 && !forced_forecast)
             || !(g.bidding() || g.phase == Phase::Play)
             || !matches!(self.mode, "review" | "fixed" | "select")
         {
@@ -367,7 +375,11 @@ impl Sweep<'_> {
         let mut review = baseline::Review::default();
         let before = ordered::worlds();
         let (choice, trace) = ordered::collect(self.effort, || {
-            baseline::select(g, plan, &mut work, plan.review.then_some(&mut review))
+            if forced_forecast {
+                baseline::play(g, g.actor().unwrap(), plan, &mut work, Some(&mut review))
+            } else {
+                baseline::select(g, plan, &mut work, plan.review.then_some(&mut review))
+            }
         });
         let choice = choice?;
         let mut out = String::new();
@@ -960,6 +972,24 @@ fn joined_forecast_keeps_losses_and_table_seats_without_changing_search() {
             }
             assert_eq!(n, baseline::card_choices(&g, false).kept.len() as usize);
             checked = true;
+        }
+        if g.records.len() == 51 {
+            assert!(config.run(&g).is_err());
+            let forecast = Sweep {
+                joined: true,
+                ..config
+            }
+            .run(&g)
+            .unwrap();
+            assert!(forecast.contains("joined "));
+            assert!(forecast.contains("work 0 0 0 0"));
+            assert!(Sweep {
+                joined: true,
+                mode: "select",
+                ..config
+            }
+            .run(&g)
+            .is_err());
         }
         let a = g.legal()[0];
         ids.push(a);
