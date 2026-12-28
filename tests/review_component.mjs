@@ -80,6 +80,15 @@ test("replay swaps only after bidding, jumps to recorded actions and preserves s
   assert.equal(root.view.i, 0);
 });
 
+test("a missing turned card stays unknown and does not prevent replay", () => {
+  const { root, click } = fixture({ turned: null, exchange: null });
+  assert.match(root.innerHTML, /Turned card not recorded/);
+  assert.match(root.innerHTML, /Default trump <b>Unknown/);
+  click({ to: 4 });
+  assert.match(root.innerHTML, /No trump/);
+  assert.doesNotMatch(root.innerHTML, /undefined/);
+});
+
 test("personal and actual estimates are distinct and never filled in from one another", () => {
   const { root, click, data, paint } = fixture();
   assert.match(root.innerHTML, /-5\.00 pts/);
