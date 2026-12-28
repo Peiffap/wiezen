@@ -102,6 +102,9 @@ def evaluate(args, candidate, weights, reference, match, stream):
         for rotation, seats in enumerate(rotations(board)):
             mask = (1 << seats[0]) | (1 << seats[1])
             trace = []
+            logging = {"trace": trace} if args.trace else {}
+            if identity.get("trace_version") == 2:
+                logging["trace_version"] = 2
             result, work = match(
                 weights,
                 reference,
@@ -113,7 +116,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 args.reference_clock,
                 NATIVE_MODES[args.engine],
                 NATIVE_MODES[args.reference_engine],
-                **({"trace": trace} if args.trace else {}),
+                **logging,
             )
             label, scores, visits, seconds = result
             if not all(
@@ -325,6 +328,9 @@ def main(argv=None):
     args.auction_rules = getattr(native, "AUCTION_RULES", None)
     args.identity = dict(
         build=provenance(native),
+        trace_version=(2 if getattr(native, "RL_DUEL_TRACE_VERSION", 1) >= 2 else 1)
+        if args.trace
+        else 0,
         auction_rules=args.auction_rules,
         planned_boards=args.boards,
         first_seed=args.seed,

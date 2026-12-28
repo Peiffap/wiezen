@@ -34,9 +34,14 @@ def forecasts(games):
     """Pair a chosen action's estimated seat points with that same seat's payout."""
     groups = {}
     for game in games:
-        for seat, action, legal, _, _, prediction in game.get("trace", []):
+        for seat, action, legal, _, _, prediction, *extra in game.get("trace", []):
             # Exchange requests also use card IDs but offer more than 13 choices.
-            if legal < 2 or action == 82 or (action < 52 and legal > 13):
+            if (
+                legal < 2
+                or (extra and extra[0] == "exchange")
+                or action == 82
+                or (action < 52 and legal > 13)
+            ):
                 continue
             side = "Candidate" if game["mask"] & (1 << seat) else "Reference"
             phase = "Card" if action < 52 else "Bid"

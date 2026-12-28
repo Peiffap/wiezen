@@ -103,10 +103,12 @@ def contrast(boards, stage):
                 seat, action, legal = x[:3]
                 if (seat, legal) != (y[0], y[2]):
                     raise ValueError("Inconsistent observations on identical histories")
-                # Exchange requests share the card namespace. Skip closed Miserie
-                # play here and retain the full original record for manual review.
+                # Only phase-aware traces distinguish play from requests explicitly.
+                card = (
+                    x[6] == "play" if len(x) == 8 else action < 52 and 72 not in prefix
+                )
                 relevant = (stage == "auction" and 52 <= action <= 81) or (
-                    stage == "play" and action < 52 and 72 not in prefix
+                    stage == "play" and card
                 )
                 if relevant and legal > 1 and (a["mask"] ^ b["mask"]) & (1 << seat):
                     pair = [(a, x), (b, y)]
@@ -143,12 +145,12 @@ def recheck(item):
 def observed(games, candidate):
     bids, plays = [], []
     for g in games:
-        for p, a, k, _, visits, _ in g["trace"]:
+        for p, a, k, _, visits, _, *extra in g["trace"]:
             if k < 2 or bool(g["mask"] & (1 << p)) != candidate:
                 continue
             if 52 <= a <= 81:
                 bids.append((a, visits))
-            elif a < 52 and g["contract"] != "Miserie":
+            elif extra[0] == "play" if extra else a < 52 and g["contract"] != "Miserie":
                 plays.append(visits)
     stats = []
     if bids:
@@ -195,8 +197,14 @@ def report(root, matches, reviews, diagnostics):
         lines.append(
             f"{player_name(first['candidate_mode'], first['candidate'])} vs {player_name(first['reference_mode'], first['reference'])} · {first['card_ms']} ms/card · {first['bid_ms']} ms/bid · commit {revision.read_text()[:8] if revision.exists() else 'unrecorded'}"
         )
+        eligible = (
+            first["reference_mode"] == "rust_a"
+            and first["card_ms"] == first["reference_card_ms"] >= 1000
+            and first["bid_ms"] == first["reference_bid_ms"] >= 15000
+        )
+        decision = verdict(delta) if eligible else "Diagnostic comparison only"
         lines.append(
-            f"**{verdict(delta)}** · W/D/L {sum(v > 0 for v in delta)}/{delta.count(0)}/{sum(v < 0 for v in delta)} · gap/seat {estimate(delta, fmean)} · ΔElo {estimate(delta, elo_delta)}"
+            f"**{decision}** · W/D/L {sum(v > 0 for v in delta)}/{delta.count(0)}/{sum(v < 0 for v in delta)} · gap/seat {estimate(delta, fmean)} · ΔElo {estimate(delta, elo_delta)}"
         )
         if first.get("candidate_hash"):
             lines.append(
@@ -205,7 +213,7 @@ def report(root, matches, reviews, diagnostics):
         for side in ("candidate", "reference"):
             lines.append(f"{side.title()} · {observed(games, side == 'candidate')}")
         lines.append(
-            "Visit counts exclude forced decisions and closed Miserie cards. Neural simulations and Rust tree visits measure different work."
+            "Visit counts exclude forced decisions and exchanges. Legacy counts also exclude closed Miserie cards. Neural simulations and Rust tree visits measure different work."
         )
         estimates = list(forecasts(games))
         if estimates:

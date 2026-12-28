@@ -429,3 +429,49 @@ def test_partial_rotation_and_changed_provenance_cannot_enter_standings():
     ):
         with pytest.raises(ValueError):
             completed([*games[:3], games[3] | change], 1)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_duel_trace_negotiation_and_legacy_reader(tmp_path, monkeypatch, version):
+    from match_dashboard import completed, forecasts
+
+    def match(*params, trace, **kwargs):
+        assert kwargs == ({"trace_version": 2} if version == 2 else {})
+        row = [0, 52, 27, 1200, 5, 0.2]
+        trace.append(row + (["auction", 0.6] if version == 2 else []))
+        return ("Redeal", [0] * 4, [5, 0, 0, 0], [0.0012, 0, 0, 0]), [{}] * 4
+
+    native = SimpleNamespace(
+        rl_duel=match,
+        RL_SEARCH="observer_puct_v1",
+        API_VERSION=14,
+        AUCTION_RULES="clockwise_reopen_v1",
+    )
+    if version == 2:
+        native.RL_DUEL_TRACE_VERSION = version
+    monkeypatch.setitem(
+        sys.modules, "wiezen_core", SimpleNamespace(_wiezen_core=native)
+    )
+    log = tmp_path / "games.jsonl"
+    args = evaluate.parse_args(
+        [
+            "--engine",
+            "inference",
+            "--reference",
+            "live",
+            "--trace",
+            "--output",
+            str(log),
+        ]
+    )
+    args.boards = 1
+    monkeypatch.setattr(evaluate, "parse_args", lambda argv: args)
+    evaluate.main()
+    games = list(map(json.loads, log.read_text().splitlines()))
+    assert len(completed(games, 1)) == 1 and all(
+        g["trace_version"] == version for g in games
+    )
+    assert sum(x[2] for x in forecasts(games)) == 4
+    games[0]["trace_version"] = 3 - version
+    with pytest.raises(ValueError, match="trace version"):
+        completed(games, 1)
