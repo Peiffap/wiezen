@@ -48,7 +48,7 @@ pub(super) fn position_search<'py>(
         .transpose()?;
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let policy = match engine {
-        "review" => Policy::RustA,
+        "review" | "bounded_replies" => Policy::RustA,
         "stratified" => Policy::FixedShortlist,
         "stratified_ranks" => Policy::ContractRanks,
         name => Policy::named(name).map_err(PyValueError::new_err)?,
@@ -57,6 +57,7 @@ pub(super) fn position_search<'py>(
         return Err(PyValueError::new_err("unsupported clock or fixed work"));
     }
     let mut counters = policy.work();
+    counters.auction.bounded = engine == "bounded_replies";
     if trace_bids {
         counters.auction.trace = Some(Vec::new());
     }
