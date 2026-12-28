@@ -8,6 +8,10 @@ Record product decisions in [decisions](docs/DECISIONS.md).
 
 ## Git checkpoints
 
+For concurrent sessions, follow [parallel work](docs/PARALLEL_WORK.md).
+Use a separate worktree and named branch per chat. Check the current
+branch before pushing and keep experimental work off the playing checkout.
+
 Commit and push each semantically meaningful checkpoint to the current
 branch on origin after relevant checks. Verify the remote commit ID. Stage
 only intended changes and keep personal data and generated logs out of Git.
@@ -47,8 +51,8 @@ Report any push failure immediately. Respect later requests to work locally.
 - `strategy.py` is the Python entry point for scoring, simulation, advice
   and replay. `rust/src/sampling.rs` handles hidden hands. Keep declarations,
   forced leads, observed voids and the timing of open hands consistent.
-- `rust/src/lib.rs` and `rust/src/sampling.rs` implement the PyO3/Rayon
-  engine with `rust/src/auction.rs`. Keep argument order, optional fields,
+- `rust/src/bindings.rs` extracts named `Observation` and `SearchConfig`
+  fields for `auction::evaluate` and `decision::cards`. Keep field names,
   results and exceptions compatible across the extension, dispatch, tests and consumers. Test manual and
   native tables for repeated bidding and anonymous Troel.
   Simultaneous contracts, exchanges, refusals and hindsight must use Rust.
