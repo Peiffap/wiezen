@@ -427,7 +427,6 @@ def decisions(game, seat=0):
                     open_hands={s: sorted(h - played) for s, h in exposed.items()},
                     exchange=exchange,
                     refused=game["refused"],
-                    exhaust_candidates=True,
                 ),
                 forced,
             )
@@ -451,6 +450,8 @@ def search(turn, *, bid_seconds=None, card_seconds=None):
     if turn.card:
         rows = strategy.recommend(
             **turn.inputs,
+            samples=1,
+            exhaust_candidates=turn.chosen is not None,
             time_budget_seconds=turn.seconds if card_seconds is None else card_seconds,
             seed=seed,
         )
