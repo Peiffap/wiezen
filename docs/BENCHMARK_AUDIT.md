@@ -2,11 +2,11 @@
 
 ## Compute schedule and interface requests
 
-The existing frozen inference queue owns the timed match slot through
-31050101. The two-worker position review already has a queued confirmation.
-Leave both alone. No new strength or speed runs are reserved. Coordinate
-the next slot with the benchmark and engine sessions after both jobs exit.
-Use only short correctness checks until then.
+The frozen inference queue finished at 18:58 UTC on 28 December.
+**Keep Rust A at 1500.** By 19:06 UTC the two-worker reviewer had completed
+all 2,000 development positions and entered the holdout split. Confirmation
+was queued. Coordinate the next timed run with the benchmark and engine
+sessions after both stages finish.
 
 With `--trace`, the evaluator opts into version 2 when the native module
 advertises `RL_DUEL_TRACE_VERSION >= 2` (cleanup checkpoint `8dff3f1`).
@@ -116,23 +116,80 @@ already scheduled confirmation. League and overnight watchers were
 running. The original checkout and worker files were read only. The
 handoff was `00143d0`. The monitor source was committed in `d585bc6`.
 
-### Paired boards
+### Paired boards · final results at 18:58 UTC
 
-The two inference manifests identify `13684a891390` and binary SHA-256
-`75873d2f3d9d…`, verified against the frozen file. Both use 1000 ms per
-card, 15000 ms per bid, four workers and one Rayon thread per worker.
-They are separate comparison blocks. The API 14 reader reproduced legal
-prefixes for the four finished matches and the in-progress anchor match.
-A legal replay on this build cannot authenticate the original choice
-algorithm. The other three completed blocks used older builds.
+The two inference blocks used separate deals and opponents. Both used
+`clockwise_reopen_v1`, 15 s per bid and 1 s per card on each side, four
+workers and one Rayon thread per worker. The other three matches used
+older builds. Intervals below resample complete four-rotation boards
+2,000 times with seed `20261228`.
 
 | Candidate and opponent | Boards | W / D / L | Point gap per seat [95%] | Direct Δ Elo [95%] |
 |---|---:|---|---|---|
 | Inference vs uniform | 102 | 15 / 73 / 14 | −0.18 [−0.79, +0.40] | +3.37 [−33.84, +40.66] |
-| Inference vs Rust A, interim | 14 | 3 / 8 / 3 | +0.68 [−1.71, +3.46] | 0 [−120.41, +120.41] |
+| Inference vs Rust A | 102 | 11 / 67 / 24 | −0.24 [−0.76, +0.32] | −44.09 [−82.47, −6.75] |
 | Rank grouping vs Rust A | 102 | 20 / 67 / 15 | +0.38 [−0.39, +1.30] | +16.88 [−20.26, +57.87] |
 | Network 2,100,032 vs Rust A | 102 | 13 / 42 / 47 | −1.62 [−2.40, −0.90] | −119.15 [−171.16, −71.84] |
 | Incumbent v2 vs Rust A | 102 | 13 / 76 / 13 | +0.14 [−0.41, +0.75] | 0 [−33.84, +33.84] |
+
+#### Inference vs Rust A
+
+The 16:35 UTC snapshot covered the first 14 boards (3/8/3, gap +0.68
+points per seat). The final block includes those boards once.
+The 11 wins brought +204 points and the 24 losses cost 300. Inference
+earned −96 and Rust A +96 across 816 seats each, including 171 zero
+redeals in 408 games. Positive settlements numbered 214 and 228.
+
+The **point gap** uses both sides' settlements. It equals
+(−96 − 96) / 816 = −0.2353 per seat. Its interval includes zero.
+**Direct board Elo** weights every win equally regardless of margin.
+With half credit for each of 67 draws and one extra draw, the estimate
+is 400 × log₁₀((11 + 34) / (24 + 34)) = −44.09. Its interval lies below
+zero. The 35 decisive boards clear the minimum of 30. Confirmation
+requires both lower bounds to be positive, and both are negative.
+
+Pair rotations 0/2 and 1/3 to swap policies on every seat. For each of
+the 204 pairs, add the two inference totals and locate the first action
+that differed. Each phase contributes twice its inference total divided
+by 816 to the overall gap. Resample both pairs together, including zero
+contributions, to keep the shared deal intact.
+
+| First difference | Pairs | Inference points | Contribution to gap per seat [95%] |
+|---|---:|---:|---:|
+| Auction | 49 | −48 | −0.12 [−0.43, +0.18] |
+| Card play | 91 | −48 | −0.12 [−0.53, +0.38] |
+| Identical actions | 64 | 0 | 0 (no variation) |
+
+These are descriptive groups. Later decisions, partnerships and clock
+variation also affect settlement. Both phase intervals include zero.
+Grouping whole boards instead gives −52 on 65 boards with identical
+auctions and exchanges across all rotations and −44 on the other 37.
+
+Examples use deal seeds and zero-based seats. Points in parentheses
+sum both inference seats over all four rotations.
+
+- `31050005` (−34). Seat 0 opened Piccolo and closed Miserie with
+  inference, losing 15 and 21 respectively. Rust A opened Piccolo
+  for +15 and Vraag for a redeal.
+- `31050006` (+56). After the same closed Miserie auction and request
+  for ♦5, seat 2 led ♦3 twice with inference and ♥4 or ♣A
+  with Rust A. Inference earned +14 in each rotation.
+- `31050000` (0). From the same observation, Rust A's two Piccolo
+  bids settled at −15 and +15 for seat 2. Inference passed both times.
+
+**Provenance.** The frozen evaluator matches `rl/evaluate.py` at
+`13684a89139016478b651ffbb6b37451269f149157ec423520f963c80740d8e6`.
+Both manifests match the frozen API 11 binary, SHA-256
+`75873d2f3d9d488334a1bcdae15c704048b5e79d665590f4d0e07d64e1b127d8`.
+The anchor archive is `reopen-league/inference-anchor-31050000/games.jsonl`
+under `tournament_results`, seeds 31050000–31050101, SHA-256
+`ae4c0031b839cbe2b418ff2b3b07aa425fb21f93ff77a4ee972968ae170b1222`.
+The frozen binary accepted all 13,681 recorded actions. A separate
+replay with the archived Rust source reproduced all 408 contracts and
+1,632 seat payouts. All 408 running totals matched the log. The trace
+omits estimates for unchosen actions.
+
+#### Inference vs uniform
 
 Inference earned −72 points over 816 seats including 186 zero redeals.
 Uniform earned +72. Subtracting both totals and dividing by 816 gives
@@ -149,8 +206,6 @@ On seed 31040016 after Vraag and two passes, seat 3 chose Piccolo twice
 with inference (roughly +3.7 forecast, −15 and −10 settled) and Miserie
 twice with uniform (+6.4 and +5.3 forecast, −21 both times). Inspect the
 defense and other declarers before attributing the result to one bid.
-On 31050000 Rust A's two Piccolo choices from the same observation
-settled at opposite extremes, −15 and +15. Inference passed both times.
 
 For searched card decisions inference forecast +1.52 points on average
 against −0.09 realized, uniform +2.08 against +0.28. Mean absolute errors
@@ -182,9 +237,10 @@ Add them to a future native view before claiming exact counts by role.
 | Abondance 9 / 10 / 11 / 12 | 31 / 13 / 12 / 13 |
 | Solo / Solo slim | 28 / 12 |
 
-At 1,319 deep reviews, the 15 s / 1 s full-rollout run agreed with the
-60 s / 10 s reviewer on 150/160 ordinary bids and 248/429 ordinary card
-choices. Estimated gaps were −0.06 [−0.10, −0.01] and −0.18 [−0.24, −0.13]
+In the earlier snapshot of 1,319 deep reviews, the 15 s / 1 s full-rollout
+run agreed with the 60 s / 10 s reviewer on 150/160 ordinary bids and
+248/429 ordinary card choices. Estimated gaps were
+−0.06 [−0.10, −0.01] and −0.18 [−0.24, −0.13]
 seat points, respectively. These approximate intervals describe the
 reviewed development subset. The reviewer's maximizing choice is subject
 to selection bias. Recheck frozen choices on independent draws. A small
