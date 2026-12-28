@@ -1967,3 +1967,76 @@ versus 1,930,238 and 191,617,548 visits versus 184,171,380, a visit
 increase of 4.0% [−2.2%, +11.4%]. This excludes the cost of 168,240
 paired updates. A future study should separate shortlist coverage from
 the reliability of final comparisons under a common work budget.
+
+## Adaptive auction screening
+
+**Candidate only, from 03b9170.** Can we spend fewer continuations on
+clearly inferior bids without losing a competitive rare overcall?
+The reference still confirms the top three non-Pass bids and Pass.
+The [earlier shortlist](#what-did-the-bid-shortlist-miss) and
+[rare-bid audit](#can-the-shortlist-drop-a-competitive-rare-bid)
+found both missed alternatives and noisy fresh winners. A small or
+empty observed variance is insufficient grounds for elimination.
+
+Every retained root sees identical weighted deals. After each complete
+batch during screening, compare the leader to Pass on paired seat points.
+Use Pass as the comparison until a leader clears 3.25 paired standard
+errors against it. Always retain Pass. For any other bid with at least
+16 effective samples, drop it only if its deficit to the comparison
+exceeds the following margin in points.
+
+```text
+3.25 × paired_SE + 180 × (exp(log(100) / ESS) - 1)
+```
+
+The first term uses the same squared-weight moments as review. The
+multiplier comes from the earlier screen. The second term lets an unseen
+reversal move the gap by the full difference between extreme individual
+payouts. For example, with zero observed variation the margin is about
+60 points at 16 effective observations and 13.4 at 64. The guard uses
+the odds of an event with a 1% chance of being missed in ESS independent
+draws. That independence is an approximation. The minimum, multiplier
+and tail risk are provisional engineering choices. Repeated looks, a
+selected leader, changing inner effort and importance weights preclude
+a calibrated confidence claim.
+
+At halfway, after at least eight completed screening sweeps, the surviving
+set is fixed for fresh confirmation. No quota or family-specific ranking.
+If only Pass survives, its estimate continues on the remaining draws.
+A failed first confirmation sweep leaves the screening decision intact.
+Eliminated rows stay analyzable and cannot displace a surviving option.
+Deal streams, auction evidence, simulated replies and card search are
+unchanged. Fewer actions reduce per-sweep work. In timed use the shared
+budget can buy more draws or deeper replies. Fixed sweeps do not spend
+the saving automatically.
+
+### Reproducing the comparison
+
+Use the native `position_search` call with the original synthetic
+observation, distinct search seed, `fixed=N` and `trace_bids=True`.
+Compare `rust_a` and `adaptive_auction`, then use independent `review`
+streams for all-action repricing. Use a new `SearchProfile` for each
+instrumented call. Frames retain the entire legal order. Time and visits
+can include an interrupted sweep. Only completed samples affect estimates.
+An equal number of sweeps does not imply equal work. Match actual visits
+separately, retain repeat disagreements and group uncertainty by deal.
+
+- `draws` includes `confirmations`. `full` is the sum of all initial
+  and confirmation root evaluations. `eliminated` counts early gap cuts
+  for adaptive bidding. Pass-only continuation still counts draws.
+- `bid_trace` lists the evaluated bids in legal order. `action` is the
+  native ID. `screen_n`, `screen_ess`, `screen_ev` and the corresponding
+  `confirm_` fields are stage-specific. Unsupported stages have zero
+  samples and null value. The deterministic decline of unjoined Vraag
+  costs no evaluations. Only its acceptance is priced.
+- `reason` is `gap` for a statistical cut, `rank` for a reference shortlist
+  exclusion, `confirmed` for fresh work or `screen` for initial work only.
+  On a cut, `screen_n` is the last completed sweep for that bid. `witness`,
+  `gap` (witness minus bid), `gap_se` and `threshold` use the last shared
+  prefix. Unsupported comparisons are null. A zero gap is a tie. Reference
+  traces expose the hypothetical comparison without applying the cut.
+
+For advice the keyword `adaptive_auction=True` explicitly requests this
+candidate. Both `exhaust_candidates=True` and supplying fixed hands disable
+screening and confirmation. Known hands bypass the outer evidence only.
+The benchmark and review paths do not change app defaults or saved data.

@@ -48,13 +48,14 @@ pub(super) struct SearchConfig {
 pyo3::import_exception!(concurrent.futures, CancelledError);
 
 #[pyfunction]
-#[pyo3(signature = (observation, config, profile=None, *, cancel=None))]
+#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=false))]
 pub(super) fn evaluate(
     py: Python<'_>,
     mut observation: Observation,
     config: SearchConfig,
     profile: Option<&profile::SearchProfile>,
     cancel: Option<&budget::SearchCancelToken>,
+    adaptive_auction: bool,
 ) -> PyResult<Rows> {
     budget::reset_visits();
     let check_cancel = || {
@@ -81,7 +82,7 @@ pub(super) fn evaluate(
     plan.review = config.fixed_hands.is_some() || config.exhaust_candidates;
     let rows = match (observation.phase.as_str(), observation.play.take()) {
         ("play", Some(state)) => cards(py, observation, state, config, plan),
-        ("auction" | "ask_alone", None) => bids(py, observation, config, plan),
+        ("auction" | "ask_alone", None) => bids(py, observation, config, plan, adaptive_auction),
         _ => return Err(PyValueError::new_err("phase and play state disagree")),
     };
     // A worker may have finished, timed out or stopped mid-sweep. Once
@@ -121,6 +122,7 @@ fn bids(
     observation: Observation,
     config: SearchConfig,
     plan: budget::Plan<'_>,
+    adaptive_auction: bool,
 ) -> PyResult<Rows> {
     let Observation {
         hand,
@@ -202,7 +204,10 @@ fn bids(
                 &history,
                 alone,
                 plan,
-                &mut auction::AuctionWork::default(),
+                &mut auction::AuctionWork {
+                    adaptive: adaptive_auction,
+                    ..Default::default()
+                },
                 None,
             )
         })

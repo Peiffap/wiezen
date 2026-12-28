@@ -1,12 +1,17 @@
 //! Time one private decision. Reconstruct the table outside the measured
 //! interval. Only the harness sees the original deal seed or the future.
-use super::{baseline, game::Phase, player::Policy, positions};
+use super::{
+    baseline,
+    game::{self, Phase},
+    player::Policy,
+    positions,
+};
 use crate::budget::{self, Plan};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::time::Instant;
 
 #[pyfunction]
-#[pyo3(signature=(seed,prefix,observation,engine,ms,search_seed,fixed=0,profile=None))]
+#[pyo3(signature=(seed,prefix,observation,engine,ms,search_seed,fixed=0,profile=None,*,trace_bids=false))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn position_search<'py>(
     py: Python<'py>,
@@ -18,6 +23,7 @@ pub(super) fn position_search<'py>(
     search_seed: u64,
     fixed: usize,
     profile: Option<&crate::profile::SearchProfile>,
+    trace_bids: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let g = positions::replay(seed, &prefix).map_err(PyValueError::new_err)?;
     if positions::fingerprint(&g) != observation || search_seed == seed {
@@ -37,6 +43,9 @@ pub(super) fn position_search<'py>(
         return Err(PyValueError::new_err("unsupported clock or fixed work"));
     }
     let mut counters = policy.work();
+    if trace_bids {
+        counters.auction.trace = Some(Vec::new());
+    }
     let mut visits = 0;
     let mut details = baseline::Review::default();
     let (choice, elapsed) = py
@@ -90,7 +99,39 @@ pub(super) fn position_search<'py>(
     out.set_item("confirmations", counters.auction.confirmations)?;
     out.set_item("full", counters.full + counters.auction.full)?;
     out.set_item("grouped", counters.grouped_cards)?;
-    out.set_item("eliminated", counters.eliminated)?;
+    out.set_item(
+        "eliminated",
+        counters.eliminated + counters.auction.eliminated,
+    )?;
+    if let Some(trace) = counters.auction.trace {
+        let mut rows = Vec::new();
+        for entry in trace {
+            let row = PyDict::new(py);
+            row.set_item(
+                "action",
+                if g.phase == Phase::Alone {
+                    game::ACCEPT
+                } else {
+                    game::bid_id(entry.bid)
+                },
+            )?;
+            row.set_item("reason", entry.reason)?;
+            for (name, st) in [("screen", entry.screen), ("confirm", entry.confirmation)] {
+                row.set_item(format!("{name}_n"), st.n)?;
+                row.set_item(format!("{name}_ess"), st.effective_n())?;
+                row.set_item(format!("{name}_ev"), (st.n > 0).then(|| st.mean()))?;
+            }
+            row.set_item("witness", entry.comparison.map(|c| game::bid_id(c.0)))?;
+            row.set_item("gap", entry.comparison.map(|c| c.1))?;
+            row.set_item("gap_se", entry.comparison.and_then(|c| c.2))?;
+            row.set_item(
+                "threshold",
+                entry.comparison.map(|c| c.3).filter(|x| x.is_finite()),
+            )?;
+            rows.push(row);
+        }
+        out.set_item("bid_trace", rows)?;
+    }
     if review && legal.len() > 1 && g.phase != Phase::Exchange {
         // Paired moments index the unsorted legal actions, not the ranking.
         let actions = legal

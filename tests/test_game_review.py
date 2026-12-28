@@ -101,6 +101,7 @@ def test_review_each_bid_without_future_information(simulations):
     )
     assert "posthoc_analysis" not in original
     assert [entry["bid_index"] for entry in new["posthoc_auction"]] == [0, 4]
+    assert all(kw["exhaust_candidates"] for _, kw in simulations[:-1])
     assert [kw["bids"] for _, kw in simulations[:-1]] == [
         [],
         [],

@@ -482,8 +482,19 @@ fn prove_all_choices_only_when_every_legal_continuation_agrees() {
     }
 }
 
+/// Paired ratio-of-means error. The difference moments use w², while
+/// the estimated gap and the denominator use the original weights.
+pub(super) fn paired_error(st: OnlineStats, gap: f64, weight: f64) -> Option<f64> {
+    if st.n < 2 {
+        return None;
+    }
+    let delta = st.mean() - gap;
+    let ss = st.m2 + st.sum_w * delta * delta;
+    Some((ss.max(0.) * st.n as f64 / (st.n - 1) as f64).sqrt() / weight)
+}
+
 /// Review only. Accumulate common-deal differences so small margins can
-/// be rechecked. Weight squared moments by w² for the ratio-of-means SE.
+/// be rechecked.
 #[derive(Default)]
 pub(super) struct Comparison {
     weight: f64,
@@ -515,12 +526,7 @@ impl Comparison {
                 }
                 let (i, j) = (best.min(k), best.max(k));
                 let st = self.pairs[class(i) * n + class(j)];
-                if st.n < 2 {
-                    return None;
-                }
-                let delta = st.mean() - (means[i] - means[j]);
-                let ss = st.m2 + st.sum_w * delta * delta;
-                Some((ss.max(0.) * st.n as f64 / (st.n - 1) as f64).sqrt() / self.weight)
+                paired_error(st, means[i] - means[j], self.weight)
             })
             .collect()
     }
