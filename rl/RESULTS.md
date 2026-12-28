@@ -837,3 +837,38 @@ decision. Use 8,000 paired resamples per phase and 97.5% intervals for
 the two selected-action comparisons. Require positive lower bounds for
 both phases before proposing a full implementation. Promotion still
 requires timed games against the reference.
+
+### Independent depth check
+
+The third-decision variant missed the prespecified threshold on the 512
+new deals. On 414 first responses to Vraag, the estimated change in seat
+points was +0.0061 [0.0000, +0.0244]. On 385 first card decisions it was
++0.0131 [−0.0298, +0.0602]. Mean absolute error in the difference between
+the two actions decreased by 0.316 points in bidding and 0.084 in play.
+Better estimates did not reliably move the choice to the better action.
+Keep the current search and leave both variants outside Elo.
+
+### Averaging suit permutations at inference
+
+The symmetry treatment in [AlphaGo](https://storage.googleapis.com/deepmind-media/alphago/AlphaGoNaturePaper.pdf#page=8)
+motivated testing the effect of suit names. Use the existing augmentation
+maps at inference. Keep hearts fixed, undo each permutation on policy
+probabilities and average the six legal distributions and seat values.
+This diagnostic evaluates all permutations on the same observations.
+AlphaGo sampled one orientation per evaluation during tree search.
+
+Freeze the 2,300,032-deal network (SHA-256 prefix `2b4c438515c9`).
+Rust self-play at 48 trials per card and 192 per bid generated 1,024 new
+deals starting at seed 18014398511591984. Compare direct inference with
+the six-way average on each recorded decision, excluding the exchange
+and play-alone phases. Use 4,000 bootstrap samples of complete deals.
+
+| Phase | Positions | Changed favorite | Change in mean absolute seat error [97.5%] |
+|---|---:|---:|---:|
+| Bid | 5,761 | 0.56% | +0.001 [−0.010, +0.012] |
+| Card | 29,306 | 7.53% | −0.018 [−0.038, +0.002] |
+
+There is no clear seat-error benefit to justify six forward passes.
+Policy cross-entropy against the original visits increased by 0.00066
+for bids and 0.00029 for cards. These targets favor the original search,
+which generated them. No weights or search defaults changed.
