@@ -346,3 +346,24 @@ def test_passers_can_match_or_raise_the_new_independent_contract(name):
     )
     assert {row["action"] for row in rows} == set(rules.legal_actions(bids, "D2"))
     assert all(row["samples"] > 0 for row in rows)
+
+
+@native
+def test_exhaustive_auction_bypasses_adaptive_and_reference_shortlists():
+    for adaptive in (False, True):
+        rows = strategy.auction_tree_advice(
+            _hand(),
+            dealer=3,
+            turned_card="D2",
+            time_budget=0.25,
+            seed=75,
+            exhaust_candidates=True,
+            adaptive_auction=adaptive,
+        )
+        assert len(rows) == 27
+        assert len({r["samples"] for r in rows}) == 1
+        assert all(
+            r["confirmed"] is None
+            and r["evaluated_samples"] == r["samples"] == r["initial_samples"] > 0
+            for r in rows
+        )

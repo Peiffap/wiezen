@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 // The numeric mode is part of the Python interface. Retired IDs stay invalid.
 pub(super) enum Policy {
     RustA,
+    AdaptiveAuction,
     ContractRanks,
     Inference(baseline::Inference),
     Uniform,
@@ -31,6 +32,7 @@ impl Policy {
     pub(super) fn named(engine: &str) -> Result<Self, String> {
         match engine {
             "rust_a" => Ok(Self::RustA),
+            "adaptive_auction" => Ok(Self::AdaptiveAuction),
             "contract_ranks" => Ok(Self::ContractRanks),
             "inference" => Ok(Self::Inference(baseline::Inference::Pairwise)),
             "uniform" => Ok(Self::Uniform),
@@ -47,6 +49,10 @@ impl Policy {
                 _ => None,
             },
             uniform: matches!(self, Self::Uniform),
+            auction: crate::auction::AuctionWork {
+                adaptive: matches!(self, Self::AdaptiveAuction),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
