@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import time
+from concurrent.futures import CancelledError as SearchCancelled
 from dataclasses import dataclass
 
 import rules
@@ -62,6 +63,28 @@ def require_native():
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
     return _rust_core
+
+
+def search_cancel_token():
+    """Create a one-way cancellation signal for a single advisory request."""
+    token = getattr(require_native(), "SearchCancelToken", None)
+    if token is None:
+        raise RuntimeError(
+            f"This engine lacks search cancellation. {_BUILD_INSTRUCTIONS}"
+        )
+    return token()
+
+
+def _check_cancel(cancel):
+    if cancel is not None and cancel.cancelled():
+        raise SearchCancelled("search cancelled")
+
+
+def _evaluate(observation, config, profile, cancel):
+    evaluate = require_native().evaluate
+    if cancel is None:
+        return evaluate(observation, config, profile)
+    return evaluate(observation, config, profile, cancel=cancel)
 
 
 def legal_cards(hand, trick, trump):
@@ -546,6 +569,8 @@ def recommend(
     contract_ranks=False,
     fixed_hands=None,
     profile=None,
+    *,
+    cancel=None,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -562,7 +587,9 @@ def recommend(
     All legal cards are returned. Only representatives count as evaluations.
     For postgame review only, fixed_hands supplies each seat's actual remaining
     cards. Future actors still search from their own information.
+    Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
+    _check_cancel(cancel)
     started = time.perf_counter()
     if contract is None:
         contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
@@ -643,6 +670,7 @@ def recommend(
             if any(card in h and p != owner for p, h in known.items()):
                 raise ValueError("Wrong owner of a public card")
     if not hand:
+        _check_cancel(cancel)
         return []
     observation = Observation(
         hand=sorted(hand),
@@ -674,11 +702,12 @@ def recommend(
         contract_ranks=contract_ranks,
         fixed_hands=fixed_hands,
     )
-    rows = require_native().evaluate(observation, config, profile)
+    rows = _evaluate(observation, config, profile, cancel)
     # Compatibility with single-game exports that used per-opponent values.
     multiplier = _actor_multiplier(seat, declarer, partner, multi)
     for row in rows:
         row["expected_value"] = row["expected_score"] / multiplier
+    _check_cancel(cancel)
     return rows
 
 
@@ -951,11 +980,15 @@ def auction_tree_advice(
     contract_ranks=False,
     fixed_hands=None,
     profile=None,
+    *,
+    cancel=None,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
     For postgame review only, fixed_hands supplies all four pre-exchange hands.
+    Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
+    _check_cancel(cancel)
     started = time.perf_counter()
     if not math.isfinite(time_budget) or time_budget <= 0:
         raise ValueError("Provide a positive auction search budget")
@@ -992,7 +1025,7 @@ def auction_tree_advice(
         contract_ranks=contract_ranks,
         fixed_hands=fixed_hands,
     )
-    results = require_native().evaluate(observation, config, profile)
+    results = _evaluate(observation, config, profile, cancel)
     if phase == "ask_alone":
         # Declining is always worth zero for this deal, without simulation.
         results.insert(
@@ -1020,8 +1053,9 @@ def auction_tree_advice(
                 contract_samples=0,
             ),
         )
-    return sorted(
-        results,
+    results.sort(
         key=lambda x: (x.get("confirmed") is not False, x["expected_score"]),
         reverse=True,
     )
+    _check_cancel(cancel)
+    return results

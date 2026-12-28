@@ -404,6 +404,21 @@ exposures and fixed hands at ingress. Ongoing public transitions stay in
 `transitions.rs`. Rust replays it with `Position::play` and derives legal cards
 with the same `Position::legal` as a native table. Search releases the GIL.
 
+For cancellable advice, create one `strategy.search_cancel_token()` per
+request and pass `cancel=token` to `auction_tree_advice` or `recommend`.
+The factory checks for the additive API 14 feature and reports a stale build.
+Calling `token.cancel()` from another thread is idempotent. It sets a
+one-way flag shared by the root and its Rayon workers. Each worker installs
+the flag alongside the existing deadline and restores its previous context
+on exit. Nested bids, private rollouts and exact endings use the same checks.
+A deadline permits completed sweeps. Cancellation discards the entire
+answer and raises `concurrent.futures.CancelledError` (`strategy.SearchCancelled`).
+
+When accepting a decision or changing position, invalidate the request and
+cancel its token. Before applying a completed future, check both the request
+identity and `token.cancelled()`. The result may already have returned when
+the user acted. Cancelling a Python future alone cannot stop running Rust work.
+
 Rust returns named options. `expected_score`, `positive_probability` and
 `standard_error` refer to the acting seat. Sampling error is unavailable
 for a single draw. `elapsed_ms` and `tree_visits` cover the whole search.
@@ -413,7 +428,7 @@ Conditional contract statistics use only bids that stand.
 | Rust entry points | Purpose |
 | --- | --- |
 | `contract_utility_fast`, `score_game_fast` | Contract units and individual seat settlements |
-| `evaluate(observation, config, profile=None)` | Timed bid, unjoined Vraag or card search in player view or hindsight |
+| `evaluate(observation, config, profile=None, *, cancel=None)` | Timed bid, unjoined Vraag or card search in player view or hindsight |
 | `last_tree_visits` | Positions visited by the latest timed call on this thread across Rayon workers |
 | `PracticeTable`, `four_clock_match`, `rl_duel` | Stateful practice and complete native matches with feature `rl` |
 
