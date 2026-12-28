@@ -1,5 +1,8 @@
 # Early settlement and bid accuracy
 
+> Historical experiment. Use the [current evaluation guide](EVALUATION.md) for new runs.
+
+
 ## What changed
 
 The experiment used the native engine in `4d736de`, runner in `bcf4a39`

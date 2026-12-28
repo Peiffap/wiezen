@@ -1,6 +1,6 @@
 # Wiezen development guide
 
-This is a manual-entry Streamlit assistant for four-player Wiezen. Work from
+This Streamlit app supports manual and bot tables for four-player Wiezen. Work from
 the repository root. Read [architecture](docs/ARCHITECTURE.md),
 [table rules](docs/RULES.md) and [roadmap](docs/ROADMAP.md) before changing
 game logic. The agreed table rules take precedence over other variants.
@@ -17,8 +17,8 @@ Report any push failure immediately. Respect later requests to work locally.
 
 - Check `git status --short` before and after work. Preserve unrelated edits.
   Keep obsolete ZIPs and the nested `wiezen_latest` copy out of the project.
-- Treat `wiezen_game_history.json` as personal data. Never modify, delete or
-  commit it unless the user specifically requests it. Tests must use temporary
+- Treat `wiezen_game_history.json` and `practice_history.sqlite3` as personal
+  data. Never modify, delete or commit either unless the user specifically requests it. Tests must use temporary
   history paths. Preserve existing `tournament_results/` and the active
   `.venv`. Give experiments fresh output paths.
 - Use one scoring system, the IWWA table plus Piccolo as specified in
@@ -27,9 +27,14 @@ Report any push failure immediately. Respect later requests to work locally.
 
 ## Implementation
 
-- `practice.py`, `practice.js` and `practice.css` render human versus bot play.
+- `practice.py`, `practice.js` and `practice.css` render both tables.
   Keep hidden cards and action validation in `rust/src/rl/practice.rs`.
-  Reuse tournament Game and policy selection. Keep practice history separate.
+  Reuse the native tournament Game and policy selection. Keep bot results
+  out of manual standings. `practice_review.py` archives both modes, queues
+  background Rust searches and stores each estimate. `practice_coach.py`,
+  `review.js` and `review.css` render the replay. Use temporary databases
+  and isolate workers in tests. Never expose a hidden deal before settlement
+  or use actual-deal estimates to grade a player's decision.
   Test the app build with Cargo feature `rl` as well as the base build.
 - `app.py` drives manual entry. Check legality before mutating session state.
   `live_advice.py` renders live decisions. `game_review.py` replays completed
@@ -41,16 +46,16 @@ Report any push failure immediately. Respect later requests to work locally.
   and replay. `rust/src/sampling.rs` handles hidden hands. Keep declarations,
   forced leads, observed voids and the timing of open hands consistent.
 - `rust/src/lib.rs` and `rust/src/sampling.rs` implement the PyO3/Rayon
-  engine with `rust/src/auction.rs`. Keep argument order, optional fields, results and exceptions
-  compatible across the extension, dispatch, tests and consumers. Test both
-  engines for repeated bidding and anonymous Troel.
+  engine with `rust/src/auction.rs`. Keep argument order, optional fields,
+  results and exceptions compatible across the extension, dispatch, tests and consumers. Test manual and
+  native tables for repeated bidding and anonymous Troel.
   Simultaneous contracts, exchanges, refusals and hindsight must use Rust.
   Keep open hands public from the first lead in both search and the
   private simulations (`rust/src/search.rs`). Keep the outer deal fixed.
   Give each future actor only their hand and public evidence. Use the
   full-depth tree in `rust/src/tree.rs` and the shared deadline in
-  `rust/src/budget.rs` at all budgets. Keep
-  `open_miserie.rs` confined to deterministic batch diagnostics.
+  `rust/src/budget.rs` at all budgets. Use the current full-rollout
+  reference for advice and review. Keep experimental policies out of live play.
   Keep every simulation in Rust. Python may orchestrate tables, validate
   public facts, display results and score manually entered games.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep

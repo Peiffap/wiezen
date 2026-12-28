@@ -1,10 +1,13 @@
 # Where the forecasts miss
 
+> Historical experiment. Use the [current evaluation guide](EVALUATION.md) for new runs.
+
+
 ## Same player at two clocks
 
 Seed 846193 used revision `84bee6f` before the speed changes, four workers
 and one Rayon thread per game. All four players used live Rust with the
-timing tie-break disabled. The equivalent lineup is now `--baseline control`.
+timing tie-break disabled. The historical control repeated Rust A at both clocks.
 Each of 24 new boards was played four ways at 100 and 250 ms per card and
 25 times that per bid. The 96 games include 46 redeals. Every redeal
 followed an unjoined Vraag. Of 83 asks, 12 were joined, 15 were overcalled

@@ -16,6 +16,10 @@ uv run streamlit run app.py
 
 After editing Rust or pulling a change to the native interface, rebuild with
 `uv sync --locked --reinstall-package wiezen-assistant` and restart Streamlit.
+An existing server keeps its loaded version of Rust across page reloads.
+To preserve an in-progress hand on an older server, start the updated app
+on another available port with `uv run streamlit run app.py --server.port 8505`.
+
 The sidebar confirms Rust is ready. Without the extension you can record
 and score games and export saved games. The app disables analysis until a
 compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
@@ -25,9 +29,9 @@ compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
 Choose **Play against bots** at the top or open `/?mode=practice`.
 A fresh hand starts with you left of the dealer. In the sidebar, choose
 each seat and its card and bid clocks in seconds, then **Deal a new table**.
-Choose Rust A, Rust B with rank grouping, either incumbent version or a
-frozen network. Defaults are 0.25 seconds per card and 2 seconds per bid
-for interactive play. Tournament minimums apply separately.
+Choose the reference Rust full-rollout player or a frozen network.
+Turn on **Play with assistant** to request advice on your turn. The default
+bot clocks are 0.25 seconds per card and 2 seconds per bid. Tournament minimums apply separately.
 
 The app discovers local numbered safetensors checkpoints in training
 directories under `tournament_results/`. Search by cumulative deals, round
@@ -42,27 +46,39 @@ The table shows open hands and the last trick. **Next deal** keeps practice
 totals and rotates the dealer. A new table or browser session clears these
 totals. Practice never writes your manual game log.
 
-### Learn from practice
+## Review a deal
 
-Finish a hand or redeal, then choose **Review this deal** → **Analyze this
-deal**. **Deal review** also lists older saved deals. You can return to
-**Play** during analysis. Rust gets 60 seconds per bid and 10 seconds per
-card. Each decision is saved as it finishes. Resume interrupted reviews
-from the same screen.
+Both modes share **Play**, **Deal review** and **Patterns**. At settlement,
+including a redeal, the app archives the game locally and queues analysis.
+You can start another deal immediately. Select **Review this deal** or pick
+a game from the library. Step through bids and cards, jump to a turn or
+select a point on the charts. Use the arrow keys to step, **My turn**
+to skip ahead or **Revisit** to find choices worth a second look. The player’s estimate of winning means
+the probability of scoring above zero. EV is the player’s expected final
+points. Actual payouts appear at the end of the replay.
 
-Select a decision to see your hand, the earlier bids and cards, expected
-points (EV), probability of a positive settlement and alternative moves.
-A difference of at least 0.50 points triggers a second search. **Revisit**
-means both searches preferred the same alternative by at least that much.
-Forced plays and exchange decisions are excluded. The estimates are noisy
-and adding the gaps together will double-count the effects of earlier moves.
+- **Player view** uses that player's cards and what was public before the
+  decision. This is the view to use for coaching.
+- **Actual deal** fixes the cards as dealt, then simulates new continuations.
+  Future moves are unknown and each simulated player still sees only
+  their own hand and public facts. The difference between the two views
+  can help explain a good decision that went badly.
 
-**Patterns** groups repeated differences in three or more distinct deals
-and links back to the decisions. It can queue up to ten recent unfinished
-reviews. The local archive `practice_history.sqlite3` is separate from the
-manual log and survives new tables and browser sessions on the same host.
-Everyone using this local app shares the practice archive. Hands discarded
-before archiving was available cannot be recovered.
+Rust spends 60 seconds per bid and 10 seconds per card on your decisions
+in each available view. The other seats follow at 5 seconds per bid and
+1 second per card when the hands are known. Exchanges and declarations
+appear without estimates. Large personal gaps get an independent check in
+player view. The archive fills in as decisions finish. A recurring pattern
+requires the same issue on at least three different deals. Small gaps can
+be noise. Adding gaps across turns double-counts related decisions.
+
+New bot games record remaining cards only after settlement. For a manual
+game that stopped early, two exposed opponents can still identify the
+fourth hand exactly. If holdings remain unknown, including in older bot
+records, only your player view is analyzed. The archive lives in
+`practice_history.sqlite3`, shared across sessions on the local server.
+It is separate from the manual scoreboard and can contain private hands.
+Nothing is uploaded.
 
 ## At the table
 
@@ -70,7 +86,7 @@ before archiving was available cannot be recovered.
    Choose the dealer. Enter all 13 cards, for example
    `H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA`. Record the turned card and
    the four Troel declarations in order.
-2. **Compare bids.** Record each player's actual bid. On your turn click
+2. **Compare bids.** Click a legal bid or use the dropdowns. On your turn click
    **Analyse auction**, or turn on automatic analysis in the sidebar. Set
    1–120 seconds per decision, initially 30. The top bid has the highest
    average change to your score over simulated auction continuations.
@@ -85,14 +101,16 @@ before archiving was available cannot be recovered.
    The assistant tracks the lead, legal plays, current trick and trick counts.
    On your turn it compares legal cards automatically, using 9 seconds by
    default (adjustable from 1 to 30). Forced plays skip the search.
-   Choose your own card and record it. Each simulated player searches from
+   Click a legal card or type its code. Each simulated player searches from
    their own information. The search uses observed outcomes to guide later
    choices in the tree. Even high probabilities are estimates.
 4. **Save the result.** Once all payouts are fixed, verify the changes and apply
    the score. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
 5. **Review and export.** Open **Review & export** and select a saved deal.
-   **Run deep review** replays your bids and recorded plays using only the facts
+   Use **Open interactive replay** to bring an older recorded game into
+   the shared library. Under **Advanced export analysis**, the separate
+   **Run deep review** command replays your bids and recorded plays using only the facts
    available then. The default is 45 seconds per bid and 15 per play. One
    bid and 13 plays take about four minutes. Every legal alternative stays
    in the comparison. Full-deal hindsight is available only after all 13 tricks.
@@ -110,50 +128,11 @@ spelling can create a separate identity.
 
 ## Experiments
 
-The offline tools live in `experiments/`. Run them as modules from the project
-root. Use fresh output paths. For a balanced comparison of Rust players
-at 100 and 250 ms, use a multiple of six shuffles and run
+Use the [evaluation guide](docs/EVALUATION.md) for private positions,
+head-to-head comparisons, four-clock tournaments, dashboards and ratings.
+Every automated game runs in Rust. Python schedules jobs, trains the
+[neural network](rl/README.md) and renders the reports. Training is
+optional and runs separately from the app.
 
-```sh
-uv run python -m experiments.duplicate --boards 60 --workers 4 --output /tmp/wiezen-match.jsonl
-```
-
-Open `/tmp/wiezen-match.live.html` in a browser during the match for
-game-by-game results and counts of Rust tree visits. A uses the live
-policy. B searches one card per run of consecutive private ranks in a
-suit, including inside simulated play and bidding. Public cards break runs.
-See [search performance](docs/SEARCH_PERFORMANCE.md).
-Both use observed bids and independently recheck finalists. The local page
-refreshes every three seconds until the final game. Bidding gets 25
-times the card budget by default (2.5 and 6.25 seconds).
-Set `--bid-multiplier` to change it. Each shuffle is replayed four times.
-Every player gets every hand once. Use `--boards 12` for a shorter,
-balanced screening run at the same clocks. The runner defaults to up
-to four concurrent games. Set `--workers 1` for serial execution.
-The command also writes `wiezen-match.report.md` and `wiezen-match.steps.csv`
-beside the log. The report checks legality, compares shared bid and card
-choices, audits Pass, shows per-trick counts and estimates paired ratings. See [evaluation](docs/EVALUATION.md).
-
-Other local checks include
-
-```sh
-uv run python -m experiments.bench_engine --deals 256
-uv run python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four.json
-```
-
-- The benchmark compares scalar and batch Rust results for one fixed contract.
-  The four-player runner compares two budgets, including bidding.
-  Use `--baseline control` with `experiments.duplicate` to repeat
-  the live player at both clocks. All simulation requires the extension.
-See [decisions](docs/DECISIONS.md) and [roadmap](docs/ROADMAP.md) for design
-constraints and remaining work.
-
-
-See [how Rust searches](docs/ARCHITECTURE.md#bounded-private-search) and
-the [experiment backlog](docs/EXPERIMENTS.md) for the comparison protocol.
-
-## Reinforcement learning experiment
-
-See the [isolated PyTorch player](rl/README.md) for self-play, checkpoints
-and matches against live Rust. Its Rust module is opt-in. The app keeps
-its existing engine and dependencies.
+See [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md),
+[roadmap](docs/ROADMAP.md) and the [research log](docs/EXPERIMENTS.md).

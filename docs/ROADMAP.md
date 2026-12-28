@@ -3,7 +3,7 @@
 ## Baseline
 
 - The root project is active. The old ZIP archives, nested project and stale
-  Git metadata backup were removed. Local history, tournament output and the
+  Git metadata backup were removed. Local score and replay history, tournament output and the
   active virtual environment remain outside Git.
 - The extension builds with maturin. Python-only and native CI jobs are
   independent. Ruff and rustfmt check formatting, and Clippy treats warnings
@@ -23,43 +23,30 @@
 | Area | Evidence | Limit |
 | --- | --- | --- |
 | Rules and UI | `test_rules.py` and `test_app.py` cover invalid entries, forced leads, exposure, redeals, completed hands, restart and stale writes using temporary logs. | Streamlit AppTest does not exercise browser layout or multi-process file locking. |
-| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and both engine paths. | Native auction settlement has separate Rust tests. |
+| Scoring | `test_strategy_conformance.py` checks independent vectors for 0–13 tricks, seat changes, simultaneous outcomes, malformed inputs and manual and native scoring. | Native auction settlement has separate Rust tests. |
 | Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Inner replies use bounded search and simplify later overcalls. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
-| Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. The benchmark compares 256 fixed-seed Vraag partnership rollouts. | Scalar/batch parity for a fixed contract cannot establish playing strength. |
-| Experiments | Tournament tests check observations, schedules, legality, score conservation, redeals and audit mechanics. A four-agent smoke run exercises auction and play. | Small runs cannot rank engines. No live model service is required. |
+| Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. Rust tests check fixed-hand validation and postgame access. | Matching a fixed set of results cannot establish playing strength. |
+| Review | Temporary databases and component tests cover private vs actual hands, forced moves, seat rotation, swaps, interrupted analysis, replay navigation and deduplication. | Unknown hands can prevent actual-deal review. Gaps are estimates. |
+| Experiments | Native matches use the same Rust Game and search as practice. Tests cover rotation, observations, duplicate scoring and reports. | Small integration runs cannot rank engines. |
 
-## First duplicate tournament
+## Current reference
 
-The 60-shuffle match at 100 and 250 ms used 240 auction rotations. Rust
-sampled more hands at both budgets. It scored positively more often at
-100 ms and less often at 250 ms. Both paired 95% intervals for differences
-in positive rates include zero. These are historical results. Python players have since been retired.
+The Rust full-rollout reference runs live advice, postgame analysis and
+the default practice seats. Its [search optimizations](SEARCH_PERFORMANCE.md)
+include shared work on forced moves and early settlement. The same native
+match loop drives comparisons at different clocks and against challengers.
+Frozen neural checkpoints remain available as optional practice opponents.
+Training is paused.
 
-The biggest observed problem was auction calibration. Among independent
-declarers whose bids stood, open Miserie averaged 72.2% predicted success
-and made 29 of 111 attempts. Piccolo averaged 68.3% and made 29 of 85.
-These short-budget matches share boards. Do not apply a numerical correction
-to live probabilities based on them.
-
-The open Miserie rollout now uses exposed hands at every simulated turn.
-The [replay diagnostic](EVALUATION.md#diagnosing-a-forecast-gap) records
-the original baseline. Keep comparisons of later policies on those hands
-separate from validation on held-out deals.
+In the 102-board [comparison league](EXPERIMENTS.md#clockwise-reopening-league),
+paired elimination across bidding and play drew 13/76/13 and was retired.
+Grouping ranks scored +0.38 points per seat with a 95% interval from
+−0.39 to +1.30. It remains a research option. The inference experiment
+needs a direct match and independent confirmation against the live reference
+before promotion. Historical trials are recorded in [the research log](EXPERIMENTS.md).
 
 ## Recommended next work
-
-The [settlement audit](SETTLEMENT_AUDIT.md) bidder with rechecking and
-opponent evidence is now A and remains the live policy. The
-[rare contract investigation](RARE_CONTRACTS.md) found that simulated
-defenders often assign identical payouts to all cards. The experimental B
-broke ties using settlement timing. It bid high contracts half as often
-but showed no clear scoring advantage on 60 boards at 25× bidding time.
-Live and simulated seats now share the same points ranking. The timing
-experiment has been retired. A includes the [Rust speedups](SEARCH_PERFORMANCE.md)
-and B adds consecutive rank grouping.
-Use the [evaluation guide](EVALUATION.md) for balanced short runs and
-the [backlog](EXPERIMENTS.md) for separate optimization experiments.
 
 1. **Confirm forecast gaps at longer clocks.** The [forecast audit](FORECAST_AUDIT.md)
    separates sampling noise from uncertainty about a bidder's holding.
@@ -69,7 +56,7 @@ the [backlog](EXPERIMENTS.md) for separate optimization experiments.
    Preserve unjoined Vraag and overcall diagnostics.
 2. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
-   contracts, seat rotations and public PyO3 batch functions. Retain the
+   contracts, seat rotations and the public PyO3 interface. Retain the
    current score vectors as an independent oracle.
 3. **Reduce drift.** Separate remaining auction, contract and policy code from
    PyO3 exports. Introduce validated record types at the Python boundary.

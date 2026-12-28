@@ -3,7 +3,7 @@
 ## Table rules and settlement
 
 Follow the [IWWA rules and scoring table with the agreed extensions](RULES.md).
-Use one scoring implementation per engine. Recorded seat changes are data.
+Check manual and native scoring against the same table. Recorded seat changes are data.
 Compute missing results from complete contract and trick information.
 Extend the published shortfall progression to zero tricks. Piccolo sits
 between Abondance 9 and 10 and pays five points per opponent for exactly one
@@ -53,6 +53,25 @@ Piccolo or Miserie. Carry an ordered list of declarers through resolution, play,
 logs and replay. Native auction, play, scoring and hindsight support the full list.
 Pass pre-exchange ownership and public refusals consistently to Rust.
 
+Use one Rust full-rollout reference for advice, practice and review.
+Duplicate matches and practice share native game transitions and timed
+selection. Keep comparisons and the optional neural opponent behind
+explicit choices. Preserve retired experiments in Git and reports.
+
+## Postgame coaching
+
+Archive both tables locally as soon as the score is fixed. Keep manual
+standings independent. Prioritize the human seat and write results after
+each search so another game can start immediately. Preserve the replay
+cursor when the background worker reports progress.
+
+Grade decisions with information available at the time. For a known deal,
+repeat searches with actual holdings to distinguish the effect of the deal
+from a possible decision error. Never use later actions as a prescribed
+continuation. Show positive seat settlement as the win event in both views.
+Use repeated estimates on independent draws for coaching flags and require
+a pattern across multiple games before reporting a recurring issue.
+
 ## Visibility in simulation
 
 A sampled deal exists to drive the simulation. Each simulated player may
@@ -65,8 +84,8 @@ Closed Miserie and Piccolo keep hands private.
 
 Treat card ownership, capacities and observed voids as hard constraints.
 Sample compatible deals uniformly. Preserve the observed auction for legal
-responses and resolution. Reserve hand-strength weights for the reference
-players. Evaluate candidates on shared deals until all payouts are fixed.
+responses and resolution. The reference weights deals with bid evidence during the auction.
+The research inference variant also weights deals during play. Evaluate candidates on shared deals until all payouts are fixed.
 Keep estimates for candidates eliminated early. Sign card values for the
 actor so defenders benefit from defeating the contract. Compare auction bids
 in actual seat points since partnership and single-declarer stakes differ.
@@ -81,10 +100,9 @@ show that the policy is optimal or that a reported probability is calibrated.
 Keep diagnostic scripts independent of Streamlit. Rotate roles as well as
 hands and budgets. The four-player duplicate schedule gives each agent all four
 hands once per shuffle. Across six shuffles all 24 seat assignments appear.
-The standalone Vraag experiment uses 24 permutations per partition. Treat a shuffle as the independent unit for future strength
+Treat a shuffle as the independent unit for future strength
 comparisons. Record the tournament schema separately from the scoring
 version. Prefer fresh output paths to keep earlier measurements reproducible.
-
 
 ## Private search before full-information search
 
@@ -96,7 +114,7 @@ Repeated visits can favor better continuations. A single shared deadline
 limits both the number of outer deals and work on simulated decisions.
 Discard incomplete comparisons so root order cannot bias the sample counts.
 This leaves a measurable gap between a simulated decision and a live one.
-The deterministic batch diagnostics stay separate from timed play.
+Fixed-work benchmarks use the same decision kernels as live play.
 
 Use [paired experiments](EXPERIMENTS.md) for time and engine changes. A future experiment can compare a second Rust player with access to the sampled hands
 during continuation play. Knowing all cards and computing an exact solution

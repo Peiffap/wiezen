@@ -1,404 +1,77 @@
 # Comparing Wiezen players
 
-See [search performance](SEARCH_PERFORMANCE.md) for the current comparison,
-[forecast audit](FORECAST_AUDIT.md) for sensitivity to the clock,
-and the [rare contract investigation](RARE_CONTRACTS.md) for the preceding one.
-Earlier results are in the [settlement audit](SETTLEMENT_AUDIT.md)
-and [10× bidding audit](BIDDING_AUDIT.md).
-
 ## New candidate comparisons
 
-Use the [long-clock match runner](../rl/README.md#long-running-comparisons)
-for new Rust and neural strength tests. Each player gets at least one
-second per card and 15 seconds per bid. Play at least 100 independent
-boards, normally 102 with four seat rotations each. Keep this league
-separate from the older studies below.
+The reference is the current Rust full-rollout player (`rust_a`). All
+automated matches use the same Rust `Game`, action selector and settlement.
+The Python drivers schedule games, check outputs and write reports. Each
+deal is replayed four times. Each player gets each hand once. A six-board
+cycle covers all 24 seat assignments. A redeal earns zero in that rotation.
 
-## Reproduce a historical duplicate match
+### Two search policies
 
-From the repository root, use a current native extension and fresh output paths.
-
-```sh
-uv sync --locked --reinstall-package wiezen-assistant
-uv run python -m experiments.duplicate --boards 60 --workers 6 --seed 20261227 --output /tmp/wiezen-match.jsonl
-uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --steps /tmp/wiezen-steps.csv > /tmp/wiezen-match.md
-```
-
-To compare four distinct thinking times with the same live Rust A engine,
-use `--clocks-ms` in place of `--baseline`. The 48 boards below cover
-all 24 seat orders eight times. A redeal scores zero without changing
-the hands used in another rotation.
+Use at least 100 boards, normally 102, and 1 second per card and 15 per
+bid or more. Run from the repository root with the current app wheel.
+Use a fresh directory and disjoint seeds for each match.
 
 ```sh
-uv run python -m experiments.duplicate --boards 48 --workers 8 --seed 150427 --clocks-ms 50 200 500 1500 --bid-multiplier 15 --output /tmp/wiezen-clocks.jsonl
+export PYTHONPATH="$PWD" RAYON_NUM_THREADS=1
+RUN=tournament_results/compare-43100000
+uv run --no-sync python rl/evaluate.py --engine inference --reference live --trace --boards 102 --workers 4 --seed 43100000 --card-ms 1000 --bid-ms 15000 --output "$RUN/games.jsonl"
 ```
 
-The default `--baseline current` uses the live policy as A. Both sides use bid evidence,
-a finalist recheck and score-only auction continuations. Only B groups consecutive private
-cards of one suit, both at the table and inside simulations. Each policy
-plays at 100 and 250 ms. Use `--baseline control` for two live replicas at
-each clock. Version 7 records `contract_ranks` and the card representatives.
-The log's `comparison` describes the policies on the console, live
-scoreboard and Markdown report.
-For older logs the report recognizes known lineups from player settings.
+In another terminal use `uv run --no-sync python rl/match_dashboard.py "$RUN" --boards 102`.
+Open the local index.html. Each side occupies two seats per game. The
+board gap divides the difference of the two totals by eight seats per side.
+Use one sign per board for Elo and resample whole boards for uncertainty.
+Keep promotion and independent confirmation separate as specified in
+[the league protocol](EXPERIMENTS.md#clockwise-reopening-league).
 
-Commit `08cd287` predates the shared ranking. Use that revision and its
-matching extension for the original tie-break experiment. At that revision
-`--baseline rust_a --bid-multiplier 10` selects the preceding comparison.
-Use revision `84bee6f` for the shared ranking with the timing experiment.
-Player suffixes A and B are local to a match.
+| Match engine | Difference from the reference |
+| --- | --- |
+| `rust_a` | Full continuations, observed-bid weighting, fresh bid shortlist and late card elimination |
+| `inference` | Weights possible hands using public bids and played cards |
+| `uniform` | Control for inference. Only hard public constraints restrict hands |
+| `contraction` | Groups runs of private ranks during bidding and play, called `contract_ranks` on the position dashboard |
+| `neural` | Frozen network with native search. See [training and evaluation](../rl/README.md) for the separate PyTorch environment |
 
-The first command rebuilds the extension. The second runs actual games.
-It automatically validates the rotations and writes `wiezen-match.report.md`
-and `wiezen-match.steps.csv` beside the log. The optional third command
-regenerates the analysis elsewhere without rerunning simulations.
-Version 6 retries only a decision that exhausted its clock before a
-complete comparison. It discards the empty search, restarts once from
-the same position, seed and clock, and preserves every earlier choice.
-`failed_attempt_seconds` records wasted time separately in that decision.
-The report splits retries into bids and plays. Older logs marked full-game
-retries with `timeout_retry`. A second empty search or other error leaves an
-incomplete log and suppresses the final report. Raw JSON lines contain a run header followed by one record
-per rotation. Open `/tmp/wiezen-match.live.html` while the second command runs. The
-report updates in completion order and uses the same player order for
-every game's scores. Each player cell includes that game's bidding and
-card visits. The totals section gives averages per searched decision.
-Version 4 logs include the estimate for every searched card alternative
-and separate initial and rechecked auction values. Both versions of the
-player share the same table cutoff. The log stops at settlement and
-contains exactly four plays for each completed trick. Version 3 logs include every bid alternative and
-write completed games immediately. The ratings tool restores rotation
-order before validation. Tree visits count card positions traversed inside
-private trials, including repeats, forced moves and work in discarded
-comparisons. They exclude the outer game loop and the separate dealer
-exchange decision. Archived runs of the retired fixed policy lack this counter.
-The CSV separates every auction turn, unjoined Vraag and all
-52 play positions. Output paths for raw data and CSV must be unused.
+Use `--reference-engine uniform` with `--reference live` for the
+inference control. Match logs retain names for retired historical runs.
 
-## Reading the post-match review
+### Four clocks
 
-- Compare total points earned while declaring and defending alongside
-  how often each player took those roles. Count both partners as declarers.
-- The disagreement table compares decisions by different players on the
-  same board in the same seat. It stops matching once a public bid or
-  played card differs. Some positions occur more often than others.
-- The Pass table uses actions actually taken. The alternatives table uses
-  all chosen bids, even those later displaced. It includes the Pass forecast
-  available to that player. The final score under an unchosen Pass remains
-  unknown. Use `contract_forecasts` for success conditional on standing.
-- Large differences or surprising failures warrant an inspection of the
-  recorded tricks and, when useful, fresh samples with the public prefix
-  held fixed. Keep these checks separate from the primary tournament.
-
-## Faster iteration with unchanged clocks
-
-Use `--boards 12` for a screening run. That plays 48 auctions covering
-all 24 seating permutations twice. The default 60 boards covers them ten
-times. Use fresh boards for confirmation. Keep all four rotations and
-redeals, even for short comparisons. A screening run has wide uncertainty
-and can easily miss rare bids.
-
-The duplicate runner processes independent games concurrently. With no
-`--workers` setting it uses half the logical CPUs, capped at four and
-with a minimum of one. Use `--workers 1` for a serial control. Each game
-still gets one Rust thread. On a busy or thermally limited host, running
-more games concurrently can reduce the work completed inside every clock.
-Avoid other CPU-heavy tasks, compare visits per second and inspect retries.
-For fresh reports from existing logs use `experiments.ratings` alone.
-
-### Runner timing check
-
-One board with seed 615031 and the default 25× clocks took 95.73 s with
-one worker and 24.55 s with four (3.90× speedup). Both used the same
-four Troel rotations, one Rust thread per game, and no retries. This is
-a short throughput check against serial execution. The 60-board audit
-already used six parallel workers.
-
-| Player | Bid visits, 1 worker | Bid visits, 4 workers | Card visits, 1 worker | Card visits, 4 workers |
-|---|---:|---:|---:|---:|
-| A 100 ms | 36.39M | 40.79M | 1.33M | 1.28M |
-| A 250 ms | 90.24M | 99.21M | 3.54M | 3.31M |
-| B 100 ms | 35.50M | 39.90M | 1.32M | 1.27M |
-| B 250 ms | 86.80M | 97.01M | 3.54M | 3.30M |
-
-These are averages per searched decision. All four sequences of played
-cards differed. Three scores matched and the fourth partnership won 12
-tricks in serial play and ten in parallel. Fixed clocks permit different
-sample counts. Compare both work and score when changing concurrency.
-
-## Schedule and fairness
-
-- A board is one shuffle with a fixed dealer and turned card. Seat 0 through
-  seat 3 always start with the same four hands across its four games. Rotate
-  the agents so that every player receives every starting hand once. Change
-  opponent order between boards. Six boards cover all 24 assignments. Use
-  multiples of six for a balanced comparison.
-- A redeal gives everyone zero for this board. Keep it in the denominator
-  to avoid selecting a different set of cards per agent. A swap or different
-  auction is allowed to change what happens after the initial deal.
-- Compare Rust players at 100 and 250 ms per play. Bidding gets 2.5 and
-  6.25 seconds respectively, including the unjoined decision. Change this with
-  `--bid-multiplier` (default 25, tournament bids limited to 50–120000 ms).
-  Each game runs
-  sequentially in one process with one Rayon worker. Use fewer concurrent
-  games than physical cores. The app normally allows Rayon to use more cores.
-  The deal seed and nominal budget are fixed. Actual search counts depend on
-  timing, contention and the last batch. Repeating a run can change decisions.
-- The same shuffle seeds each rotation. Search continues until trick 13 or
-  until settlement is fixed. Search breadth varies. One draw can
-  support many action evaluations, and late in play draws can repeat the
-  same cards. Forced leads are recorded without a search. The current Rust
-  player also skips single-card decisions. Use the multiple-option report
-  when comparing effort between players. Card draw counts include attempted
-  batches. Candidate evaluations and bid samples count completed comparisons
-  only. Neither measures inner tree nodes.
-- The report verifies all starting hands, seats, card ownership, turn order,
-  follow suit, forced openings, trick winners and final scores. A missing
-  rotation makes the report fail.
-
-## Score and rating
-
-For each player track average personal points per deal and the fraction of
-deals with positive settlement. The two can disagree because a costly missed
-contract can outweigh several small wins. A neutral seat gets zero. Measure
-forecast quality by comparing the player's first auction decision to their
-eventual points and whether they gained points. The Brier score averages
-squared probability errors for the latter event. Lower is better. The
-opponent model and subsequent decisions affect these diagnostics.
-
-For ratings, first total each player's points over the four games of the
-board. Compare all six pairs on those totals. Award one for a win, half for
-a tie and zero for a loss. Fit the Bradley–Terry probabilities
-
-```text
-P(i beats j) = 1 / (1 + 10 ^ ((rating_j - rating_i) / 400))
+```sh
+uv run --no-sync python -m experiments.duplicate --boards 102 --workers 4 --seed 43200000 --clocks-ms 1000 1500 2000 4000 --bid-multiplier 15 --output tournament_results/clocks-43200000.jsonl
 ```
 
-Each pair gets one additional draw for stability. The field average is
-1500. Fit all results together to avoid dependence on game order. The
-scale is relative to this field. A 100-point lead predicts about 64% of
-the paired comparison points under this model. It says nothing directly
-about the chance of making a particular contract.
+Four instances of the reference use different clocks. Each worker calls
+`four_clock_match` once per rotation. It shares the native loop with
+`rl_duel`. Open the sibling `.live.html` for scores and visit counts.
+The schema 8 JSONL records the deal seed, seating, search counters,
+per-seat payouts and chronological trace. Each trace row contains seat,
+action ID, legal count, microseconds, visits, personal EV, phase and
+probability of positive settlement. The phase distinguishes exchanges
+from card plays. Keep the matching engine revision for exact deal replay.
 
-For uncertainty, resample entire shuffles with replacement 4,000 times and
-report the 2.5th and 97.5th percentiles of the paired differences. Games
-sharing cards and the six comparisons from a board are dependent. Treat
-close Elo rankings as provisional. A speed advantage alone is insufficient
-evidence of a stronger policy.
+The final `.steps.csv` names each action. The `.report.md` compares bid
+frequencies, visits, point and probability forecasts, and decisions
+with identical histories. A forecast is matched with that seat's own
+settlement. Count payouts only once per game for scoring. Relative Elo
+fits all six pairwise comparisons of total points on each board, with one
+extra draw per pair and a mean rating of 1500. These ratings apply to this
+field only. Short CI runs verify the interface and do not measure strength.
 
-## Future Rust comparisons
+## Historical measurements
 
-Keep a named baseline build and stable opponent configurations. Compare
-variants at equal budgets and record the engine revision, configuration,
-machine and seeds. Use fresh boards for confirmation after tuning. Keep
-the same anchor opponents when extending the rating pool. Vary only the
-bidding policy or only the card policy when attributing an improvement to
-one phase. Compare paired points alongside positive-score rate and forecast
-error. Avoid repeatedly stopping a match when an interim lead looks large.
-
-## Diagnosing a forecast gap
-
-Run `uv run python -m experiments.ratings /tmp/wiezen-match.jsonl --replay`
-to compare each pair of players and replay the recorded independent contracts.
-This diagnostic uses the previous deterministic Rust policy. The current
-private search is evaluated through the tournament and the review screen.
-
-Start with the exact cards and contract used in play. Run the quick card
-policy once. Then fix the first played card and let the policy finish the
-hand. Repeat with two recorded cards, then three, through card 52. Record
-how the number of successful declarations changes on each substitution.
-This accounts for interactions in play order. It does not isolate a causal
-effect or tell a live player which hidden cards to assume.
-
-In the 60-board benchmark with the original policy, open Miserie bids that
-stood averaged 72.2% predicted success. The quick policy on the actual hands
-made 70 of 111 declarations. The players searching again at each turn made
-29. Replacing defender plays accounted for a net reduction of 92 successes
-along the replay paths, offset by 51 from the declarers' own decisions.
-Piccolo went from 52 of 85 to 29. This points to a gap in simulated card
-play even with the deal and contract held fixed.
-
-Rust at 100 ms outscored Rust at 250 ms on 13 boards, tied on 37 and lost
-on 10. Its lead of 1.88 points per deal had a paired 95% interval from
-−0.48 to +4.50. The observed lead does not establish a stronger time budget.
-
-## Open Miserie diagnosis and policy change
-
-In game 29 the declarer led K♣. The next two plays were 7♣ and Q♣. The
-last defender held A♣ and 4♣ in clubs. The old quick policy spent the ace
-to take the trick. The tournament player played the four, leaving the
-declarer with the trick and an immediate failure. The regression test
-`leave_the_exposed_king_winning` preserves this decision.
-
-The original 72.2% forecast combined two engines and two short budgets.
-To compare the policies at equal time, rerun the Rust auction from each
-of the 111 historical open bids that stood. Rotate each actor to seat zero,
-use their starting hand, the dealer, turned card, anonymous declaration
-and preceding bids. Do not supply future exposed hands. Select the open
-bid's conditional success estimate even when another bid now ranks first.
-
-The check used one second per bid, one Rayon worker per search, four
-concurrent searches and seed `20261227 + shuffle_block * 10007 + bid_index`
-with zero-based indices. The reference outcomes are the original 29
-successes in 111 declarations (26.1%).
-
-| Rust revision | Mean bid forecast | Brier score | Times open ranked first | Quick policy successes on actual hands |
-| --- | ---: | ---: | ---: | ---: |
-| `9acb0ab` | 66.4% | 0.378 | 90 | 70 |
-| `36f4167` | 29.3% | 0.185 | 21 | 47 |
-
-The final column fixes the contract and the actual hands and uses the
-quick policy throughout. The forecast column samples possible hands and
-auction responses. Those two quantities answer different questions.
-
-These hands were selected by the original agents and also informed the
-policy change. The replay measures how forecasts changed on known examples.
-Validate win rates and calibration on fresh shuffles before making strength
-claims. Piccolo remains a separate calibration problem.
-
-## Bounded private search results
-
-The first two matches used the **same 30 fresh shuffles**, seed 170173.
-Each lineup played four rotations per shuffle, for 120 auctions per match.
-The comparison ran with six workers, one Rayon thread per game, in release
-mode. Search and lineup revisions were `b48ee0a` and `e671fea`. A later
-change shared dealer exchange search with the tournament. The new Rust
-player was never a dealer declaring closed Miserie in either match.
-
-The Python comparison was retired after these measurements. Reproducing
-those historical lineups requires revision `e671fea` and its matching binary. Change the board count and seed to match the
-experiment and give each run fresh file paths. Timing can change decisions.
-
-| Comparison at equal time | New Rust points/deal | Baseline points/deal | Paired gain [95% interval] | Positive outcomes, new vs baseline |
-| --- | ---: | ---: | ---: | ---: |
-| Previous Rust, 100 ms | +3.01 | −2.83 | +5.83 [+3.90, +7.90] | 56.7% vs 33.3% |
-| Previous Rust, 250 ms | +1.41 | −1.59 | +3.00 [+0.93, +5.13] | 47.5% vs 38.3% |
-| Python, 100 ms | +2.27 | −4.24 | +6.52 [+3.37, +9.38] | 50.8% vs 30.0% |
-| Python, 250 ms | +2.81 | −0.84 | +3.65 [+1.52, +5.78] | 54.2% vs 38.3% |
-
-Differences use unrounded scores. Against previous Rust, the new players
-earned +271 and +207 points as defenders and +84 and −34 as declarers
-at 100 and 250 ms respectively. The rest came from partnership seats.
-Previous Rust lost 406 and 365 points declaring. The experiment changes
-bidding, sampling and play together. It cannot attribute the gain to a
-single component. In the previous-Rust lineup the new 100 ms player led
-its 250 ms counterpart by 1.60 points per deal. Against Python the 250 ms
-player led by 0.53.
-
-### Work per decision
-
-These means count outer deals for decisions with multiple legal options.
-The private player also performs smaller searches within each trajectory.
-An action evaluated on a deal counts once even if two bids share the result.
-Distinct positions and private trial counts were not instrumented.
-
-| Lineup | Player | Bids 100 ms | Bids 250 ms | Plays 100 ms | Plays 250 ms |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Rust comparison | Previous Rust | 451.2 | 3,321.3 | 1,268.4 | 4,091.6 |
-| Rust comparison | New Rust | 31.4 | 79.2 | 777.8 | 1,959.1 |
-| Python comparison | Python | 7.7 | 19.7 | 180.3 | 473.1 |
-| Python comparison | New Rust | 33.6 | 91.1 | 895.3 | 2,124.1 |
-
-### Isolating time
-
-With `--baseline rust --boards 60 --seed 221178 --workers 6`, two copies
-of the earlier private player at each budget played 240 more rotations. The search
-was revision `2bc5df6`. The same-engine lineup and pooled analysis are
-available from `fef4a23`. Each budget gets eight observations per shuffle.
-Combine the copies before resampling the 60 shuffles.
-
-| Measure | 100 ms | 250 ms |
-| --- | ---: | ---: |
-| Points over 480 seat results | −74 | +74 |
-| Positive scores | 101 (21.0%) | 113 (23.5%) |
-| Mean outer deals per bid | 22.2 | 56.0 |
-| Mean outer deals per card decision | 998.1 | 2,450.9 |
-| Median outer deals per card decision | 116 | 290 |
-| Median outer deals on trick one | 41 | 99 |
-| Mean root action evaluations per card decision | 2,155 | 5,139 |
-
-The paired 250 ms advantage was +0.31 points per deal [−0.18, +0.77] and
-+2.50 percentage points for positive outcomes [+0.21, +4.79]. More search
-clearly increased work. The points result remains uncertain. Card counts
-vary widely because score cutoffs and short endings make some draws cheap.
-
-**129 of 240 auctions ended in a declined unjoined Vraag.** All rotations
-redealt on 25 of the 60 shuffles. Retain them in the comparison. The inner
-bid model assumes the contract stands, even though the outer auction can
-end with the asker declining. Test that assumption independently.
-
-Forecast calibration remains open. On the all-Rust table, 19 standing
-Piccolo bids averaged 56.0% predicted success and made 6 (31.6%). Only
-two open Miserie bids stood. These small, selected samples cannot establish
-reliable probabilities. See the [experiment backlog](EXPERIMENTS.md).
-
-## Forecast audit before replacing the random leaves
-
-The 60-shuffle Rust-only log (seed 221178, engine before the tree change)
-has 111 played deals and 129 redeals. The archived logs store bid-level
-points including overcalls, and conditional win probability only. We
-reconstructed conditional points in an isolated checkout of `37adca5`.
-For each recorded decision, rotate the bidder to seat zero, replay the
-prefix with the original seed `shuffle_block * 10007 + bid_index`, and
-stop after the recorded number of draws on one worker. All 111 overall
-expected scores matched within 0.0000001. All stored conditional win
-probabilities matched exactly. No future cards entered these bid estimates.
-
-Each row uses the deciding seat's own points, conditional on playing the
-contract. Use the joiner's decision for joined Vraag, the final accept
-decision for Vraag alone and the caller's pass conditional on Troel
-surviving. For Troel we added that conditional counter to the replay.
-All independent declarations here were single. The number of distinct
-shuffles shows how often observations repeat the same cards.
-
-| Contract | Deals | Shuffles | Predicted made | Made | Predicted points | Actual points |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Vraag alone | 13 | 6 | 81.6% | 11/13 (84.6%) | +5.69 | +5.54 |
-| Vraag + meegaan | 39 | 11 | 89.2% | 32/39 (82.1%) | +2.11 | +1.21 |
-| Abondance 9 | 4 | 1 | 60.7% | 3/4 (75.0%) | +3.22 | +7.50 |
-| Piccolo | 19 | 11 | 56.0% | 6/19 (31.6%) | +1.77 | −5.53 |
-| Miserie | 6 | 3 | 76.1% | 4/6 (66.7%) | +10.98 | +7.00 |
-| Open Miserie | 2 | 1 | 66.7% | 2/2 (100%) | +14.00 | +42.00 |
-| Troel | 28 | 7 | 71.7% | 23/28 (82.1%) | +3.02 | +7.86 |
-
-Abondance 10–12, Troela, Solo and Solo slim had no played observations.
-These are selected bids on repeated hands. Treat them as diagnostics.
-
-### Piccolo
-
-- The selected bids averaged 23.8 standing samples. On the same public
-  prefixes, 256 fresh outer draws per bid (seed offset 87514049) produced
-  41.3% and −2.62 points. Picking the highest of many noisy estimates can
-  select favorable errors. More draws with an independent seed reversed
-  the sign of the estimate on this set.
-- Fix the contract and replay each actual deal 256 times with the old
-  private policy, seeds 0–255. Success averaged 45.9%. Even with the actual
-  cards, the simulated continuations beat the observed 31.6%. This comparison
-  changes both opponents' and declarers' choices. The two gaps are not additive.
-- Two failures took zero tricks. Eleven took at least two. Defenders ducked
-  14 of 17 opportunities to leave a one-trick declarer winning when they
-  could also have overtaken. In game 233, trick four, the declarer led C10.
-  Two defenders could take it and instead played C7 and C9. A random
-  finish can incorrectly rescue the declarer. Four private draws frequently
-  tie on the same flat payout. The small sample cannot establish a true rate.
-
-### Vraag
-
-Of 207 asks, 26 were overcalled, 39 joined and 142 left alone. Of the 142,
-only 13 accepted. The other 129 account for every redeal. In 174 asks
-there were no simulated standing outcomes, including 35 of the 39 real
-joins. The old reply search valued passing as though the asker must play
-alone. A weak asker then looked profitable to defend against. The outer
-auction let that asker decline, so the simulated gain could never occur.
-The correction must value the option to redeal from the asker's own
-information and preserve the chance that a strong asker accepts. Giving
-Pass a constant zero would miss strong hands.
+Older studies used different clocks and policies. Their original drivers
+and command lines are preserved in Git at revision `14bc29d`. The current
+runners use the shared native game loop.
 
 ## Full-depth private tree results
 
 The same 60 shuffles (seed 221178, six processes, one Rayon thread each)
 produced 240 auctions. All original hands, dealers and turned cards matched
-the [earlier audit](#forecast-audit-before-replacing-the-random-leaves).
+the earlier audit at `14bc29d`.
 The run used the tree and timing parameters of `ff4604b` at both clocks.
 A short-budget branch in the test build was never used in this match and
 was removed before commit. The bid budget was tripled, and both auction
@@ -492,34 +165,6 @@ finished within budget. The card means were 88.9 and 233.6 ms. These are
 timing checks with one worker. The entire six-worker match has not been
 repeated with the revised margin, and elapsed-time limits remain best effort.
 
-## Compare A and B on identical decisions
-
-For an A/B log from version 4 onwards add `--comparisons /tmp/wiezen-options.csv` to the
-ratings command. This writes one row per option on decisions with matching
-boards, seats, public prefixes and clock. The turn is one-based within bid
-or play. Seats are zero-based. Unjoined decisions are in the raw log and
-the Vraag analysis. Card matches also require the same contract, exchange,
-refusals and previous plays. A pair stops matching once its histories diverge.
-The wider the disagreement in the auction, the fewer comparable card turns.
-
-The `ev_a` and `ev_b` columns are personal points for the named option.
-`made_a` and `made_b` are conditional contract probabilities. Both
-versions expose their initial values, recheck status, standing sample
-counts, effective deals and conditional points. When `confirmed_a` or
-`confirmed_b` is false the corresponding option received only an initial
-estimate. The two result columns always describe the actual choices in
-the named games. They give no direct observation of a hypothetical play.
-
-The matched forecast table uses `played_a` and `played_b`. Each identifies
-a chosen bid that stood for that seat with that exact trump, or a join
-that stood. Compare both estimates against the actual result for the
-indicated version, including when its counterpart passed. Two identical
-choices can give two rows with different outcomes. Shared individual
-declarations, unjoined decisions and missing pairs are excluded here.
-The separate contract table includes all played contracts. Matched
-forecasts are selected by actual play and by overlapping prefixes, so
-these comparisons remain descriptive.
-
 ## Four-clock Rust A comparison, seed 150427
 
 At `6ca0038` the same Rust A policy played 48 boards with four rotations
@@ -539,7 +184,7 @@ Visits count repeated positions in private search. The means cover
 searched decisions, including the unjoined Vraag decision for bids.
 Six of the 980 card decisions with seven or more moves reached 120
 effective samples for the winning card. None eliminated a candidate.
-See the [short lookahead study](EXPERIMENTS.md#short-lookahead-and-paired-pruning-pilot).
+See the [short lookahead study](EXPERIMENTS.md#retired-search-variants).
 
 The 1,500 ms player outscored the 50 ms player by 1.53 points per game
 (95% paired board bootstrap interval +0.01 to +3.07), the 200 ms player
@@ -650,7 +295,7 @@ For a paused job repeat its command with the original build and settings.
 
 ```sh
 export RAYON_NUM_THREADS=1
-D=tournament_results/positions-001
+D=tournament_results/positions-new
 uv run --no-sync python -m experiments.positions generate "$D"
 uv run --no-sync python -m experiments.positions review "$D" --workers 2
 uv run --no-sync python -m experiments.positions confirm "$D" --workers 2
@@ -697,8 +342,7 @@ uv run --no-sync python -m experiments.positions report "$D"
   grouping constant in these comparisons. Fixed draw limits also work
   with both samplers. Expect different choices when the samples change.
 - To isolate implementation costs use `--fixed 16` with `rust_a` or
-  `contract_ranks` on both builds. Set distinct names. Timed runs can
-  also use `incumbent_v1` or `incumbent_v2`. Fixed work disables the
+  `contract_ranks` on both builds. Set distinct names. Fixed work disables the
   clock and controls the maximum number of draws. Forced and resolved
   situations can use less. Check decisions, values and counts for parity.
 
@@ -819,21 +463,7 @@ selected for disagreement, so they cannot measure a population effect.
 
 ### Comparing opponent inference
 
-From the repository root, use the RL environment with the rebuilt Rust
-extension on its import path. Neither contestant uses a network. Give
-each match a fresh directory and a disjoint seed range.
-
-```sh
-export RAYON_NUM_THREADS=1
-export PYTHONPATH="$PWD"
-mkdir -p "$RUN"
-rl/.venv/bin/python rl/evaluate.py --engine inference --reference live --reference-engine uniform --trace --boards 102 --workers 4 --seed "$SEED" --bid-ms 15000 --card-ms 1000 --output "$RUN/games.jsonl"
-```
-
-Run `rl/.venv/bin/python rl/match_dashboard.py "$RUN" --boards 102`
-in parallel. Omit `--reference-engine uniform` to compare against the
-current Rust anchor. In the position benchmark, use distinct names with
-`--engine uniform` and `--engine inference` and the same compiled extension.
-The saved prefix replays all preceding auction actions, exchanges and
-played cards. Earlier bids stay available even when overcalled. A changed
-prefix must match the saved observation fingerprint before search.
+Run the [head-to-head comparison](#two-search-policies) on fresh boards.
+For a position study, use the same extension and distinct run names for
+`--engine uniform` and `--engine inference`. The prefix includes previous
+bids, exchanges and plays. Even an overcalled bid remains evidence.

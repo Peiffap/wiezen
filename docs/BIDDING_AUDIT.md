@@ -1,5 +1,8 @@
 # Bidding with ten times the card budget
 
+> Historical experiment. Use the [current evaluation guide](EVALUATION.md) for new runs.
+
+
 The Rust search policy is the baseline from `42bb38c`. The match used the
 counter and logging changes in `38d5014` and the review in `d9c743a`. Run
 `experiments.duplicate` with 60 boards, six workers, seed 221178 and

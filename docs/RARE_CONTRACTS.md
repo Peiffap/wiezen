@@ -1,5 +1,8 @@
 # Why the search overvalues difficult individual bids
 
+> Historical experiment. Use the [current evaluation guide](EVALUATION.md) for new runs.
+
+
 These results predate the [shared ranking for live and simulated
 cards](DECISIONS.md#one-card-ranking-for-real-and-simulated-turns).
 The examples and A/B descriptions below refer to the measured versions.

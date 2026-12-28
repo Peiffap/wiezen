@@ -1,5 +1,8 @@
 # Rust search performance
 
+> Historical experiment. Use the [current evaluation guide](EVALUATION.md) for new runs.
+
+
 ## Fixed-work checks before contraction
 
 The reference was `84bee6f` in release mode on an Intel i9-9880H. Two
@@ -58,11 +61,7 @@ All 8,191 nonempty suit holdings were checked for identical trick strength
 against outside cards within each group. This cannot guarantee identical
 information conveyed by choices or identical search behavior.
 
-Run from the root with a fresh path and the matching release extension.
-
-```sh
-uv run python -m experiments.duplicate --boards 12 --workers 4 --seed 971026 --output /tmp/ranks-971026.jsonl
-```
+Historical rank grouping run, seed 971026, using the earlier duplicate driver.
 
 All 48 rotations completed, including 17 declined solo redeals. Each
 agent used one Rust thread. Bids had 25 times the card clock. Some
@@ -82,7 +81,7 @@ batch. The estimates there have very few samples.
 
 ### Matched work
 
-Use `experiments.behavior.matched` with the same clock, hand, seat, board
+The analysis matched the same clock, hand, seat, board
 and public history. After choices diverge there may be no more matches.
 Exclude unjoined decisions and forced moves. For bids take maximum
 evaluated samples across actions including rechecks. For cards take

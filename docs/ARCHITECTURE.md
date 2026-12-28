@@ -23,7 +23,7 @@ An opponent's revoke may become detectable only after a later play.
 `game_history.py` reads a JSON list beside the app. It checks the prior
 contents before saving, serializes writes within a process and replaces the
 file from a temporary sibling. This is local single-process storage. In-flight
-deals and unscored redeals live in session state. On restart the app uses the
+deals live in session state. Redeals go to the replay archive only. On restart the app uses the
 last saved table and the next dealer. Totals follow trimmed, case-folded names.
 `strategy.cumulative_scores` uses recorded deltas where present and applies
 the [current table](RULES.md#scoring) to complete unscored results.
@@ -32,7 +32,7 @@ the [current table](RULES.md#scoring) to complete unscored results.
 
 Python replays the bid prefix in `rules._auction`. Rust updates the same
 state incrementally in `AuctionState::advance`. Each round is a contiguous
-clockwise sequence. Both engines count four responses at opening, three
+clockwise sequence. Both implementations count four responses at opening, three
 after a new bid or turned-suit upgrade and zero for Solo slim. Passing or
 joining consumes one response. Historical passes remain public features
 for the network. They impose no restrictions at a new level. The rank,
@@ -105,15 +105,12 @@ public information are the only effects on the outer game.
   are tested on each private deal. A forced move needs no search. Exposed
   cards, voids and the public play history follow the actual outer game.
   The table and every privately simulated seat use the same Rust
-  `CardEstimate` ranking for their version. Maximize the acting seat's
-  mean points. Both versions keep the first legal card in engine
-  order on a tie (hearts, clubs, diamonds, spades, low to high within
-  each suit). A searches each legal card. B tests only the lowest card
-  in each consecutive private run within a suit, also in private trees
-  and auction continuations. Forced leads override grouping. Public cards
-  including exposed hands, the turned card and exchange or refusal evidence
-  interrupt runs. Return every legal card at the root and mark aliases
-  with their representative and zero extra evaluations.
+  `CardEstimate` ranking. Maximize the acting seat's mean points. Keep
+  the first legal card in engine order on a tie (hearts, clubs, diamonds,
+  spades, low to high within each suit). The reference searches every
+  legal card. A research variant groups consecutive private ranks within
+  a suit. Forced leads override grouping and public cards interrupt runs.
+  Equivalent cards return the representative's value with zero extra work.
   The simulated actor has a smaller search, so its estimates can differ.
 - **Tree.** In `rust/src/tree.rs`, grow a tree of public card sequences
   across private samples for this decision. An edge accumulates its acting
@@ -142,8 +139,9 @@ public information are the only effects on the outer game.
   Python and Rust both reject partial scores with unresolved payouts.
   The live bidder skips decided suffixes and omits expected trick counts.
 - **Review.** Hindsight fixes the actual outer deal. Its actors still receive
-  only the evidence available at their turn. It shows a single continuation
-  per candidate, separately from the public forecast over many possible deals.
+  only the evidence available at their turn. Automatic
+  review repeats continuations on that deal. The optional manual export
+  uses a single continuation per candidate for its hindsight table.
 
 Before the first lead in open Miserie, enter all other open declarers' hands.
 The app reuses your own hand if you declare. All simulations expose those
@@ -191,8 +189,8 @@ The Rust sampler counts
 per-suit allocations with multinomial weights. Each branch is chosen in
 proportion to its number of completions. The unconstrained sampling helpers
 also support synthetic positions where no declaration phase took place.
-Card search gives compatible deals equal weight. In both current
-benchmark bidders and the live auction, each opponent re-evaluates their observed action from the proposed
+Reference card search gives compatible deals equal weight. In the
+reference auction, each opponent re-evaluates their observed action from the proposed
 hand and public prefix using four private draws. A deal receives weight
 `exp(-mean(min(4, regret / 2)))` where regret is the actor's estimated loss
 in points relative to their highest valued action. This approximate scale
@@ -226,51 +224,59 @@ with requesting each missing card using private samples. In simulations a
 co-declarer refuses and the dealer keeps the card after refusal. The live
 UI allows further requests and withdrawal.
 
-## Interactive practice
+## Shared table and practice
 
-`app.py` selects practice before accessing the manual game log. The
-`practice.py` controller snapshots local checkpoint paths, packs weights
-in the same layout as the trainer and holds a native `PracticeTable` per
-Streamlit session. The table owns the shuffled deal, private bot networks
-and one Rayon worker. The `practice.js` and `practice.css` component
-receives only public facts, seat labels, clocks, scores, the human hand
-and a menu supplied by Rust. Each click carries a table token and turn
-version. Rust checks the actor and action against the current menu.
+`app.py` selects the mode before accessing the manual score log. Both tables
+use `practice.py`, `practice.js` and `practice.css` for clickable legal bids,
+suits and cards. Each click carries a position token. The manual adapter
+checks the selection against the menu built from `rules.py`. Opponent plays
+are entered and validated against public facts. Practice uses a per-session
+`PracticeTable` in `rust/src/rl/practice.rs`. Rust validates actor, version
+and menu, controls the shuffle and retains hidden cards. Optional practice
+hints use only the same private hand and public observations as a live turn.
 
-`rust/src/rl/practice.rs` adapts the same Game and timed action selection
-as duplicate matches. The practice adapter supplies an explicit rotating
-dealer and interactive exchange decisions. Bot co-declarers refuse, a bot
-dealer keeps the turned card after refusal and a human dealer can retry
-or withdraw. Practice scores are session-local. The ordinary app wheel
-includes the Rust `rl` feature. PyTorch training stays in the isolated
-environment. The manual assistant still uses Rust A.
+Practice uses the tournament Game and timed policy selector, with a rotating
+dealer and interactive exchanges. Bot co-declarers refuse. A bot dealer
+keeps the turned card after refusal. A human dealer can retry or withdraw.
+Practice scores are session-local. The ordinary wheel includes the Rust
+`rl` feature. Frozen networks use native inference. Training stays separate.
 
-### Practice review
+## Automatic review
 
-After settlement, `practice.py` archives the public table and seat zero's
-remaining cards in a local SQLite database. The table key and native turn
-version identify a deal across reruns. Hidden opponent hands, shuffle seeds
-and model weights stay out of the archive. The database is local to the
-host, shared by its practice sessions and ignored by Git.
+`practice_review.py` archives settled games and redeals in
+`practice_history.sqlite3` on the local server. Manual records link by ID
+and keep their separate standings. Older manual entries can be imported
+from `game_review.py`. Only after settlement may `completed_hands()` supply
+the remaining bot-table cards. The archive can contain private hands.
+After an early manual finish, recover a single unknown hand by exact
+elimination if the other three are known. Otherwise omit actual-deal
+analysis when ownership is incomplete.
 
-`practice_review.py` restores the original bidding hand by reversing any
-exchange. Each bid sees only its prefix and anonymous declarations. Human
-decisions to decline an unjoined Vraag are preserved even on redeals.
-Card replay restores exposed hands, the current trick and trick counts at
-each turn. It uses the same Rust search as `strategy.auction_tree_advice`
-and `strategy.recommend`, with all legal cards evaluated on common deals.
-If a chosen bid missed the shortlist, compare the two initial estimates.
-The estimated probability of gaining points and the conditional probability
-of succeeding when a bid stands answer different questions.
+An immediate SQLite transaction serializes enqueue, worker claims and
+the final empty-queue check. One subprocess uses one Rayon thread. It
+checkpoints each estimate and resumes incomplete jobs after interruption.
+The archive is readable without Rust. Errors preserve completed work.
+`practice_coach.py` polls only the relevant review fragment while work is
+pending. `review.js` handles keyboard and click navigation locally and
+preserves the selected turn when results arrive.
 
-`practice_coach.py` starts an on-demand worker with one Rayon thread so
-another hand can run while a review proceeds. The worker commits after
-each decision and checks the previous results before writing. A fresh seed
-rechecks gaps of at least half a point. Only repeated preferences at that
-threshold count toward patterns across at least three deals. These are
-coaching prompts, not statistical proof. No future cards or hindsight
-scores enter the search. Exchanges inform later decisions but have no
-comparable per-action EV in the current engine.
+For each actor, rotate the seat to zero and restore the pre-exchange hand
+for bidding. Replay only the observed prefix, including public declarations,
+refusals and exposed hands at their proper time. Player view samples legal
+hidden deals. Actual deal supplies all four remaining hands to the same
+Rust search, with a fresh continuation for each trial. Its future actors
+still make private decisions. Both views report personal expected points
+and the chance of a positive settlement. Whether a bid stands and whether
+it succeeds when played are separate conditional statistics.
+
+The worker processes the human first (60 seconds per bid, 10 per card per
+view), then the other seats when known (5 and 1 seconds). A personal gap
+of at least half a point gets a second private search with a new seed.
+Only the same preferred alternative clearing the threshold twice qualifies
+for coaching. Recurring patterns need three different deals. Forced moves
+get estimates but no grade. Exchanges and declarations appear in sequence
+without a per-action estimate. The optional deep export in `game_review.py`
+is separate from this automatic archive.
 
 ## Shared decision path
 
@@ -282,6 +288,10 @@ and `decision::cards`. Tables avoid serializing cards, acquiring the
 Python interpreter lock and reparsing history for each decision.
 Keep settlements in seat points inside Rust. The manual card API converts
 a single declarer's return to units per opponent for its existing callers.
+
+`rl_duel` and `four_clock_match` both call `play_match` in
+`rust/src/rl/mod.rs`. Python schedules duplicate rotations, persists
+traces and reports results. The native table plays every matched game.
 
 `budget::Plan` controls the shared clock, deterministic fixed work or an
 all-action review. `rl/positions.rs` generates and replays private cases.
@@ -297,7 +307,7 @@ Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 11 and its entry points.
+error. `strategy.require_native()` checks API version 13 and its entry points.
 The Streamlit app requires this check before all simulation work. A missing
 or stale engine leaves manual entry, scoring and exports available.
 
@@ -310,22 +320,19 @@ Auction bids cross as `(seat, action, joins, trump)`. Live advice uses
 inputs to typed cards, hands and contracts. Bulk operations release the GIL
 and use Rayon. Python maps result tuples back to display dictionaries.
 
-| Rust exports in `rust/src/lib.rs` | Purpose |
+| Rust entry points | Purpose |
 | --- | --- |
-| `legal_cards_fast`, `trick_winner_fast` | Trick primitives |
-| `sample_deals_fast`, `evaluate_candidates_fast` | Standalone constrained draws and continuation batches |
-| `rollout_fast`, `rollouts_for_deal_fast`, `rollouts_batch_fast` | Previous deterministic policy for benchmark batches |
 | `contract_utility_fast`, `score_game_fast` | Contract units and individual seat settlements |
-| `auction_outcomes_fast`, `auction_tree_advice_fast` | Conditional and overall bid results from `auction.rs`, with a six-field compatibility wrapper |
-| `exchange_request_fast` | Tournament dealer search using the dealer hand and public declarations |
-| `last_tree_visits` | Inner card positions visited by the most recent timed call on this thread, summed across Rayon workers |
-| `recommend_fast` | Card rankings including independent declarers, exposed hands, swaps and refusals |
+| `auction_outcomes_fast` | Overall and conditional bid results |
+| `recommend_fast` | Card rankings with public evidence and independent declarers |
+| `evaluate_candidates_fast` | Manual export hindsight on recorded hands with public context |
+| `last_tree_visits` | Positions visited by the latest timed call on this thread across Rayon workers |
+| `PracticeTable`, `four_clock_match`, `rl_duel` | Stateful practice and complete native matches with feature `rl` |
 
-The Rust engine handles all interactive simulation, including simultaneous
-declarers and hindsight. Scoring uses `score_game_fast` when compatible.
-The deterministic rollout APIs remain for batch benchmarks and diagnostics.
-Python orchestrates matches and verifies the recorded plays and payouts.
-Without the native extension, the app still supports manual entry and scoring. Run experiments in their own processes. See [evaluation](EVALUATION.md).
+The trailing `fixed_hands` argument to bid and card search is optional and
+reserved for postgame analysis. Rust validates the holdings against the
+public constraints before searching. Its absence selects ordinary private
+sampling. See [evaluation](EVALUATION.md) for private position benchmarks.
 
 ## Build and verification
 
@@ -340,9 +347,11 @@ cargo fmt --manifest-path rust/Cargo.toml -- --check
 uv run --no-sync cargo check --locked --manifest-path rust/Cargo.toml --release --all-targets
 uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml --release
 uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --release --all-targets -- -D warnings
-uv run --no-sync python -m experiments.bench_engine --deals 256
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml --features rl --release
+uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --features rl --release --all-targets -- -D warnings
+node --test tests/*.mjs
 uv run pytest -q
-uv run --no-sync python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four-smoke.json
+uv run --no-sync python -m experiments.duplicate --boards 1 --workers 1 --clocks-ms 75 100 125 150 --bid-multiplier 6 --output "$(mktemp -d)/smoke.jsonl"
 ```
 
 The [CI workflow](../.github/workflows/native-engine.yml) also runs a fresh
