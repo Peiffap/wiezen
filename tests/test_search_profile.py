@@ -7,6 +7,38 @@ import strategy
 from experiments import search_profile as profile
 
 
+def test_public_bid_prefix_stops_before_exchange_and_restores_table_seats(monkeypatch):
+    row = dict(dealer=2, prefix=[53, 52, 54, 52, 12, 0, 1, 2])
+    assert profile.public_bids(row) == [
+        (3, "Vraag"),
+        (0, "Pass"),
+        (1, "Meegaan"),
+        (2, "Pass"),
+    ]
+    assert profile.public_bids(dict(prefix=[])) == []
+    assert profile.public_bids({}) is None
+
+    core = SimpleNamespace(SearchProfile=lambda: SimpleNamespace(read=lambda: ([], [])))
+    monkeypatch.setattr(strategy, "require_native", lambda: core)
+    inputs = dict(
+        hand=["DA"],
+        turned_card="H6",
+        bids=[dict(seat=3, action="Pass")],
+        phase="auction",
+        base_contract="Troel",
+        base_declarer=2,
+    )
+    turn = practice_review.Turn("Bid 2", "Pass", "", inputs, forced=True, actor=3)
+    saved = profile.saved_turn(turn, (1, 1), 1)
+    assert saved["declaration"] == ("Troel", 1)
+    assert profile.public_bids(saved) == [(2, "Pass")]
+    inputs.pop("base_contract")
+    inputs.update(trick=[], declaration=("Troela", 1, 3))
+    played = profile.saved_turn(turn, (1, 1), 1)
+    assert played["declaration"] == ("Troela", 0)
+    assert "partner" not in played
+
+
 def test_profile_uses_card_ids_after_contraction_and_keeps_builds_separate(monkeypatch):
     labels = ["H2", "H4", "CA"]
     stats = [(3, 3, 1, 0.1, 4, 10), (3, 3, 1, 0.1, 0, 0), (3, 3, 2, 0.1, 4, 10)]

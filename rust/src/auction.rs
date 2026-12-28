@@ -306,13 +306,113 @@ pub(super) fn evidence_weight(
     Ok((log_weight / history.len() as f64).exp())
 }
 
-/// Counters cover accepted sweeps only. The table always uses the default.
+/// Counters cover accepted sweeps only.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
     pub belief: Option<Belief>,
+    pub adaptive: bool,
+    pub eliminated: u64,
+    #[cfg(feature = "rl")]
+    pub trace: Option<Vec<BidTrace>>,
     pub full: u64,
     pub draws: u64,
     pub confirmations: u64,
+}
+
+#[cfg(feature = "rl")]
+type Gap = (Bid, f64, Option<f64>, f64);
+
+#[cfg(feature = "rl")]
+pub(crate) struct BidTrace {
+    pub bid: Bid,
+    pub screen: OnlineStats,
+    pub confirmation: OnlineStats,
+    pub comparison: Option<Gap>,
+    pub reason: &'static str,
+}
+
+/// Only active bids share every draw. Keep both sides of each gap on
+/// precisely that paired prefix, even after the leading bid changes.
+struct Screen {
+    pairs: Vec<OnlineStats>,
+    pass: usize,
+    #[cfg(feature = "rl")]
+    comparisons: Vec<Option<Gap>>,
+}
+
+impl Screen {
+    fn new(roots: &[Bid]) -> Self {
+        Self {
+            pairs: vec![OnlineStats::default(); roots.len() * roots.len()],
+            pass: roots
+                .iter()
+                .position(|b| b.action == BidAction::Pass)
+                .unwrap(),
+            #[cfg(feature = "rl")]
+            comparisons: vec![None; roots.len()],
+        }
+    }
+
+    fn record(&mut self, n: usize, row: &[(usize, f64, bool)], weight: f64) {
+        for (k, &(i, a, _)) in row.iter().enumerate() {
+            for &(j, b, _) in &row[k + 1..] {
+                debug_assert!(i < j);
+                self.pairs[i * n + j].add(a - b, false, weight * weight);
+            }
+        }
+    }
+
+    fn error(&self, stats: &[OnlineStats], a: usize, b: usize) -> Option<f64> {
+        if a == b {
+            return Some(0.);
+        }
+        let (i, j) = (a.min(b), a.max(b));
+        let pair = self.pairs[i * stats.len() + j];
+        debug_assert_eq!(pair.n, stats[i].n);
+        debug_assert_eq!(pair.n, stats[j].n);
+        decision::paired_error(pair, stats[i].mean() - stats[j].mean(), stats[i].sum_w)
+    }
+
+    fn narrow(
+        &mut self,
+        active: &mut Vec<usize>,
+        stats: &[OnlineStats],
+        _roots: &[Bid],
+        prune: bool,
+    ) {
+        let pass = self.pass;
+        let best = active.iter().copied().fold(pass, |i, j| {
+            if stats[j].mean() > stats[i].mean() {
+                j
+            } else {
+                i
+            }
+        });
+        let ess = stats[pass].effective_n();
+        // Keep Pass as the witness until a challenger also clears a
+        // paired noise margin against it. Never cut the incumbent Pass.
+        let margin = |se: Option<f64>| 3.25 * se.unwrap_or(f64::INFINITY);
+        let witness =
+            if stats[best].mean() - stats[pass].mean() > margin(self.error(stats, best, pass)) {
+                best
+            } else {
+                pass
+            };
+        // Stress the observed gap with unseen mass p such that (1-p)^ESS
+        // is 1%. A single seat can move from -90 to +90. This is a
+        // sensitivity guard, not a simultaneous confidence guarantee.
+        let tail = 180. * (100f64.ln() / ess).exp_m1();
+        active.retain(|&i| {
+            let gap = stats[witness].mean() - stats[i].mean();
+            let se = self.error(stats, witness, i);
+            let limit = margin(se) + tail;
+            #[cfg(feature = "rl")]
+            {
+                self.comparisons[i] = Some((_roots[witness], gap, se, limit));
+            }
+            !prune || i == pass || ess < 16. || gap <= limit
+        });
+    }
 }
 
 /// The shortlist is fixed before sampling any confirmation worlds.
@@ -478,6 +578,12 @@ pub(super) fn evaluate(
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
     let mut active: Vec<usize> = (0..roots.len()).collect();
+    let adaptive = work.adaptive && !alone && !plan.review;
+    #[cfg(feature = "rl")]
+    let tracing = work.trace.is_some() && !alone;
+    #[cfg(not(feature = "rl"))]
+    let tracing = false;
+    let mut screen = (adaptive || tracing).then(|| Screen::new(&roots));
     let mut sample_index = 0u64;
     let batch_size = plan.width();
     if let Some(profile) = plan.profile {
@@ -500,18 +606,22 @@ pub(super) fn evaluate(
         if !alone
             && !plan.review
             && confirmation.is_none()
-            && stats[0].n >= 8
-            && plan.halfway(stats[0].n)
+            && stats[active[0]].n >= 8
+            && plan.halfway(stats[active[0]].n)
         {
             if let Some(profile) = plan.profile {
                 profile.record(plan, &stats, false, true);
             }
-            active = finalists(&roots, &stats);
+            if !adaptive {
+                active = finalists(&roots, &stats);
+            }
             scale = belief::LikelihoodScale::default();
             confirmation = Some((
                 vec![OnlineStats::default(); roots.len()],
                 vec![OnlineStats::default(); roots.len()],
             ));
+            // Even a sole remaining Pass needs a deeper, independent
+            // estimate of its settlement, including defensive outcomes.
             budget.deepen(sample_index);
         }
         let batch_results = budget.batch(
@@ -598,6 +708,11 @@ pub(super) fn evaluate(
                 weight
             };
             work.full += result.len() as u64;
+            if confirmation.is_none() {
+                if let Some(screen) = &mut screen {
+                    screen.record(roots.len(), &result, weight);
+                }
+            }
             if let Some(audit) = audit.as_deref_mut() {
                 let mut values = [0.; 28];
                 for &(i, points, _) in &result {
@@ -634,6 +749,13 @@ pub(super) fn evaluate(
                 }
             }
         }
+        if confirmation.is_none() {
+            if let Some(screen) = &mut screen {
+                let previous = active.len();
+                screen.narrow(&mut active, &stats, &roots, adaptive);
+                work.eliminated += (previous - active.len()) as u64;
+            }
+        }
         sample_index += batch_size as u64;
         if let Some(profile) = plan.profile {
             let current = confirmation.as_ref().map_or(&stats, |(s, _)| s);
@@ -650,7 +772,31 @@ pub(super) fn evaluate(
     let mut output = Vec::new();
     for (i, root) in roots.iter().enumerate() {
         let checked = confirmation.as_ref().filter(|(s, _)| s[active[0]].n > 0);
-        let finalist = checked.map(|(s, _)| s[i].n > 0);
+        let removed = adaptive && !active.contains(&i);
+        let finalist = if removed {
+            Some(false)
+        } else {
+            checked.map(|(s, _)| s[i].n > 0)
+        };
+        #[cfg(feature = "rl")]
+        if let Some(trace) = work.trace.as_mut() {
+            let confirmed = checked.map(|(s, _)| s[i]).unwrap_or_default();
+            trace.push(BidTrace {
+                bid: *root,
+                screen: stats[i],
+                confirmation: confirmed,
+                comparison: screen.as_ref().and_then(|s| s.comparisons[i]),
+                reason: if removed {
+                    "gap"
+                } else if confirmed.n > 0 {
+                    "confirmed"
+                } else if checked.is_some() {
+                    "rank"
+                } else {
+                    "screen"
+                },
+            });
+        }
         let (st, played) = match checked {
             Some((s, t)) if s[i].n > 0 => (s[i], t[i]),
             _ => (stats[i], standing[i]),
@@ -668,7 +814,7 @@ pub(super) fn evaluate(
         });
     }
     output.sort_by(|left, right| {
-        let promoted = right.finalist.cmp(&left.finalist);
+        let promoted = (right.finalist != Some(false)).cmp(&(left.finalist != Some(false)));
         if !promoted.is_eq() {
             return promoted;
         }
@@ -780,6 +926,65 @@ mod tests {
             let expected = model.weight(&w.hands, 0) * worlds.len() as f64 / sum;
             assert!((w.weight - expected).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn screen_requires_support_and_guards_against_rare_reversals() {
+        let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+        let all = state.legal_bids();
+        let roots = [all[0], all[1], all[2], *all.last().unwrap()];
+        assert_eq!(roots[3].action, BidAction::Pass);
+        let run = |n: usize, spike: f64| {
+            let mut active = vec![0, 1, 2, 3];
+            let mut screen = Screen::new(&roots);
+            let mut stats = [OnlineStats::default(); 4];
+            for j in 0..n {
+                let row = [
+                    (0, -75., true),
+                    (1, -14., true),
+                    (2, if j % 2 == 0 { 90. } else { -90. }, true),
+                    (3, 0., false),
+                ];
+                let w = if j == 0 { spike } else { 1. };
+                screen.record(4, &row, w);
+                for (i, p, _) in row {
+                    stats[i].add(p, p > 0., w);
+                }
+            }
+            screen.narrow(&mut active, &stats, &roots, true);
+            active
+        };
+        assert_eq!(run(15, 1.), [0, 1, 2, 3]);
+        assert_eq!(run(16, 1.), [1, 2, 3]);
+        assert_eq!(run(32, 1000.), [0, 1, 2, 3]);
+        assert_eq!(run(80, 1.), [2, 3]);
+    }
+
+    #[test]
+    fn shared_noise_cancels_but_a_volatile_leader_cannot_displace_pass() {
+        let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+        let menu = state.legal_bids();
+        let roots = [menu[0], menu[1], menu[2], *menu.last().unwrap()];
+        let mut screen = Screen::new(&roots);
+        let mut stats = [OnlineStats::default(); 4];
+        let mut active = vec![0, 1, 2, 3];
+        for i in 0..64 {
+            let base = if i % 2 == 0 { 40. } else { -40. };
+            let row = [
+                (0, 20. - base, false),
+                (1, base - 15., false),
+                (2, base - 1., false),
+                (3, base, false),
+            ];
+            screen.record(4, &row, 1.);
+            for (i, v, _) in row {
+                stats[i].add(v, v > 0., 1.);
+            }
+        }
+        assert_eq!(screen.error(&stats, 1, 3), Some(0.));
+        assert!(screen.error(&stats, 0, 3).unwrap() > 10.);
+        screen.narrow(&mut active, &stats, &roots, true);
+        assert_eq!(active, [0, 2, 3]);
     }
 
     #[test]
