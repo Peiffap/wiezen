@@ -90,6 +90,7 @@ def test_review_all_actions_in_legal_order_and_validate_observation(scenario):
 
 @compiled
 def test_driver_resumes_and_detects_changed_inputs(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAYON_NUM_THREADS", "1")
     folder = tmp_path / "sample"
     monkeypatch.setattr(
         bench, "schedule", lambda: iter([("dev", "opening"), ("holdout", "late")])
@@ -114,6 +115,7 @@ def test_driver_resumes_and_detects_changed_inputs(tmp_path, monkeypatch):
 def test_extend_keeps_completed_rows_and_rejects_changed_settings(
     tmp_path, monkeypatch
 ):
+    monkeypatch.setenv("RAYON_NUM_THREADS", "1")
     folder = tmp_path / "longer"
     monkeypatch.setattr(
         bench,
