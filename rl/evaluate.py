@@ -1,8 +1,7 @@
-"""Compare saved networks with a fixed checkpoint or the live Rust player."""
+"""Compare frozen neural networks and Rust players on duplicate boards."""
 
 import argparse
 import hashlib
-import itertools
 import json
 import math
 import os
@@ -13,30 +12,23 @@ from statistics import fmean
 
 from checkpoints import checkpoint
 from player_names import LABELS, player_name
+from rotations import ORDERS, rotations
 
 ENGINES = {
     "neural": "observer_puct_v1",
-    "paired": "paired_v1",
-    "adaptive": "adaptive_v2",
-    "incumbent": "incumbent_v1",
-    "auction": "incumbent_v2",
+    "rust_a": "rust_a",
     "contraction": "contract_ranks",
     "inference": "inference",
     "uniform": "uniform",
 }
-RUST_ONLY = {"incumbent", "auction", "contraction", "inference", "uniform"}
-ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
-
-
-def rotations(board):
-    """Seats of candidate A, candidate B, reference A and reference B.
-
-    Rotating through a different seat order per board avoids playing an
-    identical opposite-seat mask twice on a deterministic deal.
-    """
-    order = ORDERS[board % len(ORDERS)]
-    for i in range(4):
-        yield order[i:] + order[:i]
+# Mode zero uses the supplied weights, or the live player without weights.
+NATIVE_MODES = {
+    "neural": 0,
+    "rust_a": 0,
+    "contraction": 5,
+    "inference": 6,
+    "uniform": 7,
+}
 
 
 def elo_delta(points):
@@ -117,19 +109,19 @@ def fingerprint(path):
 
 
 def evaluate(args, candidate, weights, reference, match, stream):
-    mode = "policy_only" if args.policy_only else ENGINES[args.engine]
+    mode = ENGINES[args.engine]
     name = player_name(mode, candidate)
     identity = dict(
         candidate_hash=fingerprint(candidate),
         reference_hash=fingerprint(args.reference),
     )
-    duel = args.trace or args.engine != "neural" or args.reference_engine != "neural"
 
     def play_board(board):
         seed = args.seed + board
         for rotation, seats in enumerate(rotations(board)):
             mask = (1 << seats[0]) | (1 << seats[1])
-            params = (
+            trace = []
+            result, work = match(
                 weights,
                 reference,
                 seed,
@@ -137,19 +129,11 @@ def evaluate(args, candidate, weights, reference, match, stream):
                 args.card_ms,
                 args.bid_ms,
                 args.simulations,
-                args.policy_only,
                 args.reference_clock,
+                NATIVE_MODES[args.engine],
+                NATIVE_MODES[args.reference_engine],
+                **({"trace": trace} if args.trace else {}),
             )
-            trace = []
-            if duel:
-                result, work = match(
-                    *params,
-                    list(ENGINES).index(args.engine),
-                    list(ENGINES).index(args.reference_engine),
-                    **({"trace": trace} if args.trace else {}),
-                )
-            else:
-                result, work = match(*params), None
             label, scores, visits, seconds = result
             if (
                 not all(len(v) == 4 for v in (scores, visits, seconds))
@@ -165,13 +149,11 @@ def evaluate(args, candidate, weights, reference, match, stream):
                         if args.trace
                         else {}
                     ),
-                    screen=work,
+                    screen=work,  # Existing log field for per-seat search counters.
                     candidate=str(candidate),
                     reference=args.reference,
                     candidate_mode=mode,
-                    reference_mode="rust_a"
-                    if reference is None and args.reference_engine == "neural"
-                    else ENGINES[args.reference_engine],
+                    reference_mode=ENGINES[args.reference_engine],
                     reference_card_ms=args.reference_clock[0]
                     if args.reference_clock
                     else args.card_ms,
@@ -232,8 +214,8 @@ def parse_args(argv=None):
         parser.add_argument(
             flag,
             choices=ENGINES,
-            default="neural",
-            help="Only neural, paired and adaptive use frozen weights.",
+            default="neural" if flag == "--engine" else None,
+            help="Only neural uses frozen weights. The live reference defaults to rust_a.",
         )
     parser.add_argument("candidates", type=Path, nargs="*")
     parser.add_argument(
@@ -270,11 +252,6 @@ def parse_args(argv=None):
         help="Override only the reference clock to test a tougher opponent while keeping the candidate fixed.",
     )
     parser.add_argument(
-        "--policy-only",
-        action="store_true",
-        help="Choose the candidate's top legal network action in one pass. Only the reference uses the search budget.",
-    )
-    parser.add_argument(
         "--simulations",
         type=int,
         default=0,
@@ -289,23 +266,14 @@ def parse_args(argv=None):
         help="Log public action IDs and seat estimates for offline replay",
     )
     args = parser.parse_args(argv)
-    if (args.engine in RUST_ONLY) == bool(args.candidates):
-        parser.error("Provide model paths only for neural, paired or adaptive search")
-    if args.engine != "neural" or args.reference_engine != "neural":
-        if (
-            args.simulations
-            or args.policy_only
-            or (
-                args.reference_engine in ("paired", "adaptive")
-                and args.reference == "live"
-            )
-            or (args.reference_engine in RUST_ONLY and args.reference != "live")
-            or (
-                args.reference_engine in RUST_ONLY
-                and args.reference_engine == args.engine
-            )
-        ):
-            parser.error("Rust variants require clocks and a compatible reference")
+    if args.reference_engine is None:
+        args.reference_engine = "rust_a" if args.reference == "live" else "neural"
+    if (args.engine == "neural") != bool(args.candidates):
+        parser.error("Provide model paths only for neural search")
+    if (args.reference_engine == "neural") != (args.reference != "live"):
+        parser.error(
+            "Use --reference live for Rust players and a checkpoint for neural search"
+        )
     if args.workers < 1:
         parser.error("Provide at least one worker")
     if args.boards <= 0 or args.seed < 0 or args.seed + args.boards > 2**64:
@@ -322,9 +290,13 @@ def parse_args(argv=None):
             )
         args.reference_clock = (cards, bids)
     if args.simulations:
-        if not 1 <= args.simulations <= 1_000_000 or args.reference == "live":
+        if (
+            not 1 <= args.simulations <= 1_000_000
+            or args.engine != "neural"
+            or args.reference == "live"
+        ):
             parser.error(
-                "Fixed simulations require 1 to 1000000 trials and a network reference"
+                "Fixed simulations require 1 to 1000000 trials and two networks"
             )
         if args.card_ms is not None or args.bid_ms is not None:
             parser.error("Use either fixed simulations or clocks")
@@ -342,17 +314,26 @@ def parse_args(argv=None):
             parser.error(
                 "Use at least 100 boards, 1000–30000 ms per card and 15000–120000 ms per bid"
             )
+    if args.engine == args.reference_engine != "neural" and (
+        args.reference_clock or (args.card_ms, args.bid_ms)
+    ) == (args.card_ms, args.bid_ms):
+        parser.error("Select distinct Rust players or different clocks")
     return args
 
 
 def main(argv=None):
     args = parse_args(argv)
     os.environ.setdefault("RAYON_NUM_THREADS", "1")
-    from model import load
+    if args.engine == "neural" or args.reference_engine == "neural":
+        from model import load
 
     from wiezen_core import _wiezen_core as native
 
-    if getattr(native, "RL_SEARCH", None) != "observer_puct_v1":
+    # API 12 removed the policy-only argument from rl_duel.
+    if (
+        getattr(native, "RL_SEARCH", None) != "observer_puct_v1"
+        or getattr(native, "API_VERSION", 0) < 12
+    ):
         raise SystemExit("Rebuild the Wiezen extension with RL support")
     if args.trace:
         args.auction_rules = native.AUCTION_RULES
@@ -371,26 +352,12 @@ def main(argv=None):
             if args.simulations
             else f"{args.card_ms}/{args.bid_ms} ms"
         )
-        mode = (
-            "Candidate uses one policy pass · reference only"
-            if args.policy_only
-            else "Both players search"
-        )
-        opponent = player_name(
-            "rust_a"
-            if reference is None and args.reference_engine == "neural"
-            else ENGINES[args.reference_engine],
-            args.reference,
-        )
+        opponent = player_name(ENGINES[args.reference_engine], args.reference)
         if args.reference_clock:
             cards, bids = args.reference_clock
-            budget = (
-                f"candidate {budget} · reference {cards}/{bids} ms"
-                if not args.policy_only
-                else f"reference {cards}/{bids} ms"
-            )
+            budget = f"candidate {budget} · reference {cards}/{bids} ms"
         print(
-            f"Candidate {LABELS['policy_only' if args.policy_only else ENGINES[args.engine]]} · Reference {opponent} · {mode} · card/bid {budget} · {args.boards} boards",
+            f"Candidate {LABELS[ENGINES[args.engine]]} · Reference {opponent} · card/bid {budget} · {args.boards} boards",
             flush=True,
         )
         for candidate in args.candidates:
@@ -398,13 +365,9 @@ def main(argv=None):
                 evaluate(
                     args,
                     candidate,
-                    None if args.engine in RUST_ONLY else load(candidate).export(),
+                    load(candidate).export() if args.engine == "neural" else None,
                     reference,
-                    native.rl_duel
-                    if args.trace
-                    or args.engine != "neural"
-                    or args.reference_engine != "neural"
-                    else native.rl_match,
+                    native.rl_duel,
                     stream,
                 )
             )

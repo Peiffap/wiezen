@@ -880,7 +880,7 @@ mod tests {
                     assert!(deal[p].cards().all(|c| voids[p] & (1 << c.suit as u8) == 0));
                     deal[p].0 |= played[p].0;
                 }
-                super::super::Deal::new(deal).unwrap();
+                crate::validate_deal(deal).unwrap();
             }
         }
     }
@@ -963,7 +963,7 @@ mod tests {
             assert!(deal
                 .iter()
                 .all(|h| h.cards().filter(|c| c.rank == Rank::Ace).count() <= 2));
-            super::super::Deal::new(deal).unwrap();
+            crate::validate_deal(deal).unwrap();
         }
     }
 
@@ -1159,30 +1159,26 @@ mod tests {
             DealSampler::new(known, &[], [0; 4], Some(("Troel", 0, Some(1))), None, true).unwrap();
         assert_eq!(sampler.branches.len(), 1);
         let hands = sampler.draw(&mut StdRng::seed_from_u64(17)).unwrap();
-        let deal = super::super::Deal::new(hands).unwrap();
-        let won = super::super::simulate(
-            deal,
-            PlayerId(1),
-            Some(Suit::Clubs),
-            PlayerId(0),
-            Some(PlayerId(1)),
-            "Troel",
-            None,
-        )
-        .unwrap();
+        let validate = |card| {
+            crate::validate_candidate(
+                hands,
+                Card::parse(card).unwrap(),
+                PlayerId(1),
+                &crate::Trick::default(),
+                [0; 4],
+                Some(Suit::Clubs),
+                PlayerId(0),
+                Some(PlayerId(1)),
+                crate::ContractKind::Troel,
+            )
+        };
+        validate("CA").unwrap();
+        assert!(validate("C2").is_err());
+        let spec = crate::ContractSpec::new(0, Some(1), "Troel", 8, Some(Suit::Clubs), 1)
+            .unwrap()
+            .with_forced_lead(Card::parse("CA").unwrap())
+            .unwrap();
+        let won = crate::tree::Tree::default().contract(hands, spec).unwrap();
         assert_eq!(won, [0, 13, 0, 0]);
-        let wrong = super::super::candidate_to_end(
-            hands,
-            Card::parse("C2").unwrap(),
-            PlayerId(1),
-            super::super::Trick::default(),
-            [0; 4],
-            Some(Suit::Clubs),
-            PlayerId(0),
-            Some(PlayerId(1)),
-            super::super::ContractKind::Troel,
-            [false; 4],
-        );
-        assert!(wrong.is_err());
     }
 }

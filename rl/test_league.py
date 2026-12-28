@@ -85,7 +85,7 @@ def test_display_names_cover_engines_and_identify_frozen_weights(tmp_path):
     from evaluate import ENGINES
     from player_names import LABELS, player_name
 
-    assert set(LABELS) == {"rust_a", "policy_only", *ENGINES.values()}
+    assert {"policy_only", *ENGINES.values()} <= LABELS.keys()
     assert len(set(LABELS.values())) == len(LABELS)
     weights = tmp_path / "0000032.safetensors"
     (tmp_path / "settings.json").write_text('{"previous_deals": 2100000}')
@@ -107,3 +107,29 @@ def test_display_names_cover_engines_and_identify_frozen_weights(tmp_path):
     page = render([path])
     assert "Network-guided search · 2,100,032 deals · aaaabbbb" in page
     assert "Rust · full rollouts" in page
+
+
+@pytest.mark.parametrize(
+    "mode,live",
+    [
+        ("incumbent_v1", True),
+        ("incumbent_v2", True),
+        ("paired_v1", False),
+        ("adaptive_v2", False),
+    ],
+)
+def test_retired_players_still_render_from_archived_matches(tmp_path, mode, live):
+    from match_dashboard import render as dashboard
+    from player_names import LABELS
+
+    games = [json.loads(row) for row in board(1)]
+    for game in games:
+        game.update(candidate_mode=mode, screen=[{"decisions": 1, "capped": 3}] * 4)
+        if live:
+            game["candidate"] = "live"
+        else:
+            game["candidate_hash"] = "abcdef"
+    path = tmp_path / "games.jsonl"
+    path.write_text("".join(json.dumps(g) + "\n" for g in games))
+    assert LABELS[mode] in render([path])
+    assert LABELS[mode] in dashboard(games, 1)

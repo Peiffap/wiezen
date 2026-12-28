@@ -1,8 +1,7 @@
 //! Human table. The other three hands and their search inputs stay in Rust.
 use super::{
-    choose_action,
     game::{self, Game, Phase},
-    race, Net, Weights,
+    valid_clock, Net, Player, Policy, Weights,
 };
 use crate::{BidAction, Card, ContractKind, Hand, PlayerId};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
@@ -14,17 +13,10 @@ const WITHDRAW: usize = 83;
 const ALLOW: usize = 84;
 const REFUSE: usize = 85;
 
-struct Bot {
-    mode: u8,
-    model: Option<Net>,
-    cards: u64,
-    bids: u64,
-}
-
 #[pyclass(module = "wiezen_core._wiezen_core")]
 pub(super) struct PracticeTable {
     game: Game,
-    bots: Vec<Bot>,
+    bots: Vec<Player>,
     rng: StdRng,
     pending: Option<Card>,
     version: u64,
@@ -149,25 +141,15 @@ impl PracticeTable {
         }
         let mut bots = Vec::new();
         for (engine, cards, bids, weights) in seats {
-            if !(1..=30000).contains(&cards) || !(1..=120000).contains(&bids) {
+            if !valid_clock((cards, bids)) {
                 return Err(PyValueError::new_err("Invalid practice clocks"));
             }
-            let mode = match (engine.as_str(), weights.is_some()) {
-                ("rust_a", false) | ("neural", true) => 0,
-                ("contract_ranks", false) => super::CONTRACT_RANKS,
-                ("incumbent_v1", false) => 3,
-                ("incumbent_v2", false) => 4,
+            let policy = match (engine.as_str(), weights) {
+                ("neural", Some(w)) => Policy::Neural(Net::new(w).map_err(PyValueError::new_err)?),
+                ("rust_a", None) => Policy::RustA,
                 _ => return Err(PyValueError::new_err("Invalid practice player or weights")),
             };
-            bots.push(Bot {
-                mode,
-                cards,
-                bids,
-                model: weights
-                    .map(Net::new)
-                    .transpose()
-                    .map_err(PyValueError::new_err)?,
-            });
+            bots.push(Player::timed(policy, (cards, bids)));
         }
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(1)
@@ -278,23 +260,11 @@ impl PracticeTable {
         } else {
             let seed = self.rng.gen();
             py.allow_threads(|| {
-                self.pool.install(|| {
-                    choose_action(
-                        &self.game,
-                        &legal,
-                        bot.model.as_ref(),
-                        bot.mode,
-                        bot.cards,
-                        bot.bids,
-                        0,
-                        false,
-                        seed,
-                        &mut race::Work::default(),
-                        &mut 0,
-                    )
-                })
+                self.pool
+                    .install(|| bot.choose(&self.game, &legal, seed, &mut bot.policy.work()))
             })
             .map_err(PyValueError::new_err)?
+            .0
         };
         if !legal.contains(&action) {
             return Err(PyValueError::new_err("Opponent chose an illegal action"));

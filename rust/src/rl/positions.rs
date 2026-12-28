@@ -1,8 +1,8 @@
 //! Reproducible benchmark decisions. Only the harness sees the seed and
 //! replay path. The sampled position is always from the original deal.
 use super::{
+    baseline::evidence,
     game::{bid_id, Game, Phase, ACCEPT, DECLINE, KEEP},
-    race::evidence,
 };
 use crate::{auction::Bidder, search::Tree};
 use pyo3::{exceptions::PyValueError, prelude::*};

@@ -47,13 +47,13 @@ METHODS = {
         "can be measured together.",
     ),
     "incumbent_v1": (
-        "Card search experiment",
+        "Retired card search experiment",
         "Bids like the reference. During play it compares each card with the "
         "current leader on the same deals and stops testing cards that fall "
         "clearly behind. It spends the remaining time on closer choices.",
     ),
     "incumbent_v2": (
-        "Bid and card search experiment",
+        "Retired bid and card search experiment",
         "Uses early card pruning and also drops weak bids before the usual "
         "shortlist. It can skip trailing card options inside simulated games "
         "while evaluating a bid.",
@@ -356,7 +356,7 @@ def _bid_counts(choices, offered):
         )
 
 
-def _action_name(action, phase):
+def action_name(action, phase):
     suits = "♥♣♦♠"
     if action < 52:
         rank = (*range(2, 11), "J", "Q", "K", "A")[action % 13]
@@ -381,7 +381,7 @@ def _review_board(case, row, phase):
         for i, (action, ev, draws) in enumerate(row.get("actions", []))
     }
     options = [
-        (_action_name(action, phase), *scores.get(action, (None, None, None)))
+        (action_name(action, phase), *scores.get(action, (None, None, None)))
         for action in case["legal"]
     ]
     options.sort(key=lambda item: (item[1] is None, -(item[1] or 0)))
@@ -393,7 +393,7 @@ def _review_board(case, row, phase):
     return dict(
         id=case["id"],
         context=context,
-        choice=_action_name(row["choice"], phase),
+        choice=action_name(row["choice"], phase),
         options=options,
     )
 

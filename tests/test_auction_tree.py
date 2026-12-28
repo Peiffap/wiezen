@@ -28,7 +28,7 @@ def test_ordinary_auction_rejects_three_aces():
     with pytest.raises(ValueError):
         strategy.auction_tree_advice(hand, dealer=3, turned_card="D2", time_budget=0.15)
     with pytest.raises(ValueError):
-        _wiezen_core.auction_tree_advice_fast(
+        _wiezen_core.auction_outcomes_fast(
             sorted(hand), 3, "D2", [], "auction", [0, 1, 2, 3], 50, 7, False
         )
 
@@ -130,7 +130,7 @@ def test_reject_invalid_auction_history(actions):
         rules.validate_auction(1, "D2", bids, "auction", [2, 3, 0, 1])
     if _wiezen_core is not None:
         with pytest.raises(ValueError):
-            _wiezen_core.auction_tree_advice_fast(
+            _wiezen_core.auction_outcomes_fast(
                 sorted(_hand()), 1, "D2", actions, "auction", [2, 3, 0, 1], 50, 8, False
             )
 
@@ -165,7 +165,7 @@ def test_auction_declaration_constrains_deals(contract):
         strategy.auction_tree_advice(hand, base_partner=2, **kwargs)
     if _wiezen_core is not None:
         with pytest.raises(ValueError):
-            _wiezen_core.auction_tree_advice_fast(
+            _wiezen_core.auction_outcomes_fast(
                 sorted(hand),
                 3,
                 "C2",

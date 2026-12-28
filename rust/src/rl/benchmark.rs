@@ -1,6 +1,6 @@
 //! Time one private decision. Reconstruct the table outside the measured
 //! interval. Only the harness sees the original deal seed or the future.
-use super::{baseline, choose_action, game::Phase, positions, race, CONTRACT_RANKS};
+use super::{baseline, game::Phase, positions, Policy};
 use crate::budget::{self, Plan};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::time::Instant;
@@ -27,27 +27,15 @@ pub(super) fn position_search<'py>(
     let legal = g.legal();
     let review = engine == "review";
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
-    let mode = match engine {
-        "rust_a" | "review" | "stratified" => 0,
-        "inference" => super::INFERENCE,
-        "uniform" => super::UNIFORM,
-        "incumbent_v1" => 3,
-        "incumbent_v2" => 4,
-        "contract_ranks" | "stratified_ranks" => CONTRACT_RANKS,
-        _ => return Err(PyValueError::new_err("unknown Rust player")),
+    let policy = match engine {
+        "review" | "stratified" => Policy::RustA,
+        "stratified_ranks" => Policy::ContractRanks,
+        name => Policy::named(name).map_err(PyValueError::new_err)?,
     };
-    if fixed > 4096
-        || (fixed > 0 && matches!(mode, 3 | 4))
-        || !(1..=if g.bidding() { 120000 } else { 30000 }).contains(&ms)
-    {
+    if fixed > 4096 || !(1..=if g.bidding() { 120000 } else { 30000 }).contains(&ms) {
         return Err(PyValueError::new_err("unsupported clock or fixed work"));
     }
-    let mut counters = race::Work {
-        contract_ranks: mode == CONTRACT_RANKS,
-        inference: mode == super::INFERENCE,
-        uniform: mode == super::UNIFORM,
-        ..Default::default()
-    };
+    let mut counters = policy.work();
     let mut visits = 0;
     let mut details = baseline::Review::default();
     let (choice, elapsed) = py
@@ -64,26 +52,13 @@ pub(super) fn position_search<'py>(
                     review,
                     stratified,
                 };
-                let id = baseline::select(&g, plan, &mut counters, review.then_some(&mut details))?;
-                if g.phase != Phase::Exchange {
-                    visits = budget::last_tree_visits();
-                }
-                id
+                baseline::select(&g, plan, &mut counters, review.then_some(&mut details))?
             } else {
-                choose_action(
-                    &g,
-                    &legal,
-                    None,
-                    mode,
-                    ms,
-                    ms,
-                    0,
-                    false,
-                    search_seed,
-                    &mut counters,
-                    &mut visits,
-                )?
+                baseline::choose(&g, ms, search_seed, &mut counters)?
             };
+            if legal.len() > 1 && g.phase != Phase::Exchange {
+                visits = budget::last_tree_visits();
+            }
             Ok((choice, start.elapsed().as_secs_f64() * 1000.))
         })
         .map_err(PyValueError::new_err)?;
@@ -100,10 +75,7 @@ pub(super) fn position_search<'py>(
     out.set_item("confirmations", counters.auction.confirmations)?;
     out.set_item("full", counters.full + counters.auction.full)?;
     out.set_item("grouped", counters.grouped_cards)?;
-    out.set_item(
-        "eliminated",
-        counters.eliminated + counters.auction.eliminated,
-    )?;
+    out.set_item("eliminated", counters.eliminated)?;
     if review && legal.len() > 1 && g.phase != Phase::Exchange {
         // Paired moments index the unsorted legal actions, not the ranking.
         let actions = legal
@@ -153,7 +125,7 @@ mod tests {
             let g = positions::replay(seed, &prefix).unwrap();
             let other = g.sample(&mut StdRng::seed_from_u64(31)).unwrap();
             let run = |game, stratified, inference| {
-                let mut work = race::Work {
+                let mut work = baseline::Work {
                     inference,
                     ..Default::default()
                 };

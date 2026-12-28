@@ -11,7 +11,6 @@ type OutcomeRow = (
     usize,
     Audit,
 );
-type AuctionSample = (usize, f64, bool, f64);
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
 /// Keep separate play histories for distinct resolved contracts. In particular,
@@ -298,59 +297,14 @@ fn evidence_weight(
 #[derive(Default)]
 pub(crate) struct AuctionWork {
     pub belief: Option<Belief>,
-    pub prune: bool,
     pub full: u64,
     pub draws: u64,
     pub confirmations: u64,
-    pub eliminated: u64,
-    pub skipped: u64,
-    pub private_skips: u64,
-}
-
-struct BidScreen {
-    gaps: Vec<Vec<search::Gap>>,
-}
-
-impl BidScreen {
-    fn new(width: usize) -> Self {
-        Self {
-            gaps: vec![vec![search::Gap::default(); width]; width],
-        }
-    }
-
-    fn observe(&mut self, row: &[AuctionSample]) {
-        // A shared positive evidence weight scales the paired difference.
-        // Its sum has the same sign as the weighted mean score gap.
-        for &(i, a, _, weight) in row {
-            for &(j, b, _, _) in row {
-                self.gaps[i][j] = self.gaps[i][j].add(weight * (a - b));
-            }
-        }
-    }
-
-    fn narrow(&self, roots: &[Bid], stats: &[OnlineStats], active: &mut Vec<usize>) {
-        let leader = *active
-            .iter()
-            .max_by(|&&i, &&j| stats[i].mean().total_cmp(&stats[j].mean()))
-            .unwrap();
-        if stats[leader].effective_n() < 8. {
-            return;
-        }
-        // Always preserve Pass and the leading three non-pass alternatives
-        // for independent confirmation. Eliminated roots cannot return on
-        // the strength of stale estimates.
-        let protected = finalists(roots, stats, active);
-        active.retain(|&i| {
-            protected.contains(&i) || !self.gaps[leader][i].clear(stats[leader].n as usize)
-        });
-    }
 }
 
 /// The shortlist is fixed before sampling any confirmation worlds.
-fn finalists(roots: &[Bid], stats: &[OnlineStats], active: &[usize]) -> Vec<usize> {
-    let mut ids: Vec<_> = active
-        .iter()
-        .copied()
+fn finalists(roots: &[Bid], stats: &[OnlineStats]) -> Vec<usize> {
+    let mut ids: Vec<_> = (0..roots.len())
         .filter(|&i| roots[i].action != BidAction::Pass)
         .collect();
     ids.sort_by(|&a, &b| stats[b].mean().total_cmp(&stats[a].mean()));
@@ -460,46 +414,6 @@ fn auction_terminal(
     Ok((state.resolve(deal)?, stands))
 }
 
-/// Keep the original six-column PyO3 interface for benchmark clients.
-#[pyfunction]
-#[pyo3(signature = (hand, dealer, turned_card, bids, phase, bid_order, time_budget_ms, seed, troel_overcall, base_contract=None, base_declarer=None, base_partner=None))]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn auction_tree_advice_fast(
-    py: Python<'_>,
-    hand: Vec<String>,
-    dealer: u8,
-    turned_card: Option<&str>,
-    bids: Vec<(u8, String, Option<u8>, Option<String>)>,
-    phase: &str,
-    bid_order: Vec<u8>,
-    time_budget_ms: u64,
-    seed: u64,
-    troel_overcall: bool,
-    base_contract: Option<&str>,
-    base_declarer: Option<u8>,
-    base_partner: Option<u8>,
-) -> PyResult<Vec<AuctionRow>> {
-    Ok(auction_outcomes_fast(
-        py,
-        hand,
-        dealer,
-        turned_card,
-        bids,
-        phase,
-        bid_order,
-        time_budget_ms,
-        seed,
-        troel_overcall,
-        base_contract,
-        base_declarer,
-        base_partner,
-        false,
-    )?
-    .into_iter()
-    .map(|row| row.0)
-    .collect())
-}
-
 /// Use shared hidden deals for all legal actions. Track the conditional result
 /// of playing the original bid separately from its whole-auction value.
 #[pyfunction]
@@ -520,43 +434,6 @@ pub(super) fn auction_outcomes_fast(
     base_declarer: Option<u8>,
     base_partner: Option<u8>,
     contract_ranks: bool,
-) -> PyResult<Vec<OutcomeRow>> {
-    assess(
-        py,
-        hand,
-        dealer,
-        turned_card,
-        bids,
-        phase,
-        bid_order,
-        time_budget_ms,
-        seed,
-        troel_overcall,
-        base_contract,
-        base_declarer,
-        base_partner,
-        contract_ranks,
-        &mut AuctionWork::default(),
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn assess(
-    py: Python<'_>,
-    hand: Vec<String>,
-    dealer: u8,
-    turned_card: Option<&str>,
-    bids: Vec<(u8, String, Option<u8>, Option<String>)>,
-    phase: &str,
-    bid_order: Vec<u8>,
-    time_budget_ms: u64,
-    seed: u64,
-    troel_overcall: bool,
-    base_contract: Option<&str>,
-    base_declarer: Option<u8>,
-    base_partner: Option<u8>,
-    contract_ranks: bool,
-    work: &mut AuctionWork,
 ) -> PyResult<Vec<OutcomeRow>> {
     let started = std::time::Instant::now();
     let dealer = PlayerId::try_from(dealer).map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -619,7 +496,18 @@ pub(super) fn assess(
     }
     let plan = budget::Plan::timed(started, time_budget_ms.clamp(1, 120_000), seed);
     let results = py
-        .allow_threads(|| evaluate(state, known, declaration, &history, alone, plan, work, None))
+        .allow_threads(|| {
+            evaluate(
+                state,
+                known,
+                declaration,
+                &history,
+                alone,
+                plan,
+                &mut AuctionWork::default(),
+                None,
+            )
+        })
         .map_err(PyValueError::new_err)?;
     Ok(results
         .into_iter()
@@ -673,7 +561,7 @@ pub(super) fn evaluate(
     work: &mut AuctionWork,
     mut audit: Option<&mut decision::Comparison>,
 ) -> Result<Vec<BidResult>, String> {
-    debug_assert!(audit.is_none() || (plan.review && !work.prune));
+    debug_assert!(audit.is_none() || plan.review);
     let contract_ranks = state.contract_ranks;
     let seed = plan.seed;
     let roots = if alone {
@@ -698,8 +586,6 @@ pub(super) fn evaluate(
     let mut active: Vec<usize> = (0..roots.len()).collect();
     let mut sample_index = 0u64;
     let batch_size = plan.width();
-    let prune = work.prune;
-    let mut screen = (prune && roots.len() > 4).then(|| BidScreen::new(roots.len()));
     let mut confirmation = None;
     while budget.available() {
         if !alone
@@ -708,8 +594,7 @@ pub(super) fn evaluate(
             && stats[0].n >= 8
             && plan.halfway(stats[0].n)
         {
-            active = finalists(&roots, &stats, &active);
-            screen = None;
+            active = finalists(&roots, &stats);
             confirmation = Some((
                 vec![OnlineStats::default(); roots.len()],
                 vec![OnlineStats::default(); roots.len()],
@@ -723,7 +608,6 @@ pub(super) fn evaluate(
             batch_size,
             |deal, sweep_seed| {
                 let mut rows = Vec::with_capacity(active.len());
-                let mut private_skips = 0;
                 // Identical terminal contracts share the full trajectory,
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
@@ -762,7 +646,6 @@ pub(super) fn evaluate(
                                 &mut rng,
                                 contract_ranks,
                                 replies.as_ref().and_then(|r| r.belief.as_ref()).or(belief),
-                                prune.then_some(&mut private_skips),
                             )?;
                             outcomes.push((spec, won));
                             won
@@ -773,11 +656,10 @@ pub(super) fn evaluate(
                         rows.push((i, 0.0, false, weight));
                     }
                 }
-                Ok((rows, private_skips))
+                Ok(rows)
             },
         )?;
-        for (result, private_skips) in batch_results {
-            work.private_skips += private_skips;
+        for result in batch_results {
             work.full += result.len() as u64;
             if let Some(audit) = audit.as_deref_mut() {
                 let mut values = [0.; 28];
@@ -790,10 +672,6 @@ pub(super) fn evaluate(
                 work.confirmations += 1;
             } else {
                 work.draws += 1;
-                work.skipped += (roots.len() - active.len()) as u64;
-                if let Some(screen) = &mut screen {
-                    screen.observe(&result);
-                }
             }
             for (i, value, stands, weight) in result {
                 let (stats, standing) = match &mut confirmation {
@@ -808,11 +686,6 @@ pub(super) fn evaluate(
                 }
             }
         }
-        if let Some(screen) = &screen {
-            let before = active.len();
-            screen.narrow(&roots, &stats, &mut active);
-            work.eliminated += (before - active.len()) as u64;
-        }
         sample_index += batch_size as u64;
     }
     if stats.iter().all(|stat| stat.n == 0) {
@@ -820,9 +693,6 @@ pub(super) fn evaluate(
     }
     let mut output = Vec::new();
     for (i, root) in roots.iter().enumerate() {
-        if prune && !active.contains(&i) {
-            continue;
-        }
         let checked = confirmation.as_ref().filter(|(s, _)| s[active[0]].n > 0);
         let finalist = checked.map(|(s, _)| s[i].n > 0);
         let (st, played) = match checked {
@@ -883,7 +753,7 @@ mod tests {
                 1.,
             );
         }
-        let ids = finalists(&roots, &stats, &(0..roots.len()).collect::<Vec<_>>());
+        let ids = finalists(&roots, &stats);
         assert_eq!(ids.len(), 4);
         assert!(ids.iter().any(|&i| roots[i].action == BidAction::Pass));
         let min = ids
@@ -894,71 +764,6 @@ mod tests {
         assert!((0..roots.len())
             .filter(|i| !ids.contains(i))
             .all(|i| i < *min));
-    }
-
-    #[test]
-    fn paired_bids_protect_pass_and_three_alternatives_and_require_effective_draws() {
-        let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
-        let roots = state.legal_bids();
-        let mut stats = vec![OnlineStats::default(); roots.len()];
-        let mut screen = BidScreen::new(roots.len());
-        let mut active: Vec<_> = (0..roots.len()).collect();
-        let expected = roots.len();
-        for draw in 0..16 {
-            let weight = if draw == 0 { 0.1 } else { 1. };
-            let row = roots
-                .iter()
-                .enumerate()
-                .map(|(i, bid)| {
-                    let score = if bid.action == BidAction::Pass {
-                        -100.
-                    } else {
-                        i as f64
-                    };
-                    stats[i].add(score, score > 0., weight);
-                    (i, score, true, weight)
-                })
-                .collect::<Vec<_>>();
-            screen.observe(&row);
-            screen.narrow(&roots, &stats, &mut active);
-            if draw < 8 {
-                assert_eq!(active.len(), expected);
-            }
-        }
-        assert_eq!(active.len(), 4);
-        assert!(active.iter().any(|&i| roots[i].action == BidAction::Pass));
-        let dropped = (0..expected).find(|i| !active.contains(i)).unwrap();
-        stats[dropped].add(1e6, true, 1.);
-        assert_eq!(finalists(&roots, &stats, &active), active);
-    }
-
-    #[test]
-    fn paired_bids_preserve_uncertain_contenders() {
-        let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
-        let roots = state.legal_bids();
-        let mut stats = vec![OnlineStats::default(); roots.len()];
-        let mut screen = BidScreen::new(roots.len());
-        let mut active: Vec<_> = (0..roots.len()).collect();
-        for draw in 0..16 {
-            let row = (0..roots.len())
-                .map(|i| {
-                    let value = if i == 5 {
-                        if draw % 2 == 0 {
-                            10.
-                        } else {
-                            -11.
-                        }
-                    } else {
-                        0.
-                    };
-                    stats[i].add(value, value > 0., 1.);
-                    (i, value, false, 1.)
-                })
-                .collect::<Vec<_>>();
-            screen.observe(&row);
-            screen.narrow(&roots, &stats, &mut active);
-        }
-        assert_eq!(active.len(), roots.len());
     }
 
     #[test]

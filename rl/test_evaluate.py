@@ -86,13 +86,14 @@ def test_candidate_games_share_deal_and_record_raw_results(workers):
         card_ms,
         bid_ms,
         simulations,
-        policy_only,
         reference_clock,
+        mode,
+        reference_mode,
     ):
+        assert mode == reference_mode == 0
         assert reference_clock == (1250, 18750)
-        assert not policy_only
         assert reference is None and (card_ms, bid_ms, simulations) == (1000, 15000, 0)
-        return "Solo", [75, -25, -25, -25], [0] * 4, [0.1] * 4
+        return ("Solo", [75, -25, -25, -25], [0] * 4, [0.1] * 4), [{}] * 4
 
     for name in ("early", "late"):
         summary = evaluate.evaluate(args, name, (), None, match, log)
@@ -122,20 +123,23 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         card_ms,
         bid_ms,
         simulations,
-        policy_only,
         reference_clock,
+        mode,
+        reference_mode,
     ):
-        assert policy_only
+        assert mode == reference_mode == 0
         assert candidate in ("early", "late") and reference == "0016384.safetensors"
         assert (card_ms, bid_ms, simulations) == (0, 0, 4)
-        return "Redeal", [0] * 4, [4] * 4, [0.01] * 4
+        return ("Redeal", [0] * 4, [4] * 4, [0.01] * 4), [{}] * 4
 
     monkeypatch.setitem(sys.modules, "model", SimpleNamespace(load=load))
     monkeypatch.setitem(
         sys.modules,
         "wiezen_core",
         SimpleNamespace(
-            _wiezen_core=SimpleNamespace(rl_match=match, RL_SEARCH="observer_puct_v1")
+            _wiezen_core=SimpleNamespace(
+                rl_duel=match, RL_SEARCH="observer_puct_v1", API_VERSION=12
+            )
         ),
     )
     monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
@@ -153,7 +157,6 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
         str(source),
         "--simulations",
         "4",
-        "--policy-only",
         "early",
         "late",
     ]
@@ -163,11 +166,46 @@ def test_fixed_reference_loaded_once_and_log_never_overwritten(tmp_path, monkeyp
     assert len(content.splitlines()) == 8
     for row in map(json.loads, content.splitlines()):
         assert row["reference"] == str(source / "0016384.safetensors")
-        assert row["candidate_mode"] == "policy_only"
+        assert row["candidate_mode"] == "observer_puct_v1"
         assert row["reference_mode"] == "observer_puct_v1"
     with pytest.raises(FileExistsError):
         evaluate.main(args)
     assert log.read_text() == content
+
+
+def test_classical_duel_uses_no_network_import(tmp_path, monkeypatch):
+    log = tmp_path / "games.jsonl"
+    monkeypatch.setitem(sys.modules, "model", None)
+    native = SimpleNamespace(
+        rl_duel=object(), RL_SEARCH="observer_puct_v1", API_VERSION=12
+    )
+    monkeypatch.setitem(
+        sys.modules, "wiezen_core", SimpleNamespace(_wiezen_core=native)
+    )
+
+    def run(args, candidate, weights, reference, match, stream):
+        assert candidate == "live" and weights is reference is None
+        assert match is native.rl_duel
+        assert (args.engine, args.reference_engine) == ("rust_a", "inference")
+
+    monkeypatch.setattr(evaluate, "evaluate", run)
+    args = [
+        "--engine",
+        "rust_a",
+        "--reference",
+        "live",
+        "--reference-engine",
+        "inference",
+        "--output",
+        str(log),
+    ]
+    native.API_VERSION = 11
+    with pytest.raises(SystemExit, match="Rebuild"):
+        evaluate.main(args)
+    assert not log.exists()
+    native.API_VERSION = 12
+    evaluate.main(args)
+    assert log.exists()
 
 
 def test_benchmark_gate_requires_board_coverage_and_real_points():
@@ -186,59 +224,23 @@ def test_benchmark_gate_requires_board_coverage_and_real_points():
         options("live", "--reference-clock", "0", "0")
 
 
-def test_screened_match_logs_both_modes_and_work():
-    from match_dashboard import render
-
-    args = options("live", "--engine", "paired")
-    args.boards = 1  # Stubbed scheduler test.
-    out = io.StringIO()
-
-    def match(*params):
-        assert params[-2:] == (True, False)
-        return ("Redeal", [0] * 4, [12] * 4, [1.0] * 4), [
-            {"decisions": 1, "skipped": 2}
-        ] * 4
-
-    evaluate.evaluate(args, "model", (), None, match, out)
-    games = list(map(json.loads, out.getvalue().splitlines()))
-    assert all(g["candidate_mode"] == "paired_v1" for g in games)
-    page = render(games, 1)
-    assert (
-        "Rust · two-trick screening vs Rust · full rollouts" in page
-        and "16 skipped" in page
-    )
+def test_only_active_players_are_selectable():
     with pytest.raises(SystemExit):
-        options("live", "--reference-engine", "paired")
-    with pytest.raises(SystemExit):
-        options("reference", "--engine", "paired", "--simulations", "5")
-
-
-def test_adaptive_work_is_separated_from_full_settlements():
-    from match_dashboard import render
-
-    args = options("live", "--engine", "adaptive")
-    args.boards = 1  # Stubbed scheduler test.
-    out = io.StringIO()
-
-    def match(*params):
-        assert params[-2:] == (2, 0)
-        return ("Redeal", [0] * 4, [0] * 4, [0.0] * 4), [
-            {"decisions": 1, "capped": 3, "full": 5}
-        ] * 4
-
-    evaluate.evaluate(args, "model", (), None, match, out)
-    result = render(list(map(json.loads, out.getvalue().splitlines())), 1)
+        options("live", "--policy-only")
     assert (
-        "Rust · two-trick screening with rechecks" in result
-        and "24 capped" in result
-        and "40 full evaluations" in result
+        set(evaluate.ENGINES)
+        == set(evaluate.NATIVE_MODES)
+        == {"neural", "rust_a", "contraction", "inference", "uniform"}
     )
+    for mode in ("paired", "adaptive", "incumbent", "auction", "stratified"):
+        for option in ("--engine", "--reference-engine"):
+            with pytest.raises(SystemExit):
+                options("live", option, mode)
 
 
 @pytest.mark.parametrize(
     "engine,mode,index",
     [
-        ("incumbent", "incumbent_v1", 3),
         ("contraction", "contract_ranks", 5),
         ("inference", "inference", 6),
         ("uniform", "uniform", 7),
@@ -265,10 +267,7 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
         assert params[:2] == (None, None) and params[-2:] == (index, 0)
         return ("Redeal", [0] * 4, [15] * 4, [1.0] * 4), [
             dict(
-                decisions=3,
                 eliminated=2,
-                capped=1,
-                skipped=4,
                 plays=3,
                 play_us=1500000,
                 play_visits=12,
@@ -284,18 +283,14 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
     partial = render(games[:1], 1)
     assert "Board 1 in progress" in partial and "60 visits" in partial
     assert "per seat" not in partial
-    if engine == "incumbent":
-        assert "4 cards eliminated" in partial
-    elif engine == "contraction":
+    if engine == "contraction":
         assert "consecutive rank grouping" in partial
     else:
         assert engine in partial
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)
     assert ratings[left][0] > ratings[right][0] == 1500
     page = render(games, 1)
-    if engine == "incumbent":
-        assert "8 cut mid-play" in page
-    elif engine == "contraction":
+    if engine == "contraction":
         assert "16 legal cards reused a representative" in page
     assert (
         "16 cards eliminated" in page
@@ -305,34 +300,31 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
     )
 
 
-def test_auction_pruning_compares_against_same_card_player():
-    from match_dashboard import render
-
-    flags = [
-        "--engine",
-        "auction",
-        "--reference-engine",
-        "incumbent",
-        "--output",
-        "ignored",
-        "--reference",
-    ]
+def test_rust_a_can_challenge_other_live_players_and_frozen_models():
+    flags = ["--engine", "rust_a", "--output", "ignored", "--reference"]
     with pytest.raises(SystemExit):
-        evaluate.parse_args([*flags, "net"])
-    args = evaluate.parse_args([*flags, "live"])
-    args.boards = 1
-    out = io.StringIO()
+        evaluate.parse_args([*flags, "live"])
+    with pytest.raises(SystemExit):
+        evaluate.parse_args([*flags, "net", "--reference-engine", "uniform"])
+    with pytest.raises(SystemExit):
+        evaluate.parse_args([*flags, "net", "--simulations", "12"])
+    for reference, ref_weights, engine, expected in [
+        ("live", None, "uniform", 7),
+        ("net", (), "neural", 0),
+    ]:
+        args = evaluate.parse_args([*flags, reference, "--reference-engine", engine])
+        args.boards = 1
+        out = io.StringIO()
 
-    def match(*params):
-        assert params[:2] == (None, None) and params[-2:] == (4, 3)
-        return ("Redeal", [0] * 4, [15] * 4, [1.0] * 4), [
-            dict(bids=1, bid_eliminated=2, bid_skipped=10, bid_private_skips=11)
-        ] * 4
+        def match(*params):
+            assert params[:2] == (None, ref_weights)
+            assert params[-2:] == (0, expected)
+            return ("Redeal", [0] * 4, [15] * 4, [1.0] * 4), [{}] * 4
 
-    evaluate.evaluate(args, "live", None, None, match, out)
-    page = render(list(map(json.loads, out.getvalue().splitlines())), 1)
-    assert "Rust · early bid and card pruning vs Rust · early card pruning" in page
-    assert "16 bids eliminated" in page and "88 private card trials skipped" in page
+        evaluate.evaluate(args, "live", None, ref_weights, match, out)
+        game = json.loads(out.getvalue().splitlines()[0])
+        assert game["candidate_mode"] == "rust_a"
+        assert game["reference_mode"] == evaluate.ENGINES[engine]
 
 
 def test_forecasts_match_seat_and_filter_missing_predictions_and_exchanges():

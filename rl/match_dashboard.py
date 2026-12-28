@@ -8,10 +8,11 @@ from itertools import accumulate
 from pathlib import Path
 from statistics import fmean
 
-from evaluate import ENGINES, elo_delta, estimate, rotations
+from evaluate import elo_delta, estimate
 from player_names import LABELS as LABELS
 from player_names import player_name
 from progress import rows
+from rotations import rotations
 
 STYLE = """
 body{margin:auto;max-width:1080px;padding:32px 22px;background:#f6f5ee;color:#153a34;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
@@ -27,7 +28,8 @@ a{color:#09634f}
 """
 
 
-RATED_MODES = {"rust_a", *ENGINES.values()}
+# The dashboard must still accept complete logs from retired engines.
+RATED_MODES = LABELS.keys() - {"policy_only"}
 
 
 def completed(games, target):
@@ -167,26 +169,12 @@ def render(games, target):
         body.append(
             "<p>Consecutive rank grouping searches one representative of consecutive private cards in the same suit. It applies to simulated play during bidding and to card decisions. Public cards remain distinct.</p>"
         )
-    if games and games[0]["candidate_mode"] == "incumbent_v1":
-        body.append(
-            "<p>Bidding follows the reference. During play the candidate tests the leading card first and drops cards that consistently score worse on the same hidden hands.</p>"
-        )
-    if games and games[0]["candidate_mode"] == "incumbent_v2":
-        body.append(
-            "<p>The candidate drops weak cards during play and inside simulated bids. It also drops weak bids while protecting Pass and the three leading alternatives.</p>"
-        )
     if len(games) % 4:
         body.append(
             f"<h2>Board {n + 1} in progress</h2><p>These games enter the standings after all four rotations finish.</p>"
         )
         for g in games[4 * n :]:
             detail = f" · {sum(g['visits']):,} visits" if "visits" in g else ""
-            if g.get("screen") and g["candidate_mode"].startswith("incumbent_"):
-                work = Counter()
-                for seat, record in enumerate(g["screen"]):
-                    if g["mask"] & (1 << seat):
-                        work.update(record)
-                detail += f" · {work['eliminated']:,} cards eliminated · {work['capped']:,} cut mid-play"
             body.append(
                 f"<p>Game {g['rotation'] + 1} · {escape(g['contract'])} · {left} {signed(net(g))}{detail}</p>"
             )
@@ -215,32 +203,17 @@ def render(games, target):
             if work["bids"]:
                 body.append(f"""<h2>{label} · bidding</h2>
                     <p>{work["bids"]:,} choices · {work["bid_draws"] / work["bids"]:,.1f} initial hands per bid · {work["bid_confirmations"] / work["bids"]:,.1f} confirmation hands per bid · {work["bid_us"] / work["bids"] / 1e6:.2f} s per bid</p>""")
-                if mode == "incumbent_v2":
-                    body.append(
-                        f"""<p>{work["bid_eliminated"]:,} bids eliminated · {work["bid_skipped"]:,} bid evaluations skipped · {work["bid_private_skips"]:,} private card trials skipped</p>"""
-                    )
-            if mode.startswith("incumbent_") or (
-                mode in ("rust_a", "contract_ranks", "uniform", "inference")
-                and work["plays"]
-            ):
+            if work["plays"]:
                 body.append(f"""<h2>{label} · card search</h2>
                 <p>{work["plays"]:,} choices · {work["full"]:,} completed continuations · {work["eliminated"]:,} cards eliminated</p>""")
-                if mode.startswith("incumbent_"):
-                    body.append(
-                        f"<p>{work['capped']:,} cut mid-play · {work['skipped']:,} later continuations skipped</p>"
-                    )
                 if mode == "contract_ranks":
                     body.append(
                         f"<p>{work['grouped_cards']:,} legal cards reused a representative's search at the root.</p>"
                     )
-                if work["plays"] and work["play_us"]:
+                if work["play_us"]:
                     body.append(
                         f"""<p>{work["draws"] / work["plays"]:,.1f} hidden hands per choice · {work["play_us"] / work["plays"] / 1000:,.1f} ms per choice · {work["play_visits"] * 1e6 / work["play_us"]:,.0f} tree visits/s</p>"""
                     )
-            elif work["decisions"]:
-                body.append(
-                    f"""<p>{label} · {work["decisions"]:,} screened decisions · {work["short"]:,} short readings · {work["full"]:,} full evaluations · {work["capped"]:,} capped · {work["skipped"]:,} skipped · {work["rechecks"]:,} rechecks · {work["restored"]:,} restorations</p>"""
-                )
     estimates = list(forecasts(g for board in boards for g in board))
     if estimates:
         body.append(

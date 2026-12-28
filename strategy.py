@@ -12,20 +12,17 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 11
-# Only duplicate tournaments select the previous Rust player.
+_NATIVE_API_VERSION = 12
+
 try:
     from wiezen_core import _wiezen_core as _rust_core
 except ImportError as exc:
     raise RuntimeError(_BUILD_INSTRUCTIONS) from exc
 
 SUITS = rules.SUITS
-RANKS = list(rules.RANKS)
-RV = {r: i for i, r in enumerate(RANKS)}
-DECK = [s + r for s in SUITS for r in RANKS]
-# Precomputed lookup tables keep the hot card-comparison path allocation-free.
-CARD_RANK = {card: RV[card[1:]] for card in DECK}
-CARD_SUIT = {card: card[0] for card in DECK}
+RANKS = rules.RANKS
+CARD_RANK = {s + r: rank for s in SUITS for rank, r in enumerate(RANKS)}
+DECK = list(CARD_RANK)
 
 
 def require_native():
@@ -34,7 +31,7 @@ def require_native():
         "auction_outcomes_fast",
         "recommend_fast",
         "evaluate_candidates_fast",
-        "rollout_fast",
+        "contract_utility_fast",
         "score_game_fast",
     )
     if getattr(_rust_core, "API_VERSION", None) != _NATIVE_API_VERSION or any(
@@ -54,7 +51,7 @@ def legal_cards(hand, trick, trump):
 
 
 def _card_tier(card, lead, trump):
-    suit = CARD_SUIT[card]
+    suit = card[0]
     return 2 if trump and suit == trump else 1 if suit == lead else 0
 
 
@@ -85,7 +82,7 @@ def _observed_voids(records):
 
 
 def trick_winner(trick, trump):
-    lead = CARD_SUIT[trick[0][1]]
+    lead = trick[0][1][0]
     winner, winning_card = trick[0]
     winning_tier = _card_tier(winning_card, lead, trump)
     winning_rank = CARD_RANK[winning_card]
@@ -96,50 +93,6 @@ def trick_winner(trick, trump):
             winner, winning_card = player, card
             winning_tier, winning_rank = tier, rank
     return winner
-
-
-def rollout(
-    hands,
-    first_leader,
-    trump,
-    rng=None,
-    declarer=0,
-    partner=None,
-    contract=None,
-    target=None,
-    miserie_players=None,
-):
-    """Play a complete deal. The deterministic policy accepts rng for API compatibility."""
-    if contract is None:
-        contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
-    if target is None:
-        target = rules.TARGETS.get(contract)
-    contract, target = _validate_contract(contract, target, declarer, partner)
-    multi = _multi_declarers(contract, declarer, miserie_players)
-    _validate_trump(contract, trump)
-    _seat(first_leader)
-    hands = {_seat(p): _cards(cs) for p, cs in hands.items()}
-    if (
-        len(hands) != 4
-        or any(len(cs) != 13 for cs in hands.values())
-        or set.union(*hands.values()) != set(DECK)
-    ):
-        raise ValueError("A rollout requires four disjoint hands of 13 cards")
-    if contract in ("Troel", "Troela"):
-        forced = rules.forced_card(hands, contract, declarer, partner)
-        if first_leader != partner or forced[0] != trump:
-            raise ValueError("Forced opening requires the partner and matching trump")
-    rust_hands = {int(p): sorted(cs) for p, cs in hands.items()}
-    result = require_native().rollout_fast(
-        rust_hands,
-        first_leader,
-        trump,
-        declarer,
-        partner,
-        contract,
-        list(multi) or None,
-    )
-    return list(result)
 
 
 _TARGETS = rules.TARGETS
@@ -479,19 +432,6 @@ def _public_owners(contract, players, dealer, turned_card, exchange, refused):
     return owners
 
 
-def resolve_request(hands, dealer, turned_card, players, requested):
-    """Tournament convention: a co-declarer refuses, then the dealer keeps."""
-    owner = next(p for p in hands if requested in hands[p])
-    if owner in players:
-        return hands, None
-    updated = {p: set(cards) for p, cards in hands.items()}
-    updated[dealer].remove(turned_card)
-    updated[dealer].add(requested)
-    updated[owner].remove(requested)
-    updated[owner].add(turned_card)
-    return updated, (turned_card, requested, owner)
-
-
 def _actor_multiplier(seat, declarer, partner, multi):
     # A sole declarer collects the unit once from each of three opponents.
     return 3 if not multi and partner is None and seat == declarer else 1
@@ -672,7 +612,6 @@ def recommend(
         int(seed or 0),
         _remaining_ms(started, time_budget_seconds),
         declaration,
-        None,  # The native single-hand slot is superseded by open_hands.
         list(multi) or None,
         {p: sorted(cards) for p, cards in visible.items()} or None,
         tuple(exchange) if exchange else None,
@@ -695,7 +634,7 @@ def _hindsight_ranking(
     contract,
     target,
     multi,
-    review=None,
+    review,
 ):
     """Compare every legal card on the actual remaining deal. Only used after play."""
     candidates = sorted(legal, key=DECK.index)

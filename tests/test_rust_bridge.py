@@ -1,4 +1,3 @@
-import random
 from types import SimpleNamespace
 
 import pytest
@@ -6,12 +5,10 @@ import pytest
 import strategy
 
 
-@pytest.mark.parametrize("core", [None, SimpleNamespace(API_VERSION=6)])
+@pytest.mark.parametrize("core", [None, SimpleNamespace(API_VERSION=11)])
 def test_simulation_never_falls_back_to_python(monkeypatch, core):
     monkeypatch.setattr(strategy, "_rust_core", core)
     hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
-    with pytest.raises(RuntimeError, match="uv sync"):
-        strategy.rollout(hands, 0, "H", declarer=0, partner=2)
     with pytest.raises(RuntimeError, match="uv sync"):
         strategy.auction_tree_advice(hands[0], dealer=3, turned_card="S2")
     with pytest.raises(RuntimeError, match="uv sync"):
@@ -20,36 +17,9 @@ def test_simulation_never_falls_back_to_python(monkeypatch, core):
         strategy.analyse_recorded_game({})
 
 
-def test_rollout_dispatches_one_whole_deal_to_rust(monkeypatch):
-    class FakeRust:
-        def __init__(self):
-            self.args = None
-
-        def rollout_fast(self, *args):
-            self.args = args
-            return [4, 3, 3, 3]
-
-    fake = FakeRust()
-    monkeypatch.setattr(strategy, "require_native", lambda: fake)
-    hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
-    result = strategy.rollout(
-        hands,
-        1,
-        "S",
-        random.Random(1),
-        declarer=0,
-        partner=2,
-        contract="Vraag + meegaan",
-    )
-    assert result == [4, 3, 3, 3]
-    assert fake.args is not None
-    assert fake.args[0].keys() == {0, 1, 2, 3}
-    assert fake.args[1:] == (1, "S", 0, 2, "Vraag + meegaan", None)
-
-
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
-        API_VERSION = 11
+        API_VERSION = strategy._NATIVE_API_VERSION
 
         def __init__(self):
             self.args = None
@@ -147,7 +117,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
 
 def test_native_score_wrapper_preserves_zero_sum_contract():
     class FakeRust:
-        API_VERSION = 11
+        API_VERSION = strategy._NATIVE_API_VERSION
 
         def score_game_fast(self, *args):
             assert args == ("Vraag alleen", 5, [5, 3, 3, 2], 0, None, None)
@@ -207,7 +177,6 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
     assert len(calls) == 1
     assert calls[0][19:] == (
         None,
-        None,
         [3, 1],
         None,
         ("D2", "S2", 2),
@@ -233,12 +202,26 @@ def test_native_hindsight_batches_all_candidates_in_one_deal(monkeypatch):
             evaluate_candidates_fast=evaluate_candidates_fast,
         ),
     )
-    hands = {p: strategy.DECK[p * 13 : p * 13 + 2] for p in range(4)}
+    hands = {p: strategy.DECK[p * 13 + 11 : p * 13 + 13] for p in range(4)}
+    prefix = [(p, s + r) for r in strategy.RANKS[:11] for p, s in enumerate("HCDS")]
+    review = (prefix, 3, "S2", None, None, [], 74)
     rows = strategy._hindsight_ranking(
-        hands, ["H2", "H3"], [], [4, 2, 3, 2], 0, "D", 0, None, "Vraag alleen", 5, ()
+        hands,
+        ["HK", "HA"],
+        [],
+        [4, 2, 3, 2],
+        0,
+        "D",
+        0,
+        None,
+        "Vraag alleen",
+        5,
+        (),
+        review,
     )
     assert len(calls) == 1
-    assert calls[0][:3] == ([hands], ["H2", "H3"], 0)
+    assert calls[0][:3] == ([{p: sorted(h) for p, h in hands.items()}], ["HK", "HA"], 0)
+    assert calls[0][-2:] == (None, review)
     assert [(r["utility"], r["score"]) for r in rows] == [(2, 6), (-4, -12)]
 
 
@@ -299,21 +282,6 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
     )
     assert seen == list(range(0, 52, 4))
     assert all(row["chosen_hindsight_score"] == 75 for row in rows)
-
-
-def test_private_dealer_exchange_uses_only_dealer_hand():
-    core = strategy._rust_core
-    if core is None:
-        pytest.skip("Needs native dealer simulation")
-    hand = list(strategy.DECK[:13])
-    for seed in range(10):
-        request = core.exchange_request_fast(hand, 0, "HQ", [0, 2], seed)
-        assert request is None or request in set(strategy.DECK) - set(hand)
-        assert request == core.exchange_request_fast(hand[::-1], 0, "HQ", [0, 2], seed)
-    with pytest.raises(ValueError):
-        core.exchange_request_fast(hand, 0, "HQ", [1], 1)
-    with pytest.raises(ValueError):
-        core.exchange_request_fast(hand, 0, "S2", [0], 1)
 
 
 def test_validation_consumes_decision_time(monkeypatch):

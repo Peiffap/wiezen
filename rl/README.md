@@ -2,9 +2,9 @@
 
 This folder owns learning and evaluation. The [Rust module](../rust/src/rl)
 owns self-play, search and CPU inference alongside the existing rules. The
-manual assistant uses Rust A. Practice shares the tournament policies and
-can load frozen networks directly. Streamlit has no PyTorch dependency.
-No language model, remote service, game history or cloud account is used.
+manual assistant uses Rust A. Practice offers Rust A and published neural
+checkpoints. Streamlit can load those checkpoints without PyTorch.
+Training and evaluation run locally without game history or remote services.
 
 ## Install alongside the app
 
@@ -32,15 +32,20 @@ See [the neural search pilot and follow-up training](RESULTS.md) for measured re
 
 ### Train from the latest weights
 
-Use a fresh output directory for each run. To continue from a run directory,
-`--start` selects its highest numbered, fully written checkpoint. Pass an
-exact file to branch from a different model. Omit `--start` only to initialize
-a new network. The following example continues the first neural search pilot.
+Use a fresh output directory for each run. To train a first checkpoint
+and then continue from it, run these commands from the repository root.
 
 ```sh
-D=tournament_results/az-continuation
-RAYON_NUM_THREADS=6 rl/.venv/bin/python rl/train.py --start tournament_results/az-314159 --rounds 512 --games 64 --simulations 48 --save-every 64 --lr 0.001 --output "$D"
+D=tournament_results/az-local
+RAYON_NUM_THREADS=6 rl/.venv/bin/python rl/train.py --output "$D" --rounds 16 --games 64 --simulations 48
+RAYON_NUM_THREADS=6 rl/.venv/bin/python rl/train.py --start "$D" --output "$D-next" --rounds 512 --games 64 --simulations 48 --save-every 64 --lr 0.001
 ```
+
+With a run directory, `--start` selects the highest numbered, fully written
+checkpoint. Pass an exact file to branch from an earlier model. Omit
+`--start` to initialize a new network. The default device is CPU.
+`--device cuda` or `--device mps` moves gradient updates to the accelerator.
+Self-play and inference still run on CPU.
 
 [MuZero Appendix D](https://arxiv.org/pdf/1911.08265#page=13) uses the latest
 checkpoint for self-play. We follow that choice here, keeping the known Wiezen
@@ -128,73 +133,72 @@ The [initial diagnostic](RESULTS.md#exploring-alternatives-to-pass)
 found more partnerships but no reduction in total redeals. Rebuild the
 isolated wheel before starting a new run.
 
-### Evaluate sparingly
+### Long-running comparisons
 
-Keep evaluation separate from training. After a substantial update, first
-compare with the strongest credible previous run at the same budget. Use
-`--reference` with that directory to select its latest published weights,
-or name an exact checkpoint if a stronger one is known. The evaluator freezes
-the weights once for the entire match and logs the resolved filename.
-Use fresh output paths. Skip untrained opponents and repeated checks on
-every saved file. When an external comparison is warranted, use Rust A.
+Keep matches separate from training. See [evaluation and match examples](../docs/EVALUATION.md)
+for the current comparison workflow. Compare a frozen checkpoint with a
+previous run at the same budget before spending time on a long match
+against Rust A. The evaluator resolves each directory to one published
+checkpoint at startup. Use a fresh output path and record the revision.
 
-- `--device cuda` or `mps` moves gradient updates. Self-play and inference
-  still run on CPU. Measure end-to-end speed before paying for accelerators.
-- Timed matches require at least 100 boards, 1,000 ms per card and
-  15,000 ms per bid on each side. Defaults are 102 boards and those
-  clocks. By default bidding gets 15 times the card clock, capped at
-  120 seconds. For the app clocks use
-  `--card-ms 9000 --bid-ms 30000`. Timed evaluations use the same nominal
-  clocks on each side by default. Forced actions skip search. Rust A retains its
-  normal scheduling reserve, single retry on an empty search and fixed
-  exchange routine. Neural exchanges use the card clock. The network
-  cancels unfinished trials. Time checks cannot guarantee hard deadlines.
-- Fixed-work comparisons are between networks only. Training and fixed-work
-  matches allocate four search trials per bid for each trial
-  allocated to play. A trial uses one compatible deal until the next
-  new decision for the same seat or an exact settlement.
-  This unit differs from both CPU time and Rust A's tree visit count.
-- Use one Rayon thread per match and `--workers` for concurrent boards.
-  Serial mode streams games immediately. Concurrent mode writes complete
-  boards in order. Board scores compare the two candidate seats with two
-  reference seats, four rotations per deal. These are comparison groups,
-  and partnerships still follow the auction. Six boards balance seat orders.
-  JSONL stores game scores, clocks and visits. Neural trials and Rust
-  tree visits represent different units of work.
+`rl/evaluate.py` accepts the following players on either side.
+
+| CLI name | Selection |
+| --- | --- |
+| `neural` | Network-guided search. Pass candidate files or run directories as positional arguments. Use `--reference PATH` for neural opposition. |
+| `rust_a` | Current Rust A. This is the default for `--reference live`. |
+| `contraction` | Rust A with consecutive private ranks grouped within each suit. Public cards remain distinct. |
+| `inference` | Rust search that weights legal hands using observed bids and card choices. |
+| `uniform` | Rust search using uniform legal hands. |
+
+For a Rust candidate use `--engine NAME` without any model paths. Choose
+a Rust opponent with `--reference live --reference-engine NAME`. Stratified
+sampling is available only in the [private position benchmark](../docs/EVALUATION.md#private-position-benchmark).
+Archived match logs retain their original player names.
+
+Timed matches default to 102 boards with equal clocks of one second per
+card and 15 seconds per bid. The minimum is 100 boards and those clocks.
+By default the bid clock is 15 times the card clock, capped at 120 seconds.
+Use `--reference-clock CARD_MS BID_MS` to change only the live opponent's
+clock. Forced actions skip search. Neural exchanges use the card clock.
+Rust exchanges use fixed work. Clocks are targets and may overrun.
+
+Use `--simulations N` for fixed work between two neural players. Matches
+and training allocate four trials per bid for each card trial. A trial uses
+one compatible deal up to a new decision for that seat or a settlement.
+Neural trials and Rust tree visits measure different work.
 
 ## Separate match dashboard
 
-For one frozen neural player against live Rust A with equal clocks, use
-a fresh directory. Start the dashboard in a second terminal with the
-same directory and board count. Training can continue during the match.
-Concurrent training can change the work completed under a fixed clock.
+Start `rl/.venv/bin/python rl/match_dashboard.py MATCH_DIRECTORY --boards 102`
+in another terminal. Match the board count and write the evaluator's output
+to `MATCH_DIRECTORY/games.jsonl`. Open the printed HTML file. Use one Rayon
+thread per match and `--workers` for concurrent boards. One worker streams
+individual games. Parallel workers publish completed boards in seed order.
 
-```sh
-D=tournament_results/league-1000/neural-19100001
-mkdir -p "$D"
-git rev-parse HEAD > "$D/revision"
-RAYON_NUM_THREADS=1 rl/.venv/bin/python -u rl/evaluate.py --reference live --boards 102 --workers 1 --seed 19100001 --output "$D/games.jsonl" tournament_results/az-625455/0020480.safetensors > "$D/run.log" 2>&1
-# In another terminal
-rl/.venv/bin/python rl/match_dashboard.py tournament_results/league-1000/neural-19100001 --boards 102
-```
+Each board rotates the two candidates and two references through all four
+seats. Their actual partnerships follow bidding. The two candidate scores
+can cancel each other. Divide their board total by eight to get points
+per candidate seat. The points gap between players is twice that mean.
+A six-board cycle balances layouts. Uncertainty intervals resample complete
+boards. The dashboard excludes incomplete boards from the totals.
 
-Open the printed `index.html`. Complete boards appear in seed order.
-Each board rotates all four players through every seat once. The two
-neural seats together score the points shown for a game. Partnerships
-follow bidding, so the two seats can be on opposite sides and cancel.
-Dividing a board's neural total by eight gives mean points per neural
-seat. The difference between policies is twice that mean. All intervals
-resample entire boards. 102 boards cover 17 complete cycles
-of six layouts. The dashboard shows unfinished rotations outside the totals.
+With `--trace`, the match page and overnight report compare each chosen
+bid or card's forecast with that seat's final points. Neural forecasts
+include leaf estimates. The table excludes exchanges and forced moves.
+Several forecasts can share one settlement. Use complete board results
+for strength comparisons.
 
-With `--trace`, the match page and overnight report compare the forecast
-for each chosen bid or card with that seat's final points. For neural
-search this is the mean return of completed trials through the selected
-root action, converted to points. This includes network leaf estimates.
-The table excludes exchanges and forced moves. Missing estimates from
-older builds count toward coverage only. Longer games contribute more
-decisions, and several decisions can share the same outcome. Use the
-paired board results for strength comparisons.
+To follow a league, keep one frozen pair per subdirectory and run
+`rl/.venv/bin/python rl/league.py LEAGUE_DIRECTORY --long --watch`.
+The long-clock Bradley–Terry fit anchors Rust A at 1,500 Elo for the
+1,000/15,000 ms clocks. Each complete board contributes one observation
+and ties earn half credit. The fit identifies players by mode, checkpoint
+digest and both clocks. It rejects duplicate matchups on the same seed
+and mixed auction versions. Disconnected players remain unranked.
+The approximate ranges use a 350 Elo standard deviation prior and may
+understate uncertainty when pairs reuse boards. Keep four-player
+tournaments separate from this scale.
 
 ## Follow the learning curve
 
@@ -235,8 +239,7 @@ contract table only. Both columns include exploration during search.
 The Rust `rl_training_outcomes` function also returns the final declarers'
 settlements, separately from bids. This includes compulsory calls, the
 winning Abondance level after any overcall and every independent declarer.
-`rl_self_play` and `rl_training_batch` retain their existing interfaces.
-Rebuild the isolated wheel before training.
+Use `rl_self_play` for examples without auction diagnostics.
 
 - Compare the first and latest non-overlapping windows of up to 128
   batches each. Redeals split into four passes and an unjoined asker
@@ -256,16 +259,8 @@ Rebuild the isolated wheel before training.
   The join rate counts each request once. The decline rate divides by
   actual play-alone decisions, excluding raises and all-pass deals.
 
-The active run that began at seed 363311 predates complete settlement
-logging. Its `verified-outcomes.json` contains only the missing Troel,
-Troela and Abondance statistics from a sample of 64 deals starting at
-each saved checkpoint. To reproduce a batch, load its numbered weights,
-run `rl_training_outcomes` from the run seed plus the checkpoint's deal
-count with the recorded budgets and temperature 1. Sum the four levels
-for historical pooled Abondance bid counters. Compare the contract histogram,
-number of training decisions and all original auction counters before
-including the result. The dashboard labels these samples explicitly.
-Complete results take precedence, so no sample is counted twice.
+Older runs can include sampled results in `verified-outcomes.json`.
+The dashboard labels these samples and prefers complete results.
 
 Use one directory per training run. Put only its `training.jsonl` and
 `evaluate.py` match logs there as JSONL. The dashboard combines disjoint
@@ -346,14 +341,7 @@ A high positive-settlement rate alone can reflect easy defense.
    For live Rust A, try giving only A more time. Verify it actually makes
    the matchup harder. Confirm on fresh boards before adopting a new baseline.
 
-For example, to compare the same neural candidate against two Rust clocks,
-run both commands with the same seed and fresh output paths.
-
-```sh
-M="$D"
-rl/.venv/bin/python rl/evaluate.py --reference live --boards 102 --seed 19101001 --output "$D/a1000.jsonl" "$M"
-rl/.venv/bin/python rl/evaluate.py --reference live --reference-clock 2000 30000 --boards 102 --seed 19101001 --output "$D/a2000.jsonl" "$M"
-```
+Use the same boards and fresh output paths for overlapping comparisons.
 
 The program recommends a comparison and never silently increases runtime.
 Keep separate rating curves per opponent and budget. A change in reference
@@ -361,26 +349,7 @@ can move relative Elo even with identical candidate weights. The overlap
 shows how the same checkpoints fared on both scales. Repeated looks on
 the same boards are exploratory and do not provide independent validation.
 
-## Playing directly from the learned policy
-
-Use `--policy-only` for a candidate that makes exactly one forward pass
-per non-forced decision. It sees the acting seat's features and the legal
-actions, picks the highest policy probability and keeps the first legal
-action on a tie. No hidden deal is sampled. The value output is unused.
-Training and the default search player are unchanged. Rebuild the isolated
-wheel before using this flag.
-
-To isolate the effect of search, use the same frozen weights on both sides.
-Here only the reference uses 48 trials per card decision and 192 per bid.
-With `--reference live`, only Rust A uses its clock. JSONL records both modes
-and zero visits for direct decisions.
-
-```sh
-M="$D"
-rl/.venv/bin/python rl/evaluate.py --policy-only --reference "$M" --simulations 48 --boards 120 --workers 4 --seed 907611 --output /tmp/wiezen-direct.jsonl "$M"
-```
-
-Run the example on a completed training directory so the weights stay fixed.
+## Training tools
 
 ### Continuous local training
 
@@ -388,7 +357,7 @@ To follow a running curriculum experiment and continue after its final
 checkpoint, use a fresh destination and leave this process running.
 
 ```sh
-RAYON_NUM_THREADS=4 rl/.venv/bin/python rl/continuous.py tournament_results/az-practice-703279 tournament_results/az-factory
+RAYON_NUM_THREADS=4 rl/.venv/bin/python rl/continuous.py "$D" "$D-continuous"
 ```
 
 Open the destination's `index.html` to follow the current block. Each new
@@ -404,104 +373,10 @@ current block as the first argument and its parent as the second. Run one
 supervisor per output directory. The active trainer finishes with the rules
 it loaded. The following block loads the newly installed wheel.
 
-### Rust paired v1
-
-The optional paired player uses the same auction and small or late card
-search as Rust A. With at least four legal cards on tricks 1–9, it
-records a frozen model's point estimate at the acting seat's next turn
-after two tricks. It continues the same private-search trajectory through
-settlement. Only full payouts rank the cards.
-
-After eight common deals each estimator protects its top half and any
-card whose paired deficit to its leader does not exceed two estimated
-standard errors, or has fewer than four unequal outcomes. Only a card
-that fails both checks is paused. Every eighth deal tests all cards again
-and can restore them. The margin guides work allocation. Repeated looks
-and choosing a leader from the same data preclude a 95% guarantee.
-A decision with fewer than eight completed draws has no exclusions.
-
-```sh
-D=tournament_results/paired-pilot
-mkdir "$D"
-RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/evaluate.py --engine paired --reference live --boards 102 --workers 1 --seed 19102001 --output "$D/games.jsonl" tournament_results/az-practice-703279/0004096.safetensors > "$D/run.log"
-```
-
-Use `rl/match_dashboard.py "$D" --boards 102` with the RL Python to follow
-the run. Each row includes weight fingerprints and counts per seat.
-Short readings reuse the full trajectory. Skips count evaluations omitted
-on accepted deals. A restoration is a formerly paused card admitted again.
-Use `--reference-engine paired --reference PATH` for a frozen paired
-opponent.
-
-### Rust adaptive v2
-
-Use `--engine adaptive` or `--reference-engine adaptive`. This adds a
-third possible allocation between a full continuation and a skipped
-card. After four full comparisons, trailing cards can receive only a
-two-trick evaluation on alternating draws. The choice to cap depends
-on earlier common draws, before seeing the new deal. Leading cards
-continue to settlement. Only complete full comparisons contribute to
-the paired settlement margin, and only actual settlements enter each
-card's final point estimate. Every eighth draw forces a full comparison.
-
-The paired margin is the mean lead in seat points divided by the
-estimated standard error of paired differences. V2 uses a threshold
-of `sqrt(4 + ln(short_draws / 4) + 8 / full_draws)`, with counts for
-common draws only. This exploratory schedule is more conservative than
-v1 at small counts and widens with repeated looks. It has no guaranteed
-confidence coverage. Compare the number of capped and skipped actions,
-restorations, and actual board points on new deals. A high count of
-omitted continuations alone cannot establish an improvement.
-
-### Long-running comparisons
-
-Use the separate RL wheel for all experiments, including Rust-only
-challengers. For [incumbent v1](../docs/EXPERIMENTS.md#incumbent-v1)
-use `--engine incumbent` without weights. Both sides use Rust A bidding.
-Use a fresh seed range and a new subdirectory for each matchup. Each
-directory holds one frozen pair. Run the two watchers in separate
-terminals, with the same D for the match dashboard.
-
-```sh
-D=tournament_results/league-1000/incumbent-v1-18000401
-mkdir -p "$D"
-git rev-parse HEAD > "$D/revision"
-RAYON_NUM_THREADS=1 rl/.venv/bin/python -u rl/evaluate.py --engine incumbent --reference live --boards 102 --card-ms 1000 --bid-ms 15000 --workers 1 --seed 18000401 --output "$D/games.jsonl" > "$D/run.log" 2>&1
-rl/.venv/bin/python rl/match_dashboard.py "$D" --boards 102
-rl/.venv/bin/python rl/league.py tournament_results/league-1000 --long --watch
-```
-
-The Bradley–Terry fit gives one observation to a whole four-rotation
-board and half credit to a draw. Rust A at 1000/15000 ms anchors 1,500.
-The older `tournament_results/league` without `--long` uses Rust A at
-100/2500 ms. Its ratings are on a separate scale.
-Players are identified by engine version, weight digest when relevant,
-and both clocks. Change the mode name when altering a player's policy.
-Old logs without a digest require the original file. Equal model weights
-in different directories are one identity. The fit rejects a repeated
-pair on the same seed, including reversed colors. Use new seeds on
-rematches. Sharing boards across different pairs is useful for diagnostic
-comparisons but correlates results. The approximate 95% ranges use the
-inverse curvature of the fit with a 350 Elo standard deviation prior and
-can understate uncertainty. Groups without an anchor path stay unranked.
-The comparison table also gives direct point and Elo differences for
-each match with 95% bootstrap intervals over complete boards. A match
-uses one auction version throughout. Keep logs without a version in a
-separate historical pool. The league rejects mixed versions.
-Four-different-player tournaments remain separate from this scale.
-
-Reserve most compute for training and development. Leave at least
-131,072 ordinary training deals between routine matches and target
-less than 15% benchmark CPU time over the long run. Use one worker,
-one matchup at a time and fresh boards. Rotate frozen neural and Rust
-challengers against the anchor and replay older versions periodically.
-Check board points, uncertainty, throughput and forecast calibration
-before promoting a player.
-
 ### Repeatable paired-trump check
 
 ```sh
-RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/calibration.py tournament_results/az-practice-703279/0049152.safetensors --output /tmp/wz-check-49152.jsonl
+RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/calibration.py "$D" --output "$D-calibration.jsonl"
 ```
 
 This reuses the 256 fixed practice IDs from the diagnostic in RESULTS.md.
@@ -520,20 +395,14 @@ zero outgoing weights. This preserves the initial legal policy and value
 up to rounding. All columns train normally afterward. Shrinking would
 discard learned weights and is rejected. Fresh runs default to 64 units.
 
-For example, to test 80 units against the first 8,192 ordinary deals of
-the block starting at 528,384, use the same parent and training seeds.
-Keep experiment outputs separate from the controller. Check both models
-on independent deals and measure search speed at the same clock before
-adopting a wider model.
-
-```sh
-RAYON_NUM_THREADS=2 rl/.venv/bin/python rl/train.py --start tournament_results/az-factory/after-397312/0131072.safetensors --output tournament_results/az-width80-528384 --width 80 --rounds 128 --save-every 64 --games 64 --seed 1099512156160 --curriculum --simulations 48 --bid-temperature 0.5 --lr .001
-```
+For example, add `--width 80` when continuing from a 64-unit checkpoint.
+Compare both models on independent deals and measure search speed at the
+same clock before adopting a wider model.
 
 ### Check whether the network can distinguish positions
 
 ```sh
-RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/activity.py tournament_results/az-practice-703279/0065536.safetensors tournament_results/az-factory/after-397312/0131072.safetensors --output /tmp/wiezen-activity.jsonl
+RAYON_NUM_THREADS=1 rl/.venv/bin/python rl/activity.py "$D" "$D-next" --output "$D-activity.jsonl"
 ```
 
 The first model plays the same 512 ordinary deals for every comparison at
@@ -547,15 +416,6 @@ can still distinguish payouts. Compare mean absolute error in seat
 points alongside activity. The first model supplies all target scores.
 Treat this as a representation check, separate from playing strength.
 
-### Isolating bidding in the next comparison
-
-Use `--engine auction --reference live --reference-engine incumbent`
-with the long-clock runner and a new seed range to compare v2 against v1.
-Neither needs weights. Omit `--reference-engine incumbent` for Rust A.
-This comparison holds table play fixed and changes bidding as documented
-in [the experiment plan](../docs/EXPERIMENTS.md#incumbent-v2-during-bidding).
-Continue the first v1 match to completion before scheduling this one.
-
 ### Clockwise self-play and suit augmentation
 
 Training checks the native auction version before opening a run. Every new
@@ -565,7 +425,7 @@ locate the acting seat in the response window. The same Rust table supplies
 legal actions, self-play, practice and evaluation. Historical checkpoints
 can initialize weights but their results belong to a separate rating pool.
 
-Curriculum runs now try `--suit-augmentation`. On each replay update a
+Curriculum runs default to `--suit-augmentation`. On each replay update a
 uniform permutation of clubs, diamonds and spades maps every suit-dependent
 feature, legal mask and policy target together. The identity has probability
 1/6. Hearts stay fixed for Troela. The scalar seat settlement, real game,
@@ -585,26 +445,3 @@ For the 64-unit network the Rust forward pass uses a fixed-size stack buffer
 for hidden activations. All other widths still use a dynamically sized
 buffer. Both paths share the same sparse input accumulation, masked policy
 and seat value. The PyTorch parity test covers both widths.
-
-Compared with the wheel built from `0318ee8`, alternating one-thread trials
-using the same 1.8M weights and seeds produced identical examples and payouts
-in both search phases. The first 16 pairs of 32 deals gave median throughput
-+6.9% (13 pairs faster). On fresh seeds with reversed starting order, 20
-pairs of 64 deals gave +4.9% (16 pairs faster). Each deal used 48 trials per
-card and 192 per bid. This measures Rust self-play generation. Optimizer
-work, strength under a clock and Elo need separate measurements.
-
-### Rank contraction in the timed league
-
-Use `--engine contraction --reference live` with `--trace` to compare
-Rust A with and without contraction. Both are weightless. Use
-`--reference-engine contraction --reference live` to put the variant on
-the reference side. Mode 5 calls the same Rust A paths as the practice
-opponent named `contract_ranks`. It groups consecutive private ranks
-within a suit during bidding simulations, exchange search and card play.
-Public ranks break runs. Every original legal card remains selectable.
-
-The `grouped_cards` counter totals root cards that reuse another card's
-estimate. Completed continuations and eliminated candidates count only
-the searched representatives. Inner searches contribute to tree visits.
-See [the evaluation design](../docs/EXPERIMENTS.md#rank-contraction-in-the-reopening-league).

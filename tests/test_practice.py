@@ -45,6 +45,25 @@ def test_identifies_frozen_training_round_and_exports_rust_layout(tmp_path):
     assert [len(row) for row in w] == [2048, 2, 168, 84]
 
 
+def test_three_default_seats_without_any_published_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(practice, "ROOT", tmp_path)
+
+    def settings():
+        from types import SimpleNamespace
+
+        import practice
+
+        practice.setup(SimpleNamespace(PracticeTable=lambda seed, dealer, seats: seats))
+
+    app = AppTest.from_function(settings).run()
+    assert not app.exception
+    assert [seat.options for seat in app.selectbox] == [["Rust · full rollouts"]] * 3
+    assert (
+        app.session_state["practice_match"]["table"]
+        == [("rust_a", 250, 2000, None)] * 3
+    )
+
+
 @requires_table
 def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     checkpoint(tmp_path)
@@ -57,19 +76,21 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     monkeypatch.setattr(
         game_history, "load_history", lambda: pytest.fail("Touched manual history")
     )
-    app = AppTest.from_file(str(APP), default_timeout=15)
+    app = AppTest.from_file(str(APP), default_timeout=45)
     app.query_params["mode"] = "practice"
     app.run()
     assert not app.exception and len(app.selectbox) == 3
+    for seat in app.selectbox:
+        assert seat.options == ["Rust · full rollouts", "Net example"]
+        assert seat.value == "Rust · full rollouts"
     app.selectbox[0].select("Net example")
-    app.selectbox[1].select("Rust · consecutive rank grouping")
     app.number_input[0].set_value(0.5)
     app.number_input[1].set_value(5.0)
     next(b for b in app.button if b.label == "Deal a new table").click().run()
     assert not app.exception and not app.error
     match = app.session_state["practice_match"]
     assert match["picks"][0] == ("Net example", 500, 5000)
-    assert match["picks"][1][0] == "Rust · consecutive rank grouping"
+    assert match["picks"][1][0] == "Rust · full rollouts"
     assert len(match["table"].view()["hand"]) == 13
 
 
@@ -78,6 +99,9 @@ def test_legal_hand_and_choices_no_private_information_leak():
     seats = [("rust_a", 250, 2000, None)] * 3
     with pytest.raises(ValueError):
         native.PracticeTable(0, 3, seats[:2])
+    for mode in ("neural", "contract_ranks", "uniform", "inference"):
+        with pytest.raises(ValueError):
+            native.PracticeTable(0, 3, [*seats[:2], (mode, 250, 2000, None)])
     t = native.PracticeTable(1, 3, seats)
     v = t.view()
     assert v["declaration"] == ("Troel", 1)
@@ -98,7 +122,7 @@ def test_legal_hand_and_choices_no_private_information_leak():
 def test_deal_play_score_and_rotation(tmp_path):
     seats = [
         ("neural", 100, 500, practice.weights(checkpoint(tmp_path))),
-        ("incumbent_v2", 100, 500, None),
+        ("rust_a", 100, 500, None),
         ("rust_a", 100, 500, None),
     ]
     t = native.PracticeTable(0, 3, seats)

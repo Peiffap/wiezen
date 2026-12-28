@@ -13,6 +13,17 @@ compiled = pytest.mark.skipif(
 )
 
 
+def test_position_players_include_the_research_samplers():
+    assert set(bench.ENGINES) == {
+        "rust_a",
+        "contract_ranks",
+        "uniform",
+        "inference",
+        "stratified",
+        "stratified_ranks",
+    }
+
+
 def test_quota_and_split_are_reproducible():
     schedule = list(bench.schedule())
     assert schedule == list(bench.schedule())

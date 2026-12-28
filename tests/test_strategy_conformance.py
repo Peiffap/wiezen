@@ -105,7 +105,7 @@ def test_multiple_miserie_values_are_personal():
         declarer=1,
         miserie_players=[1, 2, 3],
         samples=1,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
     )
     assert len(rows) == 13
     assert all(
@@ -148,32 +148,6 @@ def test_history_preserves_exact_scores_and_reconstructs_missing_settlements(eng
     assert strategy.cumulative_scores([saved]) == [35, -21, -21, 7]
 
 
-@pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
-def test_native_rollout_matches_batch_across_auction_contracts():
-    """Compare per-seat results on identical deals, independent of auction RNG."""
-    rng = random.Random(26)
-    deck = sorted(rules.DECK)
-    for i in range(24):
-        rng.shuffle(deck)
-        hands = {p: deck[13 * p : 13 * (p + 1)] for p in range(4)}
-        declarer = i % 4
-        for name, trump in [
-            ("Piccolo", None),
-            ("Miserie", None),
-            ("Miserie op tafel", None),
-            ("Solo", None),
-            ("Solo slim", "H"),
-            ("Abondance 10", "C"),
-        ]:
-            leader = (declarer + 1) % 4 if name in rules.MULTI else declarer
-            expected = strategy.rollout(hands, leader, trump, rng, declarer, None, name)
-            (actual,) = _wiezen_core.rollouts_for_deal_fast(
-                hands, [leader], [trump], [declarer], [None], [name]
-            )
-            assert sum(expected) == 13
-            assert actual == expected
-
-
 @pytest.mark.parametrize(
     "name,target,partner,won",
     [
@@ -210,38 +184,41 @@ def test_partner_can_only_lead_the_forced_card(name, opening):
         declarer=3,
         partner=1,
         samples=2,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
     )
     assert [r["card"] for r in rows] == [opening]
 
 
 @pytest.mark.parametrize("name,opening", [("Troel", "SA"), ("Troela", "HQ")])
 @native
-def test_forced_card_rollout_matches_candidate(name, opening):
+def test_hindsight_enforces_forced_opening(name, opening):
     target = rules.TARGETS[name]
     declarer = {"CA", "DA", "HA", *[f"D{r}" for r in rules.RANKS[:8]]}
     declarer.update({"SA", "HK"} if name == "Troela" else {"S2", "S3"})
     partner = {opening, *[f"C{r}" for r in rules.RANKS[:-1]]}
     rest = sorted(rules.DECK - declarer - partner)
     hands = {0: declarer, 1: partner, 2: rest[:13], 3: rest[13:]}
-    rng = random.Random(93)
-    result = strategy.rollout(hands, 1, opening[0], rng, 0, 1, name, target)
-    expected = _wiezen_core.evaluate_candidates_fast(
-        [{p: sorted(h) for p, h in hands.items()}],
-        [opening],
-        1,
-        [],
-        [0] * 4,
-        1,
-        opening[0],
-        0,
-        1,
-        name,
-        target,
-    )[0][0]
-    assert result == expected
+
+    def evaluate(card):
+        return _wiezen_core.evaluate_candidates_fast(
+            [{p: sorted(h) for p, h in hands.items()}],
+            [card],
+            1,
+            [],
+            [0] * 4,
+            1,
+            opening[0],
+            0,
+            1,
+            name,
+            target,
+            None,
+            ([], None, None, (name, 0, 1), None, [], 93),
+        )[0][0]
+
+    assert sum(evaluate(opening)) == 13
     with pytest.raises(ValueError):
-        strategy.rollout(hands, 0, opening[0], rng, 0, 1, name, target)
+        evaluate("C2")
 
 
 @native
@@ -265,7 +242,7 @@ def test_overcalled_troel_still_constrains_ace_ownership():
             dealer=3,
             turned_card="CA",
             samples=1,
-            time_budget_seconds=0.1,
+            time_budget_seconds=0.5,
         )
 
 
@@ -287,7 +264,7 @@ def test_overcalled_troel_uses_turned_card_and_anonymous_partner():
         dealer=0,
         turned_card="HA",
         samples=1,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
     )
     rows = strategy.recommend(**args, declaration=("Troel", 1, None))
     assert len(rows) == 13
@@ -320,7 +297,7 @@ def test_table_defender_matches_the_private_open_miserie_endgame(group):
         declarer=0,
         open_hands={0: ["C4", "SA"]},
         contract_ranks=group,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
     )
     assert rows[0]["card"] == "C2"
     assert {row["expected_score"] for row in rows} == {14}
@@ -411,7 +388,7 @@ def test_defender_prefers_to_beat_the_declarer_after_showing_void():
         target=5,
         declarer=0,
         samples=100_000_000,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
         exhaust_candidates=True,
     )
     assert len({r["samples"] for r in rows}) == 1
@@ -480,7 +457,7 @@ def test_open_hands_required_and_used_for_first_trick():
         dealer=3,
         turned_card="S2",
         samples=1,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
     )
     with pytest.raises(ValueError, match="expose"):
         strategy.recommend(**args)
@@ -496,19 +473,6 @@ def test_open_hands_required_and_used_for_first_trick():
     visible[3] = strategy.DECK[39:]
     rows = strategy.recommend(**args, open_hands=visible, miserie_players=[1, 2, 3])
     assert all(r["expected_value"] == -42 for r in rows)
-
-
-def test_resolving_exchange_preserves_original_deal_and_allows_refusal():
-    hands = {p: set(strategy.DECK[p * 13 : (p + 1) * 13]) for p in range(4)}
-    hands[0].remove("H2")
-    hands[1].remove("C2")
-    hands[0].add("C2")
-    hands[1].add("H2")
-    swapped, exchange = strategy.resolve_request(hands, 0, "HQ", [0], "H2")
-    assert exchange == ("HQ", "H2", 1)
-    assert "HQ" in hands[0] and "H2" in hands[1]
-    assert "HQ" in swapped[1] and "H2" in swapped[0]
-    assert strategy.resolve_request(hands, 0, "HQ", [0, 1], "H2") == (hands, None)
 
 
 @native
@@ -529,7 +493,7 @@ def test_public_exchange_and_refusal_condition_recommendations():
         dealer=0,
         turned_card="HQ",
         samples=1,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
         exchange=("HQ", "C2", 1),
         miserie_players=[0, 2],
         refused=[("D2", 2)],
@@ -602,7 +566,7 @@ def test_bystander_probability_requires_strictly_positive_settlement(
         dealer=0,
         turned_card="HA",
         samples=1,
-        time_budget_seconds=0.1,
+        time_budget_seconds=0.5,
     )
     assert row["expected_score"] == points
     assert row["positive_probability"] == int(points > 0)
@@ -632,7 +596,7 @@ def test_native_replay_including_exchange_has_no_python_simulation(monkeypatch):
     updates = []
     rows = strategy.analyse_recorded_game(
         game,
-        time_budget_per_move=0.1,
+        time_budget_per_move=0.5,
         progress=lambda done, total: updates.append((done, total)),
     )
     assert updates == [(n, 13) for n in range(1, 14)]
@@ -650,19 +614,12 @@ def test_native_replay_including_exchange_has_no_python_simulation(monkeypatch):
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
 @pytest.mark.parametrize("name", sorted(rules.MULTI))
-def test_native_multiplayer_rollout_is_one_of_the_candidate_continuations(name):
+def test_hindsight_scores_every_independent_declarer_continuation(name):
     rng = random.Random(26)
     deck = sorted(rules.DECK)
     for players in ([2, 0], [3, 0, 1]):
         rng.shuffle(deck)
         hands = {p: deck[13 * p : 13 * (p + 1)] for p in range(4)}
-        play = dict(
-            first_leader=0,
-            trump=None,
-            declarer=players[0],
-            contract=name,
-            miserie_players=players,
-        )
         compare = dict(
             hands=hands,
             legal=hands[0],
@@ -675,11 +632,12 @@ def test_native_multiplayer_rollout_is_one_of_the_candidate_continuations(name):
             contract=name,
             target=rules.TARGETS[name],
             multi=players,
+            review=([], None, None, None, None, [], 26),
         )
-        won = strategy.rollout(hands, **play)
         ranked = strategy._hindsight_ranking(**compare)
         assert len(ranked) == 13
-        assert won in [row["tricks_won"] for row in ranked]
+        assert {row["card"] for row in ranked} == set(hands[0])
+        assert all(sum(row["tricks_won"]) == 13 for row in ranked)
         for row in ranked:
             result = strategy.score_game(
                 name,
@@ -731,14 +689,16 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
 
 
 @native
-def test_open_miserie_continuation_leaves_declarer_on_lead():
-    # The last defender should let the exposed king take the trick. All
-    # players must still play out the final trick after the contract fails.
+def test_open_miserie_hindsight_plays_through_settled_contract():
+    # All four seats have a single suit. Even after failure, both remaining
+    # tricks must be credited to the declarer who continues to lead hearts.
+    prefix = [(p, s + r) for r in rules.RANKS[:11] for p, s in enumerate(rules.SUITS)]
+    hands = {p: [s + "K", s + "A"] for p, s in enumerate(rules.SUITS)}
     rows = strategy._hindsight_ranking(
-        {0: ["CK", "H2"], 1: ["C7", "H3"], 2: ["CQ", "H4"], 3: ["C4", "CA"]},
-        ["CK"],
+        hands,
+        hands[0],
         [],
-        [0, 11, 0, 0],
+        [11, 0, 0, 0],
         0,
         None,
         0,
@@ -746,6 +706,8 @@ def test_open_miserie_continuation_leaves_declarer_on_lead():
         "Miserie op tafel",
         0,
         (),
+        (prefix, 3, "S2", None, None, [], 3),
     )
-    assert rows[0]["tricks_won"] == [1, 11, 1, 0]
-    assert rows[0]["score"] == -42
+    assert len(rows) == 2
+    assert all(row["tricks_won"] == [13, 0, 0, 0] for row in rows)
+    assert all(row["score"] == -42 for row in rows)

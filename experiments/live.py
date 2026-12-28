@@ -4,54 +4,25 @@ from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from experiments import behavior
-
 
 def summary(game):
     seats = game["agent_by_seat"]
     totals = [0] * 4
-    for seat, points in enumerate(game["score_changes"]):
-        totals[seats[seat]] = points
-    bids = [b["analysis"] for b in game["bids"]]
-    bids.extend(b["unjoined"]["analysis"] for b in game["bids"] if "unjoined" in b)
-    plays = [r for r in game["card_searches"] if r]
-
-    def count(rows):
-        if any(r.get("tree_visits") is None for r in rows):
-            return None
-        return sum(r["tree_visits"] for r in rows)
-
     work = [None] * 4
-    for p, agent in enumerate(seats):
-        offers = [
-            d["analysis"]
-            for b in game["bids"]
-            if b["seat"] == p
-            for d in (b, b.get("unjoined"))
-            if d
-        ]
-        cards = [
-            r
-            for (seat, _), r in zip(
-                game["played_records"], game["card_searches"], strict=True
-            )
-            if r and seat == p
-        ]
-        work[agent] = (count(offers), count(cards), len(offers), len(cards))
-    name = game["contract"]
-    if name != "Redeal":
-        declarers = game.get("miserie_players") or [game["declarer"]]
-        partner = game.get("partner")
-        labels = []
-        for p in declarers:
-            team = [p] if partner is None else [p, partner]
-            players = "+".join(f"P{seats[i] + 1}" for i in team)
-            tricks = sum(game["tricks"][i] for i in team)
-            labels.append(f"{players} {tricks} trick{'s' if tricks != 1 else ''}")
-        name += " · " + ", ".join(labels)
-        if (n := sum(game["tricks"])) < 13:
-            name += f" · ended T{n}"
-    return game["game"], name, totals, count(bids), count(plays), work
+    for seat, agent in enumerate(seats):
+        totals[agent] = game["scores"][seat]
+        counters = game["work"][seat]
+        work[agent] = tuple(
+            counters[k] for k in ("bid_visits", "play_visits", "bids", "plays")
+        )
+    return (
+        game["game"],
+        game["contract"],
+        totals,
+        sum(w[0] for w in work),
+        sum(w[1] for w in work),
+        work,
+    )
 
 
 def render(meta, finished):
@@ -77,13 +48,9 @@ def render(meta, finished):
         return f"<small>{avg(0)} visits/bid · {avg(1)} visits/card</small>"
 
     players = "".join(
-        f"<article>P{i + 1} · {escape(config['name'])}<b>{totals[i]:+} pts</b>"
-        f"{config['budget'] * 1000:g} ms play · {config['bid_budget'] * 1000:g} ms bid{averages(i)}</article>"
-        for i, config in enumerate(meta["players"])
-    )
-    notes = "".join(
-        f"<div><strong>{escape(label)}</strong> {escape(note)}</div>"
-        for label, note in behavior.match_notes(meta).items()
+        f"<article>P{i + 1} · Rust full rollouts<b>{totals[i]:+} pts</b>"
+        f"{card_ms} ms play · {bid_ms} ms bid{averages(i)}</article>"
+        for i, (card_ms, bid_ms) in enumerate(meta["clocks"])
     )
     games = "".join(
         f"<tr><td>{index}</td><td>{(index - 1) // 4 + 1}</td><td>{escape(name)}</td>"
@@ -105,7 +72,7 @@ small{{display:block;color:#b2cdc5;margin-top:5px}}.win{{color:#73efbe}}.loss{{c
 <p>WIEZEN &nbsp; / &nbsp; Seed {meta["seed"]} &nbsp; / &nbsp; {status}</p>
 <h1>{len(finished)} of {total} games</h1><progress value="{len(finished)}" max="{total}"></progress>
 <section>{players}</section>
-<aside>{notes}</aside>
+<aside>Same Rust search for all four seats. Each board rotates every clock through each hand. Totals include partial boards.</aside>
 <p>Newest result first. Under each score are bidding / card visits for that game. Averages exclude forced cards without search. Counts show inner Rust tree visits, including repeats and interrupted searches. A dash means unavailable.</p>
 <table><thead><tr><th>Game</th><th>Board</th><th>Contract · declarers</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Bid visits</th><th>Play visits</th></tr></thead>
 <tbody>{games}</tbody></table></html>"""

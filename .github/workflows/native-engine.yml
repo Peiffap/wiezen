@@ -46,9 +46,7 @@ jobs:
           uv run --no-sync cargo clippy --locked --manifest-path rust/Cargo.toml --features rl --release --all-targets -- -D warnings
       - name: Check practice actions
         run: node --test tests/practice_component.mjs
-      - name: Compare native scalar and batch rollouts
-        run: uv run --no-sync python -m experiments.bench_engine --deals 256
       - name: Python tests
         run: uv run --no-sync python -m pytest -q
       - name: Four-player paired integration smoke test
-        run: uv run --no-sync python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four-player-ci.json
+        run: uv run --no-sync python -m experiments.duplicate --boards 1 --workers 1 --clocks-ms 75 100 125 150 --bid-multiplier 6 --output /tmp/wiezen-four-player-ci.jsonl

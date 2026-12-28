@@ -64,7 +64,7 @@ fn utilities(pos: Position) -> Result<[f64; 4], String> {
         ContractKind::VraagAlone => points / 60.,
         ContractKind::VraagWithPartner => points / 20.,
         ContractKind::Troel => points / 28.,
-        ContractKind::Troela | ContractKind::HighHeartVariant => points / 24.,
+        ContractKind::Troela => points / 24.,
         _ => points.signum(),
     };
     let mut scores = [-value; 4];

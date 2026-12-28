@@ -3,14 +3,13 @@ mod baseline;
 mod benchmark;
 mod curriculum;
 mod game;
-mod incumbent;
 mod network;
 mod positions;
 mod practice;
-mod race;
 mod search;
 
-use game::Game;
+use baseline::Work;
+use game::{Game, Phase};
 use network::{Net, Weights, ACTIONS, SCALE};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use rand::{rngs::StdRng, Rng, SeedableRng};
@@ -18,17 +17,11 @@ use rayon::prelude::*;
 use search::Exploration;
 use std::time::{Duration, Instant};
 
-// Stable mode index shared by rl/evaluate.py and the human table.
-const CONTRACT_RANKS: u8 = 5;
-const INFERENCE: u8 = 6;
-const UNIFORM: u8 = 7;
-
 type Example = (Vec<usize>, Vec<usize>, Vec<f32>, f32);
 type Episode = (&'static str, Vec<Example>);
 // Chosen action, most visited action, chosen visits and actor settlement.
 // Keep bid diagnostics outside replay and the network's input.
 type BidTrace = (usize, usize, u32, f32);
-type TrainingGame = (Episode, Vec<BidTrace>);
 type TrainingOutcome = (Episode, Vec<BidTrace>, Vec<f32>);
 type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);
 
@@ -130,7 +123,7 @@ fn rl_self_play(
     simulations: u32,
     bid_temperature: f32,
 ) -> PyResult<Vec<Episode>> {
-    Ok(rl_training_batch(
+    Ok(rl_training_outcomes(
         py,
         weights,
         seed,
@@ -140,32 +133,7 @@ fn rl_self_play(
         bid_temperature,
     )?
     .into_iter()
-    .map(|(episode, _)| episode)
-    .collect())
-}
-
-#[pyfunction]
-#[pyo3(signature=(weights,seed,games,simulations,active_bids=false,bid_temperature=0.5))]
-fn rl_training_batch(
-    py: Python<'_>,
-    weights: Weights,
-    seed: u64,
-    games: usize,
-    simulations: u32,
-    active_bids: bool,
-    bid_temperature: f32,
-) -> PyResult<Vec<TrainingGame>> {
-    Ok(rl_training_outcomes(
-        py,
-        weights,
-        seed,
-        games,
-        simulations,
-        active_bids,
-        bid_temperature,
-    )?
-    .into_iter()
-    .map(|(game, bids, _)| (game, bids))
+    .map(|(game, _, _)| game)
     .collect())
 }
 
@@ -211,136 +179,219 @@ fn rl_training_outcomes(
     .map_err(PyValueError::new_err)
 }
 
-#[pyfunction]
-#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,policy_only=false,reference_clock=None))]
-#[allow(clippy::too_many_arguments)]
-fn rl_match(
-    py: Python<'_>,
-    candidate: Weights,
-    reference: Option<Weights>,
-    seed: u64,
-    mask: u8,
-    card_ms: u64,
-    bid_ms: u64,
-    simulations: u32,
-    policy_only: bool,
-    reference_clock: Option<(u64, u64)>,
-) -> PyResult<Match> {
-    rl_duel(
-        py,
-        Some(candidate),
-        reference,
-        seed,
-        mask,
-        card_ms,
-        bid_ms,
-        simulations,
-        policy_only,
-        reference_clock,
-        0,
-        0,
-        None,
-    )
-    .map(|d| d.0)
+// The numeric mode is part of the Python interface. Retired IDs stay invalid.
+enum Policy {
+    RustA,
+    ContractRanks,
+    Inference,
+    Uniform,
+    Neural(Net),
 }
 
-/// Keep the timed tournament and human practice opponents on one policy.
-#[allow(clippy::too_many_arguments)]
-fn choose_action(
-    game: &Game,
-    legal: &[usize],
-    model: Option<&Net>,
-    hybrid: u8,
-    cards: u64,
-    bids: u64,
+impl Policy {
+    fn duel(mode: u8, weights: Option<Weights>) -> Result<Self, String> {
+        match (mode, weights) {
+            (0, Some(w)) => Net::new(w).map(Self::Neural),
+            (0, None) => Ok(Self::RustA),
+            (5, None) => Ok(Self::ContractRanks),
+            (6, None) => Ok(Self::Inference),
+            (7, None) => Ok(Self::Uniform),
+            _ => Err("invalid engine mode or weights".into()),
+        }
+    }
+
+    fn named(engine: &str) -> Result<Self, String> {
+        match engine {
+            "rust_a" => Ok(Self::RustA),
+            "contract_ranks" => Ok(Self::ContractRanks),
+            "inference" => Ok(Self::Inference),
+            "uniform" => Ok(Self::Uniform),
+            _ => Err("unknown Rust player".into()),
+        }
+    }
+
+    fn work(&self) -> Work {
+        Work {
+            contract_ranks: matches!(self, Self::ContractRanks),
+            inference: matches!(self, Self::Inference),
+            uniform: matches!(self, Self::Uniform),
+            ..Default::default()
+        }
+    }
+}
+
+type Clock = (u64, u64);
+fn valid_clock((cards, bids): Clock) -> bool {
+    (1..=30_000).contains(&cards) && (1..=120_000).contains(&bids)
+}
+
+struct Player {
+    policy: Policy,
+    clock: Clock,
     simulations: u32,
-    policy_only: bool,
-    decision_seed: u64,
-    work: &mut race::Work,
-    visits: &mut u64,
-) -> Result<usize, String> {
-    let start = Instant::now();
-    let ms = if game.bidding() { bids } else { cards };
-    let action = match (model, hybrid) {
-        (Some(model), 0) if policy_only => model.greedy(&game.features(), legal),
-        (Some(model), 0) => {
-            let deadline = (simulations == 0).then(|| start + Duration::from_millis(ms));
+}
+
+impl Player {
+    fn timed(policy: Policy, clock: Clock) -> Self {
+        Self {
+            policy,
+            clock,
+            simulations: 0,
+        }
+    }
+
+    /// The tournament and human practice opponents use the same search.
+    fn choose(
+        &self,
+        game: &Game,
+        legal: &[usize],
+        seed: u64,
+        work: &mut Work,
+    ) -> Result<(usize, u64), String> {
+        let start = Instant::now();
+        let ms = if game.bidding() {
+            self.clock.1
+        } else {
+            self.clock.0
+        };
+        if let Policy::Neural(model) = &self.policy {
+            let deadline = (self.simulations == 0).then(|| start + Duration::from_millis(ms));
             let n = if game.bidding() {
-                4 * simulations
+                4 * self.simulations
             } else {
-                simulations
+                self.simulations
             };
             let choice = search::search(
                 game,
                 legal,
                 model,
-                &mut StdRng::seed_from_u64(decision_seed),
+                &mut StdRng::seed_from_u64(seed),
                 n,
                 deadline,
                 Exploration::Off,
             )?;
-            *visits += u64::from(choice.visits);
             work.estimate = Some(choice.expected_points);
-            legal[choice.best]
+            return Ok((legal[choice.best], choice.visits.into()));
         }
-        (model, _) => {
-            let incumbent = matches!(hybrid, 3 | 4);
-            work.contract_ranks = hybrid == CONTRACT_RANKS;
-            work.inference = hybrid == INFERENCE;
-            work.uniform = hybrid == UNIFORM;
-            work.auction.prune = hybrid == 4;
-            let use_screen = game.phase == game::Phase::Play
-                && (incumbent
-                    || (matches!(hybrid, 1 | 2) && legal.len() >= 4 && game.records.len() < 36));
-            let choice = if use_screen {
-                let mut run = || {
-                    if incumbent {
-                        return incumbent::choose(game, legal, cards, decision_seed, work);
-                    }
-                    race::choose(
-                        game,
-                        model.ok_or("missing screening model")?,
-                        legal,
-                        cards,
-                        decision_seed,
-                        work,
-                        hybrid == 2,
-                    )
-                };
-                match run() {
-                    Err(e) if e == "card budget expired before a complete comparison" => run()?,
-                    result => result?,
-                }
-            } else {
-                baseline::choose(
-                    game,
-                    if game.bidding() { bids } else { cards },
-                    decision_seed,
-                    work,
-                )?
-            };
-            if game.phase != game::Phase::Exchange {
-                let count = crate::budget::last_tree_visits();
-                *visits += count;
-                if game.phase == game::Phase::Play {
-                    work.plays += 1;
-                    work.play_visits += count;
-                    work.play_us += start.elapsed().as_micros() as u64;
-                } else {
-                    work.bids += 1;
-                    work.bid_us += start.elapsed().as_micros() as u64;
-                    work.bid_visits += count;
-                }
-            }
-            choice
+        let action = baseline::choose(game, ms, seed, work)?;
+        if game.phase == Phase::Exchange {
+            return Ok((action, 0));
         }
-    };
-    Ok(action)
+        let count = crate::budget::last_tree_visits();
+        let micros = start.elapsed().as_micros() as u64;
+        if game.bidding() {
+            work.bids += 1;
+            work.bid_visits += count;
+            work.bid_us += micros;
+        } else {
+            work.plays += 1;
+            work.play_visits += count;
+            work.play_us += micros;
+        }
+        Ok((action, count))
+    }
 }
 
 type Counters = std::collections::BTreeMap<&'static str, u64>;
+fn counters(w: Work) -> Counters {
+    Counters::from([
+        ("bids", w.bids),
+        ("bid_us", w.bid_us),
+        ("bid_visits", w.bid_visits),
+        ("bid_draws", w.auction.draws),
+        ("bid_confirmations", w.auction.confirmations),
+        ("bid_full", w.auction.full),
+        ("plays", w.plays),
+        ("play_visits", w.play_visits),
+        ("play_us", w.play_us),
+        ("draws", w.draws),
+        ("grouped_cards", w.grouped_cards),
+        ("full", w.full),
+        ("eliminated", w.eliminated),
+    ])
+}
+
+// Actor, action, legal count, microseconds, visits, personal points,
+// phase and probability of positive settlement. Forced moves have no forecast.
+type Decision = (
+    u8,
+    usize,
+    usize,
+    u64,
+    u64,
+    Option<f64>,
+    &'static str,
+    Option<f64>,
+);
+type RecordedMatch = (Match, [Counters; 4], Vec<Decision>);
+
+fn play_match(seed: u64, players: [&Player; 4], logging: bool) -> Result<RecordedMatch, String> {
+    let mut work = players.map(|p| p.policy.work());
+    let mut game = Game::deal(seed);
+    let mut streams = StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e);
+    let mut visits = [0; 4];
+    let mut seconds = [0.; 4];
+    let mut history = Vec::new();
+    while let Some(actor) = game.actor() {
+        let p = actor as usize;
+        let legal = game.legal();
+        let w = &mut work[p];
+        w.estimate = None;
+        w.positive = None;
+        let (action, count, elapsed) = if let [only] = legal.as_slice() {
+            (*only, 0, Duration::ZERO)
+        } else {
+            let start = Instant::now();
+            let (action, count) = players[p].choose(&game, &legal, streams.gen(), w)?;
+            (action, count, start.elapsed())
+        };
+        visits[p] += count;
+        seconds[p] += elapsed.as_secs_f64();
+        if logging {
+            let phase = match game.phase {
+                Phase::Auction => "auction",
+                Phase::Alone => "alone",
+                Phase::Exchange => "exchange",
+                Phase::Play => "play",
+                Phase::Done => unreachable!("no actor after settlement"),
+            };
+            history.push((
+                actor,
+                action,
+                legal.len(),
+                elapsed.as_micros() as u64,
+                count,
+                w.estimate,
+                phase,
+                w.positive,
+            ));
+        }
+        game.step(action)?;
+    }
+    Ok((
+        (game.contract(), game.scores()?, visits, seconds),
+        work.map(counters),
+        history,
+    ))
+}
+
+fn clock_players(clocks: Vec<Clock>) -> Result<[Player; 4], &'static str> {
+    let clocks: [Clock; 4] = clocks.try_into().map_err(|_| "expected four seat clocks")?;
+    if !clocks.into_iter().all(valid_clock) {
+        return Err("invalid card or bid clock");
+    }
+    Ok(clocks.map(|clock| Player::timed(Policy::RustA, clock)))
+}
+
 #[pyfunction]
-#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,policy_only,reference_clock,paired,reference_paired,trace=None))]
+fn four_clock_match(py: Python<'_>, seed: u64, clocks: Vec<Clock>) -> PyResult<RecordedMatch> {
+    let players = clock_players(clocks).map_err(PyValueError::new_err)?;
+    py.allow_threads(|| play_match(seed, std::array::from_fn(|p| &players[p]), true))
+        .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature=(candidate,reference,seed,mask,card_ms,bid_ms,simulations,reference_clock,mode,reference_mode,trace=None))]
 #[allow(clippy::too_many_arguments)]
 fn rl_duel(
     py: Python<'_>,
@@ -351,153 +402,60 @@ fn rl_duel(
     card_ms: u64,
     bid_ms: u64,
     simulations: u32,
-    policy_only: bool,
-    reference_clock: Option<(u64, u64)>,
-    paired: u8,
-    reference_paired: u8,
+    reference_clock: Option<Clock>,
+    mode: u8,
+    reference_mode: u8,
     trace: Option<&Bound<'_, pyo3::types::PyList>>,
 ) -> PyResult<(Match, [Counters; 4])> {
-    if paired > UNIFORM
-        || (paired >= 3) != candidate.is_none()
-        || reference_paired > UNIFORM
-        || ((paired != 0 || reference_paired != 0) && simulations != 0)
-        || ((paired != 0 || reference_paired != 0) && policy_only)
-        || (reference_paired != 0 && (reference_paired >= 3) != reference.is_none())
-    {
+    let candidate = Policy::duel(mode, candidate).map_err(PyValueError::new_err)?;
+    let reference = Policy::duel(reference_mode, reference).map_err(PyValueError::new_err)?;
+    let neural = matches!(candidate, Policy::Neural(_));
+    let neural_reference = matches!(reference, Policy::Neural(_));
+    if simulations != 0 && !(neural && neural_reference) {
         return Err(PyValueError::new_err(
-            "paired search requires a frozen model and a clock",
+            "fixed simulations require neural players",
         ));
     }
-    if let Some((cards, bids)) = reference_clock {
-        if reference.is_some()
-            || simulations != 0
-            || !(1..=30000).contains(&cards)
-            || !(1..=120000).contains(&bids)
-        {
-            return Err(PyValueError::new_err(
-                "reference clock requires a timed live opponent",
-            ));
-        }
+    if reference_clock.is_some_and(|clock| neural_reference || !valid_clock(clock)) {
+        return Err(PyValueError::new_err(
+            "reference clock requires a timed live opponent",
+        ));
     }
+    let clock = (card_ms, bid_ms);
     if mask >= 16
         || mask.count_ones() != 2
         || simulations > 1_000_000
-        || (simulations == 0
-            && (!(1..=30000).contains(&card_ms) || !(1..=120000).contains(&bid_ms)))
-        || (simulations != 0 && reference.is_none())
+        || (simulations == 0 && !valid_clock(clock))
     {
         return Err(PyValueError::new_err("invalid seats or clocks for match"));
     }
-    let net = candidate
-        .map(Net::new)
-        .transpose()
-        .map_err(PyValueError::new_err)?;
-    let other = reference
-        .map(Net::new)
-        .transpose()
-        .map_err(PyValueError::new_err)?;
+    let candidate = Player {
+        policy: candidate,
+        clock,
+        simulations,
+    };
+    let reference = Player {
+        policy: reference,
+        clock: reference_clock.unwrap_or(clock),
+        simulations,
+    };
+    let players = std::array::from_fn(|p| {
+        if mask & (1 << p) != 0 {
+            &candidate
+        } else {
+            &reference
+        }
+    });
     let logging = trace.is_some();
-    let mut history = Vec::new();
-    let result = py
-        .allow_threads(|| -> Result<_, String> {
-            let mut work: [race::Work; 4] = Default::default();
-            let mut game = Game::deal(seed);
-            let mut streams = StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e);
-            let mut visits = [0; 4];
-            let mut seconds = [0.; 4];
-            while let Some(actor) = game.actor() {
-                let p = actor as usize;
-                let legal = game.legal();
-                if legal.len() == 1 {
-                    if logging {
-                        history.push((actor, legal[0], 1, 0, 0, None));
-                    }
-                    game.step(legal[0])?;
-                    continue;
-                }
-                let start = Instant::now();
-                let decision_seed = streams.gen();
-                let candidate_seat = mask & (1 << p) != 0;
-                let model = if candidate_seat {
-                    net.as_ref()
-                } else {
-                    other.as_ref()
-                };
-                let hybrid = if candidate_seat {
-                    paired
-                } else {
-                    reference_paired
-                };
-                let (cards, bids) = if candidate_seat {
-                    (card_ms, bid_ms)
-                } else {
-                    reference_clock.unwrap_or((card_ms, bid_ms))
-                };
-                let prior = visits[p];
-                work[p].estimate = None;
-                let action = choose_action(
-                    &game,
-                    &legal,
-                    model,
-                    hybrid,
-                    cards,
-                    bids,
-                    simulations,
-                    candidate_seat && policy_only,
-                    decision_seed,
-                    &mut work[p],
-                    &mut visits[p],
-                )?;
-                let elapsed = start.elapsed();
-                seconds[p] += elapsed.as_secs_f64();
-                if logging {
-                    history.push((
-                        actor,
-                        action,
-                        legal.len(),
-                        elapsed.as_micros() as u64,
-                        visits[p] - prior,
-                        work[p].estimate,
-                    ));
-                }
-                game.step(action)?;
-            }
-            Ok((
-                (game.contract(), game.scores()?, visits, seconds),
-                work.map(|w| {
-                    Counters::from([
-                        ("bids", w.bids),
-                        ("bid_us", w.bid_us),
-                        ("bid_visits", w.bid_visits),
-                        ("bid_draws", w.auction.draws),
-                        ("bid_confirmations", w.auction.confirmations),
-                        ("bid_eliminated", w.auction.eliminated),
-                        ("bid_skipped", w.auction.skipped),
-                        ("bid_private_skips", w.auction.private_skips),
-                        ("plays", w.plays),
-                        ("play_visits", w.play_visits),
-                        ("play_us", w.play_us),
-                        ("draws", w.draws),
-                        ("grouped_cards", w.grouped_cards),
-                        ("decisions", w.decisions),
-                        ("full", w.full),
-                        ("short", w.short),
-                        ("capped", w.capped),
-                        ("eliminated", w.eliminated),
-                        ("skipped", w.skipped),
-                        ("rechecks", w.rechecks),
-                        ("restored", w.restored),
-                    ])
-                }),
-            ))
-        })
+    let (result, work, history) = py
+        .allow_threads(|| play_match(seed, players, logging))
         .map_err(PyValueError::new_err)?;
     if let Some(log) = trace {
-        for entry in history {
-            log.append(entry)?;
+        for (seat, action, legal, us, visits, estimate, _, _) in history {
+            log.append((seat, action, legal, us, visits, estimate))?;
         }
     }
-    Ok(result)
+    Ok((result, work))
 }
 
 /// Rebuild a decision from public play and the original deal seed. The
@@ -515,7 +473,7 @@ fn rl_recheck(
     if !(1..=120000).contains(&millis) {
         return Err(PyValueError::new_err("invalid replay clock"));
     }
-    let mut work = race::Work::default();
+    let mut work = Work::default();
     let action = py
         .allow_threads(|| baseline::choose(&game, millis, search_seed, &mut work))
         .map_err(PyValueError::new_err)?;
@@ -550,10 +508,78 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RL_SEARCH", "observer_puct_v1")?;
     m.add_function(wrap_pyfunction!(curriculum::rl_practice, m)?)?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
-    m.add_function(wrap_pyfunction!(rl_training_batch, m)?)?;
     m.add_function(wrap_pyfunction!(rl_training_outcomes, m)?)?;
-    m.add_function(wrap_pyfunction!(rl_match, m)?)?;
+    m.add_function(wrap_pyfunction!(four_clock_match, m)?)?;
     m.add_function(wrap_pyfunction!(rl_duel, m)?)?;
     m.add_function(wrap_pyfunction!(rl_predict, m)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pass_weights() -> Weights {
+        let mut logits = vec![0.; ACTIONS + 1];
+        logits[52] = 100.;
+        (vec![0.; 1024], vec![0.], vec![0.; ACTIONS + 1], logits)
+    }
+
+    #[test]
+    fn modes_do_not_silently_change_engines() {
+        for id in 0..=u8::MAX {
+            assert_eq!(Policy::duel(id, None).is_ok(), matches!(id, 0 | 5..=7));
+            assert_eq!(Policy::duel(id, Some(pass_weights())).is_ok(), id == 0);
+        }
+        assert!(Policy::named("stratified").is_err());
+    }
+
+    #[test]
+    fn clock_match_requires_four_valid_seat_clocks() {
+        let clocks = [(1, 1), (250, 4000), (500, 7500), (30_000, 120_000)];
+        let players = clock_players(clocks.to_vec()).unwrap();
+        assert!(players.iter().all(|p| matches!(p.policy, Policy::RustA)));
+        assert_eq!(players.map(|p| p.clock), clocks);
+        for n in [0, 3, 5] {
+            assert!(clock_players(vec![(100, 1500); n]).is_err());
+        }
+        for bad in [(0, 1000), (1, 0), (30_001, 1), (1, 120_001)] {
+            let mut invalid = clocks;
+            invalid[2] = bad;
+            assert!(clock_players(invalid.to_vec()).is_err());
+        }
+    }
+
+    #[test]
+    fn shared_driver_records_forced_plays_without_stale_estimates() {
+        let seed = (0..)
+            .find(|&s| Game::deal(s).declaration.is_some())
+            .unwrap();
+        let player = Player {
+            policy: Policy::duel(0, Some(pass_weights())).unwrap(),
+            clock: (0, 0),
+            simulations: 1,
+        };
+        let ((name, scores, visits, _), _, trace) = play_match(seed, [&player; 4], true).unwrap();
+        let mut replay = Game::deal(seed);
+        let mut counted = [0; 4];
+        assert_eq!(trace.len(), 4 + 52);
+        assert_eq!(trace[4].2, 1);
+        for (seat, action, legal, micros, count, estimate, phase, positive) in trace {
+            assert_eq!(replay.actor(), Some(seat));
+            assert_eq!(replay.legal().len(), legal);
+            assert_eq!(phase, if replay.bidding() { "auction" } else { "play" });
+            if legal == 1 {
+                assert_eq!((micros, count, estimate, positive), (0, 0, None, None));
+            } else {
+                assert!(estimate.is_some());
+                assert_eq!(count, if replay.bidding() { 4 } else { 1 });
+            }
+            counted[seat as usize] += count;
+            replay.step(action).unwrap();
+        }
+        assert_eq!(visits, counted);
+        assert_eq!(name, replay.contract());
+        assert_eq!(scores, replay.scores().unwrap());
+    }
 }

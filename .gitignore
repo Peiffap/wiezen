@@ -17,6 +17,5 @@ target/
 *.pyd
 /wiezen_*.zip
 /wiezen_latest/
-/tournament_four_player_results.json
 
 /practice_history.sqlite3*

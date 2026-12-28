@@ -58,8 +58,6 @@ ENGINES = (
     "inference",
     "stratified",
     "stratified_ranks",
-    "incumbent_v1",
-    "incumbent_v2",
 )
 FIELDS = ("prefix", "actor", "legal", "phase", "contract", "played", "observation")
 
@@ -349,12 +347,8 @@ def main(argv=None):
         not args.name or Path(args.name).name != args.name or args.name == ".."
     ):
         p.error("Provide a distinct --name for each candidate")
-    if args.fixed and (
-        args.task != "run"
-        or args.engine.startswith("incumbent")
-        or not 1 <= args.fixed <= 4096
-    ):
-        p.error("Fixed work requires a non-incumbent player and 1 to 4096 draws")
+    if args.fixed and (args.task != "run" or not 1 <= args.fixed <= 4096):
+        p.error("Fixed work requires a player run and 1 to 4096 draws")
     args.split = args.split or ("dev" if args.task == "run" else "all")
     if os.environ.get("RAYON_NUM_THREADS", "1") != "1":
         p.error("Use a single Rayon thread for each independent position")

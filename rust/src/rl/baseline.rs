@@ -1,17 +1,49 @@
 //! A validated Game already contains typed facts. Only pass the actor's
 //! private hand and the public history to the shared decision kernels.
-use super::{
-    game::{self, Game, Phase},
-    race::{evidence, Work},
-};
+use super::game::{self, Game, Phase};
 use crate::{
     auction,
     budget::Plan,
     decision::{self, Comparison},
+    search::Evidence,
     AuctionState, Belief, DealSampler, Hand, PlayerId,
 };
 use rand::{rngs::StdRng, SeedableRng};
 use std::time::Instant;
+
+#[derive(Default)]
+pub(super) struct Work {
+    pub inference: bool,
+    pub uniform: bool,
+    pub contract_ranks: bool,
+    pub grouped_cards: u64,
+    pub estimate: Option<f64>,
+    pub positive: Option<f64>,
+    pub auction: crate::auction::AuctionWork,
+    pub bids: u64,
+    pub bid_us: u64,
+    pub bid_visits: u64,
+    pub plays: u64,
+    pub play_us: u64,
+    pub play_visits: u64,
+    pub draws: u64,
+    pub full: u64,
+    pub eliminated: u64,
+}
+
+pub(super) fn evidence(g: &Game) -> Evidence<'_> {
+    Evidence {
+        belief: None,
+        contract_ranks: false,
+        public: g.public,
+        played: g.played,
+        voids: g.voids,
+        declaration: g.declaration,
+        opening: g.spec.and_then(|s| s.forced_opening).map(|p| p.card),
+        complete: true,
+        swap: g.exchange,
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Review {
@@ -245,26 +277,7 @@ fn expanded_cards_do_not_duplicate_rollouts_or_eliminations() {
     plan.fixed = 2;
     select(&g, plan, &mut w, None).unwrap();
     assert!(w.grouped_cards > 0);
+    assert!((0.0..=1.0).contains(&w.positive.unwrap()));
     assert_eq!(w.full, (13 - w.grouped_cards) * w.draws);
     assert_eq!(w.eliminated, 0);
-}
-
-#[test]
-#[ignore = "one real 15-second auction, run separately with one Rayon thread"]
-fn incumbent_auction_smoke() {
-    let g = (0..)
-        .map(Game::deal)
-        .find(|g| g.declaration.is_none())
-        .unwrap();
-    let mut work = super::race::Work::default();
-    work.auction.prune = true;
-    let action = choose(&g, 15_000, 8331, &mut work).unwrap();
-    assert!(g.legal().contains(&action));
-    let a = work.auction;
-    eprintln!(
-        "Initial {}, confirmation {}, eliminated {}, skipped {}, private skips {}",
-        a.draws, a.confirmations, a.eliminated, a.skipped, a.private_skips
-    );
-    assert!(a.draws >= 8 && a.confirmations > 0);
-    assert!(a.eliminated > 0 && a.skipped > 0);
 }

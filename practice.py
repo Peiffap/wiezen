@@ -16,10 +16,7 @@ from practice_coach import SEATS
 from rl.player_names import LABELS
 
 ROOT = Path(__file__).parent
-ENGINES = {
-    LABELS[mode]: mode
-    for mode in ("rust_a", "incumbent_v1", "incumbent_v2", "contract_ranks")
-}
+RUST_PLAYER = LABELS["rust_a"]
 
 
 def checkpoints(root):
@@ -74,7 +71,7 @@ def setup(native):
     if "published_bots" not in state:
         state.published_bots = checkpoints(ROOT / "tournament_results")
     published = state.published_bots
-    options = [*ENGINES, *published]
+    options = [RUST_PLAYER, *published]
     st.header("Opponents")
     st.caption(
         "Set each seat’s search time in seconds. Type a deal count or run name to find a network."
@@ -84,12 +81,12 @@ def setup(native):
     with st.form("practice_settings", border=False):
         for i, seat in enumerate(SEATS[1:], 1):
             name, card_ms, bid_ms = (
-                active[i - 1] if active else (options[i - 1], 250, 2000)
+                active[i - 1] if active else (RUST_PLAYER, 250, 2000)
             )
             player = st.selectbox(
                 seat,
                 options,
-                index=options.index(name) if name in options else i - 1,
+                index=options.index(name) if name in options else 0,
                 key=f"opponent_{i}",
             )
             a, b = st.columns(2)
@@ -111,7 +108,7 @@ def setup(native):
         st.rerun()
     with st.expander("About the players"):
         st.write(
-            "Full rollouts use the standard assistant search. Early pruning stops checking weak cards or bids sooner. Rank grouping searches one card per run of consecutive private ranks in a suit. Network-guided search uses a frozen model to prioritize moves and estimate points."
+            "Full rollouts use the standard assistant search. Network-guided search uses a frozen model to prioritize moves and estimate points."
         )
         st.write(
             "Networks are labelled by cumulative deals and training round within the run. Self-play uses a rolling replay buffer, so it has no fixed dataset epochs."
@@ -123,10 +120,10 @@ def setup(native):
         try:
             bots = [
                 (
-                    ENGINES.get(name, "neural"),
+                    "rust_a" if name == RUST_PLAYER else "neural",
                     card,
                     bid,
-                    weights(published[name]) if name in published else None,
+                    None if name == RUST_PLAYER else weights(published[name]),
                 )
                 for name, card, bid in picks
             ]

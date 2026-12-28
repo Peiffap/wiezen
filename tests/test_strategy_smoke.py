@@ -34,45 +34,6 @@ def test_full_games_are_legal_and_complete():
 
 
 @native
-def test_sampled_deals_respect_voids_and_card_conservation():
-    rng = random.Random(12)
-    deck = strategy.DECK[:]
-    rng.shuffle(deck)
-    hands = {p: set(deck[p * 13 : (p + 1) * 13]) for p in range(4)}
-    played_records = []
-    played = set()
-    voids = {p: set() for p in range(4)}
-    leader = 0
-    for _ in range(4):
-        trick = []
-        for offset in range(4):
-            p = (leader + offset) % 4
-            card = rng.choice(strategy.legal_cards(hands[p], trick, "S"))
-            if trick and card[0] != trick[0][1][0]:
-                voids[p].add(trick[0][1][0])
-            hands[p].remove(card)
-            played.add(card)
-            played_records.append((p, card))
-            trick.append((p, card))
-        leader = strategy.trick_winner(trick, "S")
-    samples = strategy.require_native().sample_deals_fast(
-        {leader: sorted(hands[leader])},
-        sorted(played),
-        played_records,
-        {p: sorted(suits) for p, suits in voids.items()},
-        8,
-        12,
-    )
-    assert len(samples) == 8
-    for deal in samples:
-        assert set(deal[leader]) == hands[leader]
-        assert set().union(*deal.values()) | played == set(strategy.DECK)
-        for p in range(4):
-            assert len(deal[p]) == 9
-            assert not any(card[0] in voids[p] for card in deal[p])
-
-
-@native
 def test_candidate_evaluation_simulates_the_entire_hand():
     rng = random.Random(2026)
     deck = strategy.DECK[:]
@@ -81,7 +42,6 @@ def test_candidate_evaluation_simulates_the_entire_hand():
 
     # Play three complete tricks, then one card of the fourth trick.
     played_records = []
-    played = set()
     won = [0] * 4
     leader = 0
     for _ in range(3):
@@ -90,7 +50,6 @@ def test_candidate_evaluation_simulates_the_entire_hand():
             p = (leader + offset) % 4
             card = rng.choice(strategy.legal_cards(hands[p], trick, "H"))
             hands[p].remove(card)
-            played.add(card)
             played_records.append((p, card))
             trick.append((p, card))
         leader = strategy.trick_winner(trick, "H")
@@ -98,16 +57,14 @@ def test_candidate_evaluation_simulates_the_entire_hand():
 
     first = rng.choice(strategy.legal_cards(hands[leader], [], "H"))
     hands[leader].remove(first)
-    played.add(first)
     played_records.append((leader, first))
     partial = [(leader, first)]
     actor = (leader + 1) % 4
     candidate = rng.choice(strategy.legal_cards(hands[actor], partial, "H"))
 
-    deal = {p: set(hands[p]) for p in range(4)}
-    # The current trick's first card is already removed from the sampled hands.
-    result = strategy.require_native().evaluate_candidates_fast(
-        [{p: sorted(h) for p, h in deal.items()}],
+    # The current trick's first card is already removed from the remaining hands.
+    args = (
+        [{p: sorted(h) for p, h in hands.items()}],
         [candidate],
         actor,
         partial,
@@ -118,9 +75,19 @@ def test_candidate_evaluation_simulates_the_entire_hand():
         2,
         "Vraag + meegaan",
         8,
-    )[0][0]
+        None,
+    )
+    evaluate = strategy.require_native().evaluate_candidates_fast
+    context = (played_records, None, None, None, None, [], 2026)
+    result = evaluate(*args, context)[0][0]
     assert sum(result) == 13
-    assert sum(map(len, deal.values())) == 39  # input deal is not mutated
+    assert all(final >= previous for final, previous in zip(result, won, strict=True))
+    with pytest.raises(TypeError):
+        evaluate(*args)
+    with pytest.raises(TypeError):
+        evaluate(*args, None)
+    with pytest.raises(ValueError, match="review prefix"):
+        evaluate(*args, (played_records[:-1], *context[1:]))
 
 
 def test_optimized_trick_winner_matches_reference():
@@ -132,7 +99,7 @@ def test_optimized_trick_winner_matches_reference():
         def key(item):
             _, card = item
             tier = 2 if trump and card[0] == trump else 1 if card[0] == lead else 0
-            return tier, strategy.RV[card[1:]]
+            return tier, strategy.RANKS.index(card[1:])
 
         return max(trick, key=key)[0]
 

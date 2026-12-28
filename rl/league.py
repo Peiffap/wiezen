@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import fmean
 
 import numpy as np
-from evaluate import ENGINES, RUST_ONLY, elo_delta, estimate, fingerprint
+from evaluate import elo_delta, estimate, fingerprint
 from match_dashboard import STYLE, completed, net
 from player_names import LABELS, player_name
 from progress import rows
@@ -15,7 +15,15 @@ from progress import rows
 ANCHOR = ("rust_a", "", 100, 2500)
 LONG_ANCHOR = ("rust_a", "", 1000, 15000)
 SCALE = 400 / np.log(10)
-LIVE_MODES = {"rust_a"} | {ENGINES[key] for key in RUST_ONLY}
+# Historical live players had no checkpoint. Frozen screening models did.
+LIVE_MODES = {
+    "rust_a",
+    "contract_ranks",
+    "inference",
+    "uniform",
+    "incumbent_v1",
+    "incumbent_v2",
+}
 
 
 def player(g, side):

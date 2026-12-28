@@ -10,22 +10,24 @@ from wiezen_core import _wiezen_core as native
 
 
 def test_weightless_duel_is_reserved_for_rust_players():
-    from evaluate import ENGINES, RUST_ONLY
+    from evaluate import NATIVE_MODES
 
-    def duel(mask, candidate, reference):
-        native.rl_duel(
-            None, None, 123, mask, 1000, 15000, 0, False, None, candidate, reference
-        )
+    def duel(candidate, reference):
+        # Reject the impossible mask after validating mode IDs, without playing a match.
+        native.rl_duel(None, None, 123, 0, 1000, 15000, 0, None, candidate, reference)
 
-    rust = [i for i, name in enumerate(ENGINES) if name in RUST_ONLY]
+    rust = set(NATIVE_MODES.values())
+    assert rust == {0, 5, 6, 7}
     for candidate in rust:
-        for reference in [0, *rust]:
+        for reference in rust:
             if candidate != reference:
                 with pytest.raises(ValueError, match="invalid seats"):
-                    duel(0, candidate, reference)
-    for candidate in (0, len(ENGINES)):
-        with pytest.raises(ValueError, match="frozen model"):
-            duel(3, candidate, 0)
+                    duel(candidate, reference)
+    for invalid in (1, 2, 3, 4, 8):
+        with pytest.raises(ValueError, match="invalid engine"):
+            duel(invalid, 0)
+        with pytest.raises(ValueError, match="invalid engine"):
+            duel(0, invalid)
 
 
 @pytest.mark.parametrize("width", [37, 64])
@@ -78,35 +80,17 @@ def test_self_play_produces_legal_repeatable_targets_and_updates_both_heads():
 def test_network_match_repeats_and_rejects_bad_inputs():
     w = Net(16).export()
     args = (w, w, 1949, 5, 0, 0, 12)
-    result = native.rl_match(*args)
-    assert result[:3] == native.rl_match(*args)[:3]
+    result, _ = native.rl_duel(*args, None, 0, 0)
+    assert result[:3] == native.rl_duel(*args, None, 0, 0)[0][:3]
     assert sum(result[1]) == 0 and sum(result[2]) > 0
     with pytest.raises(ValueError):
-        native.rl_match(w, None, 1, 5, 0, 0, 12)
+        native.rl_duel(w, None, 1, 5, 0, 0, 12, None, 0, 0)
     with pytest.raises(ValueError):
-        native.rl_match(*args, False, (250, 6250))
+        native.rl_duel(*args, (250, 6250), 0, 0)
     with pytest.raises(ValueError):
         native.rl_predict(([], [], [], []), [0], [1])
     with pytest.raises(ValueError):
         native.rl_predict(w, [1024], [1])
-
-
-def test_direct_candidate_never_searches_or_uses_a_clock():
-    # Select Vraag, then Pass on all following bids, then accept alone.
-    net = Net(16)
-    with torch.no_grad():
-        net.head.weight.zero_()
-        net.head.bias.zero_()
-        net.head.bias[53] = 4
-        net.head.bias[52] = 3
-        net.head.bias[80] = 2
-    w = net.export()
-    for mask in (3, 12):
-        result = native.rl_match(w, w, 1949, mask, 0, 0, 16, True)
-        visits, seconds = result[2:]
-        assert all(v == 0 for i, v in enumerate(visits) if mask & (1 << i))
-        assert any(t > 0 for i, t in enumerate(seconds) if mask & (1 << i))
-        assert sum(visits) > 0
 
 
 def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monkeypatch):
@@ -176,9 +160,9 @@ def test_newest_weights_play_every_batch_even_between_disk_saves(tmp_path, monke
 def test_auction_logging_preserves_examples_and_matches_actor_returns():
     torch.manual_seed(45)
     weights = Net(12).export()
-    batch = native.rl_training_batch(weights, 3119, 8, 12)
-    assert [game for game, _ in batch] == native.rl_self_play(weights, 3119, 8, 12)
-    for (_, rows), bids in batch:
+    batch = native.rl_training_outcomes(weights, 3119, 8, 12)
+    assert [game for game, _, _ in batch] == native.rl_self_play(weights, 3119, 8, 12)
+    for (_, rows), bids, _ in batch:
         decisions = [row for row in rows if 52 in row[1] or 80 in row[1]]
         assert bids
         for (_, legal, pi, value), (picked, best, visits, points) in zip(
@@ -260,10 +244,10 @@ def test_bid_visits_include_unpicked_options_and_ignore_cards():
 def test_active_bid_search_is_opt_in_and_repeatable():
     torch.manual_seed(48)
     args = (Net(12).export(), 678, 4, 24)
-    regular = native.rl_training_batch(*args)
-    assert regular == native.rl_training_batch(*args, active_bids=False)
-    variant = native.rl_training_batch(*args, active_bids=True)
-    assert variant == native.rl_training_batch(*args, active_bids=True)
+    regular = native.rl_training_outcomes(*args)
+    assert regular == native.rl_training_outcomes(*args, active_bids=False)
+    variant = native.rl_training_outcomes(*args, active_bids=True)
+    assert variant == native.rl_training_outcomes(*args, active_bids=True)
     assert regular != variant
 
 
@@ -287,13 +271,10 @@ def test_settled_declarers_come_from_final_contract_independent_of_bid_trace():
     assert not c["Redeal_played"]
 
 
-def test_native_outcomes_keep_both_existing_interfaces():
+def test_native_outcomes_record_points_per_declarer():
     torch.manual_seed(331)
     args = (Net(8).export(), 4100, 32, 4)
     outcomes = native.rl_training_outcomes(*args)
-    assert [(game, bids) for game, bids, _ in outcomes] == native.rl_training_batch(
-        *args
-    )
     for (contract, _), _, points in outcomes:
         if contract == "Redeal":
             assert points == []
@@ -569,7 +550,7 @@ def test_reopened_auction_trace_replays_every_action():
     assert native.AUCTION_RULES == "clockwise_reopen_v1"
     weights = Net(8).export()
     trace = []
-    args = (weights, weights, 77, 3, 0, 0, 4, False, None, 0, 0)
+    args = (weights, weights, 77, 3, 0, 0, 4, None, 0, 0)
     result, _ = native.rl_duel(*args, trace=trace)
     plain, _ = native.rl_duel(*args)
     assert result[:3] == plain[:3]

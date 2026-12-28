@@ -230,7 +230,7 @@ def test_guide_covers_every_supported_engine_and_review_role(tmp_path):
     assert html.count("15 s per bid · 1 s per card") == len(ENGINES)
     assert html.count("60 s per bid · 10 s per card") == 2
     assert "Rust simulates bidding" in html and "Python schedules" in html
-    assert "Early card pruning" in html and "Early bid and card pruning" in html
+    assert "Early card pruning" not in html and "Early bid and card pruning" not in html
 
 
 def test_fixed_work_and_result_topics(tmp_path):
