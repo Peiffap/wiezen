@@ -510,6 +510,9 @@ nothing about when a bid stopped receiving samples in the first stage.
 Compare its screen count with the longest running bid on the same hand.
 Grouping adds evaluations across suits that may share a sampled deal.
 Use individual rows to inspect close bids or rare alternatives.
+The [paired allocation audit](PAIRED_ALLOCATION_AUDIT.md) checks those
+counts against native traces and prices excluded bids on independent deals
+sampled from the same private observation.
 
 The hand belongs to the acting seat. Seats in the dashboard start at
 one. Read the public Troel or Troela declaration and its caller separately
