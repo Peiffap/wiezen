@@ -655,20 +655,7 @@ pub(super) fn evaluate(
 ) -> Result<Vec<BidResult>, String> {
     let contract_ranks = state.ranks.strict;
     let seed = plan.seed;
-    let roots = if alone {
-        if state.next_bidder().is_some()
-            || state.primary != Some(0)
-            || state.bid.action != BidAction::Vraag
-        {
-            return Err("expected a completed, unjoined Vraag by seat zero".into());
-        }
-        vec![state.bid]
-    } else {
-        if state.next_bidder() != Some(0) {
-            return Err("seat zero is not the next bidder".into());
-        }
-        state.legal_bids()
-    };
+    let roots = state.roots(alone)?;
     let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
     let belief = work.belief.as_ref();
     let continuation = belief.and_then(Belief::continuation);

@@ -3,8 +3,32 @@
 import pytest
 
 import rules
+import strategy
 
 HAND = set(rules.HEARTS)
+
+
+# Independent table for every legal overcall, including equal levels.
+PRIORITY = {
+    "Pass": 0,
+    "Vraag": 1,
+    "Meegaan": 1,
+    "Abondance 9": 2,
+    "Piccolo": 3,
+    "Abondance 10": 4,
+    "Miserie": 5,
+    "Abondance 11": 6,
+    "Abondance 12": 7,
+    "Troel": 8,
+    "Troela": 8,
+    "Miserie op tafel": 9,
+    "Solo": 10,
+    "Solo slim": 11,
+}
+
+
+def test_native_priority_reference_matches_agreed_table():
+    assert dict(strategy.require_native().BID_PRIORITIES) == PRIORITY
 
 
 def test_mandatory_declarations():
@@ -337,7 +361,9 @@ def test_reachable_auction_states_terminate_and_never_lower_the_bid():
     seen, path = set(), set()
 
     def visit(bids, base):
-        standing, remaining = rules._auction(bids)
+        view = rules.auction_view(bids)
+        standing = [bids[i] for i in view["standing"]]
+        remaining = view["remaining"]
         seat = rules.next_bidder(3, bids)
         group = tuple((b["seat"], b["action"], b["trump"]) for b in standing)
         key = base, group, remaining, seat
@@ -361,10 +387,39 @@ def test_reachable_auction_states_terminate_and_never_lower_the_bid():
         assert seat == ((bids[-1]["seat"] + 1) % 4 if bids else 0)
         for action in actions:
             if action != "Pass":
-                assert rules.PRIORITY[action] >= rules.PRIORITY[top]
+                assert PRIORITY[action] >= PRIORITY[top]
             for trump in rules.bid_suits(action, bids, "H2"):
                 visit([*bids, dict(seat=seat, action=action, trump=trump)], base)
         path.remove(key)
 
     for base in (None, "Troel", "Troela"):
         visit([], base)
+
+
+def test_public_preview_keeps_matching_order_and_anonymous_overcalls():
+    bids = [dict(seat=s, action="Miserie") for s in (3, 0, 1)]
+    spec = rules.standing_contract(bids, 2, "S3")
+    assert spec["miserie_players"] == [3, 0, 1]
+    assert rules.withdraw_dealer(spec, 0)["miserie_players"] == [3, 1]
+    solo = [dict(seat=3, action="Solo")]
+    assert rules.standing_contract(solo, 2, None, "Troel", 1)["partner"] is None
+    with pytest.raises(ValueError, match="response"):
+        rules.resolve(solo, 2, "D2")
+    with pytest.raises(ValueError, match="anonymous"):
+        rules.validate_auction(3, "D2", [], "auction", [0, 1, 2, 3], "Troel", 1, 2)
+
+
+@pytest.mark.parametrize("seat", [None, True, -1, 257])
+def test_round_labels_are_the_only_projection_without_seats(seat):
+    bids = [dict(action="Vraag")]
+    if seat is not None:
+        bids[0]["seat"] = seat
+    assert list(rules.bidding_rounds(bids)) == [(1, bids[0])]
+    for query in (
+        lambda: rules.bid_records(bids),
+        lambda: rules.next_bidder(3, bids),
+        lambda: rules.standing_contract(bids, 3, "D2"),
+        lambda: rules.legal_actions(bids, "D2"),
+    ):
+        with pytest.raises(ValueError, match="Seat"):
+            query()

@@ -54,12 +54,18 @@ the [current table](RULES.md#scoring) to complete unscored results.
 
 ## Auction state
 
-Python replays the bid prefix in `rules._auction`. Rust updates the same
-state incrementally in `AuctionState::advance` in `rust/src/bidding.rs`.
-That module owns the menu, response clock, anonymous declarations and
-contract resolution. The bidding search stays in `auction.rs`.
-Each round is a contiguous
-clockwise sequence. Both implementations count four responses at opening, three
+The Python `rules.PRIORITY` table has been retired. Use
+`dict(strategy.require_native().BID_PRIORITIES)` for the displayed order
+and `rules.bid_options(bids, turned_card, base_contract)` for legal choices.
+Only display grouping accepts records without seats.
+
+`rust/src/bidding.rs` owns the menu, response clock, anonymous declarations
+and contract resolution. `rust/src/public_auction.rs` projects these rules
+for manual entry and replay. Preview accepts incomplete records without
+filling in passes. Advice validates every bid with `AuctionState::replay`
+and checks the seat and phase before search. An overcalled declaration
+does not identify the partner. The bidding search stays in `auction.rs`.
+Each clockwise round starts with four responses at opening, three
 after a new bid or turned-suit upgrade and zero for Solo slim. Passing or
 joining consumes one response. Historical passes remain public features
 for the network. They impose no restrictions at a new level. The rank,
