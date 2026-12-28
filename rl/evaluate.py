@@ -12,6 +12,7 @@ from pathlib import Path
 from statistics import fmean
 
 from checkpoints import checkpoint
+from player_names import LABELS, player_name
 
 ENGINES = {
     "neural": "observer_puct_v1",
@@ -81,7 +82,9 @@ def challenge_status(points, live=True):
     floor = bounds[0] if bounds else min(points)
     if rate >= 0.70 and lower > 0.5 and floor > 0:
         challenger = (
-            "longer-clock Rust A" if live else "stronger frozen MCTS checkpoint"
+            "longer-clock Rust full rollout player"
+            if live
+            else "stronger frozen MCTS checkpoint"
         )
         decision = f"Add a {challenger} on the same boards. Retain the current opponent for overlap."
     else:
@@ -112,6 +115,8 @@ def fingerprint(path):
 
 
 def evaluate(args, candidate, weights, reference, match, stream):
+    mode = "policy_only" if args.policy_only else ENGINES[args.engine]
+    name = player_name(mode, candidate)
     identity = dict(
         candidate_hash=fingerprint(candidate),
         reference_hash=fingerprint(args.reference),
@@ -161,9 +166,7 @@ def evaluate(args, candidate, weights, reference, match, stream):
                     screen=work,
                     candidate=str(candidate),
                     reference=args.reference,
-                    candidate_mode="policy_only"
-                    if args.policy_only
-                    else ENGINES[args.engine],
+                    candidate_mode=mode,
                     reference_mode="rust_a"
                     if reference is None and args.reference_engine == "neural"
                     else ENGINES[args.reference_engine],
@@ -213,12 +216,12 @@ def evaluate(args, candidate, weights, reference, match, stream):
                     flush=True,
                 )
                 print(
-                    f"{candidate}  board {board + 1}/{args.boards}  game {rotation + 1}/4  "
+                    f"{name}  board {board + 1}/{args.boards}  game {rotation + 1}/4  "
                     f"seats {seats[:2]}  {record['contract']}  {points:+g}  board {left:+g}  total {cumulative:+g}",
                     flush=True,
                 )
             totals.append((left, right))
-    return summarize(candidate, totals, live=reference is None)
+    return summarize(name, totals, live=reference is None)
 
 
 def parse_args(argv=None):
@@ -234,7 +237,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--reference",
         required=True,
-        help="Weights, a run directory (latest checkpoint), or live for Rust A",
+        help="Weights, a run directory (latest checkpoint), or live for the Rust full rollout reference",
     )
     parser.add_argument(
         "--boards",
@@ -262,7 +265,7 @@ def parse_args(argv=None):
         nargs=2,
         type=int,
         metavar=("CARD_MS", "BID_MS"),
-        help="Override only Rust A's clock to test a tougher opponent while keeping the candidate fixed.",
+        help="Override only the reference clock to test a tougher opponent while keeping the candidate fixed.",
     )
     parser.add_argument(
         "--policy-only",
@@ -373,15 +376,21 @@ def main(argv=None):
             if args.policy_only
             else "Both players search"
         )
+        opponent = player_name(
+            "rust_a"
+            if reference is None and args.reference_engine == "neural"
+            else ENGINES[args.reference_engine],
+            args.reference,
+        )
         if args.reference_clock:
             cards, bids = args.reference_clock
             budget = (
-                f"candidate {budget} · Rust A {cards}/{bids} ms"
+                f"candidate {budget} · reference {cards}/{bids} ms"
                 if not args.policy_only
-                else f"Rust A {cards}/{bids} ms"
+                else f"reference {cards}/{bids} ms"
             )
         print(
-            f"Candidate {args.engine} · Reference {args.reference_engine if args.reference_engine != 'neural' else args.reference} · {mode} · card/bid {budget} · {args.boards} boards",
+            f"Candidate {LABELS['policy_only' if args.policy_only else ENGINES[args.engine]]} · Reference {opponent} · {mode} · card/bid {budget} · {args.boards} boards",
             flush=True,
         )
         for candidate in args.candidates:
@@ -400,7 +409,7 @@ def main(argv=None):
                 )
             )
     print(
-        f"Reference {args.reference} · Paired board Elo, half credit for ties and one extra draw."
+        f"Reference {opponent} · Paired board Elo, half credit for ties and one extra draw."
     )
     print(
         "95% board bootstrap intervals describe this matchup only. Small samples are provisional. "

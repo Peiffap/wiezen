@@ -203,7 +203,10 @@ def test_screened_match_logs_both_modes_and_work():
     games = list(map(json.loads, out.getvalue().splitlines()))
     assert all(g["candidate_mode"] == "paired_v1" for g in games)
     page = render(games, 1)
-    assert "Rust paired v1 vs Rust A" in page and "16 skipped" in page
+    assert (
+        "Rust · two-trick screening vs Rust · full rollouts" in page
+        and "16 skipped" in page
+    )
     with pytest.raises(SystemExit):
         options("live", "--reference-engine", "paired")
     with pytest.raises(SystemExit):
@@ -226,7 +229,7 @@ def test_adaptive_work_is_separated_from_full_settlements():
     evaluate.evaluate(args, "model", (), None, match, out)
     result = render(list(map(json.loads, out.getvalue().splitlines())), 1)
     assert (
-        "Rust adaptive v2" in result
+        "Rust · two-trick screening with rechecks" in result
         and "24 capped" in result
         and "40 full evaluations" in result
     )
@@ -279,7 +282,7 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
     if engine == "incumbent":
         assert "4 cards eliminated" in partial
     else:
-        assert "rank contraction" in partial
+        assert "consecutive rank grouping" in partial
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)
     assert ratings[left][0] > ratings[right][0] == 1500
     page = render(games, 1)
@@ -321,7 +324,7 @@ def test_auction_pruning_compares_against_same_card_player():
 
     evaluate.evaluate(args, "live", None, None, match, out)
     page = render(list(map(json.loads, out.getvalue().splitlines())), 1)
-    assert "Rust incumbent v2 vs Rust incumbent v1" in page
+    assert "Rust · early bid and card pruning vs Rust · early card pruning" in page
     assert "16 bids eliminated" in page and "88 private card trials skipped" in page
 
 

@@ -79,3 +79,31 @@ def test_direct_intervals_resample_whole_boards_only(tmp_path):
     assert "ΔElo" in page and "2 paired boards" in page
     assert "+0.00 [-10.00, +10.00]" in page
     assert "+0.00 [-279.59, +279.59]" in page
+
+
+def test_display_names_cover_engines_and_identify_frozen_weights(tmp_path):
+    from evaluate import ENGINES
+    from player_names import LABELS, player_name
+
+    assert set(LABELS) == {"rust_a", "policy_only", *ENGINES.values()}
+    assert len(set(LABELS.values())) == len(LABELS)
+    weights = tmp_path / "0000032.safetensors"
+    (tmp_path / "settings.json").write_text('{"previous_deals": 2100000}')
+    assert (
+        player_name("observer_puct_v1", weights)
+        == "Network-guided search · 2,100,032 deals"
+    )
+    path = tmp_path / "games.jsonl"
+    path.write_text(
+        "".join(
+            json.dumps(
+                json.loads(line)
+                | dict(candidate=str(weights), candidate_hash="aaaabbbbcccc")
+            )
+            + "\n"
+            for line in board(1)
+        )
+    )
+    page = render([path])
+    assert "Network-guided search · 2,100,032 deals · aaaabbbb" in page
+    assert "Rust · full rollouts" in page

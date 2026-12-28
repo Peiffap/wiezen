@@ -18,7 +18,7 @@ function fixture(values) {
     dealer: 3,
     names: ["You", "Left", "Across", "Right"],
     totals: [0, 0, 0, 0],
-    picks: Array(3).fill(["Rust A", 250, 1500]),
+    picks: Array(3).fill(["Rust · full rollouts", 250, 1500]),
     hand: ["H3", "HA", "C8", "D10", "S2"],
     menu: [],
     records: [],

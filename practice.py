@@ -9,14 +9,13 @@ import streamlit as st
 from safetensors import SafetensorError
 
 import strategy
+from rl.player_names import LABELS
 
 ROOT = Path(__file__).parent
 SEATS = ("You", "Left", "Across", "Right")
 ENGINES = {
-    "Rust A": "rust_a",
-    "Rust incumbent v1": "incumbent_v1",
-    "Rust incumbent v2": "incumbent_v2",
-    "Rust B · rank grouping": "contract_ranks",
+    LABELS[mode]: mode
+    for mode in ("rust_a", "incumbent_v1", "incumbent_v2", "contract_ranks")
 }
 
 
@@ -42,7 +41,7 @@ def checkpoints(root):
             if count % batch:
                 continue
             total = previous + count
-            label = f"Net · {total:,} deals · round {count // batch:,} · {run}"
+            label = f"{LABELS['observer_puct_v1']} · {total:,} deals · round {count // batch:,} · {run}"
             runs.append((total, label, file))
     return {label: file for _, label, file in sorted(runs, reverse=True)}
 
@@ -96,7 +95,7 @@ def setup(native):
         st.rerun()
     with st.expander("About the players"):
         st.write(
-            "Rust A uses the assistant’s search. V1 prunes cards during play. V2 also prunes in bidding. Rust B groups consecutive private ranks. All three variants are experimental. Neural players use the selected frozen network and Rust search."
+            "Full rollouts use the standard assistant search. Early pruning stops checking weak cards or bids sooner. Rank grouping searches one card per run of consecutive private ranks in a suit. Network-guided search uses a frozen model to prioritize moves and estimate points."
         )
         st.write(
             "Networks are labelled by cumulative deals and training round within the run. Self-play uses a rolling replay buffer, so it has no fixed dataset epochs."

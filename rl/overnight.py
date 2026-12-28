@@ -11,8 +11,9 @@ from statistics import fmean
 
 import torch
 from evaluate import elo_delta, estimate, interval
-from match_dashboard import LABELS, completed, forecasts, net
+from match_dashboard import completed, forecasts, net
 from model import load
+from player_names import player_name
 from progress import rows
 from train import BID_NAMES, JOIN, auction_counts, native, tensors
 
@@ -192,7 +193,7 @@ def report(root, matches, reviews, diagnostics):
         delta = [sum(map(net, b)) / 4 for b in boards]
         revision = directory / "revision"
         lines.append(
-            f"{LABELS[first['candidate_mode']]} vs {LABELS[first['reference_mode']]} · {first['card_ms']} ms/card · {first['bid_ms']} ms/bid · commit {revision.read_text()[:8] if revision.exists() else 'unrecorded'}"
+            f"{player_name(first['candidate_mode'], first['candidate'])} vs {player_name(first['reference_mode'], first['reference'])} · {first['card_ms']} ms/card · {first['bid_ms']} ms/bid · commit {revision.read_text()[:8] if revision.exists() else 'unrecorded'}"
         )
         lines.append(
             f"**{verdict(delta)}** · W/D/L {sum(v > 0 for v in delta)}/{delta.count(0)}/{sum(v < 0 for v in delta)} · gap/seat {estimate(delta, fmean)} · ΔElo {estimate(delta, elo_delta)}"
@@ -240,7 +241,7 @@ def report(root, matches, reviews, diagnostics):
                 if "join_prior" in d
             ),
             "## Private-view reviews",
-            "Each group of up to 12 boards supplies the first matching disagreement per phase, otherwise an agreement. Estimates and final seat points are shown in candidate then reference order. Deep Rust A gets 60 seconds per bid or 10 per card. Its opinion is noisy and reference-biased. Different continuations cannot establish causal losses.",
+            "Each group of up to 12 boards supplies the first matching disagreement per phase, otherwise an agreement. Estimates and final seat points are shown in candidate then reference order. The full rollout reference gets 60 seconds per bid or 10 per card. Its opinion is noisy and reference-biased. Different continuations cannot establish causal losses.",
         ]
     )
 

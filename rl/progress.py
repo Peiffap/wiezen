@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import fmean
 
 from evaluate import challenge_status, elo_delta, estimate, rotations
+from player_names import LABELS, player_name
 
 
 def rows(path):
@@ -72,7 +73,7 @@ def label(path):
 
 def comparison(key):
     ref, mode, player, n, card, bid, other_card, other_bid = key
-    name = "Rust A" if ref == "live" else f"frozen network · {label(ref)}"
+    name = player_name(mode, ref)
     if n:
         budgets = f"{n} trials per card · {4 * n} per bid"
     else:
@@ -83,7 +84,7 @@ def comparison(key):
         budgets += f" · candidate gets {card} / {bid} ms"
     else:
         budgets += " · equal budgets"
-    return f'<h2 title="{escape(ref)}">Against {name}</h2><p>{budgets} · {escape(player)} vs {escape(mode)}</p>'
+    return f'<h2 title="{escape(ref)}">Against {name}</h2><p>{budgets} · {escape(LABELS.get(player, player))} vs {escape(LABELS.get(mode, mode))}</p>'
 
 
 def chart(training):

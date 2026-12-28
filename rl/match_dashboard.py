@@ -8,7 +8,9 @@ from itertools import accumulate
 from pathlib import Path
 from statistics import fmean
 
-from evaluate import elo_delta, estimate, rotations
+from evaluate import ENGINES, elo_delta, estimate, rotations
+from player_names import LABELS as LABELS
+from player_names import player_name
 from progress import rows
 
 STYLE = """
@@ -25,15 +27,7 @@ a{color:#09634f}
 """
 
 
-LABELS = {
-    "observer_puct_v1": "Neural search",
-    "rust_a": "Rust A",
-    "paired_v1": "Rust paired v1",
-    "adaptive_v2": "Rust adaptive v2",
-    "incumbent_v1": "Rust incumbent v1",
-    "incumbent_v2": "Rust incumbent v2",
-    "contract_ranks": "Rust A with rank contraction",
-}
+RATED_MODES = {"rust_a", *ENGINES.values()}
 
 
 def completed(games, target):
@@ -68,8 +62,8 @@ def completed(games, target):
             or len(g["scores"]) != 4
             or sum(g["scores"]) != 0
             or any(g.get(k) != first.get(k) for k in fields)
-            or g["reference_mode"] not in LABELS
-            or g["candidate_mode"] not in LABELS
+            or g["reference_mode"] not in RATED_MODES
+            or g["candidate_mode"] not in RATED_MODES
             or g.get("simulations", 0) != 0
             or min(
                 g["card_ms"], g["bid_ms"], g["reference_card_ms"], g["reference_bid_ms"]
@@ -136,8 +130,16 @@ def render(games, target):
     boards = completed(games, target)
     n = len(boards)
     refresh = '<meta http-equiv="refresh" content="5">' if n < target else ""
-    left = LABELS[games[0]["candidate_mode"]] if games else "Candidate"
-    right = LABELS[games[0]["reference_mode"]] if games else "Reference"
+    left = (
+        player_name(games[0]["candidate_mode"], games[0]["candidate"])
+        if games
+        else "Candidate"
+    )
+    right = (
+        player_name(games[0]["reference_mode"], games[0]["reference"])
+        if games
+        else "Reference"
+    )
     body = [
         f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{refresh}
     <title>Wiezen · Duplicate match</title><style>{STYLE}</style>
@@ -150,15 +152,15 @@ def render(games, target):
         games[0]["reference_mode"],
     ):
         body.append(
-            "<p>Rank contraction searches one representative of consecutive private cards in the same suit. It applies to simulated play during bidding and to card decisions. Public cards remain distinct.</p>"
+            "<p>Consecutive rank grouping searches one representative of consecutive private cards in the same suit. It applies to simulated play during bidding and to card decisions. Public cards remain distinct.</p>"
         )
     if games and games[0]["candidate_mode"] == "incumbent_v1":
         body.append(
-            "<p>Rust incumbent v1 uses Rust A bidding. During play it evaluates the leading card first and drops trailing cards using paired seat scores. Both Rust players use full settlements to choose cards.</p>"
+            "<p>Bidding follows the reference. During play the candidate tests the leading card first and drops cards that consistently score worse on the same hidden hands.</p>"
         )
     if games and games[0]["candidate_mode"] == "incumbent_v2":
         body.append(
-            "<p>V2 uses the same card search as v1. During bidding it drops weak bids, protects Pass and the three leading alternatives, and prunes private card choices inside simulated contracts.</p>"
+            "<p>The candidate drops weak cards during play and inside simulated bids. It also drops weak bids while protecting Pass and the three leading alternatives.</p>"
         )
     if len(games) % 4:
         body.append(

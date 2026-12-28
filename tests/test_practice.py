@@ -38,7 +38,7 @@ def checkpoint(root):
 def test_identifies_frozen_training_round_and_exports_rust_layout(tmp_path):
     path = checkpoint(tmp_path)
     assert practice.checkpoints(tmp_path) == {
-        "Net · 448 deals · round 5 · az-example": path
+        "Network-guided search · 448 deals · round 5 · az-example": path
     }
     w = practice.weights(path)
     assert w[0][:4] == pytest.approx([0, 102.4, 0.1, 102.5])
@@ -62,14 +62,14 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     app.run()
     assert not app.exception and len(app.selectbox) == 3
     app.selectbox[0].select("Net example")
-    app.selectbox[1].select("Rust B · rank grouping")
+    app.selectbox[1].select("Rust · consecutive rank grouping")
     app.number_input[0].set_value(0.5)
     app.number_input[1].set_value(5.0)
     next(b for b in app.button if b.label == "Deal a new table").click().run()
     assert not app.exception and not app.error
     match = app.session_state["practice_match"]
     assert match["picks"][0] == ("Net example", 500, 5000)
-    assert match["picks"][1][0] == "Rust B · rank grouping"
+    assert match["picks"][1][0] == "Rust · consecutive rank grouping"
     assert len(match["table"].view()["hand"]) == 13
 
 

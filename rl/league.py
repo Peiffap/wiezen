@@ -8,7 +8,8 @@ from statistics import fmean
 
 import numpy as np
 from evaluate import ENGINES, RUST_ONLY, elo_delta, estimate, fingerprint
-from match_dashboard import LABELS, STYLE, completed, net
+from match_dashboard import STYLE, completed, net
+from player_names import LABELS, player_name
 from progress import rows
 
 ANCHOR = ("rust_a", "", 100, 2500)
@@ -115,13 +116,13 @@ def render(paths, watch=False, anchor=ANCHOR):
     def name(p):
         mode, digest, card, bid = p
         tag = f" · {digest[:8]}" if digest else ""
-        return f"{LABELS[mode]}{tag} · {card}/{bid} ms"
+        return f"{player_name(mode, players[p])}{tag} · {card}/{bid} ms"
 
     refresh = '<meta http-equiv="refresh" content="30">' if watch else ""
     page = [
-        f"""<!doctype html><meta charset="utf-8">{refresh}<title>Wiezen league</title><style>{STYLE}</style>
+        f"""<!doctype html><meta charset="utf-8">{refresh}<title>Wiezen league</title><style>{STYLE}td:first-child,.matches td:nth-child(2){{white-space:normal;text-align:left;min-width:170px}}p{{overflow-wrap:anywhere}}</style>
     <header>WIEZEN / FROZEN PLAYERS <span>{sum(len(m[3]) for m in matches)} paired boards</span></header>
-    <h1>Search league</h1><p>Rust A at {anchor[2]:,} / {anchor[3]:,} ms is fixed at 1,500. Each four-game board counts once. Ties count half. Higher is better.</p>
+    <h1>Search league</h1><p>{LABELS[anchor[0]]} at {anchor[2]:,} / {anchor[3]:,} ms is fixed at 1,500. Each four-game board counts once. Ties count half. Higher is better.</p>
     <div><table><tr><th>Player · card/bid</th><th>Boards</th><th>W / D / L</th><th>Elo</th><th>Approx. 95% range</th></tr>"""
     ]
     for p in sorted(players, key=lambda p: -ratings.get(p, (0,))[0]):
@@ -141,7 +142,7 @@ def render(paths, watch=False, anchor=ANCHOR):
         )
     page.append("""</table></div><p>Provisional Bradley–Terry ratings with a 350 Elo standard deviation prior and approximate model intervals. Small samples and repeated hands across opponents limit precision. Unlinked groups need a match to the anchor pool.</p>
     <h2>Frozen comparisons</h2><p>Each row compares the candidate directly with its opponent. Brackets show 95% intervals from resampling complete four-game boards. An interval is unavailable when the sample lacks variation. Results are provisional while games are running.</p>
-    <div><table><tr><th>Candidate</th><th>Opponent</th><th>Boards</th><th>Points per seat gap</th><th>ΔElo</th><th>Report</th></tr>""")
+    <div><table class="matches"><tr><th>Candidate</th><th>Opponent</th><th>Boards</th><th>Points per seat gap</th><th>ΔElo</th><th>Report</th></tr>""")
     for path, a, b, x in reversed(matches):
         report = escape(path.with_name("index.html").resolve().as_uri())
         page.append(
