@@ -288,35 +288,6 @@ def test_all_tricks_in_vraag_partnership_doubles_settlement():
     assert result["score_changes"] == [14, 14, -14, -14]
 
 
-@native
-def test_tournament_harness_completes_game_with_legal_agent_moves():
-    from experiments import tournament
-
-    clients = {}
-    for seat in range(4):
-        if seat == 0:
-            continue  # Monte Carlo seat
-        client = tournament.DemoLLMClient()
-        client.agent_id = seat
-        clients[seat] = client
-    result = tournament.play_game(
-        game_index=0,
-        seed=73,
-        mc_seat=0,
-        declarer=1,
-        trump="H",
-        clients=clients,
-        mc_samples=1,
-        mc_budget=0.1,
-        opening_leader=1,
-    )
-    assert sum(result["tricks_won"]) == 13
-    assert len(result["decisions"]) == 52
-    assert result["mc_calls"] == 13
-    assert len(result["score_changes"]) == 4
-    assert sum(result["score_changes"]) == 0
-
-
 def test_contract_utility_normalizes_named_abondance_contracts_everywhere():
     # The live recommendation path passes the full bid label, not just the
     # family name. A 7- or 8-trick result must never count as Abondance 9 success.

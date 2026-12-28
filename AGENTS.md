@@ -24,8 +24,6 @@ Report any push failure immediately. Respect later requests to work locally.
 - Use one scoring system, the IWWA table plus Piccolo as specified in
   `docs/RULES.md`. Persist explicit seat changes. A scoring change needs a
   rules update and independent expected results for every boundary.
-- Run the external agent tournament only with explicit authorization for
-  network calls and costs. `python -m experiments.tournament --demo` is local.
 
 ## Implementation
 

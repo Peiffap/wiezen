@@ -139,23 +139,12 @@ Other local checks include
 ```sh
 uv run python -m experiments.bench_engine --deals 256
 uv run python -m experiments.tournament_four_player --games 4 --output /tmp/wiezen-four.json
-uv run python -m experiments.tournament --demo --games 2 --output /tmp/wiezen-demo/results.json
-uv run python -m experiments.tournament_mc_paired --decks 1 --horizons 0.1 0.25 0.5 1.0 --output /tmp/wiezen-paired.json
-uv run python -m experiments.hindsight_audit /tmp/wiezen-paired.json
 ```
 
 - The benchmark compares scalar and batch Rust results for one fixed contract.
   The four-player runner compares two budgets, including bidding.
   Use `--baseline control` with `experiments.duplicate` to repeat
   the live player at both clocks. All simulation requires the extension.
-- The other tournaments isolate Vraag alleen play. The paired experiment
-  runs 24 hand permutations per shuffle. Those games share cards and
-  should be analyzed as a group.
-- Outside `--demo`, `experiments.tournament` sends observations to a model endpoint
-  and may incur costs. Check the endpoint, model and credentials first.
-- The hindsight script writes a sibling file and uses all hidden
-  cards, which were unavailable to players during the game.
-
 See [decisions](docs/DECISIONS.md) and [roadmap](docs/ROADMAP.md) for design
 constraints and remaining work.
 
