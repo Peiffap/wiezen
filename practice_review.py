@@ -119,7 +119,7 @@ def _start(db, path):
 
 
 # Bump for changes to review policy that do not change the native binary.
-POLICY = "reference-v1"
+POLICY = "reference-paired-v1"
 
 
 @cache
@@ -487,13 +487,31 @@ def _options(rows):
     options = []
     for row in rows:
         positive = row.get("positive_probability", row.get("success_probability"))
+        representative = row.get("representative")
+        same = not options or (
+            representative is not None
+            and representative == options[0]["representative"]
+        )
+        gap = 0 if same else row.get("paired_gap")
+        count = row.get("paired_samples") or 0
+        se = 0 if same else row.get("paired_se")
+        paired = same or (gap is not None and (count > 0 or bool(row.get("exact"))))
+        # Rust applies the sampling guard, including for constant tiny samples.
+        contender = same or row.get("contender", True)
+        unresolved = not same and (not paired or contender or se is None)
         options.append(
             dict(
                 name=row["card"] if "card" in row else bid_label(row),
                 ev=row["expected_score"],
                 positive=positive,
                 positive_probability=positive,
-                representative=row.get("representative"),
+                representative=representative,
+                paired_gap=gap,
+                paired_samples=count,
+                paired_se=se,
+                paired=paired,
+                contender=contender,
+                unresolved=unresolved,
                 evaluated_samples=row.get("evaluated_samples"),
                 effective_samples=row.get("effective_samples"),
                 initial_samples=row.get("initial_samples"),
@@ -516,21 +534,29 @@ def _options(rows):
 
 
 def compare(options, chosen):
-    """Compare on a common sample if the chosen bid missed the shortlist."""
+    """Keep standalone means separate from the difference on shared trials."""
     best = options[0]
     actual = next(option for option in options if option["name"] == chosen)
-    if actual.get("representative") and actual["representative"] == best.get(
-        "representative"
-    ):
-        best = actual
-    field = "initial" if actual["confirmed"] is False else "ev"
-    return dict(
-        best=best["name"],
-        actual=actual[field],
-        preferred=best[field],
-        gap=best[field] - actual[field],
-        initial=field == "initial",
+    same = actual is best or (
+        actual["representative"] is not None
+        and actual["representative"] == best["representative"]
     )
+    gap = actual["paired_gap"] if actual["paired"] else best["ev"] - actual["ev"]
+    return dict(
+        best=chosen if same else best["name"],
+        actual=actual["ev"],
+        preferred=best["ev"],
+        gap=0 if same else gap,
+        initial=False,
+        paired=same or actual["paired"],
+        paired_samples=actual["paired_samples"],
+        paired_se=0 if same else actual["paired_se"],
+        unresolved=not same and actual["unresolved"],
+    )
+
+
+def _clear_loss(result):
+    return not result["unresolved"] and result["gap"] >= MIN_GAP
 
 
 def review(turn):
@@ -543,12 +569,10 @@ def review(turn):
     )
     if turn.forced:
         result["forced"] = True
-    elif (
-        not turn.actor and "fixed_hands" not in turn.inputs and result["gap"] >= MIN_GAP
-    ):
+    elif not turn.actor and "fixed_hands" not in turn.inputs and _clear_loss(result):
         repeat = compare(search(turn), turn.chosen)
         result["repeat"] = repeat
-        result["flag"] = repeat["best"] == result["best"] and repeat["gap"] >= MIN_GAP
+        result["flag"] = repeat["best"] == result["best"] and _clear_loss(repeat)
     return result
 
 
