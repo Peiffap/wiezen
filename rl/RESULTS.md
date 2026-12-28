@@ -1021,3 +1021,43 @@ Tempering helped preserve diversity. The evidence is strongest during
 play. Returning bids remain uncertain. This test predicts a network's
 own behavior and spends extra time replaying actions. Check independent
 Rust opponents and fixed-clock seat gains before changing either sampler.
+
+### Confirming the effect of noisy search values
+
+On 512 fresh games at 2,800,000 deals from 2^54 + 5,610,000, repeat the
+regularized target experiment with four extra observations equal to the
+starting network value for each action. This reduces the influence of a
+single sampled deal. The new target's favorite changed 14 of 3,051 bids
+and 6,304 of 14,711 plays relative to the original visit distribution.
+Using the same 128 paired world check, mean estimated seat gain per
+decision was −0.010 [−0.029, +0.004] in bidding and +0.024 [+0.011,
++0.036] in play. Removing tied visit leaders still gave +0.018 [+0.004,
++0.030] for plays. Intervals use 4,000 whole-deal resamples at 97.5%.
+These numbers evaluate favorites under a frozen continuation policy.
+They cannot establish the effect of learning from softer targets.
+Preserve the training stream and test against independent search
+opponents before considering a change.
+
+### Frozen 2,100,032 network against Rust A at 1,000 / 15,000 ms
+
+Both policies used build `d6027fca` and the clockwise reopening auction.
+The network SHA-256 begins `0de35d12408f`. At seeds 31020000–31020101
+the four balanced rotations produced 408 games on 102 independent boards.
+The network won 13 boards, drew 42 and lost 47. Its paired difference was
+−1.62 points per seat [−2.40, −0.90] with a direct Elo difference of
+−119.15 [−171.16, −71.84]. Intervals resample whole boards at 95%.
+With Rust A fixed at 1500 the league estimate was 1381.
+
+In response to a live Vraag the neural seats picked Piccolo 91 times
+and Meegaan zero times in 375 opportunities. Rust A chose them 24 and
+22 times respectively in 349 opportunities. The neural seats gained
+points in 36 of their 98 Piccolo declarations, averaging −4.08, versus
+19 of 36 for A, averaging 0. Unjoined askers went alone 7/69 times
+for the network and 1/64 for A. There were 125 redeals. No rating deals
+enter training or tuning. This older match does not rate later weights.
+
+The frozen neural engine spent a median 19.49 ms beyond its bid clock
+and 17.89 ms beyond its card clock, including cleanup. Rust A typically
+returned 15 ms early. In 5,980 timed neural choices only two exceeded
+the limit by more than 50 ms. Investigate freeing the search tree and
+reserving return time in both phases before another neural rating.
