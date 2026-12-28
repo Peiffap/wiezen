@@ -8,8 +8,10 @@ jobs:
   manual-without-extension:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
       - run: uv sync --locked --no-install-project
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync ruff check .
@@ -20,12 +22,13 @@ jobs:
     env:
       UV_PYTHON: "3.12"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v7
+          node-version-file: .node-version
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.14.0"
           enable-cache: true
       - uses: dtolnay/rust-toolchain@stable
         with:
