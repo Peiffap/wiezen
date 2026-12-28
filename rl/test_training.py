@@ -10,15 +10,22 @@ from wiezen_core import _wiezen_core as native
 
 
 def test_weightless_duel_is_reserved_for_rust_players():
-    for candidate, reference in ((3, 0), (4, 3), (5, 0), (4, 5), (5, 4)):
-        with pytest.raises(ValueError, match="invalid seats"):
-            native.rl_duel(
-                None, None, 123, 0, 1000, 15000, 0, False, None, candidate, reference
-            )
-    with pytest.raises(ValueError, match="frozen model"):
-        native.rl_duel(None, None, 123, 3, 1000, 15000, 0, False, None, 0, 0)
-    with pytest.raises(ValueError, match="frozen model"):
-        native.rl_duel(None, None, 123, 3, 1000, 15000, 0, False, None, 6, 0)
+    from evaluate import ENGINES, RUST_ONLY
+
+    def duel(mask, candidate, reference):
+        native.rl_duel(
+            None, None, 123, mask, 1000, 15000, 0, False, None, candidate, reference
+        )
+
+    rust = [i for i, name in enumerate(ENGINES) if name in RUST_ONLY]
+    for candidate in rust:
+        for reference in [0, *rust]:
+            if candidate != reference:
+                with pytest.raises(ValueError, match="invalid seats"):
+                    duel(0, candidate, reference)
+    for candidate in (0, len(ENGINES)):
+        with pytest.raises(ValueError, match="frozen model"):
+            duel(3, candidate, 0)
 
 
 @pytest.mark.parametrize("width", [37, 64])
