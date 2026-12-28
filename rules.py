@@ -138,26 +138,36 @@ def _native():
 
 
 def bid_records(bids):
-    return [
-        (b.get("seat", 0), b["action"], b.get("joins"), b.get("trump"))
-        for b in bids or ()
-    ]
+    records = []
+    for bid in bids or ():
+        seat, joins = bid.get("seat"), bid.get("joins")
+        _seats(seat)
+        if joins is not None:
+            _seats(joins)
+        records.append((seat, bid["action"], joins, bid.get("trump")))
+    return records
 
 
 def auction_view(bids, turned_card=None, base_contract=None, preview=None):
     """Project the recorded prefix without inferring missing bids or hidden hands."""
-    return _native().auction_view(
-        bid_records(bids), turned_card, base_contract, preview
-    )
+    if preview is not None:
+        dealer, caller, partner = preview
+        _seats(dealer, *(p for p in (caller, partner) if p is not None))
+    records = bid_records(bids)
+    return _native().auction_view(records, turned_card, base_contract, preview)
 
 
 def bidding_rounds(bids):
-    return zip(auction_view(bids)["rounds"], bids, strict=True)
+    # Grouping only needs the ordered action names. Never feed these rows
+    # to an observation, a next-bidder query or a contract preview.
+    actions = [(0, bid["action"], None, None) for bid in bids]
+    return zip(_native().auction_view(actions)["rounds"], bids, strict=True)
 
 
 def next_bidder(dealer, bids):
     _seats(dealer)
-    return _native().auction_view(bid_records(bids), dealer=dealer)["next"]
+    records = bid_records(bids)
+    return _native().auction_view(records, dealer=dealer)["next"]
 
 
 def bid_options(bids, turned_card, base_contract=None):
@@ -203,10 +213,6 @@ def validate_auction(
             raise ValueError("Invalid Troel/Troela declaration")
     elif base_declarer is not None:
         raise ValueError("Unexpected declarer")
-    for bid in bids:
-        _seats(bid.get("seat"))
-        if bid.get("joins") is not None:
-            _seats(bid["joins"])
     _native().validate_auction(
         dealer,
         turned_card,

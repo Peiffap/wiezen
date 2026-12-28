@@ -383,3 +383,19 @@ def test_public_preview_keeps_matching_order_and_anonymous_overcalls():
         rules.resolve(solo, 2, "D2")
     with pytest.raises(ValueError, match="anonymous"):
         rules.validate_auction(3, "D2", [], "auction", [0, 1, 2, 3], "Troel", 1, 2)
+
+
+@pytest.mark.parametrize("seat", [None, True, -1, 257])
+def test_round_labels_are_the_only_projection_without_seats(seat):
+    bids = [dict(action="Vraag")]
+    if seat is not None:
+        bids[0]["seat"] = seat
+    assert list(rules.bidding_rounds(bids)) == [(1, bids[0])]
+    for query in (
+        lambda: rules.bid_records(bids),
+        lambda: rules.next_bidder(3, bids),
+        lambda: rules.standing_contract(bids, 3, "D2"),
+        lambda: rules.legal_actions(bids, "D2"),
+    ):
+        with pytest.raises(ValueError, match="Seat"):
+            query()
