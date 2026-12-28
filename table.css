@@ -31,6 +31,30 @@ nav,
   gap: 7px;
   flex-wrap: wrap;
 }
+.deal-info,
+.teams {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  font-size: 13px;
+}
+.deal-info > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.deal-info b {
+  color: var(--ink);
+}
+.deal-info .suit {
+  display: inline-block;
+  background: var(--wash);
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  padding: 1px 6px;
+}
 header {
   justify-content: space-between;
 }
@@ -128,8 +152,57 @@ main {
 .seat b {
   color: #fff;
 }
+[data-team="declarers"],
+[data-team="solo0"] {
+  --team: #97d8ff;
+  --panel: #143f61;
+  --marker: #2377b0;
+}
+[data-team="defense"] {
+  --team: #ffbd94;
+  --panel: #663625;
+  --marker: #bc5725;
+  --shape: 2px;
+}
+[data-team="solo1"] {
+  --team: #debdff;
+  --panel: #503473;
+  --marker: #8051b0;
+}
+[data-team="solo2"] {
+  --team: #9df0ce;
+  --panel: #06483d;
+  --marker: #038262;
+}
+.seat[data-team]:not([data-team=""]) {
+  background: var(--panel);
+  color: var(--team);
+}
+.teams {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+  color: #f0fff8;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.seat:not([data-team=""]) b::before,
+.teams [data-team]:not([data-team=""])::before,
+td[data-team]:not([data-team=""])::before,
+.last [data-team]:not([data-team=""])::before {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  background: var(--marker);
+  border-radius: var(--shape, 50%);
+  margin-right: 5px;
+}
+.felt [data-team] {
+  --marker: var(--team);
+}
 .seat.active {
-  box-shadow: inset 0 0 0 1px var(--gold);
+  box-shadow: 0 0 0 2px var(--gold);
   color: #ffe0a2;
 }
 .seat.active b {
@@ -194,9 +267,7 @@ sup {
 }
 .card {
   box-shadow: 0 1px 5px #09291e20;
-  background: #fffefa;
   border: 1px solid #ccd7d3;
-  color: #132733;
   display: inline-flex;
   align-items: center;
   flex-direction: column;
@@ -214,8 +285,28 @@ sup {
     normal 1.33em/1 Georgia,
     serif;
 }
-.red {
-  color: #b22b40;
+[data-suit="H"] {
+  --suit: #bd2345;
+  --wash: #fff3f5;
+}
+[data-suit="C"] {
+  --suit: #087047;
+  --wash: #edf9f1;
+}
+[data-suit="D"] {
+  --suit: #185cb6;
+  --wash: #eff6ff;
+}
+[data-suit="S"] {
+  --suit: #172433;
+  --wash: #f4f4f6;
+}
+.card,
+.suit {
+  color: var(--suit);
+}
+.card {
+  background: var(--wash);
 }
 .played .card {
   width: 48px;
@@ -266,7 +357,7 @@ h2 .mini {
   gap: 3px;
   margin: 6px 0;
 }
-.others b {
+.others > b {
   padding-right: 5px;
 }
 aside,
@@ -338,8 +429,7 @@ th:first-child {
   overflow: auto;
   gap: 4px;
 }
-.moveset button,
-.entry {
+.moveset button {
   padding: 3px 8px;
   font-size: 13px;
 }
@@ -347,7 +437,7 @@ th:first-child {
   border-color: #76a894;
 }
 .hand .suit-start {
-  margin-left: clamp(4px, 0.6cqw, 9px);
+  margin-left: clamp(6px, 1cqw, 12px);
 }
 .call {
   overflow-wrap: anywhere;

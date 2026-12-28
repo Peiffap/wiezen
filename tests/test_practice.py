@@ -161,3 +161,14 @@ def test_deal_play_score_and_rotation(tmp_path):
     assert t.view()["dealer"] == 0 and len(t.view()["hand"]) == 13
     with pytest.raises(ValueError):
         t.next_deal(v["version"])
+
+
+def test_live_table_only_receives_latest_tricks_and_keeps_public_trump():
+    records = [(i % 4, card) for i, card in enumerate(["DA", *strategy.DECK[:14]])]
+    game = {"records": records, "contract": "Troel"}
+    view = practice.live_view(game)
+    assert view["records"] == records[8:]
+    assert view["trump_card"] == "DA"
+    assert len(game["records"]) == 15
+    assert practice.live_view(dict(game, records=[]))["trump_card"] is None
+    assert practice.live_view(dict(game, contract="Solo"))["trump_card"] is None

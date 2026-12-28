@@ -14,7 +14,7 @@ import practice_review
 import strategy
 from practice_coach import SEATS
 from rl.player_names import LABELS
-from table_ui import table_component
+from table_ui import live_view, table_component
 
 ROOT = Path(__file__).parent
 RUST_PLAYER = LABELS["rust_a"]
@@ -270,7 +270,9 @@ def render():
         picks=match["picks"],
         names=SEATS,
     )
-    result = board(data=view, key="practice_board", on_move_change=lambda: None)
+    result = board(
+        data=live_view(view), key="practice_board", on_move_change=lambda: None
+    )
     if saved:
         st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
         st.caption(
@@ -352,7 +354,9 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
         view["side"] = state.miserie_players or [
             p for p in (state.declarer, state.partner) if p is not None
         ]
-    move = board(data=view, key="manual_board", on_move_change=lambda: None).move
+    move = board(
+        data=live_view(view), key="manual_board", on_move_change=lambda: None
+    ).move
     if move and move.get("token") == token:
         for i, name, suit in menu:
             if str(i) == move.get("action"):

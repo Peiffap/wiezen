@@ -165,3 +165,42 @@ test("exchange requests are separate from the human hand", () => {
   assert.match(html, /Request a card.*6 of Hearts.*data-id="4"/);
   assert.doesNotMatch(html.split("</main>")[0], /data-id=/);
 });
+
+test("teams, suit marks and trump stay visible without a live move list", () => {
+  const { html } = fixture({
+    phase: "Play",
+    contract: "Vraag + meegaan",
+    side: [1, 3],
+    trump: "H",
+    actor: 2,
+    won: [3, 0, 1, 1],
+    leader: 1,
+    records: [
+      [0, "C3"],
+      [1, "CK"],
+      [2, "C2"],
+      [3, "C4"],
+      [1, "S5"],
+    ],
+  });
+  assert.match(html, /Turned .*7 of Hearts.*Trump .*♥ Hearts/);
+  assert.match(html, /Trick 6 of 13/);
+  assert.match(html, /Last trick · Left won/);
+  assert.match(html, /Declaring team · Left \+ Right/);
+  assert.match(html, /seat p1 [^"]*" data-team="declarers"/);
+  assert.match(html, /seat p2 active" data-team="defense"/);
+  for (const suit of "HCDS") assert.ok(html.includes('data-suit="' + suit + '"'));
+  assert.doesNotMatch(html, /Move list|moveset/);
+  assert.doesNotMatch(fixture({}).html, /Move list|moveset|Declaring team/);
+});
+
+test("independent bidders are distinct and Troel retains the trump-setting card", () => {
+  const { html } = fixture({ phase: "Play", contract: "Piccolo", side: [0, 2] });
+  assert.match(html, /Playing separately · .*You.*, .*Across/);
+  assert.match(html, /data-team="solo0"/);
+  assert.match(html, /data-team="solo1"/);
+  assert.match(html, /No trump/);
+  const troel = { phase: "Play", contract: "Troel", side: [1, 2] };
+  assert.match(fixture(troel).html, /Set on lead/);
+  assert.match(fixture({ ...troel, trump: "D", trump_card: "DA" }).html, /Trump .*A of Diamonds.*Diamonds/);
+});

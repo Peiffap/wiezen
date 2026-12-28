@@ -212,7 +212,7 @@ export default function ({ parentElement, data }) {
       : state.fixed
         ? "All four hands revealed · analysis still simulates how the deal might continue."
         : "Each estimate uses the acting player’s hand and what was public at the time.";
-    root.innerHTML = `<header><div><h1>${esc(data.contract)} <span>${pts(scores[0], 0)} pts</span></h1>Turned ${card(data.turned, "mini")} · ${flagged.length} ${flagged.length === 1 ? "choice" : "choices"} to revisit</div>${switches}</header>
+    root.innerHTML = `<header><div><h1>${esc(data.contract)} <span>${pts(scores[0], 0)} pts</span></h1>${dealInfo(data, e.kind === "bid" || e.kind === "declare", events.find((t) => t.kind === "card")?.action)} · ${flagged.length} ${flagged.length === 1 ? "choice" : "choices"} to revisit</div>${switches}</header>
       <p class="note">${note}</p>
       <div class="workspace"><main>${table(e, i)}
       <nav>${go(0, "⇤", "First move")}${go(i - 1, "←", "Previous move")}<strong>${i + 1} / ${last + 1}</strong>${go(i + 1, "→", "Next move")}${go(last, "⇥", "Final score")}

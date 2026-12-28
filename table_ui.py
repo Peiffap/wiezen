@@ -7,6 +7,19 @@ import streamlit as st
 _ROOT = Path(__file__).parent
 
 
+def live_view(view):
+    """Keep the full record for advice and replay, send only the two visible tricks."""
+    records = view["records"]
+    start = max(0, len(records) // 4 - 1) * 4
+    return dict(
+        view,
+        records=records[start:],
+        trump_card=records[0][1]
+        if records and view.get("contract") in ("Troel", "Troela")
+        else None,
+    )
+
+
 def table_component(name, asset, element):
     def source(extension):
         return "\n".join(

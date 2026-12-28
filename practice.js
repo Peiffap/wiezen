@@ -15,7 +15,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
   const title =
     { Auction: "Bidding", Alone: "Unjoined Vraag", Exchange: "Card exchange" }[g.phase] ?? g.contract;
   const stage = playing
-    ? `Trick ${1 + completed / 4} of 13`
+    ? `Trick ${1 + g.won.reduce((a, b) => a + b, 0)} of 13`
     : done
       ? "Deal complete"
       : bidding
@@ -72,7 +72,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
       const previous = g.records.slice(completed - 4, completed);
       const winner = trick.length ? trick[0][0] : g.leader;
       html += `<div class="last"><small>Last trick · ${names[winner]} won</small>${previous
-        .map(([p, c]) => `<span>${names[p]} ${card(c, "mini")}</span>`)
+        .map(([p, c]) => `<span data-team="${team(g, p)}">${names[p]} ${card(c, "mini")}</span>`)
         .join("")}</div>`;
     }
     return html;
@@ -102,7 +102,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
         menu += `<button type="button" data-open="${key}" aria-expanded="false">${key} ▾</button>`;
         opts.sort((a, b) => suitIndex(a[2]) - suitIndex(b[2]));
         pickers += `<div hidden class="picker" data-for="${key}"><strong>${key}</strong>${opts
-          .map(([id, , s]) => button(id, s ? glyph[s] + " " + suits[s] : "No trump"))
+          .map(([id, , s]) => button(id, s ? suitMark(s) : "No trump"))
           .join("")}</div>`;
       }
     }
@@ -147,35 +147,16 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
         const details = player
           ? `<small title="${esc(player[0])}">${esc(player[0].split(" · ").slice(0, 2).join(" · "))} · ${player[1] / 1000}s / ${player[2] / 1000}s</small>`
           : "";
-        return `<tr class="${g.actor === p ? "chosen" : ""}"><td>${name}${details}</td><td>${g.won[p]}</td>${done ? `<td>${pts(delta, 0)}</td>` : ""}<td>${pts(g.totals[p] + delta, 0)}</td></tr>`;
+        return `<tr class="${g.actor === p ? "chosen" : ""}"><td data-team="${team(g, p)}">${name}${details}</td><td>${g.won[p]}</td>${done ? `<td>${pts(delta, 0)}</td>` : ""}<td>${pts(g.totals[p] + delta, 0)}</td></tr>`;
       })
       .join("");
     return html + "</tbody></table>";
   }
 
-  function history() {
-    const entry = (p, action) =>
-      `<span class="entry ${p === 0 ? "mine" : ""}"><small>${names[p]}</small> ${move(action)}</span>`;
-    let html = "<strong>Bidding</strong>";
-    if (g.declaration) html += entry(g.declaration[1], g.declaration[0]);
-    for (const [p, name, suit] of g.bids) html += entry(p, bid(name, suit));
-    if (g.bids.length === 0) html += `<small>${names[(g.dealer + 1) % 4]} opens</small>`;
-    if (g.refused.length || g.exchange) html += "<strong>Exchange</strong>";
-    for (const [c, p] of g.refused) html += entry(p, "Refused " + c);
-    if (g.exchange) html += entry(g.dealer, "Received " + g.exchange[0] + " from " + g.names[g.exchange[1]]);
-    g.records.forEach(([p, c], i) => {
-      if (i % 4 === 0) html += `<strong>Trick ${1 + i / 4}</strong>`;
-      html += entry(p, c);
-    });
-    return `<section class="moves"><small>Move list</small><div class="moveset">${html}</div></section>`;
-  }
-
-  root.innerHTML = `<header><div><h1>${esc(title)} <span>Deal ${g.number}</span></h1>Turned ${card(g.turned, "mini")}</div>
+  root.innerHTML = `<header><div><h1>${esc(title)} <span>Deal ${g.number}</span></h1>${dealInfo(g, bidding || g.phase === "Alone", g.trump_card)}</div>
     <span class="badge">${g.manual ? "Assistant" : "Practice"}</span></header>
     <p class="note">${playing && trick.length ? "Led by " + names[trick[0][0]] + " · " + suits[trick[0][1][0]] : done ? "Final settlement" : g.actor === 0 ? "Your turn" : names[g.actor] + " to act"}</p>
-    <div class="workspace"><main>${surface()}</main><aside>${panel()}</aside></div>${history()}`;
-  const list = root.querySelector?.(".moveset");
-  if (list) list.scrollTop = list.scrollHeight;
+    <div class="workspace"><main>${surface()}</main><aside>${panel()}</aside></div>`;
   let sent = false;
   root.onclick = (e) => {
     const button = e.target.closest("button");

@@ -16,7 +16,31 @@ function card(c, style = "", id) {
     s = c[0];
   const tag = id == null ? "span" : "button";
   const action = id == null ? "" : ` type="button" data-id="${id}"`;
-  return `<${tag} class="card ${"HD".includes(s) ? "red" : ""} ${style}" aria-label="${rank} of ${suits[s]}"${action}><b>${rank}</b><i>${glyph[s]}</i></${tag}>`;
+  return `<${tag} class="card ${style}" data-suit="${s}" aria-label="${rank} of ${suits[s]}"${action}><b>${rank}</b><i>${glyph[s]}</i></${tag}>`;
+}
+
+function suitMark(s) {
+  return `<span class="suit" data-suit="${s}">${glyph[s]} ${suits[s]}</span>`;
+}
+
+function dealInfo(data, bidding, opening) {
+  const forced = !bidding && ["Troel", "Troela"].includes(data.contract);
+  const suit = bidding ? data.turned[0] : data.trump;
+  let trump = suit ? suitMark(suit) : "";
+  if (forced && opening) trump = card(opening, "mini") + " " + suits[opening[0]];
+  else if (forced && !suit) trump = "Set on lead";
+  else if (!bidding && data.contract === "Redeal") trump = "—";
+  const label = bidding ? "Default trump" : trump ? "Trump" : "";
+  return `<span class="deal-info"><span>Turned ${card(data.turned, "mini")}</span><span>${label} <b>${trump || "No trump"}</b></span></span>`;
+}
+
+// Simultaneous zero- and one-trick bidders play for individual payouts.
+function team(data, p) {
+  if (!data.side?.length) return "";
+  const i = data.side.indexOf(p);
+  if (i < 0) return "defense";
+  const separate = data.side.length > 1 && ["Piccolo", "Miserie", "Miserie op tafel"].includes(data.contract);
+  return separate ? "solo" + i : "declarers";
 }
 
 function move(name) {
@@ -49,20 +73,22 @@ function felt(data, { actor, trick, calls, won, scores, current, label, action, 
       : won
         ? won[p] + (won[p] === 1 ? " trick" : " tricks")
         : move(calls.get(p) ?? "—");
-    return `<span class="seat p${p} ${p === actor ? "active" : ""}"><b title="${esc(name)}">${esc(name)}${data.dealer === p ? '<sup title="Dealer">D</sup>' : ""}</b><span>${show}</span></span>`;
+    return `<span class="seat p${p} ${p === actor ? "active" : ""}" data-team="${won || scores ? team(data, p) : ""}"><b title="${esc(name)}">${esc(name)}${data.dealer === p ? '<sup title="Dealer">D</sup>' : ""}</b><span>${show}</span></span>`;
   };
   const center = trick.length
     ? trick
         .map(([p, c]) => `<div class="played p${p}">${card(c, p === current ? "current" : "")}</div>`)
         .join("")
     : `<div class="call">${esc(label)}<strong>${move(action)}</strong></div>`;
-  if (!caption && data.side?.length) {
-    const trump = data.trump
-      ? suits[data.trump]
-      : data.contract === "Troel"
-        ? "Trump set by opening lead"
-        : "No trump";
-    caption = [data.side.map((p) => data.names[p]).join(" + "), data.contract, trump].join(" · ");
+  let footer = `<div class="caption">${esc(caption || "Dealer · " + data.names[data.dealer])}</div>`;
+  if ((won || scores) && data.side?.length) {
+    const separate = team(data, data.side[0]) !== "declarers";
+    const names = data.side.map((p) =>
+      separate ? `<span data-team="${team(data, p)}">${esc(data.names[p])}</span>` : esc(data.names[p]),
+    );
+    const title = separate ? "Playing separately" : data.side.length > 1 ? "Declaring team" : "Declarer";
+    const legend = `<span data-team="${separate ? "" : "declarers"}">${title} · ${names.join(separate ? ", " : " + ")}</span><span data-team="defense">Defense</span>`;
+    footer = `<div class="teams">${legend}</div>` + (caption ? footer : "");
   }
-  return `<div class="felt"><div class="layout">${data.names.map(seat).join("")}${center}</div><div class="caption">${esc(caption || "Dealer · " + data.names[data.dealer])}</div></div>`;
+  return `<div class="felt"><div class="layout">${data.names.map(seat).join("")}${center}</div>${footer}</div>`;
 }

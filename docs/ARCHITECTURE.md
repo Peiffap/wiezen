@@ -231,6 +231,11 @@ use `practice.py`, `practice.js` and `practice.css` for clickable legal bids,
 suits and cards. `table_ui.py` combines the shared `table.js` and `table.css`
 with either the playing or replay controls. The human seat stays at the
 bottom. Each played card goes beside its seat regardless of lead order.
+A shared four-colour deck and team markers distinguish partners from defenders.
+Simultaneous independent bidders each have their own marker. The header pairs
+the turned card with the trump suit, including the public Troel or Troela
+opening when played. Live play sends the current and previous trick to the
+table while advice and replay retain the full history.
 The right panel holds actions and scores in play and estimates in review. Each click carries a position token. The manual adapter
 checks the selection against the menu built from `rules.py`. Opponent plays
 are entered and validated against public facts. Practice uses a per-session
