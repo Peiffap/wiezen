@@ -153,9 +153,9 @@ def finish(state):
 
 
 @st.fragment
-def _panel(job):
+def panel(job):
     state = st.session_state
-    if state.get("advice_job") is not job or job.token.cancelled():
+    if job is None or state.get("advice_job") is not job or job.token.cancelled():
         return
     if not job.future.done():
         st.caption("Analysing… You can move now to stop the search.")
@@ -195,8 +195,6 @@ def _advise(state, label, automatic, search, *args, **kwargs):
             st.error(f"Could not analyse this decision. {exc}")
             return
         state.advice_job = job
-    if job:
-        _panel(job)
 
 
 def auction_adviser(state):

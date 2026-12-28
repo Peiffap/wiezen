@@ -18,10 +18,15 @@ st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide
 state = st.session_state
 
 page = practice.navigation()
+# Reserve the same two root blocks on every page. An in-flight fragment
+# update must never address a dropdown or message after navigation.
+content = st.container()
 if page != "Assist":
     live_advice.reconcile(state, active=False)
+    live_advice.panel(None)
 if page == "Play":
-    practice.render()
+    with content:
+        practice.render()
     st.stop()
 
 
@@ -231,7 +236,8 @@ if "game_history" not in state:
 
 if page == "Review":
     try:
-        practice_coach.render(persist)
+        with content:
+            practice_coach.render(persist)
     except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
         st.error(f"Could not open reviews. {exc}")
     st.stop()
@@ -243,7 +249,7 @@ if "phase" not in state:
 players = state.players
 state.scores = game_history.leaderboard(state.game_history, players)
 
-with st.container():
+with content:
     # Persistent table setup
     if state.phase == "players":
         st.title("Wiezen Assistant")
@@ -818,6 +824,9 @@ with st.container():
                 start_new_deal(scored=True)
                 st.rerun()
 
+live_advice.panel(state.get("advice_job") if analysis_enabled else None)
+
+with st.container():
     # General rules / priority reference
     with st.expander("Contract priority at this table"):
         ranks = sorted(set(rules.PRIORITY.values()) - {rules.PRIORITY["Pass"]})
