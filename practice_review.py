@@ -119,7 +119,7 @@ def _start(db, path):
 
 
 # Bump for changes to review policy that do not change the native binary.
-POLICY = "reference-paired-v1"
+POLICY = "reference-focus-v1"
 
 
 @cache
@@ -464,12 +464,14 @@ def _evaluate(turn, seed, seconds):
         return strategy.recommend(
             **turn.inputs,
             samples=1,
+            focus=turn.chosen,
             time_budget_seconds=seconds,
             seed=seed,
         )
     return strategy.auction_tree_advice(
         **turn.inputs,
         time_budget=seconds,
+        focus=turn.chosen,
         seed=seed,
     )
 
@@ -487,31 +489,15 @@ def _options(rows):
     options = []
     for row in rows:
         positive = row.get("positive_probability", row.get("success_probability"))
-        representative = row.get("representative")
-        same = not options or (
-            representative is not None
-            and representative == options[0]["representative"]
-        )
-        gap = 0 if same else row.get("paired_gap")
-        count = row.get("paired_samples") or 0
-        se = 0 if same else row.get("paired_se")
-        paired = same or (gap is not None and (count > 0 or bool(row.get("exact"))))
-        # Rust applies the sampling guard, including for constant tiny samples.
-        contender = same or row.get("contender", True)
-        unresolved = not same and (not paired or contender or se is None)
         options.append(
             dict(
                 name=row["card"] if "card" in row else bid_label(row),
                 ev=row["expected_score"],
                 positive=positive,
                 positive_probability=positive,
-                representative=representative,
-                paired_gap=gap,
-                paired_samples=count,
-                paired_se=se,
-                paired=paired,
-                contender=contender,
-                unresolved=unresolved,
+                representative=row.get("representative"),
+                **strategy.review_comparison(row, rows[0]),
+                confirmation_samples=row.get("confirmation_samples"),
                 evaluated_samples=row.get("evaluated_samples"),
                 effective_samples=row.get("effective_samples"),
                 initial_samples=row.get("initial_samples"),
@@ -550,6 +536,7 @@ def compare(options, chosen):
         initial=False,
         paired=same or actual["paired"],
         paired_samples=actual["paired_samples"],
+        paired_stage=actual["paired_stage"],
         paired_se=0 if same else actual["paired_se"],
         unresolved=not same and actual["unresolved"],
     )

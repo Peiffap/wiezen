@@ -118,7 +118,8 @@ def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch):
     seen = []
 
     def observe(*args, **kwargs):
-        assert kwargs["exhaust_candidates"] is True
+        assert kwargs["focus"] in kwargs["hand"]
+        assert not kwargs.get("exhaust_candidates")
         seen.append((kwargs["miserie_players"], "fixed_hands" in kwargs))
         return []
 
@@ -801,7 +802,8 @@ def test_replay_progress_and_actor_point_gaps(monkeypatch):
         assert "fixed_hands" not in private
         assert private == {k: v for k, v in fixed.items() if k != "fixed_hands"}
         assert private["time_budget_seconds"] == strategy.REVIEW_CARD_SECONDS
-        assert private["exhaust_candidates"] is True
+        assert private["focus"] == records[len(private["played_records"])][1]
+        assert not private.get("exhaust_candidates")
     assert first["regret_estimate"] == 36
     assert first["score_gap"] == first["best_expected_score"] == 36
     assert first["chosen_expected_score"] == 0

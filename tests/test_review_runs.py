@@ -9,6 +9,7 @@ import pytest
 from test_review_storage import redeal
 
 import practice_review as review
+import strategy
 
 
 @pytest.fixture
@@ -246,13 +247,13 @@ def test_manual_play_preserves_only_recorded_bids(queue, monkeypatch, sparse):
 
 
 def test_live_and_saved_choices_use_the_reference_policy(monkeypatch):
-    import strategy
+    from test_auto_review import solo
 
     calls = []
 
     def bid(**kw):
         assert not kw.get("exhaust_candidates")
-        calls.append("fixed_hands" in kw)
+        calls.append((kw["focus"], "fixed_hands" in kw))
         return [dict(action="Pass", expected_score=0, samples=3)]
 
     monkeypatch.setattr(strategy, "auction_tree_advice", bid)
@@ -262,4 +263,34 @@ def test_live_and_saved_choices_use_the_reference_policy(monkeypatch):
     review.review(review._fixed_turn(view, turn))
     live = review.live_turn(dict(view, phase="Auction", actor=0, bids=[]))
     review.search(live)
-    assert calls == [False, True, False]
+    assert calls == [("Pass", False), ("Pass", True), (None, False)]
+
+    def card(**kw):
+        assert not kw.get("exhaust_candidates")
+        calls.append((kw["focus"], "fixed_hands" in kw))
+        return [dict(card="H2", expected_score=0, samples=3)]
+
+    monkeypatch.setattr(strategy, "recommend", card)
+
+    game = review.manual_view(solo())
+    bid_turn, lead, *_ = review.decisions(game)
+    review.search(bid_turn)
+    review.review(lead)
+    review.review(review._fixed_turn(game, lead))
+    assert calls[3:] == [("Solo NT", False), ("H2", False), ("H2", True)]
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native paired review")
+def test_native_focus_keeps_played_bid_and_unjoined_choice_in_both_views():
+    game = redeal()
+    game["bids"][0] = (0, "Vraag", "S")
+    opening, alone = review.decisions(game)
+    for turn in (opening, alone):
+        for view in (turn, review._fixed_turn(game, turn)):
+            options = review._options(review._evaluate(view, 51, 0.1))
+            played = next(o for o in options if o["name"] == turn.chosen)
+            assert played["paired"] and played["paired_samples"] > 0
+            assert played["paired_stage"] in ("screen", "confirm")
+            assert played["confirmation_samples"] is not None
+            if turn is alone:
+                assert {o["name"] for o in options} == {"Redeal", "Vraag alleen"}
