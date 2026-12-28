@@ -140,10 +140,10 @@ def _invitation(standing):
     return None
 
 
-def _auction(bids):
+def _auction(bids, *, starts=None):
     """Each fresh bid starts one clockwise lap. Joining uses one turn."""
     standing, remaining = [], 4
-    for bid in bids:
+    for index, bid in enumerate(bids):
         action = bid["action"]
         if action == "Pass":
             remaining -= 1
@@ -151,9 +151,20 @@ def _auction(bids):
             standing.append(bid)
             remaining -= 1
         else:
+            if starts is not None and index:
+                starts.append(index)
             standing = [bid]
             remaining = 0 if action == "Solo slim" else 3
     return standing, remaining
+
+
+def bidding_rounds(bids):
+    """Opening passes form their own row. A new offer resets responses."""
+    starts = [0]
+    _auction(bids, starts=starts)
+    for number, (start, end) in enumerate(zip(starts, [*starts[1:], len(bids)]), 1):
+        for index in range(start, end):
+            yield number, bids[index]
 
 
 def next_bidder(dealer, bids):

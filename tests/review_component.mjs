@@ -146,6 +146,7 @@ test("rounds jump to the first move and each action keeps its exact index", () =
       label: "Bid " + (i + 1),
       seat: i % 4,
       action: i === 2 ? "Solo H" : "Pass",
+      round: i < 2 ? "Bidding 1" : "Bidding 2",
     })),
     ...Array.from({ length: 8 }, (_, i) => ({
       kind: "card",
@@ -163,7 +164,7 @@ test("rounds jump to the first move and each action keeps its exact index", () =
     [
       [0, "Declaration"],
       [1, "Bidding 1"],
-      [5, "Bidding 2"],
+      [3, "Bidding 2"],
       [7, "Trick 1"],
       [11, "Trick 2"],
       [15, "Result"],
@@ -179,7 +180,7 @@ test("rounds jump to the first move and each action keeps its exact index", () =
   assert.match(root.innerHTML, /class="played p0".*8 of Hearts/);
   assert.match(root.innerHTML, /data-to="13"[^>]+aria-current="step"/);
   click({ to: rows[2][1] });
-  assert.equal(root.view.i, 5);
+  assert.equal(root.view.i, 3);
 });
 
 test("unjoined decision does not merge into a partial bidding round", () => {

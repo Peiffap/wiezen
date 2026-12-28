@@ -291,3 +291,39 @@ def test_idle_archive_never_requests_native_resume(monkeypatch):
     assert len(warnings) == 1 and "loaded Rust API 4" in warnings[0]
     assert "resume" not in warnings[0]
     assert review.status(review.HISTORY) == {}
+
+
+def test_replay_rounds_follow_the_response_clock():
+    import practice_coach
+    import rules
+
+    actions = [
+        "Pass",
+        "Vraag",
+        "Meegaan",
+        "Piccolo",
+        "Pass",
+        "Piccolo",
+        "Miserie",
+        "Miserie",
+        "Miserie op tafel",
+        "Pass",
+        "Pass",
+        "Pass",
+    ]
+    game = deal(
+        contract="Miserie op tafel",
+        bids=[(i % 4, action, None) for i, action in enumerate(actions)],
+    )
+    moves = [e for e in practice_coach._events(game) if e["kind"] == "bid"]
+    assert [e["round"] for e in moves] == [
+        f"Bidding {n}" for n in [1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 5, 5]
+    ]
+    assert [e["label"] for e in moves] == [f"Bid {n + 1}" for n in range(len(actions))]
+    assert [
+        n
+        for n, _ in rules.bidding_rounds(
+            [dict(action="Abondance 9", trump=t) for t in ("H", "C")]
+        )
+    ] == [1, 2]
+    assert [n for n, _ in rules.bidding_rounds([dict(action="Pass")] * 4)] == [1] * 4

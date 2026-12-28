@@ -173,17 +173,12 @@ export default function ({ parentElement, data }) {
     );
   }
 
-  // The declaration precedes clockwise bidding. The asker's final choice
-  // is a separate decision even when the last bidding round is incomplete.
+  // The auction FSM groups responses with the bid that reopened bidding.
   const rounds = [];
-  let bidCount = 0;
   events.forEach((e, j) => {
-    const label =
-      e.kind === "bid" && e.label !== "Unjoined Vraag"
-        ? "Bidding " + (1 + Math.floor(bidCount++ / 4))
-        : e.label;
+    const label = e.round ?? e.label;
     const prev = rounds.at(-1);
-    if (!prev || prev.label !== label || prev.moves.length === 4) {
+    if (!prev || prev.label !== label) {
       rounds.push({ label, first: j, moves: [] });
     }
     rounds.at(-1).moves.push(e);

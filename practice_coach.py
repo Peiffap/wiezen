@@ -125,12 +125,16 @@ def _events(game):
     if declaration:
         name, seat = declaration
         yield dict(kind="declare", seat=seat, action=name, label="Declaration")
-    bids = []
-    for i, (seat, name, suit) in enumerate(game["bids"], 1):
-        bid = dict(seat=seat, action=name, trump=suit)
-        bids.append(bid)
+    bids = [
+        dict(seat=seat, action=name, trump=suit) for seat, name, suit in game["bids"]
+    ]
+    for i, (number, bid) in enumerate(rules.bidding_rounds(bids), 1):
         yield dict(
-            kind="bid", seat=seat, action=review.bid_label(bid), label=f"Bid {i}"
+            kind="bid",
+            seat=bid["seat"],
+            action=review.bid_label(bid),
+            label=f"Bid {i}",
+            round=f"Bidding {number}",
         )
     dealer = game["dealer"]
     standing = rules.standing_contract(bids, dealer, game["turned"])
