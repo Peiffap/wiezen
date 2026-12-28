@@ -364,10 +364,18 @@ Keep sampling, move choice and all simulated play in Rust.
 Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
 extension build enables PyO3's extension-module feature, allowing standalone
 Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
-`None` if no extension is present. A broken installed binary raises its import
-error. `strategy.require_native()` checks API version 14 and its entry points.
-The Streamlit app requires this check before all simulation work. A missing
-or stale engine leaves manual entry, scoring and exports available.
+`None` if no extension is present. A direct import of a broken binary still
+raises its loader error. `strategy` retains that error for
+`require_native()` so manual entry, scoring, archive access and export
+remain available. All interactive simulations require API 14 and callable
+entry points. Practice additionally checks for `PracticeTable`.
+
+The wrapper records the binary's device, inode, size and modification time
+on the loaded module. Replacement or deletion blocks new simulations in
+that process, even at the same API number. Manual scoring uses Python when
+its native method is unavailable or the file changed. This check cannot
+identify an old binary already on disk at startup or detect every in-place
+change. Rebuild and restart the process after a native update.
 
 The PyO3 adapter in `rust/src/bindings.rs` extracts named fields from
 `strategy.Observation` and `strategy.SearchConfig`. Observation contains

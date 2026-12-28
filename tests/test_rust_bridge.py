@@ -264,3 +264,82 @@ def test_deep_review_supplies_only_public_history_to_future_actors(monkeypatch):
 def test_validation_consumes_decision_time(monkeypatch):
     monkeypatch.setattr(strategy.time, "perf_counter", lambda: 10.125)
     assert strategy._remaining_ms(10, 0.25) == 125
+
+
+def test_replaced_same_api_binary_requires_restart_and_keeps_standings(
+    tmp_path, monkeypatch
+):
+    import wiezen_core
+
+    path = tmp_path / "engine.so"
+    path.write_bytes(b"old")
+    core = SimpleNamespace(
+        API_VERSION=strategy._NATIVE_API_VERSION,
+        __file__=str(path),
+        _loaded_stamp=wiezen_core._stamp(path),
+        evaluate=lambda: None,
+        score_game_fast=lambda *args: pytest.fail("Used a stale binary"),
+        contract_utility_fast=lambda *args: pytest.fail("Used a stale binary"),
+    )
+    monkeypatch.setattr(wiezen_core, "_wiezen_core", core)
+    monkeypatch.setattr(strategy, "_rust_core", core)
+    assert strategy.require_native() is core
+    replacement = tmp_path / "rebuilt"
+    replacement.write_bytes(b"new")
+    replacement.replace(path)
+    with pytest.raises(RuntimeError, match="Restart the Streamlit server"):
+        strategy.require_native()
+    assert strategy.score_game("Solo", 13, [13, 0, 0, 0], 0)["score_changes"] == [
+        75,
+        -25,
+        -25,
+        -25,
+    ]
+    path.unlink()
+    assert wiezen_core.binary_changed()
+
+
+def test_broken_binary_preserves_manual_scoring_and_surfaces_loader_error(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    # Exercise a fresh import without touching the actual extension or module cache.
+    (tmp_path / "wiezen_core.py").write_text('raise ImportError("bad local ABI")')
+    root = Path(strategy.__file__).parent
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"""
+import sys
+sys.path.insert(1, {str(root)!r})
+import strategy
+assert strategy.contract_utility("Piccolo", 1, 1, 1) == 5
+try:
+    strategy.require_native()
+except RuntimeError as error:
+    assert "bad local ABI" in str(error) and isinstance(error.__cause__, ImportError)
+else:
+    raise AssertionError("Simulation allowed with a broken extension")
+""",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+
+
+def test_partial_api_cannot_disable_manual_scoring(monkeypatch):
+    monkeypatch.setattr(
+        strategy,
+        "_rust_core",
+        SimpleNamespace(API_VERSION=strategy._NATIVE_API_VERSION),
+    )
+    assert strategy.score_game("Solo", 13, [0, 1, 0, 0], 0)["score_changes"] == [
+        -75,
+        25,
+        25,
+        25,
+    ]
+    with pytest.raises(RuntimeError, match="uv sync"):
+        strategy.require_native()

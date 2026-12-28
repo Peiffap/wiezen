@@ -43,8 +43,11 @@ experiment output outside source control.
 ## Python and native execution
 
 Require Rust for simulation in the app. Use Python for manual input, display,
-storage, exports and scorekeeping without an extension. Run every simulator in Rust, including offline tournaments. Surface broken
-installed extensions so an import failure cannot silently skew benchmarks.
+storage, exports and scorekeeping even with a missing or broken extension.
+Run every simulator in Rust, including offline tournaments. Direct engine
+imports surface loader failures. The manual app reports them when checking
+simulation availability. Require a server restart after binary replacement,
+including rebuilds with the same API number.
 Keep extension linking enabled in maturin and ordinary interpreter linking
 for Cargo tests. Use Python 3.10–3.13 with the pinned PyO3 release.
 
