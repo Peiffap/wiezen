@@ -2168,3 +2168,32 @@ screening and confirmation, private draw counts, observed regrets,
 simulated auction decisions, play streams and subsequent cards.
 These are fixed-work checks. Retained trees and computing bounds cost
 memory and CPU. Elapsed time and playing strength remain unmeasured.
+
+### A tighter private ceiling before the first lead
+
+The preceding `bounded_replies` measurements use the version at
+`efa5ff0`. The follow-up changes only that offline option. For a standing
+contract, a lone declarer whose complete hand lacks the trump ace must
+lose at least one trick. Use the same payout table with at most 12 tricks.
+This caps an unjoined Vraag at +27 and rules out making a trump Solo.
+For example, after a −36 outcome the two-draw acceptance estimate cannot
+exceed (−36 + 27) / 2. Never apply this to an outer bid that may be
+overcalled, another seat's hand, a partnership, no trump or card play.
+
+Replaying the same 39 fixed cases across Rust A, the preceding bound
+and this version matched all 9,126 root outcomes, action prices, gaps,
+observed regrets and continuation paths. The disposable Rust check also
+compared seeds and 7,494,482 sampler draws including requested ranges,
+word widths and rejected draws. It checked the ceiling against every
+completed private contract trial, including those skipped by the candidate
+and fully evaluated by the control.
+
+At 256 draws on case 210, visits fell a further 4.30%, from 22,784,136
+to 21,803,680. Of the 980,456 saved visits, 933,660 came from nested
+unjoined acceptance and 46,796 from Solo with trump. The totals charged
+to Pass and Vraag were 8,744,388 and 4,846,856. All three versions chose
+Vraag. The additional reductions at the two higher private efforts were
+4.35% and 6.57%. Across the other 36 cases the reduction was 1.28%,
+from 51,857,196 to 51,191,816. Three tied. No change to terminal play
+or direct no-trump Solo visits. This reused development panel measures
+work only and cannot establish speed or playing strength.
