@@ -34,8 +34,9 @@ Turn on **Play with assistant** to request advice on your turn. The default
 bot clocks are 0.25 seconds per card and 2 seconds per bid. Tournament minimums apply separately.
 
 The app discovers local numbered safetensors checkpoints in training
-directories under `tournament_results/`. Search by cumulative deals, round
-within the run, or run name. **Refresh checkpoints** includes new files.
+directories under `tournament_results/`. Only the network with the most
+cumulative training deals appears in the opponent list. **Refresh checkpoints**
+updates that option without changing the current table.
 Self-play uses a rolling replay buffer without fixed epochs. The app
 loads frozen weights into the Rust search and needs no PyTorch installation.
 

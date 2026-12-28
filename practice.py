@@ -22,8 +22,8 @@ RUST_PLAYER = LABELS["rust_a"]
 
 
 def checkpoints(root):
-    """Snapshot published rounds so refreshing the trainer cannot move a seat."""
-    runs = []
+    """Offer one network, ranked by cumulative deals across resumed runs."""
+    best = None
     for path in root.rglob("settings.json"):
         try:
             settings = json.loads(path.read_text())
@@ -35,17 +35,20 @@ def checkpoints(root):
                 continue
         except (OSError, KeyError, TypeError, ValueError):
             continue
-        run = path.parent.relative_to(root)
         for file in path.parent.glob("*.safetensors"):
             if not file.stem.isdecimal():
                 continue
             count = int(file.stem)
             if count % batch:
                 continue
-            total = previous + count
-            label = f"{LABELS['observer_puct_v1']} · {total:,} deals · round {count // batch:,} · {run}"
-            runs.append((total, label, file))
-    return {label: file for _, label, file in sorted(runs, reverse=True)}
+            # Prefer the trained round over its round-zero copy in a resumed run.
+            candidate = (previous + count, count, file)
+            if best is None or candidate > best:
+                best = candidate
+    if best is None:
+        return {}
+    total, _, file = best
+    return {f"{LABELS['observer_puct_v1']} · {total:,} deals": file}
 
 
 def weights(path):
@@ -70,14 +73,12 @@ def weights(path):
 
 def setup(native):
     state = st.session_state
-    if "published_bots" not in state:
+    if "published_bots" not in state or len(state.published_bots) > 1:
         state.published_bots = checkpoints(ROOT / "tournament_results")
     published = state.published_bots
     options = [RUST_PLAYER, *published]
     st.header("Opponents")
-    st.caption(
-        "Set each seat’s search time in seconds. Type a deal count or run name to find a network."
-    )
+    st.caption("Set each seat’s search time in seconds.")
     active = state.get("practice_match", {}).get("picks")
     picks = []
     with st.form("practice_settings", border=False):
@@ -113,7 +114,7 @@ def setup(native):
             "Full rollouts use the standard assistant search. Network-guided search uses a frozen model to prioritize moves and estimate points."
         )
         st.write(
-            "Networks are labelled by cumulative deals and training round within the run. Self-play uses a rolling replay buffer, so it has no fixed dataset epochs."
+            "Only the network with the most training deals is shown. Refreshing checkpoints leaves the current table unchanged."
         )
         st.caption(
             "Clocks are search budgets. Forced moves skip search. Rust exchanges use a fixed search."

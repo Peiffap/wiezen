@@ -37,23 +37,67 @@ def checkpoint(root):
 
 def test_identifies_frozen_training_round_and_exports_rust_layout(tmp_path):
     path = checkpoint(tmp_path)
-    assert practice.checkpoints(tmp_path) == {
-        "Network-guided search · 448 deals · round 5 · az-example": path
-    }
+    assert practice.checkpoints(tmp_path) == {"Network-guided search · 448 deals": path}
     w = practice.weights(path)
     assert w[0][:4] == pytest.approx([0, 102.4, 0.1, 102.5])
     assert [len(row) for row in w] == [2048, 2, 168, 84]
 
 
-def test_three_default_seats_without_any_published_checkpoint(tmp_path, monkeypatch):
+def settings():
+    from types import SimpleNamespace
+
+    import practice
+
+    practice.setup(SimpleNamespace(PracticeTable=lambda seed, dealer, seats: seats))
+
+
+def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "tournament_results"
+    root.mkdir()
+    winner = checkpoint(root)
+    # A larger filename in an earlier run, a round-zero copy of the
+    # winner, and an unfinished round must not add options.
+    for name, previous, count in (
+        ("earlier", 0, 384),
+        ("resumed", 448, 0),
+        ("partial", 448, 63),
+    ):
+        run = root / name
+        run.mkdir()
+        (run / "settings.json").write_text(
+            json.dumps(
+                dict(search="observer_puct_v1", previous_deals=previous, games=64)
+            )
+        )
+        (run / f"{count:07d}.safetensors").touch()
+    label = "Network-guided search · 448 deals"
+    assert practice.checkpoints(root) == {label: winner}
     monkeypatch.setattr(practice, "ROOT", tmp_path)
 
-    def settings():
-        from types import SimpleNamespace
+    app = AppTest.from_function(settings)
+    app.session_state["published_bots"] = {"old": winner, "older": winner}
+    app.run()
+    assert not app.exception
+    assert [seat.options for seat in app.selectbox] == [
+        [practice.RUST_PLAYER, label]
+    ] * 3
+    app.selectbox[0].select(label)
+    next(b for b in app.button if b.label == "Deal a new table").click().run()
+    match = app.session_state["practice_match"]
+    assert match["picks"][0][0] == label
+    (winner.parent / "0000384.safetensors").write_bytes(winner.read_bytes())
+    next(b for b in app.button if b.label == "Refresh checkpoints").click().run()
+    assert not app.exception
+    assert [seat.options for seat in app.selectbox] == [
+        [practice.RUST_PLAYER, "Network-guided search · 512 deals"]
+    ] * 3
+    assert app.session_state["practice_match"] is match
 
-        import practice
 
-        practice.setup(SimpleNamespace(PracticeTable=lambda seed, dealer, seats: seats))
+def test_three_default_seats_without_any_published_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(practice, "ROOT", tmp_path)
 
     app = AppTest.from_function(settings).run()
     assert not app.exception
