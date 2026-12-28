@@ -803,3 +803,40 @@ def test_refresh_drops_late_failure_and_logs_answer_before_next_tick(monkeypatch
     assert decision["chosen_card"] == "H2" and decision["recommendations"] == rows
     app.button(key="undo_card").click().run()
     assert not app.session_state["decision_log"]
+
+
+def test_assist_shows_shared_estimate_and_records_exact_card(monkeypatch):
+    # H4 has already been played. The engine can group H3 with H5.
+    rows = [
+        dict(
+            card=card,
+            representative=representative,
+            expected_score=2.5,
+            positive_probability=0.75,
+            samples=17,
+            evaluated_samples=17 if representative == card else 0,
+            pruned_early=False,
+        )
+        for card, representative in [("H5", "H3"), ("H2", "H2"), ("H3", "H3")]
+    ]
+    monkeypatch.setattr(strategy, "recommend", lambda *args, **kwargs: rows)
+    app = deal("H2 H3 H5 C4 D5 D6 D7 D8 D9 D10 DJ DQ DK")
+    click(app, "Everyone says No Troel")
+    for action in ("Piccolo", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    for card in ("C6", "C3", "H4", "C4", "H6", "H7", "H9"):
+        play(app, card)
+    completed(app)
+    assert "3♥ or 5♥" in app.success[0].value and "2♥" not in app.success[0].value
+    table = app.dataframe[0].value
+    assert list(table["Card"]) == ["3♥ · 5♥", "2♥"]
+    assert list(table["Deals"]) == [17, 17]
+    assert list(table["Gain points"]) == ["75.0%"] * 2
+    play(app, "H5")
+    (decision,) = app.session_state["decision_log"]
+    assert decision["chosen_card"] == "H5" and decision["recommendations"] == rows
+    assert app.session_state["played_records"][-1] == (0, "H5")
+    app.button(key="undo_card").click().run()
+    assert not app.success and not app.session_state["decision_log"]
+    app.button(key="redo_card").click().run()
+    assert app.session_state["played_records"][-1] == (0, "H5")

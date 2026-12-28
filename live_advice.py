@@ -168,7 +168,7 @@ def panel(job):
         return
     if rows:
         if state.phase == "play":
-            _show_cards(rows)
+            show_cards(rows)
         else:
             _show_bids(rows)
 
@@ -310,28 +310,57 @@ def play_adviser(state, remaining, open_hands):
     )
 
 
-def _show_cards(rows):
-    top = rows[0]
+def _card_groups(rows, field):
+    """Keep engine rank order. Only explicit representatives link cards."""
+    groups = {}
+    for row in rows:
+        card = row[field]
+        representative = row.get("representative")
+        key = (bool(representative), representative or card)
+        groups.setdefault(key, {})[card] = row
+    for (_, representative), members in groups.items():
+        cards = sorted(members, key=strategy.DECK.index)
+        yield cards, members.get(representative, members[cards[0]])
+
+
+def show_cards(rows, *, practice=False):
+    """Display one estimate per group without changing the saved legal options."""
+    field, score, gain = (
+        ("name", "ev", "positive")
+        if practice
+        else ("card", "expected_score", "positive_probability")
+    )
+    groups = list(_card_groups(rows, field))
+    best, top = groups[0]
+    names = [card_name(c) for c in best]
+    suggestion = (
+        names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    )
     st.success(
-        f"Suggested play · **{card_name(top['card'])}** · "
-        f"{_points(top['expected_score'])} expected points for you · "
-        f"{_percent(top['positive_probability'])} chance of gaining points"
+        f"Suggested play · **{suggestion}** · "
+        f"{_points(top[score])} expected points for you · "
+        f"{_percent(top[gain])} chance of gaining points"
     )
-    st.dataframe(
-        [
-            {
-                "Card": card_name(r["card"]),
-                "Your points": _points(r["expected_score"]),
-                "Gain points": _percent(r["positive_probability"]),
-                "Gap to best": f"{max(0, top['expected_score'] - r['expected_score']):.2f}",
-                "Deals": r["samples"],
-                "Stopped early": r["pruned_early"],
-            }
-            for r in rows
-        ],
-        hide_index=True,
-    )
-    st.caption(
+    if len(groups) < len(rows):
+        st.caption(
+            "Each group in the comparison shares one estimate. You can play any card in the group."
+        )
+    options = []
+    for cards, row in groups:
+        deals = row.get("evaluated_samples")
+        option = {
+            "Card": " · ".join(map(card_name, cards)),
+            "Your points": _points(row[score]),
+            "Gain points": _percent(row[gain]),
+            "Gap to best": f"{max(0, top[score] - row[score]):.2f}",
+            "Deals": row["samples"] if deals is None else deals,
+        }
+        if not practice:
+            option["Stopped early"] = row["pruned_early"]
+        options.append(option)
+    area = st.expander("Compare legal options") if practice else st
+    area.dataframe(options, hide_index=True)
+    area.caption(
         "These estimates use your hand and public information. Higher expected points "
         "are better, including when defending. Close results can change with sampling."
     )

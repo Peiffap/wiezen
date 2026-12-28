@@ -9,6 +9,7 @@ import streamlit as st
 from safetensors import SafetensorError
 
 import data_paths
+import live_advice
 import manual_entry
 import practice_coach
 import practice_review
@@ -226,6 +227,9 @@ def hints(view):
     saved = st.session_state.get("practice_advice")
     if saved and saved[0] == key:
         rows = saved[1]
+        if card:
+            live_advice.show_cards(rows, practice=True)
+            return
         top = rows[0]
         st.success(
             f"Suggested move · **{practice_coach.display(top['name'])}** · {top['ev']:+.2f} expected points · {top['positive']:.1%} chance of gaining points"
@@ -264,8 +268,6 @@ def render():
     with st.sidebar:
         assist = st.toggle("Play with assistant", key="practice_help")
         if assist:
-            import live_advice
-
             live_advice.search_controls(practice=True)
         match = setup(native)
     if not match:
@@ -298,12 +300,16 @@ def render():
     result = board(
         data=live_view(view), key="practice_board", on_move_change=lambda: None
     )
+    # Bot turns rerun before Streamlit clears stale elements. Replace the
+    # whole hint immediately so the last private suggestion never lingers.
+    hint = st.empty()
     if saved:
         st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
         st.caption("Saved to Review. Analysis runs in the background while you play.")
     move = result.move
-    if assist and not move:
-        hints(view)
+    if assist and not move and view["actor"] == 0:
+        with hint.container():
+            hints(view)
     try:
         if move and move.get("token") == token:
             if move["action"] == "next" and "scores" in view:
@@ -314,6 +320,7 @@ def render():
                 match["number"] += 1
             else:
                 table.act(version, int(move["action"]))
+            st.session_state.pop("practice_advice", None)
             st.rerun()
         if view["actor"] not in (0, None):
             start = time.monotonic()
