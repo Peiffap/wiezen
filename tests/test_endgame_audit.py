@@ -3,6 +3,14 @@ import pytest
 from experiments import endgame_audit as audit
 
 
+@pytest.mark.parametrize("spot", range(4))
+def test_cutoff_counts_both_root_cards(spot):
+    row = audit.Reply(0, spot, 2, 0, 0, None, 0, (0,) * 4)
+    paths = 2 * row.deals * 2 ** (3 - spot)
+    assert row.fits(paths // 2)
+    assert not row.fits(paths // 2 - 1)
+
+
 def test_private_replies_are_grouped_by_game(monkeypatch):
     monkeypatch.setattr(audit, "BOARDS", 2)
     output = "\n".join(

@@ -82,7 +82,8 @@ class Reply:
     second: tuple[int, ...]
 
     def fits(self, draws):
-        # Each later player has at most two moves, then the last trick is forced.
+        # Per root card. Each draw prices both cards, so the factor of two
+        # cancels. Later players have at most two moves before the forced trick.
         return self.deals * (1 << (3 - self.spot)) <= draws
 
 

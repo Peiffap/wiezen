@@ -984,7 +984,7 @@ within each game. These are **isolated decisions**, potentially from
 opposing seats on the same trick. They do not form one playable
 trajectory or measure points per seat. Resample whole games 2,000 times
 with seed 20261228. At four draws the 95% intervals are approximately
-[+0.008,+0.033] and [+0.008,+0.064]. In tag 123, Piccolo game 80
+[+0.008,+0.034] and [+0.008,+0.064]. In tag 123, Piccolo game 80
 contributed 14.06 of 30.25 total points. The estimate is sensitive to
 rare, high-value choices.
 
@@ -998,11 +998,19 @@ wrong.
 
 ### Is a bounded proof worthwhile?
 
-For each card, the number of terminal paths is at most the number
-of compatible deals times two raised to the number of players still
-to act on this trick. Require that upper bound to fit within the
-ordinary draw count per card. At four draws this conservative rule
-admitted 876 and 881 positions. It corrected only 18 and 11 of the
+Each private draw evaluates **both** legal cards on the same deal.
+With `D` draws that is `2 × D` paths per decision. With `N` compatible
+deals and `r` players still to act on this trick, exhaustive evaluation
+takes at most `N × 2ʳ` paths **per card**. The last trick is forced.
+The cutoff `2 × N × 2ʳ ≤ 2 × D` cancels the same factor of two on both
+sides. In third hand with two deals, four draws cover up to eight
+terminal paths across both cards. Three deals would require a budget
+of twelve paths to meet the bound. Count an admitted decision once.
+
+At four draws this conservative rule admitted 876 and 881 positions.
+Across both cards the upper bounds summed to 4,428 and 4,540 paths
+respectively, compared with 7,008 and 7,048 ordinary sampled paths
+for one trial per position. It corrected only 18 and 11 of the
 dominance misses, recovering 2.25 and 2.875 points across the two
 respective 1,024-game blocks. A path count omits the cost of building
 the sampler, checking the bound and falling back on unresolved positions.
@@ -1019,8 +1027,16 @@ request or promotion.
 
 ### Reproduce the private reply checks
 
-Run `uv run python -m experiments.endgame_audit` from the repository
-root with Git history through `785ea8c`. The [runner](../experiments/endgame_audit.py)
+Run from the repository root with Git history through `785ea8c`.
+The archive uses PyO3 0.23.5. Select an isolated CPython 3.11 interpreter
+independently of the app environment. No third-party Python packages
+are required for this audit.
+
+```sh
+uv run --isolated --no-project --python 3.11 python -m experiments.endgame_audit
+```
+
+The [runner](../experiments/endgame_audit.py)
 adds the [Rust test](../experiments/endgame_probe.rs) to a temporary
 archive of that revision, with one build job and one test thread.
 It prints the source revision, probe hash and local test executable

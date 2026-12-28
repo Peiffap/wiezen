@@ -232,16 +232,20 @@ does not establish an EV gain or loss. Nor does it price the clock cost.
 ## Reproduction and follow-up
 
 From the repository root, set `results` to the original checkout's
-`tournament_results` directory. The first command only reads the log.
-The second compiles a test in a disposable archive of the pinned revision
-and checks the original binary on compatible Python 3.11 macOS. Omit
-`--binary` on other platforms. Full Git history through `13684a89` is
-required for `--probe`.
+`tournament_results` directory. Use isolated CPython 3.11 for the
+archived PyO3 build and the original extension, independently of the
+app's Python version. NumPy is the only third-party Python dependency.
+The first invocation only reads the log. The second compiles a test
+in a disposable archive and checks the preserved CPython 3.11 macOS
+x86-64 binary. Omit `--binary` and its path on other platforms.
+Full Git history through `13684a89` is required for `--probe`.
 
 ```sh
 run="$results/reopen-league/inference-uniform-31040000"
-uv run python -m experiments.inference_audit "$run"
-uv run python -m experiments.inference_audit "$run" --probe \
+uv run --isolated --no-project --python 3.11 --with numpy==2.4.6 \
+  python -m experiments.inference_audit "$run"
+uv run --isolated --no-project --python 3.11 --with numpy==2.4.6 \
+  python -m experiments.inference_audit "$run" --probe \
   --binary "$results"/position-build/belief-fit.bA3SMP/frozen/wiezen_core/_wiezen_core.*.so
 ```
 
