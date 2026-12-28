@@ -250,11 +250,35 @@ def test_bid_outcomes_distinguish_contract_success_from_passing():
         r for r in rows if r["action"] == "Abondance 9" and r["trump"] == "H"
     )
     assert guaranteed["contract_expected_score"] == pytest.approx(15)
-    # Earlier passers can overbid. The dealer can then rebid Solo slim
-    # with all thirteen trumps. Only standing trials price the initial bid.
-    assert 0 < guaranteed["contract_samples"] < guaranteed["samples"]
-    assert 0 < guaranteed["stands_probability"] < 1
-    assert guaranteed["expected_score"] > guaranteed["contract_expected_score"]
+    # Earlier passers can overbid. The dealer then rebids Solo slim.
+    # A short clock can finish before the first such draw. Check the
+    # weighted mixture even when every completed draw stands.
+    stands = guaranteed["stands_probability"]
+    assert 0 < guaranteed["contract_samples"] <= guaranteed["samples"]
+    assert 0 < stands <= 1
+    assert guaranteed["expected_score"] == pytest.approx(
+        15 * stands + 90 * (1 - stands)
+    )
+
+
+@native
+def test_overcalled_bid_excludes_the_dealers_rebid_from_standing_results():
+    # Give the next seat all clubs, guaranteeing a club Solo overcall.
+    # The dealer can win Solo slim after the original bid is displaced.
+    hands = {i: [s + r for r in strategy.RANKS] for i, s in enumerate(strategy.SUITS)}
+    rows = strategy.auction_tree_advice(
+        hands[0],
+        dealer=0,
+        turned_card="H2",
+        bids=[{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)],
+        fixed_hands=hands,
+        time_budget=0.25,
+    )
+    bid = next(r for r in rows if r["action"] == "Abondance 9" and r["trump"] == "H")
+    assert bid["samples"] > 0
+    assert bid["expected_score"] == pytest.approx(90)
+    assert bid["contract_samples"] == bid["stands_probability"] == 0
+    assert bid["contract_probability"] is bid["contract_expected_score"] is None
 
 
 @native
