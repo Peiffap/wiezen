@@ -93,8 +93,10 @@ its current estimate before switching. Resume with the first missing
 estimate. Within a game, prioritize the human seat. Preserve the replay
 cursor when the background worker reports progress.
 
-Keep the SQLite schema and inline legacy records readable without migration.
-Load estimates for the selected deal only.
+Add review runs without rewriting old records. Reuse an analysis only for
+the same deal, clocks, policy and native build. Checkpoint each perspective
+independently. Publish a complete personal run in one transaction and keep
+earlier runs selectable. Load estimates for the selected deal only.
 
 Use the same rank groups throughout Rust A, including searches inside a
 bid and both review views. Group legal private ranks in one suit, skipping
@@ -236,9 +238,12 @@ separate, even if estimates tie. Publicly identified cards and missing
 ranks can break a run. Keep the played card distinct within a top group.
 
 Show the standard error for an individual estimate where available. It
-does not measure uncertainty in the gap between correlated options. Label
-initial-only and rechecked bids and compare on the initial draws if the
-chosen bid missed the shortlist. Keep standing probability, conditional
+does not measure uncertainty in the gap between correlated options. Use
+the paired difference on shared trials against the final recommendation.
+Leave unresolved and unpaired differences ungraded. An identical card
+representative gives zero loss even if other groups remain credible.
+Require two resolved player-view comparisons with the same alternative
+before flagging a missed move. Keep standing probability, conditional
 success and conditional points separate from the overall chance of gaining
 points. Hindsight has no coaching flags. Preserve the stored estimates.
 

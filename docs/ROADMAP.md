@@ -32,7 +32,7 @@ native parity checks, build attribution proposal and safe update procedure.
 | Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Inner replies use bounded search and simplify later overcalls. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
 | Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. Rust tests check fixed-hand validation and postgame access. | Matching a fixed set of results cannot establish playing strength. |
-| Review | Temporary databases and component tests cover private vs actual hands, forced moves, seat rotation, swaps, interrupted analysis, replay navigation and deduplication. | Unknown hands can prevent actual-deal review. Gaps are estimates. |
+| Review | Temporary databases and component tests cover private vs actual hands, forced moves, seat rotation, swaps, interrupted analysis, replay navigation, build-specific reuse and paired coaching checks. | Unknown hands can prevent actual-deal review. Gaps are estimates. |
 | Experiments | Native matches use the same Rust Game and search as practice. Tests cover rotation, observations, duplicate scoring and reports. | Small integration runs cannot rank engines. |
 
 ## Current reference
