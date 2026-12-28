@@ -51,9 +51,7 @@ def settings():
     practice.setup(SimpleNamespace(PracticeTable=lambda seed, dealer, seats: seats))
 
 
-def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(
-    tmp_path, monkeypatch
-):
+def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(tmp_path):
     root = tmp_path / "tournament_results"
     root.mkdir()
     winner = checkpoint(root)
@@ -74,7 +72,6 @@ def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(
         (run / f"{count:07d}.safetensors").touch()
     label = "Network-guided search · 448 deals"
     assert practice.checkpoints(root) == {label: winner}
-    monkeypatch.setattr(practice, "ROOT", tmp_path)
 
     app = AppTest.from_function(settings)
     app.session_state["published_bots"] = {"old": winner, "older": winner}
@@ -96,9 +93,7 @@ def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(
     assert app.session_state["practice_match"] is match
 
 
-def test_three_default_seats_without_any_published_checkpoint(tmp_path, monkeypatch):
-    monkeypatch.setattr(practice, "ROOT", tmp_path)
-
+def test_three_default_seats_without_any_published_checkpoint():
     app = AppTest.from_function(settings).run()
     assert not app.exception
     assert [seat.options for seat in app.selectbox] == [["Rust · full rollouts"]] * 3
@@ -111,7 +106,6 @@ def test_three_default_seats_without_any_published_checkpoint(tmp_path, monkeypa
 @requires_table
 def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     checkpoint(tmp_path)
-    monkeypatch.setattr(practice, "ROOT", tmp_path.parent)
     monkeypatch.setattr(
         practice,
         "checkpoints",

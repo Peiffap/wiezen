@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import fmean
 
+import data_paths
 import review_store
 import rules
 import strategy
@@ -25,7 +26,7 @@ CARD_SECONDS = strategy.REVIEW_CARD_SECONDS
 OPPONENT_BID_SECONDS = 5
 OPPONENT_CARD_SECONDS = 3
 MIN_GAP = 0.5
-HISTORY = Path(__file__).with_name("practice_history.sqlite3")
+HISTORY = data_paths.DATA_DIR / "practice_history.sqlite3"
 
 
 def manual_view(record):

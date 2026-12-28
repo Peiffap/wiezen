@@ -17,9 +17,12 @@ def streamlit_dependencies(request):
 
 @pytest.fixture(autouse=True)
 def isolate_histories(request, tmp_path, monkeypatch):
+    import data_paths
     import game_history
     import practice_review
 
+    monkeypatch.setenv("WIEZEN_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(data_paths, "DATA_DIR", tmp_path)
     monkeypatch.setattr(game_history, "HISTORY_FILE", tmp_path / "log.json")
     monkeypatch.setattr(practice_review, "HISTORY", tmp_path / "practice.db")
     if hasattr(request.module, "AppTest"):

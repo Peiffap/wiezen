@@ -26,6 +26,24 @@ The sidebar confirms Rust is ready. Without the extension you can record
 and score games and export saved games. The app disables analysis until a
 compatible engine is installed. See the [build guide](docs/ARCHITECTURE.md).
 
+## Keep data across releases
+
+By default the app looks beside `app.py` for `wiezen_game_history.json`,
+`practice_history.sqlite3` and `tournament_results/`. To use a separate
+location, point `WIEZEN_DATA_DIR` at an existing absolute directory
+before starting the server. For example, with an existing data folder,
+
+```sh
+WIEZEN_DATA_DIR="$HOME/WiezenData" uv run streamlit run app.py
+```
+
+The app and review worker use that directory. Nothing is copied or migrated.
+An empty directory starts an empty table history. A missing or relative
+directory causes a startup error. Explicit experiment output paths stay
+unchanged. Use a single playing server per data directory. Finish hands
+and let reviews drain before switching releases. See the
+[update procedure](docs/ARCHITECTURE_AUDIT.md#safe-update-of-a-playing-installation).
+
 ## Play against three bots
 
 Choose **Play against bots** at the top or open `/?mode=practice`.

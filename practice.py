@@ -4,11 +4,11 @@ import json
 import secrets
 import sqlite3
 import time
-from pathlib import Path
 
 import streamlit as st
 from safetensors import SafetensorError
 
+import data_paths
 import practice_coach
 import practice_review
 import rules
@@ -17,7 +17,6 @@ from practice_coach import SEATS
 from rl.player_names import LABELS
 from table_ui import live_view, table_component
 
-ROOT = Path(__file__).parent
 RUST_PLAYER = LABELS["rust_a"]
 
 
@@ -74,7 +73,7 @@ def weights(path):
 def setup(native):
     state = st.session_state
     if "published_bots" not in state or len(state.published_bots) > 1:
-        state.published_bots = checkpoints(ROOT / "tournament_results")
+        state.published_bots = checkpoints(data_paths.DATA_DIR / "tournament_results")
     published = state.published_bots
     options = [RUST_PLAYER, *published]
     st.header("Opponents")
@@ -107,7 +106,7 @@ def setup(native):
         "A new table resets practice scores. Next deal keeps them. Manual game history stays separate."
     )
     if st.button("Refresh checkpoints", key="reload_networks"):
-        state.published_bots = checkpoints(ROOT / "tournament_results")
+        state.published_bots = checkpoints(data_paths.DATA_DIR / "tournament_results")
         st.rerun()
     with st.expander("About the players"):
         st.write(
