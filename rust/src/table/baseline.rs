@@ -61,6 +61,13 @@ pub(super) fn evidence(g: &Game) -> Evidence<'_> {
     }
 }
 
+pub(super) fn card_choices(g: &Game, strict: bool) -> decision::CardChoices {
+    let pos = g.position();
+    let mut ev = evidence(g);
+    ev.contract_ranks = strict;
+    decision::CardChoices::new(pos.legal(g.hands[pos.next as usize]), ev.ranks(), pos.spent)
+}
+
 #[derive(Default)]
 pub(super) struct Review {
     pub pairs: Comparison,
@@ -81,7 +88,7 @@ fn auction(
     let dealer = rotate(g.auction.dealer);
     let declaration = g.declaration.map(|(label, p, _)| (label, rotate(p), None));
     let mut state = AuctionState::new(PlayerId(dealer), g.auction.turned, &[], declaration)?;
-    state.contract_ranks = work.contract_ranks;
+    state.ranks.strict = work.contract_ranks;
     work.auction.belief = work.inference.map(Inference::prior);
     let mut history = Vec::with_capacity(g.bids.len());
     for &(seat, bid) in &g.bids {
@@ -193,7 +200,7 @@ fn play(
         true,
         g.exchange,
     )?;
-    let cards = decision::CardChoices::new(pos.legal(known[actor as usize]), &ev, None);
+    let cards = decision::CardChoices::new(pos.legal(known[actor as usize]), ev.ranks(), pos.spent);
     let rows = decision::cards(
         pos,
         ev,
@@ -246,7 +253,10 @@ pub(super) fn select(
             actor,
             g.auction.turned,
             g.spec.ok_or("exchange requires a contract")?,
-            work.contract_ranks,
+            crate::search::Ranks {
+                strict: work.contract_ranks,
+                ..g.auction.ranks
+            },
             &mut StdRng::seed_from_u64(plan.seed),
         )?
         .map_or(game::KEEP, |c| c.index() as usize),

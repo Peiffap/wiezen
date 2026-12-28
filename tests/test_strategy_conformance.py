@@ -334,9 +334,9 @@ def test_contraction_preserves_all_cards_and_protects_the_turned_card(group):
     )
     by_card = {r["card"]: r for r in rows}
     assert set(by_card) == set(hand)
-    assert sum(r["evaluated_samples"] > 0 for r in rows) == (3 if group else 13)
+    assert sum(r["evaluated_samples"] > 0 for r in rows) == 3
     for i, c in enumerate(hand):
-        rep = ("H2" if i < 4 else "H6" if i == 4 else "H7") if group else c
+        rep = "H2" if i < 4 else "H6" if i == 4 else "H7"
         assert by_card[c]["representative"] == rep
         assert by_card[c]["expected_score"] == by_card[rep]["expected_score"]
         assert by_card[c]["samples"] == by_card[rep]["samples"]
@@ -369,7 +369,7 @@ def test_contraction_preserves_exposed_open_cards():
 
 
 @native
-def test_review_groups_mixed_gaps_by_suit_and_preserves_every_live_boundary():
+def test_reference_groups_mixed_gaps_by_suit_and_preserves_every_live_boundary():
     cards = "H10 H6 H8 H9 C10 C4 C6 C7".split()
     hand = "H5 H7 HJ HQ HA C3 C5 C8 C9 D2 D3".split()
 
@@ -396,12 +396,10 @@ def test_review_groups_mixed_gaps_by_suit_and_preserves_every_live_boundary():
 
     # H8 through H10 are spent, HK is live. The turned C8 splits the
     # clubs, even though C6 and C7 were played and C9 is adjacent.
-    assert run(exhaust_candidates=True) == dict(
-        zip(hand, "H5 H5 H5 H5 HA C3 C3 C8 C9 D2 D2".split(), strict=True)
-    )
-    assert run() == {c: c for c in hand}
+    expected = dict(zip(hand, "H5 H5 H5 H5 HA C3 C3 C8 C9 D2 D2".split(), strict=True))
+    assert run() == run(exhaust_candidates=True) == expected
     profile = _wiezen_core.SearchProfile()
-    assert run(exhaust_candidates=True, profile=profile) == {c: c for c in hand}
+    assert run(exhaust_candidates=True, profile=profile) == expected
     assert profile.read()[0] == hand
     assert run(contract_ranks=True) == dict(
         zip(hand, "H5 H7 HJ HJ HA C3 C5 C8 C9 D2 D2".split(), strict=True)

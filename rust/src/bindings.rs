@@ -180,7 +180,7 @@ fn bids(
     if let Some(raw) = fixed_hands {
         known = review_hands(raw, known, [Hand::default(); 4]).map_err(PyValueError::new_err)?;
     }
-    state.contract_ranks = contract_ranks && !fixed;
+    state.ranks.strict = contract_ranks;
     let mut history = Vec::new();
     for (seat, action, joins, trump) in bids {
         let prefix = state;
@@ -465,7 +465,7 @@ fn cards(
     let settled = position.settled();
     let evidence = search::Evidence {
         belief: None,
-        contract_ranks: contract_ranks && !fixed && !settled,
+        contract_ranks,
         public,
         played: played_by,
         voids: void_mask,
@@ -480,11 +480,7 @@ fn cards(
         BidAction::parse(&label).map_err(PyValueError::new_err)?;
         parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
     }
-    // Group only the real review decision. The public prefix is identical
-    // for player-view and actual-deal review. Profilers need all actions.
-    let history =
-        (plan.review && plan.profile.is_none() && plan.fixed == 0).then_some(records.as_slice());
-    let choices = decision::CardChoices::new(legal, &evidence, history);
+    let choices = decision::CardChoices::new(legal, evidence.ranks(), position.spent);
     let results = if settled {
         let points = score_for_seat(position.won, spec, seat.0).map_err(PyValueError::new_err)?;
         choices.expand(

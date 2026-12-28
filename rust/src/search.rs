@@ -4,7 +4,7 @@ use super::*;
 use sampling::{private_draw, Exchange};
 
 pub(super) use crate::budget::{check_time, effort};
-pub(super) use crate::tree::Tree;
+pub(super) use crate::tree::{Ranks, Tree};
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 
 /// Small copyable state shared by root continuations and private trials.
@@ -14,6 +14,8 @@ pub(super) struct Position {
     pub(super) won: [u8; 4],
     pub(super) next: u8,
     pub(super) left: u8,
+    pub spent: u64,
+    trick_cards: u64,
     lead: Option<Suit>,
     winning: Option<PlayedCard>,
 }
@@ -25,6 +27,8 @@ impl Position {
             won,
             next: spec.opening_leader.0,
             left: 52 - 4 * won.iter().sum::<u8>(),
+            spent: 0,
+            trick_cards: 0,
             lead: None,
             winning: None,
         };
@@ -32,6 +36,12 @@ impl Position {
             pos.play(play.card);
         }
         pos
+    }
+
+    #[cfg(feature = "rl")]
+    pub(super) fn with_history(mut self, played: &[Hand; 4]) -> Self {
+        self.spent = played.iter().fold(0, |mask, h| mask | h.0) & !self.trick_cards;
+        self
     }
 
     pub(super) fn legal(self, hand: Hand) -> Hand {
@@ -59,8 +69,11 @@ impl Position {
                 card,
             });
         }
+        self.trick_cards |= 1 << card.index();
         self.left -= 1;
         if self.left % 4 == 0 {
+            self.spent |= self.trick_cards;
+            self.trick_cards = 0;
             self.next = self.winning.take().unwrap().player.0;
             self.won[self.next as usize] += 1;
             self.lead = None;
@@ -136,6 +149,11 @@ pub(super) struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
+    pub(super) fn ranks(&self) -> Ranks {
+        Ranks::new(self.contract_ranks, 0, self.declaration.is_some())
+            .exposed(&self.public, self.opening)
+    }
+
     pub(super) fn record(&mut self, pos: Position, card: Card) {
         transitions::record(
             &mut self.public,
@@ -154,7 +172,7 @@ impl Evidence<'_> {
         tree: &mut Tree,
         private_rng: impl FnOnce() -> R,
     ) -> Result<Card, String> {
-        let legal = tree.choices(pos.legal(hand));
+        let legal = tree.ranks.choices(pos.legal(hand), pos.spent);
         if legal.len() == 1 {
             return Ok(legal.cards().next().unwrap());
         }
@@ -202,8 +220,7 @@ impl Evidence<'_> {
         rng: &mut StdRng,
         scores_only: bool,
     ) -> Result<[u8; 4], String> {
-        let public = self.public.iter().fold(0, |mask, h| mask | h.0);
-        let mut tree = Tree::new(self.contract_ranks, public);
+        let mut tree = Tree::new(self.ranks());
         // Each candidate owns its simulated history. Never update the
         // root distribution or another candidate's view of earlier plays.
         let mut online = self.belief.filter(|b| b.follows.is_some()).cloned();
@@ -215,7 +232,8 @@ impl Evidence<'_> {
                 return Ok(if scores_only {
                     pos.won
                 } else {
-                    Tree::default().trial(pos, hands, None, false)?
+                    tree.reset();
+                    tree.trial(pos, hands, None, false)?
                 });
             }
             let hand = &mut hands[pos.next as usize];
@@ -230,7 +248,10 @@ impl Evidence<'_> {
                         belief: online.as_ref().or(self.belief),
                         ..self
                     };
-                    view.choose(pos, *hand, &mut tree, || StdRng::seed_from_u64(seed))?
+                    let chosen =
+                        view.choose(pos, *hand, &mut tree, || StdRng::seed_from_u64(seed))?;
+                    decision::CardChoices::new(pos.legal(*hand), tree.ranks, pos.spent)
+                        .execute(chosen, seed)
                 }
             };
             debug_assert!(pos.legal(*hand).contains(card));
@@ -252,17 +273,20 @@ pub(crate) fn request(
     dealer: u8,
     turned: Card,
     spec: ContractSpec,
-    contract_ranks: bool,
+    ranks: Ranks,
     rng: &mut StdRng,
 ) -> Result<Option<Card>, String> {
     let d = dealer as usize;
     let mut known = [Hand::default(); 4];
     known[d] = hand;
     let mut gains = [0.; 52];
-    let visible = 1u64 << turned.index();
-    let mut baseline = Tree::new(contract_ranks, visible);
-    let mut alternatives: [Tree; 52] =
-        std::array::from_fn(|i| Tree::new(contract_ranks, visible | (1u64 << i)));
+    let mut baseline = Tree::new(ranks);
+    let mut alternatives: [Tree; 52] = std::array::from_fn(|i| {
+        Tree::new(Ranks {
+            protected: ranks.protected | (1u64 << i),
+            ..ranks
+        })
+    });
     for _ in 0..effort() {
         check_time()?;
         let sample = private_draw(
@@ -320,7 +344,7 @@ pub(super) fn play_contract(
             dealer,
             turned,
             spec,
-            contract_ranks,
+            Ranks::new(contract_ranks, 1 << turned.index(), declaration.is_some()),
             &mut StdRng::seed_from_u64(rng.random()),
         )? {
             (_, swap) = transitions::request(
@@ -451,12 +475,9 @@ mod tests {
         for flag in [false, true] {
             info.contract_ranks = flag;
             let chosen = info
-                .choose(
-                    pos,
-                    hands[1],
-                    &mut Tree::new(info.contract_ranks, info.public[0].0),
-                    || StdRng::seed_from_u64(7),
-                )
+                .choose(pos, hands[1], &mut Tree::new(info.ranks()), || {
+                    StdRng::seed_from_u64(7)
+                })
                 .unwrap();
             assert_eq!(chosen.text(), "C4");
         }
@@ -473,12 +494,9 @@ mod tests {
             info.contract_ranks = flag;
             for seed in 0..16 {
                 let card = info
-                    .choose(
-                        pos,
-                        hands[3],
-                        &mut Tree::new(info.contract_ranks, info.public[0].0),
-                        || StdRng::seed_from_u64(seed),
-                    )
+                    .choose(pos, hands[3], &mut Tree::new(info.ranks()), || {
+                        StdRng::seed_from_u64(seed)
+                    })
                     .unwrap();
                 assert_eq!(card.text(), "C2");
             }
@@ -500,12 +518,9 @@ mod tests {
         for seed in 0..16 {
             info.contract_ranks = seed % 2 == 0;
             let choice = info
-                .choose(
-                    pos,
-                    hands[3],
-                    &mut Tree::new(info.contract_ranks, info.public[0].0),
-                    || StdRng::seed_from_u64(seed),
-                )
+                .choose(pos, hands[3], &mut Tree::new(info.ranks()), || {
+                    StdRng::seed_from_u64(seed)
+                })
                 .unwrap();
             assert_eq!(choice.text(), "C4");
         }

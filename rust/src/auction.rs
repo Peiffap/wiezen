@@ -24,14 +24,10 @@ impl Trials {
             .iter()
             .position(|(s, v, _)| *s == spec && *v == exposed)
             .unwrap_or_else(|| {
-                let public = exposed
-                    .iter()
-                    .fold(1u64 << state.turned.index(), |mask, h| mask | h.0);
-                self.0.push((
-                    spec,
-                    exposed,
-                    search::Tree::new(state.contract_ranks, public),
-                ));
+                let ranks = state
+                    .ranks
+                    .exposed(&exposed, spec.forced_opening.map(|p| p.card));
+                self.0.push((spec, exposed, search::Tree::new(ranks)));
                 self.0.len() - 1
             });
         let won = self.0[index].2.contract(hands, spec)?;
@@ -431,7 +427,7 @@ pub(super) fn evaluate(
     mut audit: Option<&mut decision::Comparison>,
 ) -> Result<Vec<BidResult>, String> {
     debug_assert!(audit.is_none() || plan.review);
-    let contract_ranks = state.contract_ranks;
+    let contract_ranks = state.ranks.strict;
     let seed = plan.seed;
     let roots = if alone {
         if state.next_bidder().is_some()
@@ -931,6 +927,11 @@ mod tests {
         state.replay(0, "Pass", None, None).unwrap();
         state.replay(1, "Miserie op tafel", None, None).unwrap();
         assert!(!pass_on_declaration(state, pass));
+        trials.points(0, state, hands).unwrap();
+        let ranks = trials.0.last().unwrap().2.ranks;
+        assert_eq!(ranks.choices(hands[1], 0), hands[1]); // exposed hand
+        let king_ace = Hand(3 << 11);
+        assert_eq!(ranks.choices(king_ace, 0), king_ace); // displaced declaration
     }
 
     #[test]

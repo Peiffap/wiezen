@@ -268,17 +268,17 @@ def test_profile_preserves_fixed_work_and_accounts_for_individual_actions(scenar
             "ordinary_play",
             [55, 52, 52, 52, 17, 25, 20, 22, 1, 0, 3, 2],
             "da174c99d2afacf3",
-            9,
-            4.375,
-            1_264_912,
+            30,
+            3.75,
+            655_792,
         ),
-        (11, 19, "opening", [], "74d7541d4bed4ae9", 53, 2.75, 2_410_112),
+        (11, 19, "opening", [], "74d7541d4bed4ae9", 52, -1.0, 1_701_160),
     ],
 )
 def test_archived_deals_and_fixed_draws(
     i, offset, scenario, prefix, fingerprint, choice, value, visits
 ):
-    """Cases from library bec929d7473b, before the rand upgrade at 785ea8c."""
+    """Archived bec929d7473b prefixes, with completed_tricks_v1 search results."""
     seed = (1 << 60) + offset
     view = native.position_view(seed, prefix)
     assert view[-1] == fingerprint
@@ -291,3 +291,52 @@ def test_archived_deals_and_fixed_draws(
         value,
         visits,
     )
+
+
+@compiled
+@pytest.mark.parametrize("engine", ["rust_a", "review", "contract_ranks"])
+def test_one_private_group_uses_every_fixed_draw_and_replays_both_ids(engine):
+    assert native.RANK_GROUPING == "completed_tricks_v1"
+    prefix = [79, 30]
+    view = native.position_view(15, prefix)
+    assert view[2] == [33, 34]
+    row = native.position_search(15, prefix, view[-1], engine, 1, 789, 3)
+    assert row["representatives"] == [33, 33]
+    assert row["choice"] == 33 and row["grouped"] == 1
+    assert row["draws"] == row["full"] == 3
+    if engine == "review":
+        assert row["actions"] == [(c, row["value"], 3) for c in view[2]]
+        assert row["positive_actions"] == [row["positive"]] * 2
+        assert row["gap_se"] == [0, 0]
+    else:
+        assert row["actions"] == []
+    assert [native.position_view(15, prefix + [c])[-1] for c in view[2]] == [
+        "d07299bcb5602950",
+        "9f31e293513bcdd7",
+    ]
+
+
+@compiled
+def test_aliases_share_paired_errors_but_never_charge_profile_work():
+    prefix = [53, 54, 52, 52]
+    view = native.position_view(0, prefix)
+    legal = view[2]
+    profile = native.SearchProfile()
+    row = native.position_search(0, prefix, view[-1], "review", 1, 789, 5, profile)
+    labels, frames = profile.read()
+    stats = frames[-1][2]
+    reps = row["representatives"]
+    assert len(legal) == len(labels) == len(stats) == len(reps)
+    assert [r[0] for r in row["actions"]] == legal
+    assert row["full"] == len(set(reps)) * row["draws"]
+    assert row["grouped"] == len(legal) - len(set(reps)) > 0
+    assert row["choice"] in reps
+    assert any(err > 0 for err in row["gap_se"])
+    for i, card in enumerate(legal):
+        j = legal.index(reps[i])
+        assert row["actions"][i][1:] == row["actions"][j][1:]
+        assert row["positive_actions"][i] == row["positive_actions"][j]
+        assert row["gap_se"][i] == row["gap_se"][j]
+        assert stats[i][:4] == stats[j][:4]
+        if card != reps[i]:
+            assert stats[i][4:] == (0, 0)

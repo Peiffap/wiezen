@@ -72,6 +72,12 @@ pub(super) fn position_search<'py>(
         out.set_item("turned", g.auction.turned.text())?;
         out.set_item("dealer", g.auction.dealer)?;
     }
+    if g.phase == Phase::Play {
+        out.set_item(
+            "representatives",
+            baseline::card_choices(&g, counters.contract_ranks).representatives(),
+        )?;
+    }
     out.set_item("choice", choice)?;
     out.set_item("value", counters.estimate)?;
     out.set_item("positive", counters.positive)?;

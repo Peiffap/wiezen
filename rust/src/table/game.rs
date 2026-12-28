@@ -134,7 +134,7 @@ impl Game {
     pub(super) fn position(&self) -> Position {
         let mut spec = self.spec.expect("play requires a contract");
         spec.opening_leader = PlayerId(self.leader);
-        Position::new(spec, self.won, &self.trick)
+        Position::new(spec, self.won, &self.trick).with_history(&self.played)
     }
 
     pub(super) fn legal(&self) -> Vec<usize> {
