@@ -1,19 +1,19 @@
 """Review completed deals in a separate process, checkpointing each estimate."""
 
+import hashlib
 import os
 import secrets
 import subprocess
 import sys
 import threading
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 
 import data_paths
 import review_store
 import rules
 import strategy
-from review_store import history as history
-from review_store import load_deal as load_deal
 from review_store import save as save
 from review_store import status as status
 from review_store import summaries as summaries
@@ -46,10 +46,12 @@ def manual_view(record):
         players=record.get("players", []),
         game_no=record.get("game_no"),
         dealer=record["dealer"],
-        turned=record["turned_card"],
+        turned=record.get("turned_card"),
         declaration=declaration[:2] if declaration else None,
         hand=hand,
-        bids=[(b["seat"], b["action"], b.get("trump")) for b in record["bids"]],
+        bids=[
+            (b["seat"], b["action"], b.get("trump")) for b in record.get("bids") or ()
+        ],
         contract=record["contract"],
         side=side,
         trump=record["trump"],
@@ -116,12 +118,71 @@ def _start(db, path):
         threading.Thread(target=proc.wait, daemon=True).start()
 
 
+# Bump for changes to review policy that do not change the native binary.
+POLICY = "all-actions-v1"
+
+
+@cache
+def _digest(filename):
+    with open(filename, "rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
+
+
+def engine_build():
+    # Always check the mapped extension before using its cached digest.
+    return _digest(strategy.require_native().__file__)
+
+
+def _settings(bid_seconds, move_seconds):
+    if (
+        type(bid_seconds) is not int
+        or not 1 <= bid_seconds <= 120
+        or type(move_seconds) is not int
+        or not 1 <= move_seconds <= 30
+    ):
+        raise ValueError("Choose 1–120 seconds per bid and 1–30 seconds per play")
+    return dict(
+        bid_seconds=bid_seconds,
+        move_seconds=move_seconds,
+        build=engine_build(),
+        policy=POLICY,
+    )
+
+
+def matching_run(snapshot, bid_seconds, move_seconds):
+    settings = _settings(bid_seconds, move_seconds)
+    return next(
+        (
+            r["run"]
+            for r in snapshot["runs"]
+            if all(r[k] == v for k, v in settings.items())
+        ),
+        None,
+    )
+
+
+def request_review(path, key, bid_seconds, move_seconds, *, view=None):
+    """Reuse a completed personal result or queue only its missing estimates."""
+    settings = _settings(bid_seconds, move_seconds)
+    game = review_store.snapshot(view, ()) if view is not None else None
+    with review_store.write(path) as db:
+        if game:
+            review_store.insert(db, key, game)
+        elif not db.execute("SELECT 1 FROM deals WHERE id=?", (key,)).fetchone():
+            raise KeyError(key)
+        run = review_store.request(db, key, settings, "personal")
+        _start(db, path)
+        return run
+
+
 def enqueue(path, key, view, picks=()):
     """Insert once. Repeated UI renders never rerun a completed or failed job."""
     game = review_store.snapshot(view, picks)
+    settings = _settings(BID_SECONDS, CARD_SECONDS)
     with review_store.write(path) as db:
         review_store.insert(db, key, game)
-        db.execute("INSERT OR IGNORE INTO jobs(id,state) VALUES(?, 'queued')", (key,))
+        if not db.execute("SELECT 1 FROM jobs WHERE id=?", (key,)).fetchone():
+            review_store.request(db, key, settings, "all")
         _start(db, path)
 
 
@@ -130,13 +191,28 @@ def resume(path, keys):
     if not Path(path).exists():
         return
     with review_store.write(path) as db:
-        db.executemany(
-            """INSERT INTO jobs(id,state) SELECT id, 'queued' FROM deals WHERE id=?
-            ON CONFLICT(id) DO UPDATE SET state='queued',pid=NULL
-            WHERE state LIKE 'error:%'""",
-            ((key,) for key in keys),
-        )
+        for key in keys:
+            job = db.execute("SELECT state FROM jobs WHERE id=?", (key,)).fetchone()
+            if job:
+                if job[0].startswith(("error:", "paused:")):
+                    db.execute(
+                        "UPDATE jobs SET state='queued',pid=NULL WHERE id=?", (key,)
+                    )
+            else:
+                saved = db.execute(
+                    "SELECT results FROM deals WHERE id=?", (key,)
+                ).fetchone()
+                if saved and saved[0] == "[]":
+                    review_store.request(
+                        db, key, _settings(BID_SECONDS, CARD_SECONDS), "all"
+                    )
+                elif saved:
+                    db.execute("INSERT INTO jobs(id,state) VALUES(?, 'queued')", (key,))
         _start(db, path)
+
+
+class BuildMismatch(RuntimeError):
+    """The incomplete run must never mix estimates from different engines."""
 
 
 def _worker(path):
@@ -149,9 +225,13 @@ def _worker(path):
         try:
             paused = review_deal(path, key)
             state = "queued" if paused else "done"
+        except BuildMismatch as exc:
+            state = f"paused: {exc}"
         except Exception as exc:
             state = f"error: {type(exc).__name__}: {exc}"
         with review_store.write(path) as db:
+            if state == "done":
+                review_store.publish(db, key)
             db.execute("UPDATE jobs SET state=?,pid=NULL WHERE id=?", (state, key))
             key = _next(db)
             if key is not None:
@@ -173,6 +253,7 @@ class Turn:
     inputs: dict
     forced: bool = False
     actor: int = 0
+    budget: int | None = None
 
     @property
     def card(self):
@@ -180,6 +261,8 @@ class Turn:
 
     @property
     def seconds(self):
+        if self.budget is not None:
+            return self.budget
         if self.actor:
             return OPPONENT_CARD_SECONDS if self.card else OPPONENT_BID_SECONDS
         return CARD_SECONDS if self.card else BID_SECONDS
@@ -279,8 +362,21 @@ def decisions(game, seat=0):
     partner = None
     if contract in ("Troel", "Troela"):
         partner = records[0][0] if records else game["leader"]
-    spec = rules.resolve(bids, dealer, turned, declaration, caller, partner)
-    if spec and spec["contract"] == "Vraag alleen" and spec["declarer"] == 0:
+    if not bids and phase == "Done" and contract != "Redeal":
+        # Some manual logs only recorded play. Their side retains declarer order.
+        side = game["side"]
+        spec = dict(
+            contract=contract,
+            target=rules.TARGETS[contract],
+            declarer=side[0],
+            partner=side[1]
+            if contract in ("Vraag + meegaan", "Troel", "Troela")
+            else None,
+            miserie_players=side if contract in rules.MULTI and len(side) > 1 else None,
+        )
+    else:
+        spec = rules.resolve(bids, dealer, turned, declaration, caller, partner)
+    if bids and spec and spec["contract"] == "Vraag alleen" and spec["declarer"] == 0:
         yield Turn(
             "Unjoined Vraag",
             None if phase == "Alone" else contract,
@@ -346,28 +442,39 @@ def live_turn(view):
     return next(t for t in decisions(view) if t.chosen is None)
 
 
-def search(turn, *, bid_seconds=None, card_seconds=None):
-    seed = secrets.randbits(63)
+def _evaluate(turn, seed, seconds):
     if turn.card:
-        rows = strategy.recommend(
+        return strategy.recommend(
             **turn.inputs,
             samples=1,
             exhaust_candidates=turn.chosen is not None,
-            time_budget_seconds=turn.seconds if card_seconds is None else card_seconds,
+            time_budget_seconds=seconds,
             seed=seed,
         )
-    else:
-        rows = strategy.auction_tree_advice(
-            **turn.inputs,
-            time_budget=turn.seconds if bid_seconds is None else bid_seconds,
-            seed=seed,
+    return strategy.auction_tree_advice(
+        **turn.inputs,
+        exhaust_candidates=turn.chosen is not None,
+        time_budget=seconds,
+        seed=seed,
+    )
+
+
+def search(turn, *, bid_seconds=None, card_seconds=None):
+    seconds = card_seconds if turn.card else bid_seconds
+    return _options(
+        _evaluate(
+            turn, secrets.randbits(63), turn.seconds if seconds is None else seconds
         )
+    )
+
+
+def _options(rows):
     options = []
     for row in rows:
         positive = row.get("positive_probability", row.get("success_probability"))
         options.append(
             dict(
-                name=row["card"] if turn.card else bid_label(row),
+                name=row["card"] if "card" in row else bid_label(row),
                 ev=row["expected_score"],
                 positive=positive,
                 positive_probability=positive,
@@ -407,9 +514,13 @@ def compare(options, chosen):
 
 
 def review(turn):
-    options = search(turn)
+    seed = secrets.randbits(63)
+    rows = _evaluate(turn, seed, turn.seconds)
+    options = _options(rows)
     result = compare(options, turn.chosen)
-    result.update(options=options, seconds=turn.seconds, flag=False)
+    result.update(
+        options=options, rows=rows, seed=seed, seconds=turn.seconds, flag=False
+    )
     if turn.forced:
         result["forced"] = True
     elif (
@@ -443,28 +554,22 @@ def _fixed_turn(game, turn):
     return replace(turn, inputs=dict(turn.inputs, fixed_hands=fixed))
 
 
-def complete(game, results, seat=0):
-    turns = list(decisions(game, seat))
-    return len(turns) == len(results) and all(
-        (not t.forced or "options" in r) and (not fixed_available(game) or "fixed" in r)
-        for t, r in zip(turns, results)
+def missing_estimates(turn, saved, available):
+    """Which views still need work? Old forced moves may be placeholders."""
+    player = not saved or (
+        turn.forced and "options" not in saved and "rows" not in saved
     )
-
-
-def all_complete(game, results):
-    return complete(game, results) and (
-        not fixed_available(game)
-        or all(complete(game, game.get("others", {}).get(p, []), p) for p in (1, 2, 3))
-    )
+    return player, available and "fixed" not in saved
 
 
 def _updates(game, seat, results):
-    """Yield each missing estimate independently, including old forced placeholders."""
+    available = fixed_available(game)
     for i, turn in enumerate(decisions(game, seat)):
         prior = results[i] if i < len(results) else {}
-        if not prior or (turn.forced and "options" not in prior):
+        player, fixed = missing_estimates(turn, prior, available)
+        if player:
             yield i, False, turn
-        if fixed_available(game) and "fixed" not in prior:
+        if fixed:
             yield i, True, _fixed_turn(game, turn)
 
 
@@ -472,9 +577,21 @@ def review_deal(path, key):
     """Return whether a practice review paused for a queued manual deal."""
     paused = False
 
-    def updates(game, human, db):
+    def updates(game, human, db, settings):
         nonlocal paused
-        for seat in range(4) if fixed_available(game) else (0,):
+        if settings:
+            try:
+                current_build = engine_build()
+            except (OSError, RuntimeError) as exc:
+                raise BuildMismatch(str(exc)) from exc
+            if settings["policy"] != POLICY or settings["build"] != current_build:
+                raise BuildMismatch(
+                    "This review needs its original engine and review policy."
+                )
+        opponents = fixed_available(game) and (
+            not settings or settings["scope"] == "all"
+        )
+        for seat in range(4) if opponents else (0,):
             prior = game.get("others", {}).get(seat, []) if seat else human
             for index, fixed, turn in _updates(game, seat, prior):
                 # The previous estimate is committed before the iterator advances.
@@ -484,10 +601,63 @@ def review_deal(path, key):
                 ):
                     paused = True
                     return
-                yield seat, index, fixed, review(turn)
+                if settings and not seat:
+                    turn = replace(
+                        turn,
+                        budget=settings["move_seconds" if turn.card else "bid_seconds"],
+                    )
+                result = review(turn)
+                if "rows" in result:
+                    # Store native rows once. Derive compact replay options on read.
+                    del result["options"]
+                yield seat, index, fixed, result
 
     review_store.checkpoint(path, key, updates)
     return paused
+
+
+def selected(path, key, run=None):
+    """Project the same committed estimates for replay and lossless exports."""
+    snapshot = review_store.selected(path, key, run)
+    game, human = snapshot["game"], snapshot["results"]
+    raw = []
+    for seat, results in [(0, human), *game.get("others", {}).items()]:
+        for result in results:
+            if not seat and "rows" in result:
+                raw.append(dict(rows=result["rows"], seed=result["seed"]))
+                if "rows" in (result.get("fixed") or {}):
+                    fixed = result["fixed"]
+                    raw[-1].update(fixed=fixed["rows"], fixed_seed=fixed["seed"])
+            for view in (result, result.get("fixed")):
+                if view and "rows" in view:
+                    view["options"] = _options(view.pop("rows"))
+    snapshot["raw"] = raw
+    if not snapshot["runs"]:
+        return snapshot
+    available = fixed_available(game)
+    for r in snapshot["runs"]:
+        r["fixed_deal"] = available
+        all_seats = available and r["scope"] == "all"
+        count = sum(all_seats or p == 0 for p, *_ in (*game["bids"], *game["records"]))
+        if game["contract"] in ("Vraag alleen", "Redeal"):
+            asker = next((p for p, name, _ in game["bids"] if name == "Vraag"), None)
+            if (
+                asker is not None
+                and (all_seats or asker == 0)
+                and all(name in ("Pass", "Vraag") for _, name, _ in game["bids"])
+            ):
+                count += 1
+        r["total"] = count * (2 if available else 1)
+    return snapshot
+
+
+def load_deal(path, key):
+    snapshot = selected(path, key)
+    return snapshot["game"], snapshot["results"]
+
+
+def history(path):
+    return {key: load_deal(path, key) for key in summaries(path)}
 
 
 if __name__ == "__main__":

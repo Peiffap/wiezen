@@ -46,6 +46,18 @@ def estimates(best="Vraag", gap=2):
     ]
 
 
+def raw(options):
+    return [
+        dict(
+            action=row["name"],
+            expected_score=row["ev"],
+            samples=row["samples"],
+            positive_probability=row["positive"],
+        )
+        for row in options
+    ]
+
+
 def test_unjoined_redeal_keeps_both_turns_and_only_prior_bids():
     game = deal(bids=[(0, "Vraag", "C"), *((p, "Pass", None) for p in (1, 2, 3))])
     first, alone = review.decisions(game)
@@ -120,7 +132,7 @@ def test_forced_lead_has_a_forecast_but_no_error_and_keeps_bid_private(monkeypat
     )
     bid, lead = review.decisions(game)
     assert bid.inputs["base_declarer"] == 1 and "base_partner" not in bid.inputs
-    monkeypatch.setattr(review, "search", lambda _: estimates("HA")[:1])
+    monkeypatch.setattr(review, "_evaluate", lambda *_: raw(estimates("HA")[:1]))
     row = review.review(lead)
     assert lead.forced and row["forced"] and not row["flag"]
     assert row["gap"] == 0 and row["options"][0]["positive"] == 0.25
@@ -144,7 +156,7 @@ def test_rechecks_need_consistent_evidence(monkeypatch):
             estimates(),
         ]
     )
-    monkeypatch.setattr(review, "search", lambda _: next(trials))
+    monkeypatch.setattr(review, "_evaluate", lambda *_: raw(next(trials)))
     noisy, close, flag = [review.review(turn) for _ in range(3)]
     assert not noisy["flag"] and not close["flag"] and flag["flag"]
     assert flag["repeat"]["best"] == "Vraag"
@@ -178,7 +190,7 @@ def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
 def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypatch):
     path = tmp_path / "practice.db"
     monkeypatch.setattr(review, "HISTORY", path)
-    monkeypatch.setattr(review, "search", lambda _: estimates())
+    monkeypatch.setattr(review, "_evaluate", lambda *_: raw(estimates()))
     for i in range(3):
         review.save(path, str(i), deal(), [])
         review.review_deal(path, str(i))

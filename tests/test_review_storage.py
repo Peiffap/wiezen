@@ -7,6 +7,7 @@ from contextlib import closing
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import practice_coach as coach
 import practice_review as review
 import rules
 
@@ -48,7 +49,7 @@ def test_each_checkpoint_is_an_immutable_row_not_a_snapshot_rewrite(
         assert checkpoints == [(p, 0, f) for p in range(4) for f in (0, 1)]
         assert db.execute("SELECT game, results FROM deals").fetchone() == snapshot
     game, human = review.load_deal(path, "one")
-    assert review.all_complete(game, human)
+    assert coach.replay(game, human)["complete"]
     assert (game, human) == review.history(path)["one"]
     for seat, rows in {0: human, **game["others"]}.items():
         assert rows == [
@@ -83,7 +84,7 @@ def test_resume_adds_only_missing_estimates_to_an_old_database(tmp_path, monkeyp
     game, human = review.history(path)["game"]
     assert human == [{"old": 0, "fixed": {"seat": 0, "fixed_deal": True}}]
     assert game["others"][1] == [{"old": 1, "fixed": {"old": 2}}]
-    assert review.all_complete(game, human)
+    assert coach.replay(game, human)["complete"]
 
 
 def test_late_writer_cannot_replace_a_checkpoint(tmp_path, monkeypatch):
@@ -177,7 +178,34 @@ def test_inline_progress_and_forced_placeholders_survive_loading(tmp_path):
     saved, rows = review.load_deal(path, "game")
     assert rows == inline
     assert rows[-1] == dict(forced=True)
-    assert not review.complete(saved, rows)
+    assert [(i, f) for i, f, _ in review._updates(saved, 0, rows)] == [
+        (13, False),
+        (13, True),
+    ]
     rows[-1].update(options=None, fixed=None)
-    assert review.complete(saved, rows)
+    assert not list(review._updates(saved, 0, rows))
     assert review.load_deal(path, "game")[1] == inline
+
+
+def test_completed_replay_reconstructs_each_seat_once(tmp_path, monkeypatch):
+    path = tmp_path / "reviews.db"
+    monkeypatch.setattr(review, "HISTORY", path)
+    monkeypatch.setattr(review, "review", estimate)
+    review.save(path, "done", redeal())
+    review.review_deal(path, "done")
+    decisions = review.decisions
+    seats = []
+
+    def track(game, seat=0):
+        # Rotated seats also delegate to seat zero on their private view.
+        if "source" in game:
+            seats.append(seat)
+        return decisions(game, seat)
+
+    monkeypatch.setattr(review, "decisions", track)
+    app = AppTest.from_string(
+        "import practice_coach\npractice_coach.render()", default_timeout=20
+    ).run()
+    assert not app.exception
+    assert seats == [0, 1, 2, 3]
+    assert not app.button
