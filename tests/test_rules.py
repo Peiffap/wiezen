@@ -66,7 +66,7 @@ def test_time_ordered_voids():
         rules.validate_play(hand, records, p, c, 3, "H4", "Vraag alleen", 1, None)
 
     play(first + second[:1], 2, "C2")
-    with pytest.raises(ValueError, match="showed out"):
+    with pytest.raises(ValueError, match="showing void"):
         play(first + second + [(1, "H5")], 2, "H6")
     with pytest.raises(ValueError):
         play(first + second[:2], 3, "D4")

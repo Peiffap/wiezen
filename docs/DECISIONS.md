@@ -52,7 +52,10 @@ when a configured directory is unavailable.
 ## Python and native execution
 
 Require a compatible Rust extension for Play, Assist, scoring and analysis.
-Use the same native follow-suit, trick, replay and settlement rules at both tables. Python owns input, display, storage and
+Use the same native bidding, follow-suit, trick, replay and settlement
+rules at both tables. Check manual card ownership with the native deal
+constraints without drawing a hand or revealing an anonymous partner.
+Python owns input, display, storage and
 exports. Permit reading recorded scores and downloading saved data when
 the extension fails to load. Leave unavailable derived values blank.
 Require a server restart after binary replacement, including rebuilds

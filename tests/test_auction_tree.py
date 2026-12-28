@@ -14,12 +14,20 @@ def _hand():
 
 
 def test_ordinary_deals_limit_aces_in_original_hands():
-    cases = list(rules.ordinary_owners({}, [(1, "HA")]))
-    assert cases
-    for owners in cases:
-        original = [1, *owners.values()]
-        assert len(original) == 4
-        assert all(original.count(seat) <= 2 for seat in range(4))
+    from itertools import product
+
+    # Seat one is known to hold HA. Check all possible locations of the
+    # other aces without asking the engine for the expected locations.
+    for holders in product(range(4), repeat=3):
+        owners = (1, *holders)
+        shown = {p: [] for p in range(4)}
+        for p, ace in zip(owners, ("HA", "CA", "DA", "SA"), strict=True):
+            shown[p].append(ace)
+        if max(owners.count(p) for p in shown) > 2:
+            with pytest.raises(ValueError):
+                rules.validate_open_hands({"H2"}, 0, "H2", shown, partial=True)
+        else:
+            rules.validate_open_hands({"H2"}, 0, "H2", shown, partial=True)
 
 
 @native
@@ -183,18 +191,33 @@ def test_auction_declaration_constrains_deals(contract):
             )
 
 
-def test_anonymous_declaration_permits_every_other_partner():
-    owners = rules.declaration_owners("Troel", 0, None, "SA")
-    assert {case["SA"] for case in owners} == {1, 2, 3}
+@pytest.mark.parametrize(("name", "card"), [("Troel", "SA"), ("Troela", "HK")])
+def test_anonymous_declaration_permits_every_other_partner(name, card):
+    caller = {"HA", "CA", "DA"}
+    if name == "Troela":
+        caller.add("SA")
+    for p in (1, 2, 3):
+        rules.validate_open_hands(
+            caller, 0, "HA", {p: [card]}, (name, 0, None), partial=True
+        )
+        with pytest.raises(ValueError):
+            rules.validate_open_hands(
+                caller, 0, "HA", {p: [card]}, (name, 0, p % 3 + 1), partial=True
+            )
 
 
 def test_pre_exchange_ace_counts_apply_to_public_constraints():
+    # A swap can create a third ace, but cannot conceal one in the original deal.
     ex = ("HA", "C2", 1)
-    owners = list(rules.ordinary_owners({1: {"CA", "DA"}}, [], 0, ex))
-    assert owners and all(
-        case["HA"] == 1 and case["C2"] == 0 and case["SA"] != 1 for case in owners
-    )
-    assert not list(rules.ordinary_owners({0: {"CA", "DA"}}, [], 0, ex))
+    assert rules.validate_exchange({"C2", "CA", "DA"}, 2, "HA", ("HA", "C2", 0)) == {
+        "HA",
+        "CA",
+        "DA",
+    }
+    with pytest.raises(ValueError):
+        rules.validate_exchange({"HA", "CA", "DA"}, 0, "HA", ex)
+    with pytest.raises(ValueError):
+        rules.validate_exchange({"C2", "CA", "DA", "SA"}, 2, "HA", ("HA", "C2", 0))
 
 
 def test_native_play_respects_turned_card_and_forced_opening():

@@ -63,8 +63,9 @@ Report any push failure immediately. Respect later requests to work locally.
   reports and exports the selected game and review.
   Require `strategy.require_native()` for both tables, scoring and simulations.
   Keep recorded results and downloads accessible without the engine.
-  `rules.py` owns auction and public card constraints. `game_history.py`
-  owns JSON storage and name-based standings.
+  `rules.py` passes auction records and known cards to the Rust table rules.
+  Use `validate_play` or `validate_open_hands` for deterministic feasibility.
+  `game_history.py` owns JSON storage and name-based standings.
 - `strategy.py` is the Python entry point for scoring, simulation, advice
   and replay. `rust/src/sampling.rs` handles hidden hands. Keep declarations,
   forced leads, observed voids and the timing of open hands consistent.

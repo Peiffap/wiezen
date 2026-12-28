@@ -1,7 +1,5 @@
 """Shared table rules for manual entry, simulations and tournament play."""
 
-from itertools import product
-
 SUITS = "HCDS"
 RANKS = ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
 DECK = frozenset(s + r for s in SUITS for r in RANKS)
@@ -36,77 +34,45 @@ def validate_turned(hand, dealer, turned_card):
 def validate_declarations(hand, declarations, dealer=None, turned_card=None):
     """Check all public facts, including those known before seat zero speaks."""
     _seats(*declarations)
-    names = {3: "Troel (3 aces)", 4: "Troela (4 aces)"}
-    aces = len(ACES.intersection(hand))
-    own = names.get(aces, "No Troel")
-    if declarations.get(0, own) != own:
-        raise ValueError(f"Your hand requires {own}")
-    announced = [d for s, d in declarations.items() if s and d != "No Troel"]
-    if len(announced) > 1 or any(d not in names.values() for d in announced):
+    labels = {"Troel (3 aces)": "Troel", "Troela (4 aces)": "Troela", "No Troel": None}
+    own = _native().declaration(list(hand))
+    if 0 in declarations and labels.get(declarations[0], "") != own:
+        raise ValueError(f"Your hand requires {own or 'No Troel'}")
+    announced = [
+        (p, labels.get(name)) for p, name in declarations.items() if name != "No Troel"
+    ]
+    if len(announced) > 1 or any(not name for _, name in announced):
         raise ValueError("Only one Troel or Troela declaration is possible")
-    if announced and aces > (1 if announced[0] == names[3] else 0):
-        raise ValueError("The declaration contradicts the aces in your hand")
     if turned_card is not None:
         validate_turned(hand, dealer, turned_card)
-        if announced:
-            declarer = next(
-                s for s in declarations if s and declarations[s] != "No Troel"
-            )
-            if turned_card in ACES and dealer not in (0, declarer):
-                if aces or announced[0] == names[4]:
-                    raise ValueError("The turned ace contradicts this declaration")
+    if announced:
+        caller, name = announced[0]
+        _check_position(hand, [], dealer, turned_card, (name, caller, None), None, {})
 
 
 def validate_partner(hand, contract, declarer, partner, dealer=None, turned_card=None):
     _seats(declarer, partner)
-    if contract not in ("Troel", "Troela") or partner == declarer:
-        raise ValueError("Troel or Troela requires a distinct partner")
-    if contract == "Troel":
-        expected = 3 if declarer == 0 else int(partner == 0)
-        if len(ACES.intersection(hand)) != expected:
-            raise ValueError("The fourth ace must be with the Troel partner")
-    elif declarer == 0:
-        if not ACES.issubset(hand):
-            raise ValueError("Troela requires all four aces")
-    elif (
-        ACES.intersection(hand)
-        or (partner == 0 and not set(hand).intersection(HEARTS))
-        or ("HK" in hand and partner != 0)
-    ):
-        raise ValueError(
-            "Troela partner must hold the highest heart outside declarer's hand"
-        )
-    if turned_card is not None:
-        _check_position(
-            hand, [], dealer, turned_card, (contract, declarer, partner), None, {}
-        )
+    _check_position(
+        hand, [], dealer, turned_card, (contract, declarer, partner), None, {}
+    )
 
 
-def _identifying_card(hands, contract, declarer):
-    _seats(declarer)
-    missing = ACES.difference(hands[declarer])
-    if contract == "Troel" and len(missing) == 1:
-        card = next(iter(missing))
-    elif contract == "Troela" and not missing:
-        card = next((c for c in HEARTS if c not in hands[declarer]), None)
-    else:
-        raise ValueError("Declaration contradicts declarer's aces")
-    return card
+def _opening(hands, contract, declarer):
+    _seats(declarer, *hands)
+    return _native().forced_opening(
+        {p: list(h) for p, h in hands.items()}, contract, declarer
+    )
 
 
 def forced_partner(hands, contract, declarer):
     """Resolve only in a simulated deal or after the overcall window closes."""
-    card = _identifying_card(hands, contract, declarer)
-    for seat in range(4):
-        if seat != declarer and card in hands[seat]:
-            return seat
-    raise ValueError("No matching Troel/Troela partner")
+    return _opening(hands, contract, declarer)[0]
 
 
 def forced_card(hands, contract, declarer, partner):
     _seats(partner)
-    card = _identifying_card(hands, contract, declarer)
-    if partner == declarer or card not in hands[partner]:
+    holder, card = _opening(hands, contract, declarer)
+    if partner != holder:
         raise ValueError("Forced opening card must belong to the declared partner")
     return card
 
@@ -258,46 +224,6 @@ def exchange_owners(dealer, exchange):
     return {turned: owner, requested: dealer}
 
 
-def ordinary_owners(known, records, dealer=None, exchange=None):
-    """Constrain original ace counts while assigning cards to post-swap hands."""
-    hands = [set(known.get(p, ())) for p in range(4)]
-    for seat, card in records:
-        hands[seat].add(card)
-    fixed = exchange_owners(dealer, exchange) if exchange else {}
-    for card, p in fixed.items():
-        hands[p].add(card)
-    remaining = sorted(ACES.difference(*hands))
-    counts = [len(hand & ACES) for hand in hands]
-    if exchange:
-        turned, requested, owner = exchange
-        change = int(turned in ACES) - int(requested in ACES)
-        counts[dealer] += change
-        counts[owner] -= change
-    players = [p for p in range(4) if counts[p] < 2 and len(hands[p]) < 13]
-    for seats in product(players, repeat=len(remaining)):
-        if all(counts[p] + seats.count(p) <= 2 for p in range(4)):
-            yield {**fixed, **dict(zip(remaining, seats))}
-
-
-def declaration_owners(contract, declarer, partner=None, forced=None):
-    """Partition hands by the identifying card and its still-possible holder."""
-    _seats(declarer)
-    if partner is not None:
-        _seats(partner)
-    if contract not in ("Troel", "Troela") or partner == declarer:
-        raise ValueError("Invalid Troel or Troela declaration")
-    partners = (
-        [partner] if partner is not None else [p for p in range(4) if p != declarer]
-    )
-    fixed = {c: declarer for c in ACES}
-    for card in sorted(ACES) if contract == "Troel" else HEARTS[1:]:
-        if forced is None or card == forced:
-            for p in partners:
-                yield {**fixed, card: p}
-        if contract == "Troela":
-            fixed[card] = declarer
-
-
 def _check_position(
     hand,
     records,
@@ -310,78 +236,27 @@ def _check_position(
     refused=None,
 ):
     """Require a legal completion after accounting for all public ownership."""
-    _seats(dealer)
-    known = {}
-
-    def assign(card, player):
-        _seats(player)
-        if card not in DECK or known.setdefault(card, player) != player:
-            raise ValueError(f"{card} contradicts known card ownership")
-
-    for card in hand:
-        assign(card, 0)
+    owners = [(0, c) for c in hand]
     if exchange:
         if declaration or exchange[0] != turned_card:
             raise ValueError("Exchange contradicts the declaration or turned card")
-        for card, player in exchange_owners(dealer, exchange).items():
-            assign(card, player)
-    else:
+        owners.extend((p, c) for c, p in exchange_owners(dealer, exchange).items())
+    elif turned_card is not None:
         validate_turned(hand, dealer, turned_card)
-        assign(turned_card, dealer)
-    for card, owner in refused or ():
-        assign(card, owner)
-    for player, cards in (visible or {}).items():
-        for card in cards:
-            assign(card, player)
-    voids = [set() for _ in range(4)]
-    played = set()
-    for i, (player, card) in enumerate(records):
-        _seats(player)
-        assign(card, player)
-        if card in played:
-            raise ValueError(f"{card} has already been played")
-        if card[0] in voids[player]:
-            raise ValueError("Player previously showed out of this suit")
-        if i % 4:
-            if player != (records[i - 1][0] + 1) % 4:
-                raise ValueError("Play must proceed clockwise")
-            lead = records[i - i % 4][1][0]
-            if card[0] != lead:
-                voids[player].add(lead)
-        played.add(card)
-    if any(c not in played and c[0] in voids[s] for c, s in known.items()):
-        raise ValueError("Player must follow suit while holding a card of that suit")
-    capacity = [13 - list(known.values()).count(p) for p in range(4)]
-    if min(capacity) < 0:
-        raise ValueError("More than 13 cards assigned to a player")
-
-    # Hall's condition checks all seat subsets after fixing the few cards
-    # constrained by the declaration. Voids affect only cards still in hand.
-    masks = {s: sum(1 << p for p in range(4) if s not in voids[p]) for s in SUITS}
+        owners.append((dealer, turned_card))
+    owners.extend((p, c) for c, p in refused or ())
+    owners.extend((p, c) for p, cards in (visible or {}).items() for c in cards)
     if declaration:
-        options = declaration_owners(*declaration, forced=opening)
-    else:
-        options = ordinary_owners(
-            {}, [(p, c) for c, p in known.items()], dealer, exchange
-        )
-    for owners in options:
-        if any(known[c] != p for c, p in owners.items() if c in known):
-            continue
-        extra = {c: p for c, p in owners.items() if c not in known}
-        if any(c[0] in voids[p] for c, p in extra.items()):
-            continue
-        free = [n - list(extra.values()).count(p) for p, n in enumerate(capacity)]
-        if min(free) < 0:
-            continue
-        unknown = DECK - known.keys() - extra.keys()
-        if all(
-            sum(masks[c[0]] & ~subset == 0 for c in unknown)
-            <= sum(n for p, n in enumerate(free) if (1 << p) & subset)
-            for subset in range(16)
-        ):
-            return
-    raise ValueError(
-        "The declaration, known cards and void suits cannot form a legal deal"
+        name, caller, *partner = declaration
+        declaration = (name, caller, partner[0] if partner else None)
+        _seats(caller, *(p for p in partner if p is not None))
+    _seats(*(p for p, _ in owners), *(p for p, _ in records))
+    _native().validate_position(
+        owners,
+        [tuple(play) for play in records],
+        declaration,
+        opening,
+        (dealer, *exchange) if exchange else None,
     )
 
 

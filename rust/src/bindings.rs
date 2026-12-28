@@ -429,17 +429,7 @@ fn cards(
         let (first, card) = if let Some(&play) = records.first() {
             play
         } else {
-            let forced = private
-                .cards()
-                .filter(|c| {
-                    if label == "Troel" {
-                        c.rank == Rank::Ace
-                    } else {
-                        c.suit == Suit::Hearts
-                    }
-                })
-                .max_by_key(|c| c.rank)
-                .ok_or_else(|| PyValueError::new_err("missing forced opening card"))?;
+            let forced = private.partner_lead(label).map_err(PyValueError::new_err)?;
             (seat.0, forced)
         };
         if first != p.0 || trump.is_some_and(|s| s != card.suit) {

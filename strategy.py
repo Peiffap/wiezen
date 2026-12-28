@@ -55,6 +55,10 @@ def require_native():
         "auction_view",
         "validate_auction",
         "withdraw_dealer",
+        "validate_position",
+        "declaration",
+        "partner_lead",
+        "forced_opening",
     )
     loaded = getattr(_rust_core, "API_VERSION", None)
     if loaded is not None and loaded != _NATIVE_API_VERSION:
@@ -373,15 +377,7 @@ def _forced_opening(contract, partner, hand, seat, records):
         return card
     if seat != partner:
         raise ValueError("The partner must lead Troel/Troela")
-    if contract == "Troel":
-        aces = [c for c in hand if c[1:] == "A"]
-        if len(aces) != 1:
-            raise ValueError("Troel partner must hold exactly one ace")
-        return aces[0]
-    hearts = [c for c in hand if c[0] == "H"]
-    if not hearts:
-        raise ValueError("Troela partner must hold the highest outside heart")
-    return max(hearts, key=CARD_RANK.get)
+    return require_native().partner_lead(list(hand), contract)
 
 
 def _public_owners(contract, players, dealer, turned_card, exchange, refused):
