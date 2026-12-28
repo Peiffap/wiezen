@@ -194,7 +194,9 @@ impl Bidder {
                 let max = match ceiling {
                     Some(v) => v,
                     None => {
-                        let (_, v) = prefix.trials.0[0].0.seat_range(self.seat)?;
+                        let spec = prefix.trials.0[0].0;
+                        let v =
+                            spec.standing_ceiling(self.seat, world.hands[self.seat as usize])?;
                         ceiling = Some(v);
                         v
                     }
@@ -1336,16 +1338,60 @@ mod tests {
     }
 
     #[test]
+    fn trump_ace_bound_requires_the_lone_declarers_full_hand() {
+        let hearts = suit(Suit::Hearts);
+        let spades = suit(Suit::Spades);
+        let trump = Some(Suit::Spades);
+        let alone = ContractSpec::new(0, None, "Vraag alleen", 5, trump, 1).unwrap();
+        assert_eq!(alone.standing_ceiling(0, hearts).unwrap(), 27.);
+        assert_eq!(alone.standing_ceiling(0, spades).unwrap(), 60.);
+        assert_eq!(alone.standing_ceiling(1, hearts).unwrap(), 12.);
+        let mut late = hearts;
+        late.remove(Card::parse("H2").unwrap());
+        assert_eq!(alone.standing_ceiling(0, late).unwrap(), 60.);
+        let joined = ContractSpec::new(0, Some(2), "Vraag + meegaan", 8, trump, 1).unwrap();
+        assert_eq!(joined.standing_ceiling(0, hearts).unwrap(), 14.);
+        for (name, target, suit, max) in [
+            ("Solo", 13, None, 75.),
+            ("Solo", 13, trump, -75.),
+            ("Solo slim", 13, trump, -90.),
+            ("Abondance 12", 12, trump, 27.),
+        ] {
+            let spec = ContractSpec::new(0, None, name, target, suit, 0).unwrap();
+            assert_eq!(spec.standing_ceiling(0, hearts).unwrap(), max);
+        }
+    }
+
+    #[test]
+    fn unjoined_acceptance_can_stop_after_one_loss_without_trump_ace() {
+        let mut state =
+            AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+        state.replay(0, "Pass", None, None).unwrap();
+        state.replay(1, "Vraag", None, None).unwrap();
+        for p in [2, 3, 0] {
+            state.replay(p, "Pass", None, None).unwrap();
+        }
+        // Seat zero leads. No opponent can ever lead a heart.
+        let mut asker = Bidder::sample(1, suit(Suit::Hearts), state, None, 123, 2).unwrap();
+        asker.bounded = true;
+        assert_eq!(asker.price_until(state, Some(0.)).unwrap(), None);
+        assert!(matches!(&asker.scores[0].1, Price::Paused(p) if p.upper == -4.5 && p.used == 1));
+        assert_eq!(asker.standing_value(state).unwrap(), -36.);
+    }
+
+    #[test]
     fn bounded_cache_never_substitutes_for_an_observed_price() {
         let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
-        let hand = suit(Suit::Hearts);
+        let mut hand = suit(Suit::Hearts);
+        hand.remove(Card::parse("HA").unwrap());
+        hand.insert(Card::parse("SA").unwrap()).unwrap();
         let mut bidder = Bidder::sample(0, hand, state, None, 123, 8).unwrap();
         bidder.bounded = true;
         let bid = state.legal_bids()[0];
         assert_eq!(bid.action, BidAction::SoloSlim);
         let mut next = state;
         next.advance(0, bid);
-        // No spades. Four lost worlds suffice to rule out beating a redeal.
+        // A lone trump ace. Four lost worlds suffice to rule out beating a redeal.
         assert_eq!(bidder.price_until(next, Some(0.)).unwrap(), None);
         assert!(matches!(&bidder.scores[0].1, Price::Paused(p) if p.upper == 0. && p.used == 4));
         assert_eq!(bidder.price_until(next, Some(5.)).unwrap(), None);

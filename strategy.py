@@ -123,7 +123,7 @@ def _cards(cards):
 
 def trick_winner(trick, trump):
     """Return the leading seat, including for a partially played trick."""
-    return require_native().trick_winner([tuple(play) for play in trick], trump)
+    return require_native().trick_winner([(_seat(p), card) for p, card in trick], trump)
 
 
 _TARGETS = rules.TARGETS
@@ -340,6 +340,10 @@ def _check_position(
         raise ValueError(
             "Current trick must be the incomplete suffix of played_records"
         )
+    _seat(leader)
+    _seat(seat)
+    for player, _ in records:
+        _seat(player)
     totals, expected, actor, voids = require_native().play_prefix(
         records,
         records[0][0] if records else leader,
@@ -351,7 +355,7 @@ def _check_position(
     )
     if list(tricks_won) != totals or any(type(n) is not int for n in tricks_won):
         raise ValueError("Trick totals disagree with played_records")
-    if _seat(leader) != expected or _seat(seat) != actor:
+    if leader != expected or seat != actor:
         raise ValueError("Acting seat or leader disagrees with played_records")
     return {p: set(suits) for p, suits in enumerate(voids)}
 
