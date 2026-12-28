@@ -28,28 +28,23 @@ def describe(turn, result, names=SEATS):
     if chosen == best:
         return "Your choice had the highest estimated return."
     if not result.get("flag"):
-        return "The alternatives are close or the searches disagree. Treat this as an open question."
+        repeat = result.get("repeat")
+        if repeat and repeat["best"] != best:
+            return "The two searches preferred different moves. There is no consistent recommendation."
+        if repeat:
+            return "The same alternative led again, but its advantage fell below 0.50 points on the second search."
+        if result.get("gap") == 0:
+            return "These options tied on expected points. A tie alone does not establish that the moves are equivalent."
+        return "This difference has no independent confirmation. Small gaps can reflect sampling noise."
     if not turn.card:
         if turn.label == "Unjoined Vraag":
             return "A redeal earns exactly zero. Compare that with the expected score for playing alone after three passes."
         if "Pass" in (chosen, best):
-            bid = next(
-                o
-                for o in result["options"]
-                if o["name"] in (chosen, best) and o["name"] != "Pass"
-            )
-            text = (
-                "Passing can still earn or cost points through later bids and defense."
-            )
-            if all(
-                bid.get(k) is not None for k in ("success", "stands", "standing_points")
-            ):
-                text += (
-                    f" {display(bid['name'])} stood in {bid['stands']:.0%} of simulations. "
-                    f"When it stood, you gained points {bid['success']:.0%} of the time "
-                    f"and averaged {bid['standing_points']:+.2f} points."
-                )
-            return text
+            return "Passing can still earn or cost points through later bids and defense. Compare the bid’s overall return with its return when it stands."
+        if "Solo slim" in (chosen, best) and all(
+            action.startswith("Solo ") for action in (chosen, best)
+        ):
+            return "Both bids require all 13 tricks. Solo slim fixes the turned suit and puts 90 points at stake, compared with 75 for Solo."
         if chosen.rsplit(" ", 1)[0] == best.rsplit(" ", 1)[0] and chosen.startswith(
             ("Abondance", "Solo ")
         ):
@@ -102,17 +97,33 @@ def patterns(games):
         st.info(
             "No recurring differences yet. Review more deals to compare similar bidding and play decisions."
         )
+    numbers = {k: i for i, k in enumerate(reversed(games), 1)}
     for pattern in found:
         with st.container(border=True):
             st.caption(pattern["context"])
-            st.markdown(f"**{pattern['lesson']}**")
+            lesson = {
+                "Playing alone too often": "Playing alone when the engine preferred a redeal",
+                "Declining playable Vraag hands": "Redealing when the engine preferred playing alone",
+            }.get(pattern["lesson"], pattern["lesson"]).replace(" NT", " without trump")
+            st.markdown(f"**{lesson}**")
             st.write(
-                f"{pattern['count']} of {pattern['total']} deals with this type of decision · {pattern['gap']:.2f} points on average for the largest flagged difference per affected deal."
+                f"{pattern['count']} of {pattern['total']} reviewed deals with this decision · "
+                f"{pattern['gap']:.2f} expected points per flagged deal on average."
             )
-            for key, (_, label) in list(pattern["examples"].items())[:3]:
-                game = games[key][0]
+            st.caption(
+                "The largest gap in each deal counts. Open an example to compare the two moves."
+            )
+            examples = sorted(pattern["examples"].items(), key=lambda item: -item[1][0])
+            for key, (gap, label) in examples[:3]:
+                game, results = games[key]
+                turn, result = next(
+                    (t, r)
+                    for t, r in zip(review.decisions(game), results)
+                    if t.label == label
+                )
                 if st.button(
-                    f"{game['date'][:16].replace('T', ' ')} · {game['contract']} · {label} →",
+                    f"#{numbers[key]} · {game['date'][:16].replace('T', ' ')} · {game['contract']} · {label} · "
+                    f"{display(turn.chosen)} → {display(result['best'])} · {gap:.2f} pts",
                     key=f"example-{key}-{label}",
                 ):
                     st.session_state.review_example = (key, label)
@@ -230,6 +241,7 @@ def replay(game, results):
         names=names,
         scores=game["scores"],
         contract=game["contract"],
+        target=rules.TARGETS.get(game["contract"]),
         side=game.get("side") or [],
         trump=game.get("trump"),
         turned=game["turned"],
@@ -284,6 +296,7 @@ def render(page):
         def pattern_list():
             nonlocal jobs, games
             latest = review.status(review.HISTORY)
+            new_deals = latest.keys() - games.keys() if jobs is not None else set()
             if jobs is None:
                 games = review.history(review.HISTORY, human_only=True)
             else:
@@ -298,6 +311,11 @@ def render(page):
                     "Finish a deal in practice or the manual assistant to review it here."
                 )
                 return
+            if new_deals:
+                # Match archive numbering even when several jobs arrive together.
+                games = {
+                    k: games[k] for k in review.summaries(review.HISTORY) if k in games
+                }
             patterns(games)
             pending = [
                 k

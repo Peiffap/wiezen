@@ -11,6 +11,7 @@ from safetensors import SafetensorError
 
 import practice_coach
 import practice_review
+import rules
 import strategy
 from practice_coach import SEATS
 from rl.player_names import LABELS
@@ -147,7 +148,13 @@ def navigation():
     """Both tables share the archive without touching the other table's state."""
     # Streamlit discards unmounted widget state. Keep help and clocks when
     # switching to a replay or another table and returning to the same turn.
-    for key in ("practice_help", "bid_seconds", "play_seconds", "auto_bids"):
+    for key in (
+        "practice_help",
+        "bid_seconds",
+        "play_seconds",
+        "auto_bids",
+        "auto_cards",
+    ):
         if key in st.session_state:
             st.session_state[key] = st.session_state[key]
     if "checked_review_jobs" not in st.session_state:
@@ -308,10 +315,40 @@ def render():
 board = table_component("wiezen_table", "practice", "table")
 
 
+def validate_manual_card(state, actor, card):
+    """Apply the same public constraints to the picker and to typed input."""
+    rules.validate_play(
+        state.your_hand,
+        state.played_records,
+        actor,
+        card,
+        state.dealer,
+        state.turned_card,
+        state.contract,
+        state.declarer,
+        state.partner,
+        declaration=state.declaration,
+        open_hands=state.open_hands or None,
+        exchange=state.exchange,
+        refused=state.refused,
+    )
+
+
+def possible_cards(state, actor):
+    """Offer only cards consistent with the recorded facts, never a guessed hand."""
+    unavailable = set(state.your_hand) | set(state.played)
+    for card in strategy.DECK:
+        if card in unavailable:
+            continue
+        try:
+            validate_manual_card(state, actor, card)
+        except ValueError:
+            continue
+        yield card
+
+
 def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
     """Reuse the bot table. Accept clicks only from this exact manual position."""
-    import rules
-
     bidding = bids is not None
     alone = state.phase == "ask_alone"
     if alone:
@@ -324,6 +361,8 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
         ]
         menu = [(52 + i, b, s) for i, (b, s) in enumerate(choices)]
     else:
+        if actor != 0:
+            cards = possible_cards(state, actor)
         menu = [(strategy.DECK.index(c), c, None) for c in cards]
     token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}"
     view = dict(

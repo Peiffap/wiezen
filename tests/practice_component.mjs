@@ -204,3 +204,37 @@ test("independent bidders are distinct and Troel retains the trump-setting card"
   assert.match(fixture(troel).html, /Set on lead/);
   assert.match(fixture({ ...troel, trump: "D", trump_card: "DA" }).html, /Trump .*A of Diamonds.*Diamonds/);
 });
+
+test("following suit keeps the full hand visible and only enables legal cards", () => {
+  const { html } = fixture({
+    phase: "Play", contract: "Miserie", records: [[3, "C7"]], menu: [[19, "C8", null]],
+  });
+  assert.match(html, /unavailable.*3 of Hearts/);
+  assert.match(html, /data-id="19"/);
+  assert.doesNotMatch(html, /View all|record-cards/);
+  assert.equal((html.match(/data-id=/g) || []).length, 1);
+});
+
+test("only manual opponent entry offers a picker and sends a single public choice", () => {
+  const state = {
+    phase: "Play", contract: "Miserie", actor: 2,
+    menu: [[34, "D10", null], [22, "CJ", null], [13, "C2", null]],
+  };
+  assert.doesNotMatch(fixture(state).html, /record-cards|data-id=/);
+  const { html, root, events } = fixture({ ...state, manual: true });
+  assert.match(html, /record-cards.*2 of Clubs.*J of Clubs.*10 of Diamonds/s);
+  assert.doesNotMatch(html.split("</main>")[0], /data-id=/);
+  assert.equal((html.match(/data-id=/g) || []).length, 3);
+  const event = { target: { closest: () => ({ dataset: { id: "13" }, classList: { add() {} } }) } };
+  root.onclick(event);
+  root.onclick(event);
+  assert.deepEqual(events, [["move", { token: "table-1", action: "13" }]]);
+});
+
+test("the public contract goal distinguishes separate and combined targets and stays out of bidding", () => {
+  const values = { side: [1, 2], target: 1, contract: "Piccolo" };
+  assert.doesNotMatch(fixture(values).html, /Declarer goal/);
+  assert.match(fixture({ ...values, phase: "Play" }).html, /Exactly 1 trick each/);
+  const partnership = { ...values, phase: "Play", target: 8, contract: "Troel" };
+  assert.match(fixture(partnership).html, /At least 8 tricks together/);
+});

@@ -42,7 +42,7 @@ loads frozen weights into the Rust search and needs no PyTorch installation.
 
 Choose a legal bid and, when needed, a suit. During play, click a legal card.
 Cards follow hearts, clubs, diamonds and spades from two through ace.
-Off-suit cards that cannot be played remain visible in **View all cards**.
+Cards you cannot play stay in place, dimmed and unavailable.
 The table shows open hands and the last trick. **Next deal** keeps practice
 totals and rotates the dealer. A new table or browser session clears these
 totals. Practice never writes your manual game log.
@@ -56,9 +56,17 @@ a game from the library. Opening passes form a row. Each new offer starts
 another row with its responses. Joins and matching bids stay on that row.
 Select a row to jump to its start, click any bid or card, or
 select a point on the charts. Use the arrow keys to step, **My turn**
-to skip ahead or **Revisit** to find choices worth a second look. The player’s estimate of winning means
-the probability of scoring above zero. EV is the player’s expected final
-points. Actual payouts appear at the end of the replay.
+to skip ahead or **Revisit** to find choices worth a second look. On small
+screens the decision appears before the charts. **Pts** estimates the acting
+player’s final points and **Gain** estimates their chance of finishing above
+zero. A higher average can come with a lower chance of gaining points.
+**Your result** shows the actual settlement for your seat.
+
+**SE** measures sampling error for each option in points. Searches are
+bounded and share draws, so these numbers alone cannot tell you whether
+a gap is reliable. Bids show how often they stand and, when they do, their
+success rate and average payout. Only shortlisted bids get rechecked. If
+your bid missed the shortlist, compare the initial estimates above the table.
 
 - **Player view** uses that player's cards and what was public before the
   decision. This is the view to use for coaching.
@@ -72,12 +80,15 @@ in each available view. The other seats follow at 5 seconds per bid and
 3 seconds per card when the hands are known. In a review, consecutive
 private cards of the same suit share an estimate. For example, with
 ♣2 and ♣4 through ♣8, the higher five cards share one search. The
-missing ♣3 keeps ♣2 separate. A public card also breaks a run.
+missing ♣3 keeps ♣2 separate. A public card also breaks a run. Equivalent
+cards share one row in the comparison. Gold marks the played card and green
+outlines mark other cards in the engine’s preferred group.
 An exact payout needs no simulations. Earlier saved estimates keep their
 original search settings. Exchanges and declarations
 appear without estimates. Large personal gaps get an independent check in
 player view. The archive fills in as decisions finish. A recurring pattern
-requires the same issue on at least three different deals. Small gaps can
+requires the same issue on at least three different deals. **Patterns** links
+to the three largest examples, with each deal counting once. Small gaps can
 be noise. Adding gaps across turns double-counts related decisions.
 
 New bot games record remaining cards only after settlement. For a manual
@@ -93,7 +104,8 @@ Nothing is uploaded.
 1. **Enter the deal.** Enter four distinct names clockwise, starting with you.
    Choose the dealer. Enter all 13 cards, for example
    `H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA`. Record the turned card and
-   the four Troel declarations in order.
+   the four Troel declarations in order. When everyone has denied Troel,
+   **Everyone says No Troel** records all four responses in one step.
 2. **Compare bids.** Click a legal bid or use the dropdowns. On your turn click
    **Analyse auction**, or turn on automatic analysis in the sidebar. Set
    1–120 seconds per decision, initially 30. The top bid has the highest
@@ -108,8 +120,11 @@ Nothing is uploaded.
    requires no hand entry for opponents. Record one card at a time.
    The assistant tracks the lead, legal plays, current trick and trick counts.
    On your turn it compares legal cards automatically, using 9 seconds by
-   default (adjustable from 1 to 30). Forced plays skip the search.
-   Click a legal card or type its code. Each simulated player searches from
+   default (adjustable from 1 to 30). Turn off **Analyse cards automatically**
+   to request help only when needed. Forced plays skip the search.
+   Click a card or type its code. For other seats, the picker shows every
+   card consistent with public facts and your hand. Hidden ownership can
+   still rule out a play later. Each simulated player searches from
    their own information. The search uses observed outcomes to guide later
    choices in the tree. Even high probabilities are estimates.
 4. **Save the result.** Once all payouts are fixed, verify the changes and apply

@@ -31,7 +31,14 @@ function dealInfo(data, bidding, opening) {
   else if (forced && !suit) trump = "Set on lead";
   else if (!bidding && data.contract === "Redeal") trump = "—";
   const label = bidding ? "Default trump" : trump ? "Trump" : "";
-  return `<span class="deal-info"><span>Turned ${card(data.turned, "mini")}</span><span>${label} <b>${trump || "No trump"}</b></span></span>`;
+  let goal = "";
+  if (!bidding && Number.isInteger(data.target)) {
+    const n = data.target;
+    const target = n === 0 ? "No tricks" : n === 1 ? "Exactly 1 trick" : n === 13 ? "All 13 tricks" : `At least ${n} tricks`;
+    const side = data.side?.length > 1 ? (n <= 1 ? " each" : " together") : "";
+    goal = `<span>Declarer goal <b>${target}${side}</b></span>`;
+  }
+  return `<span class="deal-info"><span>Turned ${card(data.turned, "mini")}</span><span>${label} <b>${trump || "No trump"}</b></span>${goal}</span>`;
 }
 
 // Simultaneous zero- and one-trick bidders play for individual payouts.
@@ -48,12 +55,12 @@ function move(name) {
   return esc(name).replace(/ (H|C|D|S|NT)$/, (_, s) => " " + (glyph[s] || "· no trump"));
 }
 
-function holding(label, cards, { legal, current, best } = {}) {
+function holding(label, cards, { legal, current, best = [] } = {}) {
   const sorted = [...cards].sort((a, b) => order(a) - order(b));
   const html = sorted
     .map((c, i) => {
       const gap = i && sorted[i - 1][0] !== c[0] ? "suit-start " : "";
-      const style = c === current ? "current" : c === best ? "best" : "";
+      const style = legal && !legal.has(c) ? "unavailable" : c === current ? "current" : best.includes(c) ? "best" : "";
       return card(c, gap + style, legal?.get(c));
     })
     .join("");

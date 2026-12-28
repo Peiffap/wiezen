@@ -4,6 +4,8 @@ from pathlib import Path
 
 import streamlit as st
 
+import rules
+
 _ROOT = Path(__file__).parent
 
 
@@ -14,6 +16,7 @@ def live_view(view):
     return dict(
         view,
         records=records[start:],
+        target=rules.TARGETS.get(view.get("contract")),
         trump_card=records[0][1]
         if records and view.get("contract") in ("Troel", "Troela")
         else None,
