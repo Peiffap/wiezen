@@ -244,9 +244,7 @@ def hints(view):
                         "Gain points": f"{r['positive']:.1%}",
                         "Samples": r["samples"],
                         **live_advice.precision(r),
-                        "Stage": {True: "Rechecked", False: "Initial", None: "Direct"}[
-                            r["confirmed"]
-                        ],
+                        "Search draws": live_advice.bid_stage(r),
                     }
                     for r in rows
                 ],

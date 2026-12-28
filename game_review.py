@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import streamlit as st
 
 import game_history
+import live_advice
 import practice_review
 import rules
 import strategy
@@ -22,9 +23,10 @@ differences can be sampling noise. Gaps across decisions cannot be added
 to predict a different final score.
 
 For bids, stands measures how often your bid survives the auction. Success
-and points if standing are conditional on that outcome. Rechecked bids
-compete on a fresh set of deals. Initial-only bids did not reach that
-round. For card play, contract success refers to the declaring side.
+and points if standing are conditional on that outcome. Search draws show
+the initial and recheck counts. A played bid can receive extra comparisons
+even outside the shortlist. Trials count the deals behind the displayed
+estimate. For card play, contract success refers to the declaring side.
 Effective samples account for unequal weights. Each option has its own
 sample count. The search can stop spending time on less promising choices.
 A paired gap is the engine choice minus the alternative on shared deals.
@@ -264,7 +266,7 @@ def _compare(title, chosen, rows, kind, multi=False):
     personal = all(row.get(score) is not None for row in rows)
     if not personal:
         score = "utility" if legacy_hindsight else "expected_value"
-    adaptive = "paired_gap" in rows[0]
+    adaptive = any("paired_gap" in r or "confirmation_samples" in r for r in rows)
     options = (
         rows
         if adaptive
@@ -293,7 +295,10 @@ def _compare(title, chosen, rows, kind, multi=False):
         if result["best"] == normalized[index]["name"]:
             gap = 0
             explanation = "Your choice shared the top estimate."
-            if any(row["contender"] and row["unresolved"] for row in normalized):
+            if any(
+                row["paired"] and row["contender"] and row["unresolved"]
+                for row in normalized
+            ):
                 explanation += " Other choices remain in contention."
         elif not result["paired"]:
             explanation = (
@@ -346,7 +351,7 @@ def _compare(title, chosen, rows, kind, multi=False):
                 "Success if standing",
                 "Points if standing",
                 "Your tricks",
-                "Search stage",
+                "Search draws",
                 "Trials",
                 "Trials standing",
             ]
@@ -386,9 +391,7 @@ def _compare(title, chosen, rows, kind, multi=False):
                     round(r["expected_tricks"], 2)
                     if r.get("expected_tricks") is not None
                     else None,
-                    {True: "Rechecked", False: "Initial"}.get(
-                        r.get("confirmed"), "Single"
-                    ),
+                    live_advice.bid_stage(r),
                     r.get("samples"),
                     r.get("contract_samples"),
                 ]
@@ -666,7 +669,10 @@ def _reported_gap(result):
     status = " · unresolved" if result.get("unresolved") else ""
     se = result.get("paired_se")
     error = f"{se:.3f}" if se is not None else "—"
-    return f"{gap} · {result['paired_samples']} shared · SE {error}{status}"
+    stage = {"screen": " initial", "confirm": " recheck"}.get(
+        result.get("paired_stage"), ""
+    )
+    return f"{gap} · {result['paired_samples']} shared{stage} · SE {error}{status}"
 
 
 def automatic_report(events, run=None):

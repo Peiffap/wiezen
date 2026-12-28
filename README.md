@@ -119,7 +119,9 @@ the played move and close alternatives. The **paired gap** compares the
 engine choice with another option using only deals evaluated for both.
 It can differ from subtracting the two displayed averages. **SE** estimates
 sampling error in points. It excludes model bias. Close or unpaired
-estimates can leave the comparison unresolved. Earlier two-stage bid
+estimates can leave the comparison unresolved. The initial and recheck
+counts show how much work went into a bid. A played bid can receive extra
+comparisons even if it missed the shortlist. Earlier two-stage bid
 reviews retain their initial and rechecked estimates.
 
 - **Player view** uses that player's cards and what was public before the
@@ -179,8 +181,8 @@ and leaves your deal in place.
    **Everyone says No Troel** records all four responses in one step.
 2. **Compare bids.** Click a legal bid or use the dropdowns. On your turn click
    **Analyse auction**, or turn on automatic analysis in the sidebar. Set
-   1–120 seconds per decision, initially 30. The top bid has the highest
-   average change to your score over simulated auction continuations.
+   1–120 seconds per decision, initially 30. The engine ranks the remaining
+   contenders by expected points after simulating the rest of the auction.
    **Bid stands** counts how often you get to play that bid. **Make if played**
    and **Points if played** condition on those deals. Passing can still pay
    as a defender. You can compare an unjoined Vraag with a redeal separately.

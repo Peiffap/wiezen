@@ -221,6 +221,19 @@ def auction_adviser(state):
     )
 
 
+def bid_stage(row):
+    """A played bid can receive extra draws without joining the shortlist."""
+    initial = row.get("initial_samples")
+    extra = row.get("confirmation_samples")
+    if extra:
+        return f"{initial} initial · {extra} recheck" if initial else f"{extra} recheck"
+    if row.get("exact"):
+        return "Exact"
+    if extra == 0 and initial:
+        return f"{initial} initial"
+    return {True: "Rechecked", False: "Initial"}.get(row.get("confirmed"), "Single")
+
+
 def precision(row):
     """Keep uncertainty on one option separate from a comparison on shared deals."""
     error = row.get("standard_error")
@@ -261,9 +274,7 @@ def _show_bids(rows):
         [
             {
                 "Bid": bid_name(r),
-                "Stage": {True: "Rechecked", False: "Initial"}.get(
-                    r.get("confirmed"), "Single"
-                ),
+                "Search draws": bid_stage(r),
                 "Effective deals": round(r["effective_samples"], 1)
                 if r.get("effective_samples") is not None
                 else None,
@@ -281,7 +292,7 @@ def _show_bids(rows):
         hide_index=True,
     )
     st.caption(
-        "When bids are rechecked, only those bids compete for the recommendation. "
+        "Search draws show the work at each stage. The sample count belongs to the displayed estimate. "
         "Estimates include overcalls and passes. Effective deals account for unequal weights from earlier bids. "
         "‘If played’ estimates only count deals where your original bid stood. "
         "A Vraag can stand alone or with a partner. A dash means no estimate applies. "

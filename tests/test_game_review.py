@@ -427,9 +427,7 @@ def test_archive_report_separates_hindsight_and_keeps_redeal():
 
 def test_adaptive_report_preserves_the_comparison_on_shared_deals():
     rows = [
-        dict(
-            action="Vraag", expected_score=6, samples=108, paired_gap=0, contender=True
-        ),
+        dict(action="Vraag", expected_score=6, samples=108, contender=True),
         dict(
             action="Pass",
             expected_score=2,
@@ -440,11 +438,16 @@ def test_adaptive_report_preserves_the_comparison_on_shared_deals():
             contender=False,
             confirmed=False,
             initial_score=None,
+            initial_samples=35,
+            confirmation_samples=12,
+            paired_stage="confirm",
         ),
     ]
     choice = game_review._compare("Bid 1", "Pass", rows, "bid")
     assert choice.gap == 0.8 and "12 shared" in choice.explanation
     assert "Paired SE" in choice.table and "108" in choice.table
+    assert "35 initial · 12 recheck" in choice.table
+    assert "only in the first round" not in choice.explanation
     rows[1].update(paired_gap=0, paired_se=0, paired_samples=2, contender=True)
     choice = game_review._compare("Bid 1", "Pass", rows, "bid")
     assert choice.gap is None and "unresolved" in choice.explanation
