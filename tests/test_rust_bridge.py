@@ -45,7 +45,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
             return [dict(card="HA", expected_score=3.75, positive_probability=0.75)]
 
     fake = FakeRust()
-    monkeypatch.setattr(strategy, "require_native", lambda: fake)
+    monkeypatch.setattr(strategy.require_native(), "evaluate", fake.evaluate)
     hand = {f"H{rank}" for rank in strategy.RANKS}
     rows = strategy.recommend(
         hand,
@@ -102,7 +102,7 @@ def test_native_auction_search_is_one_complete_engine_call(monkeypatch):
             ]
 
     fake = FakeRust()
-    monkeypatch.setattr(strategy, "require_native", lambda: fake)
+    monkeypatch.setattr(strategy.require_native(), "evaluate", fake.evaluate)
     hand = {f"H{rank}" for rank in strategy.RANKS}
     rows = strategy.auction_tree_advice(
         hand,
@@ -163,11 +163,7 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
         calls.append(args)
         return [dict(card="HA", expected_score=14.0, positive_probability=0.75)]
 
-    monkeypatch.setattr(
-        strategy,
-        "require_native",
-        lambda: SimpleNamespace(evaluate=evaluate),
-    )
+    monkeypatch.setattr(strategy.require_native(), "evaluate", evaluate)
     rows = strategy.recommend(
         strategy.DECK[:13],
         [],
@@ -228,11 +224,7 @@ def test_deep_review_supplies_only_public_history_to_future_actors(
             for card in observation.hand
         ]
 
-    monkeypatch.setattr(
-        strategy,
-        "require_native",
-        lambda: SimpleNamespace(evaluate=evaluate, PAIRED_REVIEW=1),
-    )
+    monkeypatch.setattr(strategy.require_native(), "evaluate", evaluate)
     plays = [(p, suit + r) for r in strategy.RANKS for p, suit in enumerate("HCDS")]
     rows = review_report(
         dict(
@@ -272,6 +264,10 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         PAIRED_REVIEW=1,
         _loaded_stamp=wiezen_core._stamp(path),
         evaluate=lambda: None,
+        legal_cards=lambda: None,
+        trick_winner=lambda: None,
+        play_prefix=lambda: None,
+        payouts_fixed=lambda: None,
         score_game_fast=lambda *args: pytest.fail("Used a stale binary"),
         contract_utility_fast=lambda *args: pytest.fail("Used a stale binary"),
     )
@@ -309,3 +305,59 @@ def test_review_differences_require_support_and_keep_hindsight_separate():
     result = strategy._review_decision(1, "H5", [best, alias], [])
     assert result["best_card"] == "H5" and result["score_gap"] == 0
     assert result["paired"] and not result["unresolved"]
+
+
+def test_manual_rules_preserve_hand_order_and_partial_tricks():
+    hand = ["H10", "SA", "H2", "D4"]
+    lead = [(3, "H3")]
+    assert strategy.legal_cards(hand, lead, "S") == ["H10", "H2"]
+    assert strategy.legal_cards(hand, [(3, "CK")], "S") == hand
+    assert strategy.legal_cards(hand, [], None) == hand
+    partial = [*lead, (0, "HQ"), (1, "S2")]
+    assert strategy.trick_winner(partial, "S") == 1
+    assert strategy.trick_winner(partial, None) == 0
+    with pytest.raises(ValueError, match="twice"):
+        strategy.trick_winner([*partial, (1, "SA")], "S")
+    with pytest.raises(ValueError, match="duplicate"):
+        strategy.legal_cards(["SA", "SA"], [], None)
+
+
+def test_native_prefix_counts_only_complete_tricks_and_checks_history():
+    def replay(plays):
+        return strategy.require_native().play_prefix(
+            plays, 3, "S", "Vraag alleen", 5, 0, None
+        )
+
+    records = [(3, "H3"), (0, "HQ"), (1, "S2"), (2, "HA")]
+    won, lead, actor, voids = replay(records + [(1, "C5"), (2, "D4")])
+    assert won == [0, 1, 0, 0]
+    assert (lead, actor) == (1, 3)
+    assert voids == ["", "H", "C", ""]
+    with pytest.raises(ValueError, match="winner's lead"):
+        replay([*records, (2, "D4")])
+    with pytest.raises(ValueError, match="showing void"):
+        replay([*records, (1, "H7")])
+    with pytest.raises(ValueError, match="duplicate"):
+        replay([*records, (1, "HQ")])
+
+
+def test_same_version_without_card_rules_requires_rebuild(monkeypatch):
+    core = strategy.require_native()
+    monkeypatch.delattr(core, "play_prefix")
+    with pytest.raises(RuntimeError, match="uv sync"):
+        strategy.legal_cards(["H2"], [], None)
+
+
+def test_play_prefix_checks_python_seats_before_integer_conversion():
+    def check(seat):
+        trick = [(0, "H2"), (seat, "H3")]
+        return strategy._check_position(
+            trick, trick, [0] * 4, 2, 0, "S", "Vraag alleen", 5, 0, None
+        )
+
+    assert check(1) == {p: set() for p in range(4)}
+    for invalid in (True, -1, 257):
+        with pytest.raises(ValueError, match="Invalid seat"):
+            check(invalid)
+        with pytest.raises(ValueError, match="Invalid seat"):
+            strategy.trick_winner([(invalid, "H2")], None)

@@ -44,12 +44,20 @@ impl Position {
         self
     }
 
+    pub(super) fn replay(spec: ContractSpec, records: &[(u8, Card)]) -> Result<Self, String> {
+        let mut position = Self::new(spec, [0; 4], &Trick::default());
+        for &(seat, card) in records {
+            if position.next != seat {
+                return Err("Recorded play violates clockwise order or winner's lead".into());
+            }
+            position.play(card);
+        }
+        Ok(position)
+    }
+
     pub(super) fn legal(self, hand: Hand) -> Hand {
         if let Some(suit) = self.lead {
-            let following = hand.0 & (0x1fff << (13 * suit as u8));
-            if following != 0 {
-                return Hand(following);
-            }
+            return hand.following(suit);
         } else if self.left == 52 {
             if let Some(opening) = self.spec.forced_opening {
                 return Hand(1 << opening.card.index());

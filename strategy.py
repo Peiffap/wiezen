@@ -48,6 +48,10 @@ def require_native():
         "evaluate",
         "contract_utility_fast",
         "score_game_fast",
+        "legal_cards",
+        "trick_winner",
+        "play_prefix",
+        "payouts_fixed",
     )
     loaded = getattr(_rust_core, "API_VERSION", None)
     if loaded is not None and loaded != _NATIVE_API_VERSION:
@@ -101,16 +105,7 @@ def _evaluate(
 
 def legal_cards(hand, trick, trump):
     """Follow suit when possible. Trump affects trick strength only."""
-    if not trick:
-        return list(hand)
-    lead = trick[0][1][0]
-    follow = [c for c in hand if c[0] == lead]
-    return follow or list(hand)
-
-
-def _card_tier(card, lead, trump):
-    suit = card[0]
-    return 2 if trump and suit == trump else 1 if suit == lead else 0
+    return require_native().legal_cards(list(hand), trick[0][1] if trick else None)
 
 
 def _seat(seat):
@@ -126,31 +121,9 @@ def _cards(cards):
     return hand
 
 
-def _observed_voids(records):
-    """Reject revokes only after a void has been established."""
-    observed = {p: set() for p in range(4)}
-    for index, (seat, card) in enumerate(records):
-        if card[0] in observed[_seat(seat)]:
-            raise ValueError("Played a card after showing void in its suit")
-        if index % 4 == 0:
-            lead = card[0]
-        elif card[0] != lead:
-            observed[seat].add(lead)
-    return observed
-
-
 def trick_winner(trick, trump):
-    lead = trick[0][1][0]
-    winner, winning_card = trick[0]
-    winning_tier = _card_tier(winning_card, lead, trump)
-    winning_rank = CARD_RANK[winning_card]
-    for player, card in trick[1:]:
-        tier = _card_tier(card, lead, trump)
-        rank = CARD_RANK[card]
-        if tier > winning_tier or (tier == winning_tier and rank > winning_rank):
-            winner, winning_card = player, card
-            winning_tier, winning_rank = tier, rank
-    return winner
+    """Return the leading seat, including for a partially played trick."""
+    return require_native().trick_winner([(_seat(p), card) for p, card in trick], trump)
 
 
 _TARGETS = rules.TARGETS
@@ -262,14 +235,9 @@ def _multi_declarers(contract, declarer, miserie_players):
 
 def payouts_fixed(contract, target, won, declarer, players=None):
     """Call at a trick boundary with validated seats and totals."""
-    left = 13 - sum(won)
-    if left == 0:
-        return True
-    if contract in rules.MULTI:
-        return all(won[p] > target for p in (players or [declarer]))
-    if contract.startswith("Abondance") or contract in ("Solo", "Solo slim"):
-        return won[declarer] >= target or won[declarer] + left < target
-    return False
+    return require_native().payouts_fixed(
+        contract, target, list(won), declarer, players
+    )
 
 
 def score_game(
@@ -360,19 +328,9 @@ def cumulative_scores(history):
     return totals
 
 
-def _trick_totals(records, trump, expected):
-    """Check clockwise order and each winner's lead on the recorded prefix."""
-    totals = [0] * 4
-    for i, (p, card) in enumerate(records):
-        if _seat(p) != (expected + i % 4) % 4:
-            raise ValueError("Recorded play violates clockwise order or winner's lead")
-        if i % 4 == 3:
-            expected = trick_winner(records[i - 3 : i + 1], trump)
-            totals[expected] += 1
-    return totals, expected
-
-
-def _check_position(records, trick, tricks_won, seat, leader, trump):
+def _check_position(
+    records, trick, tricks_won, seat, leader, trump, contract, target, declarer, partner
+):
     """Match the ordered public record to the current position."""
     if (
         len(records) > 52
@@ -382,13 +340,24 @@ def _check_position(records, trick, tricks_won, seat, leader, trump):
         raise ValueError(
             "Current trick must be the incomplete suffix of played_records"
         )
-    totals, expected = _trick_totals(
-        records, trump, records[0][0] if records else leader
+    _seat(leader)
+    _seat(seat)
+    for player, _ in records:
+        _seat(player)
+    totals, expected, actor, voids = require_native().play_prefix(
+        records,
+        records[0][0] if records else leader,
+        trump,
+        contract,
+        target,
+        declarer,
+        partner,
     )
     if list(tricks_won) != totals or any(type(n) is not int for n in tricks_won):
         raise ValueError("Trick totals disagree with played_records")
-    if _seat(leader) != expected or _seat(seat) != (expected + len(trick)) % 4:
+    if leader != expected or seat != actor:
         raise ValueError("Acting seat or leader disagrees with played_records")
+    return {p: set(suits) for p, suits in enumerate(voids)}
 
 
 def _forced_opening(contract, partner, hand, seat, records):
@@ -597,8 +566,18 @@ def recommend(
     elif declaration and declaration[2] is not None:
         raise ValueError("An overcalled declaration must keep the partner anonymous")
     _validate_trump(contract, trump)
-    _check_position(played_records, trick, tricks_won, seat, leader, trump)
-    observed = _observed_voids(played_records)
+    observed = _check_position(
+        played_records,
+        trick,
+        tricks_won,
+        seat,
+        leader,
+        trump,
+        contract,
+        target,
+        declarer,
+        partner,
+    )
     for p, suits in voids.items():
         if not set(suits).issubset(SUITS):
             raise ValueError("Invalid void suit")
@@ -883,8 +862,9 @@ def validate_recorded_game(game):
         for p, cards in revealed.items()
     ):
         raise ValueError("Inconsistent exposed declarer hands")
-    _observed_voids(records)
-    replay_totals, _ = _trick_totals(records, trump, leader)
+    replay_totals, *_ = require_native().play_prefix(
+        records, leader, trump, contract, target, declarer, partner
+    )
     if "tricks_won" in game and game["tricks_won"] != replay_totals:
         raise ValueError("Logged trick totals do not match the recorded plays")
     if not complete:

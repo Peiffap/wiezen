@@ -89,6 +89,7 @@ def start_new_deal(*, rotate=False, scored=False):
         miserie_players=None,
         partner=None,
         lead=None,
+        play_actor=None,
         opening_leader=None,
         bids=[],
         decision_log=[],
@@ -141,6 +142,7 @@ def start_contract(result):
         trump=result["trump"],
         opening_leader=result["leader"],
         lead=result["leader"],
+        play_actor=result["leader"],
         phase="play",
         declaration=(state.base_contract, state.troel_leader, state.troel_partner)
         if state.base_contract
@@ -654,7 +656,7 @@ def assist():
             seat: sorted(set(cards) - set(state.played))
             for seat, cards in state.open_hands.items()
         }
-        expected = next_seat(state.trick[-1][0]) if state.trick else state.lead
+        expected = state.play_actor
         remaining = [c for c in state.your_hand if c not in state.played]
         legal = []
         if expected == 0:
@@ -674,12 +676,22 @@ def assist():
                     raise ValueError("Enter exactly one card.")
                 card = cards[0]
                 practice.validate_manual_card(state, expected, card)
+                records = [*state.played_records, (expected, card)]
+                trump = card[0] if forced else state.trump
+                won, lead, actor, voids = strategy.require_native().play_prefix(
+                    records,
+                    state.opening_leader,
+                    trump,
+                    contract,
+                    state.target,
+                    state.declarer,
+                    state.partner,
+                )
+                settled = len(records) % 4 == 0 and strategy.payouts_fixed(
+                    contract, state.target, won, state.declarer, state.miserie_players
+                )
                 recommendations = live_advice.finish(state)
                 practice.remember_play(state, expected, card)
-                if state.trick and card[0] != state.trick[0][1][0]:
-                    state.voids[expected].add(state.trick[0][1][0])
-                if forced:
-                    state.trump = card[0]
                 if expected == 0 and recommendations:
                     state.decision_log.append(
                         {
@@ -691,22 +703,16 @@ def assist():
                         }
                     )
                 state.played.append(card)
-                state.played_records.append((expected, card))
-                state.trick.append((expected, card))
-                if len(state.trick) == 4:
-                    trump = state.trump
-                    winner = strategy.trick_winner(state.trick, trump)
-                    state.tricks_won[winner] += 1
-                    state.trick = []
-                    state.lead = winner
-                    if strategy.payouts_fixed(
-                        state.contract,
-                        state.target,
-                        state.tricks_won,
-                        state.declarer,
-                        state.miserie_players,
-                    ):
-                        state.phase = "score"
+                state.update(
+                    played_records=records,
+                    trump=trump,
+                    lead=lead,
+                    play_actor=actor,
+                    trick=records[len(records) // 4 * 4 :],
+                    tricks_won=won,
+                    voids={p: set(suits) for p, suits in enumerate(voids)},
+                    phase="score" if settled else "play",
+                )
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))

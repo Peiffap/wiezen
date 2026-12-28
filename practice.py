@@ -334,6 +334,7 @@ def remember_play(state, actor, card):
     state.undo_plays.append(
         dict(
             lead=state.lead,
+            play_actor=state.play_actor,
             trump=state.trump,
             trick=list(state.trick),
             tricks_won=list(state.tricks_won),

@@ -32,6 +32,7 @@ extension is missing, incompatible or replaced, use Review to read saved
 results and download games. Rebuild and restart before playing or running
 new analyses. Without the engine, downloads retain recorded points and
 omit calculated payout tables and reconstruction of missing scores.
+Review also omits trick winners and counts it cannot read from the record.
 See the [build guide](docs/ARCHITECTURE.md).
 
 ## Keep data across releases
