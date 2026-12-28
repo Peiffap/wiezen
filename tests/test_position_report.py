@@ -18,7 +18,7 @@ def case(i, **kwargs):
             source="ordinary",
             split="dev",
             legal=[0, 1],
-            observation="hidden",
+            observation="private-fingerprint",
         )
         | kwargs
     )
@@ -50,9 +50,9 @@ def test_review_only_and_interrupted_tail(tmp_path):
         stream.write(b'{"id":2,"note":"\xe2')
     html = render(tmp_path)
     assert 'http-equiv="refresh"' in html
-    assert "Reviews<strong>1 / 2" in html
-    assert "Confirmations<strong>0 / 2" in html
-    assert "hidden" not in html
+    assert 'aria-label="Deep review" value="1" max="2"' in html
+    assert "Sample pending" in html
+    assert "private-fingerprint" not in html
     assert "Search work and timing" in html
     assert "Against deeper review" not in html
     with path.open("ab") as stream:
@@ -106,11 +106,12 @@ def test_live_report_separates_groups_confirms_and_escapes(tmp_path):
     assert "Holdout · Constructed cases" in html
     assert "Diagnostics · Diagnostic cases" in html
     assert "Review vs confirmation" in html and "Change from first matching run" in html
-    assert "Second &lt;script&gt;" in html and "<script>" not in html
+    assert "Second &lt;script&gt;" in html and "Second <script>" not in html
     assert "Unjoined Vraag" in html and "Forced card" in html and "Exchange" in html
     assert "2,000</td><td>300</td><td>100" in html
     assert (
-        "Forced card" not in html.split("Against deeper review")[1].split("Coverage")[0]
+        "Forced card"
+        not in html.split("Against deeper review")[1].split("</section>")[0]
     )
 
 
@@ -154,15 +155,15 @@ def test_performance_and_bias_use_matched_cases_and_workload(tmp_path):
             ],
         )
     html = render(tmp_path)
-    assert "New<strong>1 / 1" in html
+    assert 'aria-label="New" value="1" max="1"' in html
     assert "480 visits · 36 draws" in html
     assert "16 draws</td><td>120.00</td><td>140.00" in html
     assert "Vraag 1" in html
     assert "+4.00</td><td>+2.95</td><td>+3.00</td><td>+1.05" in html
     assert "60.0%</td><td>40.0%</td><td>80.0%</td><td>100%</td><td>100%" in html
-    paired = html.split("Matched work · player ÷ comparison")[1].split(
-        "Against deeper review"
-    )[0]
+    paired = html.split("Matched work · player ÷ comparison")[1].split("Decision time")[
+        0
+    ]
     assert "Fixed" not in paired
     assert "New</td><td>Base" in paired and "2.00×" in paired
 
@@ -174,7 +175,7 @@ def test_frequency_counts_opportunities_once_per_level(tmp_path):
     (tmp_path / "confirmations.json").write_text('{"total":1}')
     (tmp_path / "confirmations.jsonl").write_text(json.dumps(review(1, 54)))
     html = render(tmp_path)
-    assert "Confirmations<strong>0 / 1" in html
+    assert 'aria-label="Confirmation" value="0" max="1"' in html
     assert "Join 1/1 (100%)" in html
     assert "Solo 1/2 (50%)" in html and "Solo slim 0/2 (0%)" in html
     assert all(f"Abondance {level} 0/2 (0%)" in html for level in range(9, 13))
@@ -211,3 +212,37 @@ def test_confirmation_rescores_original_choices_without_reselecting(tmp_path):
     page = render(tmp_path)
     assert "-1.00 [—]" in page.split("Original choices rescored")[0]
     assert "+0.50 [—]" in page.split("Original choices rescored")[1]
+
+
+def test_guide_covers_every_supported_engine_and_review_role(tmp_path):
+    from experiments.positions import ENGINES, LABELS
+
+    for engine in ENGINES:
+        folder = tmp_path / "runs" / engine
+        folder.mkdir(parents=True)
+        (folder / "settings.json").write_text(
+            json.dumps(dict(name=LABELS[engine], engine=engine))
+        )
+    html = render(tmp_path)
+    assert "no saved search description" not in html
+    assert "A full rollout plays" in html and "♥5, ♥6 and ♥7" in html
+    assert "It sees no extra cards" in html and "Independent recheck" in html
+    assert html.count("15 s per bid · 1 s per card") == len(ENGINES)
+    assert html.count("60 s per bid · 10 s per card") == 2
+    assert "Rust simulates bidding" in html and "Python schedules" in html
+    assert "Early card pruning" in html and "Early bid and card pruning" in html
+
+
+def test_fixed_work_and_result_topics(tmp_path):
+    write(tmp_path / "cases.jsonl", [case(1)])
+    folder = tmp_path / "runs" / "fixed"
+    folder.mkdir(parents=True)
+    (folder / "settings.json").write_text(
+        json.dumps(dict(name="Full rollouts", engine="rust_a", fixed=16))
+    )
+    write(folder / "results.jsonl", [result(1, 0)])
+    html = render(tmp_path)
+    assert "Up to 16 draws per decision" in html and "15 s per bid" not in html
+    for topic in ("Decision quality", "Search speed", "Choices", "Coverage"):
+        assert f'data-topic="{topic}"' in html
+    assert 'data-set="dev-ordinary"' in html

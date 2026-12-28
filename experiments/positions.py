@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from experiments.position_report import render
+from experiments.position_report import PLAYER_MS, REVIEW_MS, render
 from rl.player_names import LABELS
 from wiezen_core import _wiezen_core as native
 
@@ -154,7 +154,8 @@ def search(case, engine, kind, fixed):
     # Independent of the actual deal. Candidate builds share streams.
     stream = {"review": 41, "confirm": 42, "run": 43}[kind] * (1 << 56) + case["id"]
     bid = case["phase"] in ("bid", "alone")
-    ms = (15000 if bid else 1000) if kind == "run" else (60000 if bid else 10000)
+    bid_ms, card_ms = PLAYER_MS if kind == "run" else REVIEW_MS
+    ms = bid_ms if bid else card_ms
     started = time.perf_counter()
     result = native.position_search(
         case["seed"], case["prefix"], case["observation"], engine, ms, stream, fixed

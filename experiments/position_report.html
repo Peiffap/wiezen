@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<noscript><meta http-equiv="refresh" content="15"></noscript>
+<title>Wiezen · Position benchmark</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1220px;padding:24px;background:#f6f7f3;color:#193e37;font:15px/1.48 system-ui;font-variant-numeric:tabular-nums}
+header,.bar,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar,footer{justify-content:space-between}
+header,.role{font-size:12px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase}
+header{border-bottom:1px solid #d5dfd9;padding-bottom:12px}
+header span,footer,small{font-size:13px;font-weight:450;letter-spacing:0;text-transform:none;color:#526960}
+button,select{font:inherit;background:white;color:inherit;border:1px solid #becfc6;border-radius:7px;cursor:pointer;padding:7px 12px}
+header button{font-size:13px;letter-spacing:0;padding:4px 10px;margin-left:10px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.9px;line-height:1.2;margin:20px 0 7px}
+h2{font-size:22px;letter-spacing:-.4px;margin:20px 0 8px}
+h3{font-size:17px;margin:20px 0 6px}
+p{color:#405c55;max-width:95ch;margin:5px 0 12px}
+.lineup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+article{border-radius:12px;background:white;padding:15px 18px;margin-top:8px;border:1px solid #dbe5de;border-left:4px solid var(--accent)}
+.players{--accent:#13735b}
+.review{--accent:#475e9b}
+.role{color:var(--accent);margin-bottom:3px}
+article h3{margin:0;font-size:18px}
+article p{font-size:14px;margin:6px 0 12px}
+article .bar small{font-weight:600;color:var(--accent)}
+progress{width:100%;height:8px;display:block;accent-color:var(--accent);margin:7px 0 1px}
+footer b{font-weight:650;color:#243f37}
+summary{cursor:pointer;font-weight:600}
+details{margin:14px 0}
+details p{font-size:14px;margin:8px 0}
+main{border-top:1px solid #d5dfd9;margin-top:22px;padding-top:6px}
+nav{gap:4px;border-bottom:1px solid #c9d6cd}
+nav button{border:0;border-bottom:3px solid transparent;background:transparent;border-radius:0;font-weight:600;padding:10px 14px}
+button:hover,select:hover{background:#e8efe9}
+button[aria-pressed=true]{border-color:#177359;color:#105c46;background:#e2eee6}
+select{max-width:100%}
+.scroll{overflow:auto;background:white;border:1px solid #d8e2da;border-radius:10px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+td,th{text-align:right;padding:10px 12px;border-bottom:1px solid #e2e8e2}
+th{font-size:13px;background:#e7eee8}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;white-space:normal;min-width:120px;max-width:235px;overflow-wrap:anywhere}
+td:first-child{background:white;font-weight:600}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:#f1f7f2}
+[data-topic="Choices"] td:nth-child(n+4){text-align:left;white-space:normal;min-width:220px}
+[data-topic="Choices"] th:nth-child(n+4){text-align:left}
+[hidden]{display:none!important}
+.js .cohort h2{display:none}
+a{color:#155d4a}
+@media(max-width:780px){
+ body{padding:14px}
+ .lineup{grid-template-columns:1fr;gap:0}
+ .bar{gap:4px 10px}
+ nav{margin-top:8px}
+ nav button{font-size:14px;padding:8px}
+ article{padding:12px}
+ td,th{padding:8px}
+ td:first-child,th:first-child{max-width:148px}
+}
+</style>
+</head>
+<body>
+<header>Wiezen / Position benchmark <span><!--count--> cases · updates every 15 s<button hidden id="pause">Pause updates</button></span></header>
+<h1>How the players compare</h1>
+<p>Each player faces the same decisions with only its own cards and public information. The goal is to earn the most points on average. Deep review estimates what each choice is worth.</p>
+<div class="lineup">
+<section class="players"><h2>Players choosing moves</h2><!--players--></section>
+<section class="review"><h2>How moves are scored</h2><!--review--></section>
+</div>
+<details><summary>How a rollout works, step by step</summary>
+<p><b>1. Sample a deal.</b> Fill in the unseen hands in a way that fits the evidence. Compare legal options on the same sampled deal.</p>
+<p><b>2. Try a move.</b> For a bid, simulate the remaining auction and then play the resulting contract. For a card, play it and continue from that trick. The sampled hands stay fixed. Each simulated player searches using only what that seat can see.</p>
+<p><b>3. Count the points.</b> Stop as soon as the payout is certain. For example, a lone Miserie declarer loses after taking one trick. If the payout still depends on later tricks, keep playing.</p>
+<p><b>4. Repeat.</b> Average the acting seat’s points across many possible deals. A full rollout describes how far a simulation plays. The clock limits how many alternatives and deals the player can explore.</p>
+</details>
+<main>
+<div class="bar"><h2>Results</h2><select hidden aria-label="Position set" id="cohort"></select></div>
+<nav hidden aria-label="Results"></nav>
+<!--results-->
+<details><summary>What the numbers mean</summary>
+<p><b>Expected value (EV)</b> is the average predicted score for the acting player. Own EV and Review EV value the same move. Optimism is the first minus the second. Review pick values the reviewer’s preferred move. P+ is the chance of gaining points, including when defending.</p>
+<p><b>Same choice</b> counts exact matches. Within 0.1 counts choices within a tenth of a point. Loss ≥ 1 counts gaps of −1 point or worse. Actual game results can differ from these estimates.</p>
+<p><b>Uncertainty.</b> Brackets show approximate 95% intervals grouped by deal. Within noise means the gap fits within 1.96 paired standard errors. Effective draws account for unequal sample weights. Small samples and repeated checks limit confidence. A dash means insufficient data or variation.</p>
+<p><b>Work.</b> A draw is a completed sample of the unseen hands. An evaluation tests one action on a sample. Visits count inner card positions, including repeated positions and work interrupted by the clock.</p>
+<p><b>Timing.</b> Rust simulates bidding, chooses cards and scores outcomes. Rates use Rust search time. Wall time also includes replay and calling Rust. Python schedules the searches, saves results and builds this report outside the search timer.</p>
+<p><b>Comparisons.</b> The first matching run uses the same clock or fixed draw limit. Review vs confirmation checks how often the reviewer agrees with an independent repeat. Fresh-deal scoring keeps both original choices fixed and uses only the repeat’s values.</p>
+</details>
+<details><summary>Which positions are included?</summary>
+<p><b>Development</b> is for trying changes. <b>Holdout</b> is reserved for checking shortlisted changes on unseen deals. Each has ordinary deals from simulated play and constructed cases that deliberately include unusual decisions.</p>
+<p><b>Unjoined Vraag</b> asks whether to play alone or decline after no one joins. <b>Diagnostics</b> cover forced moves and card exchanges. They test timing and legality separately from move quality.</p>
+</details>
+</main>
+<script>
+const groups = Array.from(document.querySelectorAll('.cohort'));
+const select = document.querySelector('#cohort');
+const nav = document.querySelector('nav');
+const pause = document.querySelector('#pause');
+let timer;
+function refresh() {
+  clearTimeout(timer);
+  timer = setTimeout(() => location.reload(), 15000);
+  pause.textContent = 'Pause updates';
+}
+pause.hidden = false;
+pause.onclick = () => {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+    pause.textContent = 'Resume updates';
+  } else refresh();
+};
+refresh();
+for (const note of document.querySelectorAll('details')) {
+  note.addEventListener('toggle', () => {
+    if (note.open && timer) pause.click();
+  });
+}
+for (const group of groups) {
+  select.add(new Option(group.querySelector('h2').textContent, group.dataset.set));
+}
+function show(group, topic) {
+  for (const item of groups) item.hidden = item !== group;
+  select.value = group.dataset.set;
+  const panels = Array.from(group.querySelectorAll('[data-topic]'));
+  const current = panels.find(p => encodeURIComponent(p.dataset.topic) === topic) || panels[0];
+  nav.replaceChildren();
+  for (const panel of panels) {
+    panel.hidden = panel !== current;
+    const button = document.createElement('button');
+    button.textContent = panel.dataset.topic;
+    button.setAttribute('aria-pressed', String(panel === current));
+    button.onclick = () => {
+      show(group, encodeURIComponent(panel.dataset.topic));
+      nav.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    };
+    nav.append(button);
+  }
+  if (current) location.replace('#' + group.dataset.set + '/' + encodeURIComponent(current.dataset.topic));
+}
+if (groups.length) {
+  const [set, topic] = location.hash.slice(1).split('/');
+  const group = groups.find(g => g.dataset.set === set) || groups[0];
+  select.hidden = nav.hidden = false;
+  show(group, topic);
+  select.onchange = () => show(groups[select.selectedIndex], location.hash.split('/')[1]);
+  document.body.classList.add('js');
+}
+</script>
+</body></html>

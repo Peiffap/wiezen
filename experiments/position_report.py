@@ -7,18 +7,70 @@ from html import escape
 from pathlib import Path
 from statistics import fmean
 
-STYLE = """
-body{margin:auto;max-width:1160px;padding:32px 22px;background:#f6f5ee;color:#153a34;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
-header,section{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between}
-header{font-weight:650;font-size:14px;letter-spacing:1px}h1{font-size:clamp(25px,4vw,40px);margin:12px 0}
-h2{font-size:22px;margin:26px 0 6px}p,small{color:#49645f;margin:6px 0 14px}
-article{flex:1;background:#e1eee7;border-radius:10px;padding:14px;min-width:145px}
-strong{font-size:26px;display:block}progress{width:100%;accent-color:#147465;height:12px}
-table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:right;padding:8px 10px;border-bottom:1px solid #d5dfd9}
-td:first-child,th:first-child{text-align:left}th{font-size:14px;background:#e6ede7}
-div{overflow:auto}summary{cursor:pointer;font-weight:650}details{margin:14px 0}
-td:nth-child(n+4):nth-last-child(-n+2){white-space:normal;min-width:110px}
-"""
+# Keep player clocks and explanations in sync with the benchmark driver.
+PLAYER_MS = (15_000, 1_000)
+REVIEW_MS = (60_000, 10_000)
+METHODS = {
+    "rust_a": (
+        "Reference player",
+        "A full rollout plays one possible deal until the points are settled. "
+        "This player tests each legal card separately and can drop clear losers later. "
+        "In bidding it narrows the field to Pass and up to three leading bids.",
+    ),
+    "contract_ranks": (
+        "Speed experiment",
+        "Uses the same full rollouts. With ♥5, ♥6 and ♥7 held privately, "
+        "it searches one card for the whole run. A public card breaks the group. "
+        "This saves repeated work in both bidding and play.",
+    ),
+    "incumbent_v1": (
+        "Card search experiment",
+        "Bids like the reference. During play it compares each card with the "
+        "current leader on the same deals and stops testing cards that fall "
+        "clearly behind. It spends the remaining time on closer choices.",
+    ),
+    "incumbent_v2": (
+        "Bid and card search experiment",
+        "Uses early card pruning and also drops weak bids before the usual "
+        "shortlist. It can skip trailing card options inside simulated games "
+        "while evaluating a bid.",
+    ),
+    "review": (
+        "Reviewer",
+        "The same Rust engine gets more time and tests every legal option "
+        "on the same possible deals. It estimates the points for each choice. "
+        "It sees no extra cards and can still be wrong.",
+    ),
+    "confirm": (
+        "Independent recheck",
+        "The reviewer repeats selected cases with fresh possible deals. "
+        "It scores both original choices again to see whether the gap holds up. "
+        "The sample includes extra close calls.",
+    ),
+}
+
+
+def _card(name, engine, rows, total, fixed=0):
+    role, description = METHODS.get(
+        engine, ("Recorded player", "This run has no saved search description.")
+    )
+    if fixed:
+        clock = f"Up to {fixed:,} draws per decision"
+        role = "Fixed work test"
+    else:
+        bid, play = REVIEW_MS if engine in ("review", "confirm") else PLAYER_MS
+        clock = f"{bid / 1000:g} s per bid · {play / 1000:g} s per card"
+    visits, draws = (_total(rows, field) for field in ("visits", "draws"))
+    counts = f"{visits:,} visits" if visits is not None else ""
+    if draws is not None:
+        counts += f" · {draws:,} draws"
+    progress = "Sample pending" if total is None else f"{len(rows):,} / {total:,}"
+    return f"""<article><div class="role">{role}</div>
+<div class="bar"><h3>{escape(name)}</h3><small>{clock}</small></div>
+<p>{description}</p>
+<footer><b>{progress}</b><span>{counts}</span></footer>
+<progress aria-label="{escape(name)}" value="{len(rows)}" max="{max(1, total or 0)}"></progress></article>"""
+
 
 PHASES = {
     "bid": "Bid",
@@ -58,10 +110,11 @@ def _table(headers, rows):
         )
 
     return (
-        "<div><table>"
+        '<div class="scroll"><table><thead>'
         + cells("th", headers)
+        + "</thead><tbody>"
         + "".join(cells("td", row) for row in rows)
-        + "</table></div>"
+        + "</tbody></table></div>"
     )
 
 
@@ -377,45 +430,81 @@ def _section(cases, reviews, confirmations, runs):
 
     page = []
 
-    def add(title, columns, rows):
-        if rows:
-            page.extend([f"<h3>{title}</h3>", _table(columns.split("|"), rows)])
+    def panel(topic, note, tables):
+        if not any(rows for _, _, rows in tables):
+            return
+        page.append(f'<section data-topic="{topic}"><p>{note}</p>')
+        for title, columns, rows in tables:
+            if rows:
+                page.extend([f"<h3>{title}</h3>", _table(columns.split("|"), rows)])
+        page.append("</section>")
 
-    add(
-        "Search work and timing",
-        "Player|Decision|Done|Visits|Visits/turn|Draws|Evaluations|Visits/s|Draws/s|Evaluations/s",
-        work,
-    )
-    add(
-        "Decision time",
-        "Player|Decision|Budget|Search ms|Wall ms|Search total s|Wall total s|Over clock",
-        timing,
-    )
-    add(
-        "Matched work · player ÷ comparison",
-        "Player|Comparison|Decision|Cases|Search time|Wall time|Visits/turn|Visits/s|Draws/s|Evaluations/s",
-        rates,
-    )
     columns = "Decision|Scored|Unresolved|Mean gap [95%]|Loss ≥ 1|Same choice"
-    add("Against deeper review", "Player|" + columns, quality)
-    add("Original choices rescored on fresh deals", "Player|" + columns, independent)
-    add("Change from first matching run", "Player|Baseline|" + columns, paired)
-    add(
-        "Forecasts for the chosen action",
-        "Player|Decision|Pairs|Own EV|Review EV|Review pick|Optimism|Own P+|Review P+|Pick P+|Within 0.1|Within noise|Effective draws",
-        estimates,
+    panel(
+        "Decision quality",
+        "The gap is the estimated points for the player’s choice minus those for the comparison choice. "
+        "Higher is better. A different move can be just as good. Unresolved cases still need a score.",
+        [
+            ("Against deeper review", "Player|" + columns, quality),
+            ("Change from first matching run", "Player|Baseline|" + columns, paired),
+            (
+                "Original choices rescored on fresh deals",
+                "Player|" + columns,
+                independent,
+            ),
+            (
+                "Forecasts for the chosen action",
+                "Player|Decision|Pairs|Own EV|Review EV|Review pick|Optimism|Own P+|Review P+|Pick P+|Within 0.1|Within noise|Effective draws",
+                estimates,
+            ),
+        ],
     )
-    add(
-        "Choices on the same positions",
-        "Player|Decision|Cases|Player choices|Deep review choices",
-        matched_behavior,
+    panel(
+        "Search speed",
+        "Compare visits per second for speed and total visits for work. "
+        "Matched ratios divide the player’s result by the comparison on the same positions. "
+        "A ratio of 1.20× means 20% more work, time or throughput in that column.",
+        [
+            (
+                "Search work and timing",
+                "Player|Decision|Done|Visits|Visits/turn|Draws|Evaluations|Visits/s|Draws/s|Evaluations/s",
+                work,
+            ),
+            (
+                "Matched work · player ÷ comparison",
+                "Player|Comparison|Decision|Cases|Search time|Wall time|Visits/turn|Visits/s|Draws/s|Evaluations/s",
+                rates,
+            ),
+            (
+                "Decision time",
+                "Player|Decision|Budget|Search ms|Wall ms|Search total s|Wall total s|Over clock",
+                timing,
+            ),
+        ],
     )
-    add(
-        "Choice patterns",
-        "Player|Decision|Cases|Observed choices · bids taken / offered",
-        behavior,
+    panel(
+        "Choices",
+        "Compare bids taken with opportunities to bid. Several legal suits at one level count as one opportunity. "
+        "Use the same positions to compare players while their runs are still in progress.",
+        [
+            (
+                "Choices on the same positions",
+                "Player|Decision|Cases|Player choices|Deep review choices",
+                matched_behavior,
+            ),
+            (
+                "Choice patterns",
+                "Player|Decision|Cases|Observed choices · bids taken / offered",
+                behavior,
+            ),
+        ],
     )
-    add("Coverage", "Decision|Cases|Reviewed|Confirmed", status)
+    panel(
+        "Coverage",
+        "Each position comes from a different deal. Cases count the available decisions in this set. "
+        "Only selected positions receive a second review.",
+        [("Coverage", "Decision|Cases|Reviewed|Confirmed", status)],
+    )
     return "".join(page)
 
 
@@ -423,64 +512,66 @@ def render(directory: Path) -> str:
     cases = _read(directory / "cases.jsonl")
     reviews = _read(directory / "reviews.jsonl")
     confirmations = _read(directory / "confirmations.jsonl")
-    runs = []
-    progress = []
-    for label, rows in [("Reviews", reviews), ("Confirmations", confirmations)]:
-        path = directory / f"{label.lower()}.json"
+    runs, players, scoring = [], [], []
+    for label, engine, rows, filename in [
+        ("Deep review", "review", reviews, "reviews.json"),
+        ("Confirmation", "confirm", confirmations, "confirmations.json"),
+    ]:
+        path = directory / filename
         spec = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        progress.append((label, rows, spec.get("total", len(cases))))
-    for settings in sorted(
+        total = spec.get("total", len(cases) if engine == "review" else None)
+        scoring.append(_card(label, engine, list(rows.values()), total))
+    settings = sorted(
         (directory / "runs").glob("*/settings.json"),
         key=lambda p: (p.stat().st_mtime_ns, p),
-    ):
-        spec = json.loads(settings.read_text(encoding="utf-8"))
-        name = spec["name"]
-        if "engine" in spec:
-            name += f" · {settings.parent.name}"
-        data = _read(settings.parent / "results.jsonl")
+    )
+    specs = [json.loads(p.read_text(encoding="utf-8")) for p in settings]
+    names = [s["name"].removeprefix("Rust · ") for s in specs]
+    for path, spec, label in zip(settings, specs, names, strict=True):
+        name = label[:1].upper() + label[1:]
+        if names.count(label) > 1:
+            name += f" · {path.parent.name}"
+        data = _read(path.parent / "results.jsonl")
         split = spec.get("split", "all")
         total = sum(split == "all" or c["split"] == split for c in cases.values())
         if spec.get("limit") is not None:
             total = min(total, spec["limit"])
-        if spec.get("fixed"):
-            name += " · fixed"
+        fixed = spec.get("fixed", 0)
+        if fixed:
             for row in data.values():
-                row.setdefault("fixed", spec["fixed"])
-        progress.append((name, data, spec.get("total", total)))
+                row.setdefault("fixed", fixed)
+        players.append(
+            _card(
+                name,
+                spec.get("engine"),
+                list(data.values()),
+                spec.get("total", total),
+                fixed,
+            )
+        )
         runs.append((name, data))
 
-    page = [
-        f"""<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15">
-<title>Wiezen position review</title><style>{STYLE}</style>
-<header>WIEZEN / POSITION BENCHMARK <span>{len(cases):,} cases · refreshes every 15 s</span></header>
-<h1>Search performance</h1><section>"""
-    ]
-    for label, data, total in progress:
-        done = len(cases.keys() & data.keys())
-        visits = _total(list(data.values()), "visits")
-        draws = _total(list(data.values()), "draws")
-        counts = f"{visits:,} visits" if visits is not None else ""
-        if draws is not None:
-            counts += f" · {draws:,} draws"
-        page.append(
-            f'<article>{escape(label)}<strong>{done:,} / {total:,}</strong><progress value="{done}" max="{max(1, total)}"></progress><small>{counts}</small></article>'
-        )
-    page.append("""</section><p>Rates use search time. Wall time includes replay. Draws count completed deals shared across actions. Evaluations count completed action searches. Matched ratios above 1 mean more work, longer time or higher throughput on the same cases.</p>
-<details><summary>How to read the comparisons</summary>
-<p>Gap is the reviewer’s estimated seat points for the player’s choice minus those for the comparison choice. Higher is better. A loss is a gap of −1 or worse. These are estimates from deeper search, without proof of optimality or actual game results.</p>
-<p>The baseline is the earliest run with the same clock or fixed draw count. Confirmations repeat the review independently. Fresh-deal scoring freezes both original choices and values them using only confirmation draws. This subset includes extra close calls. Missing review values are unresolved. Exact agreement counts matching choices. Forced moves and exchanges are timing diagnostics. Compare choices on the same positions while runs finish at different rates.</p>
-<p>Own and review EV estimate points for the same action. Optimism is own minus review. Review pick is the reviewer’s estimate of its own choice. P+ estimates the chance of gaining points. Practical ties are within 0.1 point of the review pick. Within noise means the gap is within 1.96 paired standard errors, which does not establish equivalence.</p>
-<p>Approximate 95% ranges cluster by deal seed. Small samples and repeated checks limit precision. A dash indicates missing data or insufficient variation.</p></details>""")
     groups = defaultdict(list)
     for row in cases.values():
         groups[row["split"], row["source"]].append(row)
+    results = []
     for split in SPLITS:
         for source in SOURCES:
             if (split, source) in groups:
-                page.append(f"<h2>{SPLITS[split]} · {SOURCES[source]}</h2>")
-                page.append(
-                    _section(groups[split, source], reviews, confirmations, runs)
+                group = groups[split, source]
+                title = f"{SPLITS[split]} · {SOURCES[source]}"
+                results.append(
+                    f'<section class="cohort" data-set="{split}-{source}"><h2>{title} ({len(group):,})</h2>'
                 )
-    page.append("</html>")
-    return "".join(page)
+                results.append(_section(group, reviews, confirmations, runs))
+                results.append("</section>")
+    template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
+    return (
+        template.replace("<!--count-->", f"{len(cases):,}")
+        .replace("<!--review-->", "".join(scoring))
+        .replace(
+            "<!--players-->",
+            "".join(players) or "<p>Waiting for the first player run.</p>",
+        )
+        .replace("<!--results-->", "".join(results) or "<p>No positions yet.</p>")
+    )

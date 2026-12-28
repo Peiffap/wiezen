@@ -696,6 +696,20 @@ uv run --no-sync python -m experiments.positions report "$D"
 
 ### Reading the dashboard
 
+The top row explains each player and its clock. A **full rollout**
+continues a sampled deal until the payout is settled. Consecutive rank
+grouping shares that method and searches one representative of an
+uninterrupted run of private ranks. Deep review uses the same information
+with a longer clock to score every option. Confirmation repeats selected
+positions using independent samples.
+
+Choose a position set and a view. **Decision quality** compares the
+moves in points. **Search speed** compares the amount of work done.
+**Choices** shows the bids and cards selected. **Coverage** tracks the
+number of positions reviewed. The selection survives automatic refresh.
+Opening an explanation pauses updates while you read. Resume with the
+button in the header.
+
 Visits count inner card positions, including repeated states and work
 interrupted at the deadline. Draws count completed outer samples, shared
 across actions. Evaluations count completed action searches. Search
