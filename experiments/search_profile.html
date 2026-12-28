@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wiezen · Search time</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding: 24px;
+      max-width: 1220px;
+      color: #14302c;
+      background: #f6f7f3;
+      font: 14px/1.5 system-ui;
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    .controls,
+    .stats,
+    .legend,
+    .hand,
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header,
+    .controls {
+      justify-content: space-between;
+    }
+    h1,
+    h2 {
+      font: 600 32px Georgia;
+      margin: 5px 0;
+    }
+    h2 {
+      font-size: 21px;
+    }
+    p,
+    small,
+    summary {
+      color: #536b65;
+    }
+    small {
+      font-size: 12px;
+      display: block;
+    }
+    select,
+    section,
+    details,
+    .stat,
+    .card {
+      border: 1px solid #d5dfd9;
+      background: white;
+      border-radius: 12px;
+      padding: 14px;
+    }
+    select {
+      max-width: 100%;
+      font: inherit;
+      padding: 9px;
+    }
+    section,
+    details,
+    .stats {
+      margin-top: 14px;
+    }
+    .stat {
+      flex: 1;
+      min-width: 145px;
+    }
+    .stat strong {
+      display: block;
+      font: 600 24px Georgia;
+      color: #09614e;
+      margin-top: 3px;
+    }
+    .hand {
+      gap: 4px;
+      margin: 12px 0;
+    }
+    .card {
+      padding: 5px 7px;
+      border-radius: 5px;
+      font: 600 18px Georgia;
+    }
+    .red {
+      color: #b22b40;
+    }
+    input {
+      accent-color: #09614e;
+      width: 100%;
+      margin: 12px 0;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      white-space: nowrap;
+      font-size: 13px;
+      text-align: right;
+    }
+    td,
+    th {
+      border-bottom: 1px solid #dce5df;
+      padding: 7px 8px;
+    }
+    th {
+      font-size: 12px;
+      background: #edf2ed;
+      color: #435c54;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+      font-weight: 600;
+      position: sticky;
+      left: 0;
+      background: #f7faf6;
+    }
+    tr.chosen td {
+      background: #e2f4e9;
+      color: #095a47;
+      font-weight: 600;
+    }
+    .bar {
+      min-width: 130px;
+      flex-wrap: nowrap;
+      gap: 0;
+      background: #eef2ee;
+      height: 11px;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    i {
+      display: inline-block;
+      background: #157860;
+      height: 100%;
+    }
+    i.second {
+      background: #5369ad;
+    }
+    .legend i {
+      width: 10px;
+      height: 10px;
+      margin-right: 4px;
+      border-radius: 2px;
+    }
+    .legend {
+      font-size: 12px;
+      margin: 12px 0;
+    }
+    .warn {
+      color: #994806;
+      background: #fff2d6;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button {
+      color: #09614e;
+      font: inherit;
+      background: none;
+      border: 0;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    @media (max-width: 600px) {
+      body {
+        padding: 9px;
+      }
+      section {
+        padding: 10px;
+      }
+      .stats {
+        gap: 6px;
+      }
+      .stat strong {
+        font-size: 19px;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <small>WIEZEN &nbsp; / &nbsp; RUST FULL ROLLOUTS</small>
+      <h1>Where the clock went</h1>
+    </div>
+    <select id="position" aria-label="Decision"></select>
+  </header>
+  <div id="context"></div>
+  <div class="stats" id="stats"></div>
+  <section>
+    <div class="controls">
+      <h2>Search timeline</h2>
+      <strong id="stage"></strong>
+    </div>
+    <input type="range" min="0" step="1" id="time" aria-label="Time in the search" />
+    <div class="controls">
+      <div class="legend">
+        <span><i></i>First search</span><span><i class="second"></i>Fresh recheck</span
+        ><span>Bars relative to the most expensive option</span>
+      </div>
+      <label id="group"><input style="width: auto" type="checkbox" id="families" /> Group bids by contract</label>
+    </div>
+    <div id="grid" class="scroll"></div>
+    <p id="foot"></p>
+  </section>
+  <details id="runs">
+    <summary>Compare all decisions</summary>
+    <div id="all" class="scroll"></div>
+  </details>
+  <details open>
+    <summary>How to read this experiment</summary>
+    <p>
+      Move the slider to see cumulative time, visits and completed samples. Each option starts on the same hidden
+      deals as its competitors. Rechecked bids get new deals. Their EV uses just that stage. Other bids keep their
+      initial estimates. Grouping adds the costs of all suits. The final choice is highlighted at the end.
+    </p>
+    <p>
+      <b>After flag</b> counts work after an option first fell clearly behind at a recorded checkpoint. Each
+      compared option needs at least 30 effective deals in that stage. Its mean plus 3.25 standard errors must fall
+      below another option’s mean minus 3.25 standard errors. A redeal is worth exactly zero. This diagnostic can
+      be wrong, especially after repeated checks or rare wins. It never removes an option. Later work can change
+      the ranking.
+    </p>
+    <p>
+      Each run uses one Rust worker. Costs include the continuing auction, private searches and interrupted work.
+      When options reuse a result, its cost stays with the first option that computed it. Shared time includes
+      sampling, evidence weighting and bookkeeping. Times depend on machine load. The possible saving from pruning
+      requires a separate experiment.
+    </p>
+  </details>
+  <script>
+    const data = __DATA__;
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const glyph = { H: "♥", C: "♣", D: "♦", S: "♠" };
+    const label = (s) =>
+      esc(s)
+        .replace(/^([HCDS])(10|[2-9JQKA])$/, (_, s, r) => glyph[s] + r)
+        .replace(/ (H|C|D|S|NT)$/, (_, s) => " " + (glyph[s] || "NT"));
+    const fmt = (n) => n.toLocaleString("en", { maximumFractionDigits: 1 });
+    const sec = (n) => (n / 1000).toFixed(2) + " s";
+    const pct = (n, total) => ((100 * n) / total).toFixed(1) + "%";
+    const sum = (list, field) => list.reduce((v, r) => v + r[field], 0);
+    const points = (n) => (n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(2));
+    const card = (c) => `<span class="card ${"HD".includes(c[0]) ? "red" : ""}">${label(c)}</span>`;
+    const stat = (key, value) => `<div class="stat"><small>${key}</small><strong>${value}</strong></div>`;
+    const phase = (r) => (r.phase === "play" ? "Card" : "Bid");
+    data.forEach((r, i) =>
+      $("position").add(
+        new Option(`${phase(r)} · ${r.title.replaceAll("_", " ")} · ${r.ms / 1000}s · run ${i + 1}`, i),
+      ),
+    );
+    function choose() {
+      const r = data[$("position").selectedIndex];
+      const later = sum(r.options, "later_ms"),
+        shared = r.elapsed_ms - sum(r.options, "ms");
+      $("context").innerHTML =
+        `<div class="hand">${r.hand.map(card).join("")} &nbsp; Turned ${card(r.turned)}</div>
+ <small>${esc(r.title.replaceAll("_", " "))} · ${esc(r.contract || phase(r))} · Seat ${r.actor + 1}${r.played_action ? " · Played " + label(r.played_action) : ""}</small>`;
+      $("stats").innerHTML =
+        stat("Final choice", label(r.selected)) +
+        stat("Measured time", sec(r.elapsed_ms)) +
+        stat("Shared", sec(Math.max(0, shared))) +
+        stat("After flag", sec(later) + " · " + pct(later, r.elapsed_ms)) +
+        stat("Tree visits", fmt(r.visits));
+      $("time").max = Math.max(0, r.frames.length - 1);
+      $("time").value = $("time").max;
+      $("time").disabled = !r.frames.length;
+      $("group").hidden = r.phase !== "bid";
+      draw();
+    }
+    function draw() {
+      const r = data[$("position").selectedIndex],
+        idx = +$("time").value;
+      if (!r.frames.length) {
+        $("grid").textContent = "Forced action. No search needed.";
+        $("stage").textContent = $("foot").textContent = "";
+        return;
+      }
+      const [ms, check, values] = r.frames[idx],
+        end = idx === r.frames.length - 1;
+      $("stage").textContent = sec(ms) + " · " + (check ? "Recheck" : r.phase === "bid" ? "First search" : "Play");
+      const initial = check ? r.frames.filter((f) => !f[1]).at(-1)[2] : values;
+      const groups = new Map();
+      r.options.forEach((o, i) => {
+        const key = $("families").checked && r.phase === "bid" ? o.name.replace(/ (H|C|D|S|NT)$/, "") : o.name;
+        const opts = groups.get(key) || [];
+        const [n, , ev, , cost, visits] = values[i];
+        opts.push({
+          name: o.name,
+          cost,
+          visits,
+          draws: n + (check ? initial[i][0] : 0),
+          first: initial[i][4],
+          ev: n ? ev : initial[i][0] ? initial[i][2] : null,
+          flag: o.flag_ms != null && o.flag_ms <= ms ? o.flag_ms : null,
+          later: Math.max(0, cost - (o.ms - o.later_ms)),
+          rechecked: check && n > 0,
+        });
+        groups.set(key, opts);
+      });
+      const rows = [...groups]
+        .map(([key, opts]) => ({ key, opts, cost: sum(opts, "cost") }))
+        .sort((a, b) => b.cost - a.cost);
+      const max = Math.max(0.001, rows[0].cost);
+      $("grid").innerHTML =
+        `<table><thead><tr><th>Option</th><th>Time spent</th><th>ms</th><th>Share</th><th>Samples</th><th>Tree visits</th><th>EV · pts</th><th>First flag</th><th>After flag · ms</th></tr></thead><tbody>` +
+        rows
+          .map(({ key, opts, cost }) => {
+            const first = sum(opts, "first"),
+              later = sum(opts, "later"),
+              o = opts[0],
+              single = opts.length === 1;
+            return `<tr class="${end && opts.some((x) => x.name === r.selected) ? "chosen" : ""}"><td>${label(key)}${single ? "" : " × " + opts.length}</td>
+  <td><div class="bar"><i style="width:${pct(first, max)}"></i><i class="second" style="width:${pct(cost - first, max)}"></i></div></td><td>${fmt(cost)}</td><td>${pct(cost, ms)}</td><td>${fmt(sum(opts, "draws"))}</td><td>${fmt(sum(opts, "visits"))}</td><td>${single ? points(o.ev) + (o.rechecked ? " *" : "") : "—"}</td><td>${single && o.flag != null ? sec(o.flag) : "—"}</td><td class="${later > 0 ? "warn" : ""}">${fmt(later)}</td></tr>`;
+          })
+          .join("") +
+        "</tbody></table>";
+      $("foot").textContent =
+        (check ? "* Fresh estimates for shortlisted bids. " : "") +
+        (r.phase === "alone" ? "Declining the unjoined Vraag scores zero without search. " : "") +
+        (end && r.options.some((o) => o.name === r.selected && o.flag_ms != null)
+          ? "The final choice was flagged earlier."
+          : "");
+    }
+    $("position").onchange = choose;
+    $("families").onchange = draw;
+    $("time").oninput = draw;
+    $("runs").hidden = data.length < 2;
+    $("all").innerHTML =
+      "<table><thead><tr><th>Decision</th><th>Search</th><th>Clock</th><th>Final choice</th><th>Options</th><th>Flagged</th><th>After flag</th><th>Share</th></tr></thead><tbody>" +
+      data
+        .map((r, i) => {
+          const late = sum(r.options, "later_ms");
+          return `<tr><td><button data-run="${i}">${esc(r.title.replaceAll("_", " "))}</button></td><td>${phase(r)}</td><td>${sec(r.ms)}</td><td>${label(r.selected)}</td><td>${r.labels.length}</td><td>${r.options.filter((o) => o.flag_ms != null).length}</td><td>${sec(late)}</td><td>${pct(late, r.elapsed_ms)}</td></tr>`;
+        })
+        .join("") +
+      "</tbody></table>";
+    $("all").onclick = (e) => {
+      if (e.target.dataset.run == null) return;
+      $("position").selectedIndex = Number(e.target.dataset.run);
+      choose();
+      window.scrollTo(0, 0);
+    };
+    if (data.length) choose();
+  </script>
+</html>

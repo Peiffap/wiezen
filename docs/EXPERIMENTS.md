@@ -485,3 +485,49 @@ anchored engine. Require at least 30 decisive boards, positive lower
 95% bounds for both point gap and board Elo, and independent confirmation
 against the live reference before promotion. Inspect unjoined Vraag,
 overcalls and high-stakes errors separately. Do not tune on rating games.
+
+## Time spent on trailing options
+
+The [timing experiment](EVALUATION.md#time-per-bid-or-card) used Rust
+`65b41db`, library `bec929d7473b` and the reference search. The hypothesis
+was that search continues long after poor options have fallen behind.
+Rows 0–24 of the development library give one case per scenario, including
+constructed cases. Each run used one worker. The machine was also running
+benchmarks. Streams were the case ID plus the listed seed times 2⁵⁶.
+
+| Phase and clock | Cases | Seed | Elapsed | After flag, 30 effective deals | After flag, 120 effective deals |
+| --- | --- | --- | ---: | ---: | ---: |
+| Auction, 15 s | 8 | 45 | 119.85 s | 54.6% | 27.0% |
+| Unjoined Vraag, 15 s | 1 | 45 | 14.98 s | 88.8% | 69.8% |
+| Card, 1 s | 16 | 45 | 15.74 s | 0.7% | 0.0% |
+| Auction, 60 s | 11 twice and 6 once | 44 for 11, 46 for both | 179.88 s | 53.7% | 40.6% |
+| Card, 10 s | 0, 3, 7, 8, 19 | 44 for 0, 46 for the others | 49.93 s | 0.0% | 0.0% |
+
+These shares divide summed time after the first flag by total elapsed
+time. The 120-deal column repeats the calculation on the same recorded
+checkpoints with a stricter minimum. Neither diagnostic changes play.
+At 30 effective deals, none of the flagged actions became the final
+choice or the winner of the independent 60 s / 10 s library review
+(`b4e0113a1605`). Review shares the same general search biases.
+The sample is too small to estimate a reliable false elimination rate.
+
+- **Opening, case 11.** Both minute-long runs chose Vraag. Pass took
+  about 23.5 seconds and Vraag about 10.8. The first run rechecked
+  Piccolo and Abondance 9 in hearts for another 3.65 and 1.93 seconds
+  despite initial estimates of −8.42 and −14.91 points. All Solo
+  suits combined cost less than one second.
+- **Joining, case 6.** Pass won both clocks. After about six seconds,
+  all 26 competing bids were flagged at the longer clock. Meegaan,
+  Piccolo and Abondance 9 in hearts still received 26.65 seconds of
+  fresh work combined. Their final estimates were −7.48, −8.12 and
+  −14.96 against −0.34 for Pass.
+- **Piccolo, case 0.** The 11 legal cards took 0.82 to 1.00 seconds
+  each at the longer clock. None clearly separated. The choice moved
+  from ♠5 to ♦3. Independent review preferred ♦2 by 0.05 over ♦3.
+  Equal spending can be reasonable when the options remain close.
+
+Prioritize a variable-size auction shortlist with an independent check
+for borderline bids and Pass. Compare lost seat points on fresh decisions
+and duplicate boards before promotion. Measure actual savings because
+shared simulations and different search depths change cost after pruning.
+Leave live card elimination unchanged until broader evidence supports it.

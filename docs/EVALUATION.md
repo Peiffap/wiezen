@@ -467,3 +467,51 @@ Run the [head-to-head comparison](#two-search-policies) on fresh boards.
 For a position study, use the same extension and distinct run names for
 `--engine uniform` and `--engine inference`. The prefix includes previous
 bids, exchanges and plays. Even an overcalled bid remains evidence.
+
+## Time per bid or card
+
+Use `experiments.search_profile` to replay decisions with the current
+Rust full-rollout player. It runs one worker and leaves the normal
+shortlist and elimination rules enabled. The defaults are 60 seconds
+per bid and 10 seconds per card. Choose a fresh output path.
+
+```sh
+uv run --no-sync python -m experiments.search_profile --library tournament_results/positions-001 --cases 11 6 0 3 --output tournament_results/exploration.jsonl
+uv run --no-sync python -m experiments.search_profile --deal 7 --seat 0 --turn 1 --output tournament_results/deal-7-turn-1.jsonl
+```
+
+The second command uses the number shown in **Deal review**. Seats start
+at zero for you and proceed clockwise. The turn number counts that seat's
+bids and cards starting at one. Omit `--turn` to profile the whole hand.
+The search sees only that player's hand and public observations before
+each decision. This is a new timed run, independent of the original
+opponent, clock and archived assessment. Forced moves skip search.
+Exchanges use a separate policy and have no root cost comparison.
+The output includes private cards. Keep it local.
+
+Open the sibling HTML dashboard. Select a decision, move the time slider
+and optionally combine trump suits at each bid level. **Compare all
+decisions** links directly to individual runs. The dashboard updates on
+disk after each decision. Refresh to see newly completed positions.
+Regenerate it from a timing log with `--report path/to/timing.jsonl`.
+
+A Rust `SearchProfile` records inclusive time and inner tree visits per
+root option. Each frame stores elapsed milliseconds, a recheck flag and
+one row per label in engine order. The six fields are completed samples,
+effective samples, mean seat points, estimated standard error, cumulative
+milliseconds and cumulative visits. A recheck starts fresh estimates
+while the time and visit counters continue. Interrupted search still
+costs time. Only complete comparisons update the estimates. Sampling,
+bid likelihoods and bookkeeping remain shared costs. If options reach
+the same contract, the first pays for any trajectory later reused.
+The timing probes add some overhead and the diagnostic uses one worker
+so durations are additive. Ordinary decisions do not enable these probes.
+
+**After flag** counts time spent on an option after the first checkpoint
+at which its upper estimate fell below the largest lower estimate in the
+same stage. The diagnostic requires 30 effective deals for both estimates
+and uses the mean plus or minus 3.25 standard errors. Playing an unjoined
+Vraag has a known zero alternative. A checkpoint occurs roughly every 5%
+of the budget and at stage boundaries. Repeated looks, noisy variance and
+rare payouts can produce false signals. Later work can reverse a ranking.
+See the [initial measurements](EXPERIMENTS.md#time-spent-on-trailing-options).
