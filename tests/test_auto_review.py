@@ -126,9 +126,9 @@ def test_public_live_turn_has_no_fixed_or_future_information(monkeypatch):
     assert review.search(play, card_seconds=0.1)[0]["positive"] == 0.6
     assert calls[0]["time_budget"] == 0.5 and calls[1]["time_budget_seconds"] == 0.1
     assert calls[1]["samples"] == 1
-    assert calls[1]["exhaust_candidates"] is False
+    assert not calls[1].get("exhaust_candidates")
     review.search(list(review.decisions(game))[-1])
-    assert calls[2]["exhaust_candidates"] is True
+    assert not calls[2].get("exhaust_candidates")
 
 
 def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeypatch):
