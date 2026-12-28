@@ -128,7 +128,7 @@ pub(super) fn rl_practice(
                     let ((actual, examples), _, _) = play_episode(
                         &net,
                         g,
-                        &mut rng,
+                        (&mut rng, seed.wrapping_add(i as u64)),
                         simulations,
                         exploration,
                         bid_temperature,

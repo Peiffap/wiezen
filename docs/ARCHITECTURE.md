@@ -213,8 +213,10 @@ runs the requested draws. A single legal card at the table bypasses search.
 
 For practice and tournament play, `Player::choose` samples uniformly within
 the selected legal group using a separate seed derived from the decision.
-The frozen neural player retains its network and action space and shares
-this execution step. A singleton consumes no extra random draw. Record the
+The frozen neural player shares this step. Its search sums the network's
+legal probabilities per group, explores one edge per group at every
+observer node and splits self-play target mass evenly among members.
+Raw network predictions and the checkpoint action space stay unchanged. A singleton consumes no extra random draw. Record the
 physical card in traces, observations and replay. Advice, position checks,
 private tree paths, exchanges and human actions never resample the card.
 

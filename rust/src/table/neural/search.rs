@@ -4,6 +4,11 @@ use super::{
     network::{Net, SCALE},
     Game,
 };
+use crate::{
+    decision::CardChoices,
+    table::{baseline, game::Phase},
+    Card,
+};
 use rand::{rngs::StdRng, RngExt};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -13,6 +18,66 @@ pub(super) enum Exploration {
     Off,
     Standard,
     ActiveBids,
+}
+
+/// The network still scores its full legal vocabulary. Search visits one
+/// edge per class, summing the original probabilities after softmax.
+#[derive(Default)]
+struct Menu {
+    cards: Option<CardChoices>,
+    // Start indices in the original menu. Empty means the identity mapping.
+    starts: Vec<usize>,
+}
+
+impl Menu {
+    fn new(game: &Game, legal: &[usize]) -> Self {
+        if game.phase == Phase::Play && legal.len() > 1 {
+            let cards = baseline::card_choices(game, false);
+            if cards.kept.len() as usize != legal.len() {
+                let starts = legal
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &id)| {
+                        cards.kept.contains(Card::from_index(id as u8)).then_some(i)
+                    })
+                    .collect();
+                return Self {
+                    cards: Some(cards),
+                    starts,
+                };
+            }
+        }
+        Self::default()
+    }
+
+    fn index(&self, class: usize) -> usize {
+        self.starts.get(class).copied().unwrap_or(class)
+    }
+
+    fn ranges(&self, n: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+        self.starts
+            .iter()
+            .enumerate()
+            .map(move |(i, &start)| start..self.starts.get(i + 1).copied().unwrap_or(n))
+    }
+
+    fn predict(&self, model: &Net, x: &[usize], legal: &[usize]) -> (Vec<f32>, f32) {
+        let (mut prior, value) = model.predict(x, legal);
+        if self.cards.is_some() {
+            for (i, range) in self.ranges(legal.len()).enumerate() {
+                prior[i] = prior[range].iter().sum();
+            }
+            prior.truncate(self.starts.len());
+        }
+        (prior, value)
+    }
+
+    fn execute(&self, legal: &[usize], class: usize, seed: u64) -> usize {
+        let action = legal[self.index(class)];
+        self.cards.map_or(action, |cards| {
+            cards.execute(Card::from_index(action as u8), seed).index() as usize
+        })
+    }
 }
 
 struct Node {
@@ -93,6 +158,7 @@ pub(super) fn draw_squared(policy: &[f32], rng: &mut StdRng) -> usize {
 }
 
 pub(super) struct Decision {
+    menu: Menu,
     pub policy: Vec<f32>,
     pub best: usize,
     /// Mean backed-up return of the most visited action, in the actor's points.
@@ -104,24 +170,47 @@ pub(super) struct Decision {
     reward_sum: f32,
 }
 
+impl Decision {
+    pub fn canonical(&self, legal: &[usize]) -> usize {
+        legal[self.menu.index(self.best)]
+    }
+
+    pub fn execute(&self, legal: &[usize], class: usize, seed: u64) -> usize {
+        self.menu.execute(legal, class, seed)
+    }
+
+    pub fn target(self, n: usize) -> Vec<f32> {
+        if self.menu.cards.is_none() {
+            return self.policy;
+        }
+        let mut target = vec![0.; n];
+        for (range, mass) in self.menu.ranges(n).zip(self.policy) {
+            let share = mass / range.len() as f32;
+            target[range].fill(share);
+        }
+        target
+    }
+}
+
 pub(super) fn search(
     game: &Game,
     legal: &[usize],
     model: &Net,
-    rng: &mut StdRng,
+    (rng, seed): (&mut StdRng, u64),
     trials: u32,
     deadline: Option<Instant>,
     exploration: Exploration,
 ) -> Result<Decision, String> {
     let seat = game.actor().ok_or("search after settlement")?;
-    let mut root = Node::new(model.predict(&game.features(), legal));
+    let menu = Menu::new(game, legal);
+    let mut root = Node::new(menu.predict(model, &game.features(), legal));
     match exploration {
         Exploration::Off => {}
         Exploration::Standard => root.explore(rng, None),
         Exploration::ActiveBids => root.explore(rng, legal.iter().position(|&a| a == 52)),
     }
     let mut nodes = vec![root];
-    let mut index: HashMap<Vec<usize>, usize> = HashMap::new();
+    let mut index: HashMap<(Vec<usize>, u64), usize> = HashMap::new();
     let mut path = Vec::new();
     let expired = || deadline.is_some_and(|end| Instant::now() >= end);
     #[cfg(test)]
@@ -131,7 +220,7 @@ pub(super) fn search(
         let first = nodes[0].select();
         path.clear();
         path.push((0, first));
-        world.step(legal[first])?;
+        world.step(legal[menu.index(first)])?;
         let reward = loop {
             if expired() {
                 break 'trial;
@@ -140,23 +229,36 @@ pub(super) fn search(
                 break world.scores()?[seat as usize] / SCALE;
             };
             let actions = world.legal();
-            let action = if actions.len() == 1 {
-                actions[0]
-            } else if actor != seat {
+            let replies = Menu::new(&world, &actions);
+            let forced = actions.len() == 1 || replies.starts.len() == 1;
+            let action = if actor != seat {
                 // A policy reply only sees this actor's hand and public facts.
-                let (policy, _) = model.predict(&world.features(), &actions);
-                actions[draw(&policy, rng)]
+                let class = if forced {
+                    0
+                } else {
+                    let (policy, _) = replies.predict(model, &world.features(), &actions);
+                    draw(&policy, rng)
+                };
+                let reply_seed = seed
+                    ^ 0x7265_706c_7900_0000
+                    ^ (u64::from(nodes[0].visits) << 6)
+                    ^ world.records.len() as u64;
+                replies.execute(&actions, class, reply_seed)
+            } else if forced {
+                actions[0]
             } else {
-                let x = world.features();
-                if let Some(&id) = index.get(&x) {
+                // Features can compress earlier tricks. Never reuse statistics
+                // for a different set of representative actions.
+                let key = (world.features(), replies.cards.map_or(0, |c| c.kept.0));
+                if let Some(&id) = index.get(&key) {
                     let j = nodes[id].select();
                     path.push((id, j));
-                    actions[j]
+                    actions[replies.index(j)]
                 } else {
-                    let leaf = Node::new(model.predict(&x, &actions));
+                    let leaf = Node::new(replies.predict(model, &key.0, &actions));
                     let value = leaf.value;
                     if nodes.len() < 16384 {
-                        index.insert(x, nodes.len());
+                        index.insert(key, nodes.len());
                         nodes.push(leaf);
                     }
                     #[cfg(test)]
@@ -179,7 +281,7 @@ pub(super) fn search(
     if root.visits == 0 {
         return Err("no complete neural search trial within budget".into());
     }
-    let best = (0..legal.len())
+    let best = (0..root.stats.len())
         .max_by(|&a, &b| {
             let (n, q) = root.stats[a];
             let (m, r) = root.stats[b];
@@ -195,6 +297,7 @@ pub(super) fn search(
     Ok(Decision {
         policy,
         best,
+        menu,
         expected_points: f64::from(total) * f64::from(SCALE) / f64::from(count),
         visits: root.visits,
         #[cfg(test)]
@@ -229,6 +332,42 @@ mod tests {
     }
 
     #[test]
+    fn neural_priors_and_targets_conserve_class_mass() {
+        let g = crate::table::positions::replay(0, &[53, 54, 52, 52]).unwrap();
+        let legal = g.legal();
+        let net = model(0.);
+        let menu = Menu::new(&g, &legal);
+        let (prior, _) = menu.predict(&net, &g.features(), &legal);
+        // Flat per-card logits give the three-card spade group 3/13.
+        assert_eq!(prior.len(), 10);
+        assert!((prior[9] - 3. / 13.).abs() < 1e-6);
+        assert!((prior.iter().sum::<f32>() - 1.).abs() < 1e-6);
+        let d = search(
+            &g,
+            &legal,
+            &net,
+            (&mut StdRng::seed_from_u64(75), 75),
+            1,
+            None,
+            Exploration::Off,
+        )
+        .unwrap();
+        assert_eq!(d.canonical(&legal), 46);
+        assert_eq!(d.policy.len(), 10);
+        assert_eq!(d.visits, 1);
+        let mut seen = [false; 3];
+        for seed in 0..64 {
+            let action = d.execute(&legal, d.best, seed);
+            seen[action - 46] = true;
+        }
+        assert_eq!(seen, [true; 3]);
+        let target = d.target(legal.len());
+        assert_eq!(target.len(), legal.len());
+        assert_eq!(&target[..10], &[0.; 10]);
+        assert_eq!(&target[10..], &[1. / 3.; 3]);
+    }
+
+    #[test]
     fn new_leaf_backs_up_the_network_value_without_a_rollout() {
         let mut g = (0..100)
             .map(Game::deal)
@@ -242,7 +381,7 @@ mod tests {
             &g,
             &g.legal(),
             &model(0.123),
-            &mut rng,
+            (&mut rng, 75),
             1,
             None,
             Exploration::Off,
@@ -269,7 +408,7 @@ mod tests {
             &g,
             &legal,
             &model(0.125),
-            &mut rng,
+            (&mut rng, 42),
             2,
             None,
             Exploration::Off,
@@ -291,7 +430,16 @@ mod tests {
             g.step(a).unwrap();
         }
         let mut rng = StdRng::seed_from_u64(35);
-        let d = search(&g, &[52], &model(0.4), &mut rng, 1, None, Exploration::Off).unwrap();
+        let d = search(
+            &g,
+            &[52],
+            &model(0.4),
+            (&mut rng, 35),
+            1,
+            None,
+            Exploration::Off,
+        )
+        .unwrap();
         assert_eq!(d.leaves, 0);
         assert_eq!(d.reward_sum, 0.);
         assert_eq!(d.expected_points, 0.);
