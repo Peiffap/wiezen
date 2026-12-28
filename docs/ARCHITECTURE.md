@@ -7,8 +7,9 @@ The [auction diagram](RULES.md#auction-state-diagram) follows the live
 phases. Reveal the dealer's last card before declarations. Before play,
 resolve the surviving contract's partner, exchange or exposed hands.
 Once payouts are fixed the user reviews and applies the settlement. `live_advice.py`
-renders the ranked bids and legal plays. `game_review.py` selects a completed
-record, replays decisions and exports Markdown and JSON locally. A completed
+renders the ranked bids and legal plays. `practice_coach.py` selects the deal
+for replay. `game_review.py` provides manual deep review and single-deal
+Markdown and JSON downloads for both tables. A completed
 deep run stores `posthoc_auction`, `posthoc_analysis` and `review_settings`.
 The original `auction_log` and `decision_log` remain available.
 
@@ -281,9 +282,12 @@ queries and estimate checkpoints in `practice_history.sqlite3`.
 `practice_review.py` owns the worker, job transitions, turn reconstruction
 and coaching rules. Its existing archive imports remain available to the
 app and offline tools. The store imports neither Streamlit nor the engine.
-Manual records link by ID
-and keep their separate standings. Older manual entries can be imported
-from `game_review.py`. Only after settlement may `completed_hands()` supply
+Review combines the SQLite summaries and manual log in one selector.
+Manual records link by review ID or the earlier import hash of log index
+and reconstructed view. A log-only entry can be previewed in memory.
+Only an explicit analysis request queues that older entry. The selector
+preserves the archive numbers used by offline tools. Manual standings
+remain separate. Only after settlement may `completed_hands()` supply
 the remaining bot-table cards. The archive can contain private hands.
 After an early manual finish, recover a single unknown hand by exact
 elimination if the other three are known. Otherwise omit actual-deal
@@ -323,8 +327,7 @@ of at least half a point gets a second private search with a new seed.
 Only the same preferred alternative clearing the threshold twice qualifies
 for coaching. Forced moves
 get estimates but no grade. Exchanges and declarations appear in sequence
-without a per-action estimate. The optional deep export in `game_review.py`
-is separate from this automatic archive.
+without a per-action estimate. Optional manual deep analysis writes only to the score log.
 
 ## Shared decision path
 

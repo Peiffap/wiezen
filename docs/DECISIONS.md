@@ -184,6 +184,15 @@ rating curves. Keep the candidate clock fixed and verify that the challenger
 is harder on fresh boards. Report redeals alongside Elo so a tendency to
 pass is visible even if the player beats the initial weights.
 
+## One review library
+
+Use one selector for Play (bots), Review (both tables) and Assist (manual).
+Keep the live tables and any pending score in session while browsing.
+Show each saved deal once, including earlier manual imports. Keep replay,
+exports and manual deep analysis on the same selection. Browsing older
+manual entries must leave both histories unchanged. Automatic review
+continues at settlement and coaching flags belong to individual decisions.
+
 ## Reading automatic reviews
 
 Show the actual result separately from each actor’s expected points. Use

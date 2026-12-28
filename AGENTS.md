@@ -47,8 +47,9 @@ Report any push failure immediately. Respect later requests to work locally.
   or use actual-deal estimates to grade a player's decision.
   Test the app build with Cargo feature `rl` as well as the base build.
 - `app.py` drives manual entry. Check legality before mutating session state.
-  `live_advice.py` renders live decisions. `game_review.py` replays completed
-  deals and exports a single game. Guard every interactive simulation with
+  `live_advice.py` renders live decisions. `game_review.py` provides advanced
+  manual analysis and exports the selected game from Review.
+  Guard every interactive simulation with
   `strategy.require_native()`. Keep manual entry and scoring usable without Rust.
   `rules.py` owns auction and public card constraints. `game_history.py`
   owns JSON storage and name-based standings.

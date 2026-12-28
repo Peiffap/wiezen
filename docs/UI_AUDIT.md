@@ -14,6 +14,7 @@ presentation and navigation. They provide no evidence of playing strength.
 | Both tables | Following suit hid part of the hand. The remaining cards moved and reading the hand required another click. Bot clocks looked like an unexplained pair of numbers. | Keep every card in order and dim unavailable cards. Label bid and card times. Show the declarers’ trick target next to trump, including separate and combined targets. |
 | Review | A shared result could look like many independently measured moves. A match compared the same card with itself. | One row per saved card group with one sample count. Outline the other top cards and mark the played card in gold. Keep old ungrouped estimates intact. |
 | Review | “Win” conflated a positive score with making the contract. The gap, bid stage and sampling error were difficult to interpret. | Show the acting seat's expected points, chance of gaining points, standard error and samples. Show bid survival and conditional outcomes separately. Identify the initial comparison and independent check. |
+| Navigation | Two selectors and a manual log tab separated replay from exports. | Use Play, Review and Assist. One saved-deal selector drives replay, downloads and manual deep analysis. |
 | Navigation | Charts came before the explanation on phones. A background refresh read scroll offsets from detached elements and moved keyboard focus. | Put coaching first on narrow screens. Capture the offsets before repaint and restore focus without scrolling. |
 
 ## Repeatable checks
@@ -30,7 +31,8 @@ presentation and navigation. They provide no evidence of playing strength.
   trick and new leader.
 - For an early settlement, repeat with only Left declaring Miserie. Enter
   the twos of clubs, diamonds, spades and hearts. Check the four deltas,
-  open the review, return and apply the score once.
+  open Review, return to Assist and apply the score once. Open Review last
+  deal and verify one entry with both downloads and manual deep analysis.
 - With bots, bid Solo slim and play legal cards until settlement. Open
   replay, return to Play and select Next deal. Verify dealer rotation and
   practice totals separately from the manual scoreboard.
@@ -45,8 +47,8 @@ presentation and navigation. They provide no evidence of playing strength.
   several plays later. A correction workflow would need to invalidate
   dependent moves and cached advice. There is no undo in this change.
 - On small screens the manual text form, help and standings can still
-  require scrolling. Long auctions, several open hands and the separate
-  manual export tab deserve more testing with real players. Streamlit
+  require scrolling. Long auctions and several open hands deserve more
+  testing with real players. Streamlit
   can also remount a component during a full page change.
 - The archive does not retain the conditional sample count or a paired
   standard error for a difference. If the architecture session adds them,
