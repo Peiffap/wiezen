@@ -500,3 +500,34 @@ def test_paired_card_cut_matches_replay_at_overlap_and_preserves_equivalence():
     a, b = row["comparisons"]
     assert a == b and a["paired_gap"] == a["paired_se"] == 0
     assert a["paired_samples"] == row["full"] == 3
+
+
+@compiled
+@pytest.mark.parametrize(
+    "seed,prefix",
+    [(1152921504606847399, []), (0, [53]), (0, [74, 52, 52]), ((87 << 56) + 12, [])],
+)
+def test_bounded_private_replies_preserve_every_fixed_bid_price(seed, prefix):
+    view = native.position_view(seed, prefix)
+
+    def run(engine):
+        row = native.position_search(
+            seed,
+            prefix,
+            view[-1],
+            engine,
+            1,
+            3170534137668829394,
+            24,
+            comparisons=True,
+            trace_bids=True,
+        )
+        row.pop("elapsed_ms")
+        return row.pop("visits"), row
+
+    control, exact = run("rust_a")
+    visits, bounded = run("bounded_replies")
+    assert bounded == exact
+    assert visits <= control
+    if not prefix and view[-1] == "8807f87a4c8bddc1":
+        assert visits < control
