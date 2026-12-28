@@ -20,6 +20,7 @@ LIVE_MODES = {
     "rust_a",
     "contract_ranks",
     "inference",
+    "follow_count",
     "uniform",
     "incumbent_v1",
     "incumbent_v2",

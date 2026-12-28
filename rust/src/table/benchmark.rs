@@ -152,7 +152,12 @@ mod tests {
                 assert!(review.actions.iter().all(|row| row.2 == 3));
                 (id, review.actions, budget::last_tree_visits())
             };
-            for (stratified, inference) in [(false, false), (true, false), (false, true)] {
+            for (stratified, inference) in [
+                (false, None),
+                (true, None),
+                (false, Some(baseline::Inference::Pairwise)),
+                (false, Some(baseline::Inference::FollowCount)),
+            ] {
                 assert_eq!(
                     run(&g, stratified, inference),
                     run(&other, stratified, inference),
@@ -161,6 +166,74 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn follow_weights_match_reconstructed_legal_choices() {
+        let mut rng = StdRng::seed_from_u64(7842);
+        for scenario in [
+            "ordinary_play",
+            "swapped",
+            "refused",
+            "open",
+            "troel",
+            "void",
+        ] {
+            let (seed, prefix) = (0..4096)
+                .find_map(|s| positions::generate(s, scenario).unwrap().map(|r| (s, r.0)))
+                .unwrap();
+            let g = positions::replay(seed, &prefix).unwrap();
+            let spec = g.spec.unwrap();
+            let mut model = baseline::Inference::FollowCount.prior();
+            model.plays(spec, &g.records);
+            for _ in 0..8 {
+                let mut sample = g.sample(&mut rng).unwrap();
+                let mut updated = model.clone();
+                for _ in 0..8 {
+                    if sample.phase == Phase::Done {
+                        break;
+                    }
+                    // Restore each post-exchange holding and replay forwards.
+                    // Count legal cards directly, without using the bit masks.
+                    let mut hands = sample.hands;
+                    for &(p, c) in &sample.records {
+                        hands[p as usize].insert(c).unwrap();
+                    }
+                    let mut pos =
+                        crate::search::Position::new(spec, [0; 4], &crate::Trick::default());
+                    let mut counts = [1f64; 4];
+                    for (i, &(p, c)) in sample.records.iter().enumerate() {
+                        let hand = &mut hands[p as usize];
+                        let legal = pos.legal(*hand);
+                        assert_eq!(pos.next, p);
+                        assert!(legal.contains(c));
+                        if i % 4 != 0 && c.suit == sample.records[i - i % 4].1.suit {
+                            counts[p as usize] *= f64::from(legal.len());
+                        }
+                        hand.remove(c);
+                        pos.play(c);
+                    }
+                    for observer in 0..4 {
+                        let product = counts
+                            .iter()
+                            .enumerate()
+                            .filter(|(p, _)| *p != observer)
+                            .map(|(_, n)| n)
+                            .product::<f64>();
+                        let actual = updated.weight(&sample.hands, observer as u8);
+                        assert!((actual * product.sqrt() - 1.).abs() < 1e-12, "{scenario}");
+                    }
+                    let actor = sample.actor().unwrap();
+                    let action = sample.legal()[0];
+                    updated.follows.as_mut().unwrap().record(
+                        actor,
+                        sample.trick.lead_suit(),
+                        crate::Card::from_index(action as u8),
+                    );
+                    sample.step(action).unwrap();
+                }
+            }
+        }
+    }
+
     #[test]
     fn paired_gap_tracks_the_winner_in_original_order() {
         let mut pairs = crate::decision::Comparison::default();

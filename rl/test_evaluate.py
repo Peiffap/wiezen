@@ -230,7 +230,7 @@ def test_only_active_players_are_selectable():
     assert (
         set(evaluate.ENGINES)
         == set(evaluate.NATIVE_MODES)
-        == {"neural", "rust_a", "contraction", "inference", "uniform"}
+        == {"neural", "rust_a", "contraction", "inference", "uniform", "follow_count"}
     )
     for mode in ("paired", "adaptive", "incumbent", "auction", "stratified"):
         for option in ("--engine", "--reference-engine"):
@@ -244,6 +244,7 @@ def test_only_active_players_are_selectable():
         ("contraction", "contract_ranks", 5),
         ("inference", "inference", 6),
         ("uniform", "uniform", 7),
+        ("follow_count", "follow_count", 8),
     ],
 )
 def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index):
@@ -285,6 +286,8 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
     assert "per seat" not in partial
     if engine == "contraction":
         assert "consecutive rank grouping" in partial
+    elif engine == "follow_count":
+        assert "follow-suit counts" in partial
     else:
         assert engine in partial
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)

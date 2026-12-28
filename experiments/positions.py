@@ -56,6 +56,7 @@ ENGINES = (
     "contract_ranks",
     "uniform",
     "inference",
+    "follow_count",
     "stratified",
     "stratified_ranks",
 )

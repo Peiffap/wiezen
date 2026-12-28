@@ -5,6 +5,7 @@ from pathlib import Path
 
 LABELS = {
     "inference": "Rust · bid and card inference",
+    "follow_count": "Rust · follow-suit counts",
     "uniform": "Rust · uniform legal hands",
     "rust_a": "Rust · full rollouts",
     "incumbent_v1": "Rust · early card pruning",

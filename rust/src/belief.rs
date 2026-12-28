@@ -4,11 +4,54 @@
 use super::{likelihoods::LOG_RATIOS, *};
 
 #[derive(Clone, Debug)]
-pub(super) struct Belief([[i16; 52]; 4]);
+pub(super) struct Belief {
+    scores: [[i16; 52]; 4],
+    pub follows: Option<FollowCounts>,
+}
+
+/// For each player and suit, bit k marks a follow with k subsequent
+/// plays of that suit by that player. At most 13 bits can be needed.
+/// No actual hand size by suit is stored here.
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct FollowCounts([[u16; 4]; 4]);
+
+impl FollowCounts {
+    pub fn record(&mut self, seat: u8, lead: Option<Suit>, card: Card) {
+        let mask = &mut self.0[seat as usize][card.suit as usize];
+        // Leads and off-suit discards have a deal-independent legal count,
+        // but the card was also available on earlier follows of its suit.
+        *mask = (*mask << 1) | u16::from(lead == Some(card.suit));
+    }
+
+    fn weight(&self, hands: &[Hand; 4], observer: u8) -> f64 {
+        let mut product = 1.;
+        for (seat, suits) in self.0.iter().enumerate() {
+            if seat == observer as usize {
+                continue;
+            }
+            for (suit, mut mask) in suits.iter().copied().enumerate() {
+                if mask == 0 {
+                    continue;
+                }
+                let remaining = (hands[seat].0 & (0x1fff << (13 * suit))).count_ones();
+                while mask != 0 {
+                    // Undo later plays of this suit and the observed card.
+                    product *= f64::from(remaining + mask.trailing_zeros() + 1);
+                    mask &= mask - 1;
+                }
+            }
+        }
+        // Temper the likelihood as for bids. The product is at most (13!)^3.
+        1. / f64::sqrt(product)
+    }
+}
 
 impl Default for Belief {
     fn default() -> Self {
-        Self([[0; 52]; 4])
+        Self {
+            scores: [[0; 52]; 4],
+            follows: None,
+        }
     }
 }
 
@@ -18,7 +61,7 @@ fn feature(card: Card, trump: Option<Suit>) -> usize {
 
 impl Belief {
     fn add(&mut self, seat: u8, row: usize, trump: Option<Suit>) {
-        for (i, score) in self.0[seat as usize].iter_mut().enumerate() {
+        for (i, score) in self.scores[seat as usize].iter_mut().enumerate() {
             *score += LOG_RATIOS[row][feature(Card::from_index(i as u8), trump)];
         }
     }
@@ -50,12 +93,20 @@ impl Belief {
         self.add(seat, 14, Some(turned.suit));
     }
 
-    // Pairwise approximation to ranked choice. If another card would
-    // have been legal and routinely preferred, seeing this card instead
-    // makes that holding less plausible. Do not penalize off-suit cards
-    // for staying in hand while following suit, or learn from a forced lead.
     #[cfg(feature = "rl")]
     pub fn plays(&mut self, spec: ContractSpec, records: &[(u8, Card)]) {
+        if let Some(counts) = &mut self.follows {
+            for trick in records.chunks(4) {
+                for (offset, &(seat, card)) in trick.iter().enumerate() {
+                    counts.record(seat, (offset != 0).then_some(trick[0].1.suit), card);
+                }
+            }
+            return;
+        }
+        // Pairwise approximation to ranked choice. If another card would
+        // have been legal and routinely preferred, seeing this card instead
+        // makes that holding less plausible. Do not penalize off-suit cards
+        // for staying in hand while following suit, or learn from a forced lead.
         for (i, &(seat, card)) in records.iter().enumerate() {
             if i == 0 && spec.forced_opening.is_some() {
                 continue;
@@ -73,7 +124,7 @@ impl Belief {
                 + usize::from(follows);
             let rates = LOG_RATIOS[row];
             let seen = rates[feature(card, spec.trump)];
-            for (j, score) in self.0[seat as usize].iter_mut().enumerate() {
+            for (j, score) in self.scores[seat as usize].iter_mut().enumerate() {
                 let other = Card::from_index(j as u8);
                 if follows && card.suit == lead && other.suit != lead {
                     continue;
@@ -94,13 +145,16 @@ impl Belief {
             }
             let mut mask = hand.0;
             while mask != 0 {
-                sum += i32::from(self.0[p][mask.trailing_zeros() as usize]);
+                sum += i32::from(self.scores[p][mask.trailing_zeros() as usize]);
                 mask &= mask - 1;
             }
         }
         // Correlated ranks and repeated bids make independence optimistic.
         // Half-strength evidence keeps improbable but legal deals in play.
-        (f64::from(sum) / 200.).exp()
+        let weight = (f64::from(sum) / 200.).exp();
+        self.follows
+            .as_ref()
+            .map_or(weight, |counts| weight * counts.weight(hands, observer))
     }
 }
 
@@ -111,6 +165,29 @@ mod tests {
         let mut h = Hand::default();
         h.insert(Card::parse(card).unwrap()).unwrap();
         h
+    }
+
+    #[test]
+    fn follows_use_the_legal_count_at_the_time_of_play() {
+        let mut counts = FollowCounts::default();
+        let h = Some(Suit::Hearts);
+        // Follow, then lead the suit, follow again and discard on a club.
+        // Another heart still in hand means five and three ways to follow.
+        for (lead, card) in [
+            (h, "H2"),
+            (None, "H3"),
+            (h, "H4"),
+            (Some(Suit::Clubs), "H5"),
+        ] {
+            counts.record(1, lead, Card::parse(card).unwrap());
+        }
+        let mut hands = [Hand::default(); 4];
+        hands[1] = hand("H6");
+        hands[2] = hand("D2");
+        assert_eq!(counts.weight(&hands, 1), 1.);
+        assert_eq!(counts.weight(&hands, 0), 1. / 15f64.sqrt());
+        hands.swap(1, 2);
+        assert_eq!(counts.weight(&hands, 0), 1. / 8f64.sqrt());
     }
 
     #[test]
@@ -152,7 +229,7 @@ mod tests {
                 (1, Card::parse("CK").unwrap()),
             ],
         );
-        assert_eq!(b.0[1][0..13], [0; 13]);
-        assert!(b.0[1][13..26].iter().any(|&v| v != 0));
+        assert_eq!(b.scores[1][0..13], [0; 13]);
+        assert!(b.scores[1][13..26].iter().any(|&v| v != 0));
     }
 }

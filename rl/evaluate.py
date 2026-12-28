@@ -20,6 +20,7 @@ ENGINES = {
     "contraction": "contract_ranks",
     "inference": "inference",
     "uniform": "uniform",
+    "follow_count": "follow_count",
 }
 # Mode zero uses the supplied weights, or the live player without weights.
 NATIVE_MODES = {
@@ -28,6 +29,7 @@ NATIVE_MODES = {
     "contraction": 5,
     "inference": 6,
     "uniform": 7,
+    "follow_count": 8,
 }
 
 

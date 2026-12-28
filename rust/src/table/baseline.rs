@@ -11,9 +11,25 @@ use crate::{
 use rand::{rngs::StdRng, SeedableRng};
 use std::time::Instant;
 
+#[derive(Clone, Copy)]
+pub(super) enum Inference {
+    Pairwise,
+    FollowCount,
+}
+
+impl Inference {
+    pub(super) fn prior(self) -> Belief {
+        let mut belief = Belief::default();
+        if matches!(self, Self::FollowCount) {
+            belief.follows = Some(Default::default());
+        }
+        belief
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Work {
-    pub inference: bool,
+    pub inference: Option<Inference>,
     pub uniform: bool,
     pub contract_ranks: bool,
     pub grouped_cards: u64,
@@ -66,7 +82,7 @@ fn auction(
     let declaration = g.declaration.map(|(label, p, _)| (label, rotate(p), None));
     let mut state = AuctionState::new(PlayerId(dealer), g.auction.turned, &[], declaration)?;
     state.contract_ranks = work.contract_ranks;
-    work.auction.belief = work.inference.then(Belief::default);
+    work.auction.belief = work.inference.map(Inference::prior);
     let mut history = Vec::with_capacity(g.bids.len());
     for &(seat, bid) in &g.bids {
         let p = rotate(seat);
@@ -147,7 +163,7 @@ fn play(
     let pos = g.position();
     let mut ev = evidence(g);
     ev.contract_ranks = work.contract_ranks;
-    let mut belief = work.inference.then(Belief::default);
+    let mut belief = work.inference.map(Inference::prior);
     if let Some(b) = &mut belief {
         let declaration = g.declaration.map(|(kind, p, _)| (kind, p, None));
         let mut prefix = AuctionState::new(
