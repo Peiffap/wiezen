@@ -346,3 +346,18 @@ def test_same_version_without_card_rules_requires_rebuild(monkeypatch):
     monkeypatch.delattr(core, "play_prefix")
     with pytest.raises(RuntimeError, match="uv sync"):
         strategy.legal_cards(["H2"], [], None)
+
+
+def test_play_prefix_checks_python_seats_before_integer_conversion():
+    def check(seat):
+        trick = [(0, "H2"), (seat, "H3")]
+        return strategy._check_position(
+            trick, trick, [0] * 4, 2, 0, "S", "Vraag alleen", 5, 0, None
+        )
+
+    assert check(1) == {p: set() for p in range(4)}
+    for invalid in (True, -1, 257):
+        with pytest.raises(ValueError, match="Invalid seat"):
+            check(invalid)
+        with pytest.raises(ValueError, match="Invalid seat"):
+            strategy.trick_winner([(invalid, "H2")], None)
