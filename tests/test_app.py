@@ -805,6 +805,49 @@ def test_refresh_drops_late_failure_and_logs_answer_before_next_tick(monkeypatch
     assert not app.session_state["decision_log"]
 
 
+@pytest.mark.parametrize("practice_mode", [False, True], ids=["assist", "play"])
+@pytest.mark.parametrize("samples", [0, 1, 17])
+def test_interchangeable_cards_hide_only_the_single_draw(practice_mode, samples):
+    def panel(rows, bot_table):
+        import live_advice
+
+        live_advice.show_cards(rows, practice=bot_table)
+
+    values = (
+        dict(ev=3, positive=1)
+        if practice_mode
+        else dict(expected_score=3, positive_probability=1, pruned_early=False)
+    )
+    rows = [
+        {
+            "name" if practice_mode else "card": card,
+            "representative": "H3",
+            "samples": samples,
+            "evaluated_samples": samples if card == "H3" else 0,
+            "exact": samples == 0,
+            **values,
+        }
+        for card in ("H5", "H3")
+    ]
+    app = AppTest.from_function(panel, args=(rows, practice_mode)).run()
+    assert not app.exception
+    message = app.success[0].value
+    assert "3♥ or 5♥" in message
+    if samples == 1:
+        assert "2 legal cards are interchangeable" in message
+        assert (
+            "rank between" in app.caption[0].value
+            and "1 sampled deal" in app.caption[0].value
+        )
+        assert "points" not in message and "%" not in message
+        assert not app.dataframe and not app.expander
+    else:
+        assert "+3.00 expected points" in message and "100.0%" in message
+        table = app.dataframe[0].value
+        assert list(table["Deals"]) == [samples]
+        assert list(table["Gap to best"]) == ["0.00"]
+
+
 def test_assist_shows_shared_estimate_and_records_exact_card(monkeypatch):
     # H4 has already been played. The engine can group H3 with H5.
     rows = [

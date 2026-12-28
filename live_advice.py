@@ -336,6 +336,15 @@ def show_cards(rows, *, practice=False):
     suggestion = (
         names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
     )
+    if len(groups) == 1 and len(best) > 1 and top["samples"] == 1:
+        st.success(
+            f"Play **{suggestion}** · All {len(best)} legal cards are interchangeable"
+        )
+        st.caption(
+            "No other player can hold a rank between these cards. "
+            "With no strategic choice to make, the search stopped after 1 sampled deal."
+        )
+        return
     st.success(
         f"Suggested play · **{suggestion}** · "
         f"{_points(top[score])} expected points for you · "
