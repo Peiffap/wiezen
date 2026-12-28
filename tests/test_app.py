@@ -497,8 +497,11 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
         play(app, suit + "2")
     assert app.session_state["phase"] == "score"
     key = app.session_state["manual_key"]
+    assert app.button(key="undo_card").proto.shortcut == "left"
+    assert not any(b.key == "redo_card" for b in app.button)
     assert not practice_review.history(practice_review.HISTORY)
     click(app, "Review this deal")
+    assert not any(b.proto.shortcut in ("left", "right") for b in app.button)
     assert app.selectbox(key="review_key").value == key
     assert not any(b.label == "Analyze this deal" for b in app.button)
     app.segmented_control(key="practice_page").select("Assist").run()
@@ -506,6 +509,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     app.button(key="undo_card").click().run()
     assert not app.exception
     assert app.session_state["phase"] == "play"
+    assert app.button(key="redo_card").proto.shortcut == "right"
     assert app.session_state["trick"] == [(1, "C2"), (2, "D2"), (3, "S2")]
     assert app.session_state["tricks_won"] == [0] * 4
     assert "pending_manual" not in app.session_state
@@ -517,6 +521,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     play(app, "H3")
     assert app.session_state["phase"] == "score"
     assert not app.session_state["redo_cards"]
+    assert not any(b.key == "redo_card" for b in app.button)
     click(app, "Apply calculated score and start next game")
     assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
     view, _ = practice_review.history(practice_review.HISTORY)[key]
