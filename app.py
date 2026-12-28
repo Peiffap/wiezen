@@ -5,7 +5,6 @@ import sqlite3
 import streamlit as st
 
 import game_history
-import game_review
 import live_advice
 import practice
 import practice_coach
@@ -17,17 +16,8 @@ from live_advice import SUIT_NAMES, card_name
 st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide")
 state = st.session_state
 
-mode = st.segmented_control(
-    "Table mode",
-    ["Assistant", "Play against bots"],
-    default="Play against bots"
-    if st.query_params.get("mode") == "practice"
-    else "Assistant",
-    label_visibility="collapsed",
-    key="table_mode",
-)
-practice.navigation()
-if mode == "Play against bots":
+page = practice.navigation()
+if page == "Play":
     practice.render()
     st.stop()
 
@@ -173,14 +163,17 @@ def record_exchange():
     if st.button("Keep the turned-up card"):
         state.phase = "play"
         st.rerun()
-    raw = st.text_input("Requested card", max_chars=3, placeholder="C2")
+    raw = st.text_input(
+        "Requested card", key="draft_requested", max_chars=3, placeholder="C2"
+    )
     owner = st.selectbox(
         "Holder of the requested card",
         [p for p in range(4) if p != dealer],
         format_func=players.__getitem__,
+        key="draft_holder",
     )
     refuse = owner in (state.miserie_players or []) and st.checkbox(
-        "Holder refuses the exchange"
+        "Holder refuses the exchange", key="draft_refuse"
     )
     if st.button("Record request", type="primary"):
         try:
@@ -233,16 +226,24 @@ if "game_history" not in state:
         state.game_history = game_history.load_history()
     except (OSError, ValueError) as exc:
         st.error(f"Could not read the game log. Check the file before playing. {exc}")
-        st.stop()
+        if page == "Assist":
+            st.stop()
+
+if page == "Review":
+    try:
+        practice_coach.render(persist)
+    except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+        st.error(f"Could not open reviews. {exc}")
+    st.stop()
+
+if "phase" not in state:
     number, names, dealer = game_history.next_table(state.game_history)
     state.update(game_no=number, players=names, dealer=dealer, phase="players")
 
 players = state.players
 state.scores = game_history.leaderboard(state.game_history, players)
 
-game_tab, log_tab = st.tabs(["Game", "Review & export"])
-
-with game_tab:
+with st.container():
     if state.phase in ("players", "hand", "trump", "troel"):
         st.title("Wiezen Assistant")
         st.caption("Players → hand → turned card → declarations → bidding → play")
@@ -315,10 +316,12 @@ with game_tab:
             "Who is dealing this game?",
             range(4),
             index=state.dealer,
+            key="draft_dealer",
             format_func=lambda i: dealer_options[i],
         )
         hand_raw = st.text_input(
             "Your 13 cards",
+            key="draft_hand",
             value="",
             placeholder="H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA",
         )
@@ -401,7 +404,9 @@ with game_tab:
         st.subheader(f"{contract} partner")
         st.write(f"{pname(leader)} declared {contract}. Record who says **'with me'**.")
         candidates = [i for i in range(4) if i != leader]
-        partner = st.selectbox("Partner", candidates, format_func=pname)
+        partner = st.selectbox(
+            "Partner", candidates, format_func=pname, key="draft_partner"
+        )
         if contract == "Troela":
             st.caption(
                 "The partner must lead the highest heart outside the declarer's hand. Hearts are trump."
@@ -433,7 +438,9 @@ with game_tab:
         st.write(
             "Enter the last card dealt to the dealer. Its suit is the default trump."
         )
-        raw = st.text_input("Turned-up card", placeholder="e.g. H7", max_chars=3)
+        raw = st.text_input(
+            "Turned-up card", key="draft_turned", placeholder="e.g. H7", max_chars=3
+        )
         if st.button("Reveal trump and continue", type="primary"):
             try:
                 cards = parse_cards(raw)
@@ -745,7 +752,7 @@ with game_tab:
                 args=(state.manual_key,),
             )
             st.caption(
-                "Saved to Deal review. You can apply the score and keep playing while analysis runs."
+                "Saved to Review. You can apply the score and keep playing while analysis runs."
             )
         if st.button("Apply calculated score and start next game", type="primary"):
             if persist([*state.game_history, record]):
@@ -774,7 +781,3 @@ with game_tab:
         - **Deals** counts sampled distributions of the hidden cards. Late in play, the same distribution can recur.
         - Simulated players search from their own information. They use the scores of earlier trials to guide later choices. Estimates can change with more samples.
         """)
-
-
-with log_tab:
-    game_review.render(state, persist)

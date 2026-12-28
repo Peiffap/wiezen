@@ -341,12 +341,13 @@ def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(monkey
     game_history.save_history([], [legacy, current, None])
     app = AppTest.from_file(str(APP), default_timeout=15).run()
     assert not app.exception
+    app.segmented_control(key="practice_page").select("Review").run()
     assert any("+2.50" in row.value for row in app.markdown)
     assert len(app.warning) == 1
     monkeypatch.setattr(strategy, "analyse_recorded_game", lambda *args, **kwargs: [])
     app.button(key="posthoc_1").click().run()
     assert not app.exception
-    app.selectbox(key="review_game").select(0).run()
+    app.selectbox(key="review_key").select("log-0").run()
     assert any("-20.00" in row.value for row in app.markdown)
     first, second, _ = game_history.load_history()
     assert "posthoc_analysis" not in first
@@ -469,7 +470,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert game["source"] == "manual" and not practice_review.fixed_available(game)
     click(app, "Review this deal")
     assert app.selectbox(key="review_key").value == key
-    app.segmented_control(key="practice_page").select("Play").run()
+    app.segmented_control(key="practice_page").select("Assist").run()
     assert app.session_state["phase"] == "score"
     assert len(practice_review.history(practice_review.HISTORY)) == 1
 
@@ -478,6 +479,10 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert game["ended_early"] and len(game["played_records"]) == 4
     assert game["score_changes"] == [7, -21, 7, 7]
     assert app.session_state["scores"] == game["score_changes"]
+    click(app, "Review last deal")
+    assert app.selectbox(key="review_key").value == key
+    assert len(app.selectbox[0].options) == 1 and app.button(key="posthoc_0")
+    assert len(app.get("download_button")) == 2
 
 
 def test_join_still_leaves_an_opening_passer_a_chance_to_raise():
@@ -540,3 +545,23 @@ def test_no_troel_shortcut_validates_before_recording():
     click(app, "Everyone says No Troel")
     assert app.error and app.session_state["declarations"] == {}
     assert app.session_state["phase"] == "troel"
+
+
+def test_single_selector_preserves_assist_draft_and_settings():
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    assert len(app.segmented_control) == 1 and not app.tabs
+    assert app.segmented_control[0].options == ["Play", "Review", "Assist"]
+    assert app.segmented_control[0].value == "Assist"
+    click(app, "Save players and continue")
+    app.slider(key="play_seconds").set_value(7)
+    app.toggle(key="auto_cards").set_value(False)
+    app.selectbox(key="draft_dealer").select(2)
+    app.text_input(key="draft_hand").input("H2 H3")
+    app.segmented_control[0].select("Review").run()
+    assert app.info and not app.exception
+    app.segmented_control[0].select("Assist").run()
+    assert app.text_input(key="draft_hand").value == "H2 H3"
+    assert app.selectbox(key="draft_dealer").value == 2
+    assert app.slider(key="play_seconds").value == 7
+    assert not app.toggle(key="auto_cards").value
+    assert not app.exception

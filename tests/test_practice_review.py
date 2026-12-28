@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-import game_history
 import practice_review as review
 import strategy
 from wiezen_core import _wiezen_core
@@ -180,9 +179,6 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypa
     path = tmp_path / "practice.db"
     monkeypatch.setattr(review, "HISTORY", path)
     monkeypatch.setattr(review, "search", lambda _: estimates())
-    monkeypatch.setattr(
-        game_history, "load_history", lambda: pytest.fail("Manual log read")
-    )
     for i in range(3):
         review.save(path, str(i), deal(), [])
         review.review_deal(path, str(i))
@@ -190,7 +186,7 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypa
     app.query_params["mode"] = "practice"
     app.run()
     original = app.session_state["practice_match"]["table"].view()
-    app.segmented_control(key="practice_page").select("Deal review").run()
+    app.segmented_control(key="practice_page").select("Review").run()
     assert not app.exception
     import practice_coach
 
@@ -262,7 +258,7 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     assert "fixed_hands" not in calls[0][0] and calls[0][0]["bids"] == []
     assert app.session_state["practice_match"]["table"].view() == original
     assert "Suggested move" in app.success[0].value
-    app.segmented_control(key="practice_page").select("Deal review").run()
+    app.segmented_control(key="practice_page").select("Review").run()
     app.segmented_control(key="practice_page").select("Play").run()
     assert not app.exception and app.toggle(key="practice_help").value
     assert app.slider(key="bid_seconds").value == 3

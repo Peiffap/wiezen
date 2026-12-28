@@ -1,10 +1,12 @@
 """Saved deals and interactive move replay."""
 
+import sqlite3
 from hashlib import sha256
 from time import monotonic
 
 import streamlit as st
 
+import game_review
 import practice_review as review
 import rules
 import strategy
@@ -78,7 +80,7 @@ def describe(turn, result, names=SEATS):
 
 def open_deal(key):
     state = st.session_state
-    state.practice_page = "Deal review"
+    state.practice_page = "Review"
     state.review_key = key
     state.last_review_key = key
     state.review_revision = state.get("review_revision", 0) + 1
@@ -225,15 +227,7 @@ _poll = st.components.v2.component(
 )
 
 
-def _resume(keys):
-    try:
-        strategy.require_native()
-        review.resume(review.HISTORY, keys)
-    except (ValueError, RuntimeError, OSError) as exc:
-        st.error(f"Could not start review. {exc}")
-
-
-def render():
+def render(persist=None):
     state = st.session_state
 
     def active(status):
@@ -245,28 +239,58 @@ def render():
     # Keep the selector out of the polling fragment. Its labels only depend
     # on the immutable deal, never on a background estimate.
     games = review.summaries(review.HISTORY)
-    if not games:
-        st.info("Finish a deal in practice or the manual assistant to review it here.")
-        return
+    labels = {}
     numbers = {k: i for i, k in enumerate(reversed(games), 1)}
-
-    def title(k):
-        date, source, contract, score = games[k]
+    for k, (date, source, contract, score) in games.items():
         stamp = date[:19].replace("T", " ")
-        return (
+        labels[k] = (
             f"#{numbers[k]} · {stamp} · {source.title()} · {contract} · {score:+} pts"
         )
-
-    if "review_key" not in state and state.get("last_review_key") in games:
+    linked = {}
+    for k, index, label in game_review.manual_entries(state.get("game_history", [])):
+        linked[k] = index
+        labels.setdefault(k, label)
+    if not labels:
+        st.info("Finish a deal in Play or Assist to review it here.")
+        return
+    if "review_key" not in state and state.get("last_review_key") in labels:
         state.review_key = state.last_review_key
-    key = st.selectbox("Saved deals", list(games), format_func=title, key="review_key")
+    key = st.selectbox(
+        "Saved deals", list(labels), format_func=labels.get, key="review_key"
+    )
     state.last_review_key = key
+    # Resolve any deep run before exporting, but show replay first.
+    area = st.container()
+    record = None
+    if key in linked:
+        index = linked[key]
+        try:
+            record = game_review.advanced(index, persist)
+        except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
+            st.warning(f"Log entry {index + 1} is incomplete or invalid. {exc}")
+            if key not in games:
+                return
+    stem = f"wiezen-game-{linked[key] + 1}" if record else f"wiezen-deal-{numbers[key]}"
 
     @st.fragment
     def library():
-        status = review.status(review.HISTORY, key).get(key, "")
-        game, results = review.load_deal(review.HISTORY, key)
-        payload = replay(game, results)
+        status = ""
+        if key in games:
+            status = review.status(review.HISTORY, key).get(key, "")
+            game, results = review.load_deal(review.HISTORY, key)
+            payload = replay(game, results)
+        else:
+            # Preview an old entry without changing either archive.
+            try:
+                game = review.manual_view(record)
+                results = []
+                payload = replay(game, results)
+            except (KeyError, TypeError, IndexError, ValueError, AttributeError):
+                st.caption(
+                    "This manual log lacks the details needed for interactive replay."
+                )
+                game_review.legacy(stem, record)
+                return
         if active(status):
             label = "In queue" if status == "queued" else "Reviewing"
             done = sum("analysis" in e for e in payload["events"])
@@ -279,11 +303,16 @@ def render():
                 f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
             )
         if not active(status) and not review.all_complete(game, results):
-            st.button(
-                "Resume review" if results or status else "Analyze this deal",
-                on_click=_resume,
-                args=([key],),
-            )
+            if st.button("Resume review" if results or status else "Analyze this deal"):
+                try:
+                    strategy.require_native()
+                    if key in games:
+                        review.resume(review.HISTORY, [key])
+                    else:
+                        review.enqueue(review.HISTORY, key, game)
+                    st.rerun()  # Refresh the selector too after a manual import.
+                except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
+                    st.error(f"Could not start review. {exc}")
 
         payload.update(
             key=sha256(key.encode()).hexdigest()[:20],
@@ -303,7 +332,9 @@ def render():
             "Gaps are estimates for overlapping decisions and cannot be added."
         )
 
+        game_review.downloads(stem, record, game, results, payload)
         if active(status):
             poll()
 
-    library()
+    with area:
+        library()

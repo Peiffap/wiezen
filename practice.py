@@ -145,17 +145,6 @@ def setup(native):
 
 def navigation():
     """Both tables share the archive without touching the other table's state."""
-    # Streamlit discards unmounted widget state. Keep help and clocks when
-    # switching to a replay or another table and returning to the same turn.
-    for key in (
-        "practice_help",
-        "bid_seconds",
-        "play_seconds",
-        "auto_bids",
-        "auto_cards",
-    ):
-        if key in st.session_state:
-            st.session_state[key] = st.session_state[key]
     if "checked_review_jobs" not in st.session_state:
         try:
             jobs = practice_review.status(practice_review.HISTORY)
@@ -165,22 +154,43 @@ def navigation():
         except (OSError, sqlite3.Error, RuntimeError) as exc:
             st.warning(f"Couldn't resume automatic reviews. {exc}")
         st.session_state.checked_review_jobs = True
-    if example := st.session_state.pop("review_example", None):
-        practice_coach.open_deal(example[0])
+    initial = {"practice": "Play", "play": "Play", "review": "Review"}.get(
+        st.query_params.get("mode"), "Assist"
+    )
+    st.session_state.setdefault("practice_page", initial)
     page = st.segmented_control(
-        "Practice",
-        ["Play", "Deal review"],
-        default="Play",
-        selection_mode="single",
+        "Wiezen",
+        ["Play", "Review", "Assist"],
+        required=True,
         key="practice_page",
         label_visibility="collapsed",
     )
-    if page == "Deal review":
-        try:
-            practice_coach.render()
-        except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
-            st.error(f"Could not open practice reviews. {exc}")
-        st.stop()
+    # Streamlit discards unmounted widgets. Keep only the hidden table's
+    # draft fields and settings. Normal phase changes still clear old inputs.
+    hidden = []
+    if page != "Play":
+        hidden.append("practice_help")
+    if page == "Review" or (
+        page == "Play" and not st.session_state.get("practice_help")
+    ):
+        hidden.extend(("bid_seconds", "play_seconds"))
+    if page != "Assist":
+        hidden.extend(
+            (
+                "draft_",
+                "player_name_",
+                "decl_",
+                "bid_action_",
+                "trump_bid_",
+                "expose_",
+                "auto_bids",
+                "auto_cards",
+            )
+        )
+    for key in st.session_state:
+        if key.startswith(tuple(hidden)):
+            st.session_state[key] = st.session_state[key]
+    return page
 
 
 def hints(view):
@@ -282,9 +292,7 @@ def render():
     )
     if saved:
         st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
-        st.caption(
-            "Saved to Deal review. Analysis runs in the background while you play."
-        )
+        st.caption("Saved to Review. Analysis runs in the background while you play.")
     move = result.move
     if assist and not move:
         hints(view)
