@@ -101,6 +101,7 @@ export default function ({ parentElement, data }) {
 
   function chart(i) {
     const points = own.map((j) => [j, estimate(events[j])?.actual, picked(events[j])?.positive]);
+    if (!points.some(([, value]) => Number.isFinite(value))) return "";
     const max = Math.max(1, ...points.map(([, v]) => Math.ceil(Math.abs(v || 0))));
     const x = (j) => (100 * j) / last;
     function strip(label, field, value, fmt) {
@@ -249,10 +250,16 @@ export default function ({ parentElement, data }) {
       e = events[i];
     const groups = optionGroups(e, estimate(e));
     const top = groups.find((g) => g.top);
-    const focus = root.contains?.(parentElement.activeElement) && parentElement.activeElement.dataset;
-    const previous = root.querySelector?.(".options");
-    const previousList = root.querySelector?.(".moveset");
-    const sameMove = root.lastKey === data.key && root.lastIndex === i;
+    const sameMove = root.lastKey === data.key && root.lastIndex === i && root.lastMode === state.fixed;
+    // Detached nodes lose scroll offsets. Read these before replacing the DOM.
+    const previous = sameMove && root.querySelector?.(".options");
+    const scrollTop = previous?.scrollTop;
+    const scrollLeft = previous?.scrollLeft;
+    const listTop = sameMove ? root.querySelector?.(".moveset")?.scrollTop : null;
+    const focus = root.getRootNode?.().activeElement;
+    const inside = focus && root.contains(focus);
+    const focusArea = inside && focus.closest(".moveset, .graph, nav, .switch, .options");
+    const focusIndex = focusArea ? [...focusArea.querySelectorAll("button")].indexOf(focus) : -1;
     try {
       sessionStorage.setItem(storage, JSON.stringify(state));
     } catch {}
@@ -268,41 +275,51 @@ export default function ({ parentElement, data }) {
       <nav>${go(0, "⇤", "First move")}${go(i - 1, "←", "Previous move")}<strong>${i + 1} / ${last + 1}</strong>${go(i + 1, "→", "Next move")}${go(last, "⇥", "Final score")}
       ${own.length ? go(next(own, i), "My turn", "Next personal decision") : ""}
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
-      ${chart(i)}</main><aside aria-live="polite">${coaching(e, i, groups, top)}</aside></div>
+      </main><aside aria-live="polite">${coaching(e, i, groups, top)}</aside>${chart(i)}</div>
       <section class="moves"><small>Move list · select a round or move, or use ← and →</small><div class="moveset">${history()}</div></section>`;
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {
       const list = active.closest(".moveset");
       list.scrollTop =
-        sameMove && previousList
-          ? previousList.scrollTop
-          : active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2;
+        listTop ?? active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2;
     }
     const options = root.querySelector?.(".options");
-    if (options && previous && sameMove) {
-      options.scrollTop = previous.scrollTop;
-      options.scrollLeft = previous.scrollLeft;
+    if (options && previous) {
+      options.scrollTop = scrollTop;
+      options.scrollLeft = scrollLeft;
     }
     root.lastKey = data.key;
     root.lastIndex = i;
-    const destination = focus?.mode ? root.querySelector(`[data-mode="${focus.mode}"]`) : root;
-    if (focus) destination?.focus?.({ preventScroll: true });
+    root.lastMode = state.fixed;
+    if (inside) {
+      let destination = root;
+      if (focusArea?.matches("nav, .switch, .moveset")) {
+        const selector = focusArea.matches("nav") ? "nav" : "." + focusArea.className;
+        destination = root.querySelectorAll(selector + " button")[focusIndex];
+      } else if (focusArea?.matches(".options")) destination = options;
+      else if (focusArea?.matches(".graph")) {
+        const series = focus.closest(".series");
+        const index = [...focusArea.querySelectorAll(".series")].indexOf(series);
+        destination = root.querySelectorAll(".series")[index]?.querySelector(`button[data-to="${focus.dataset.to}"]`);
+      }
+      (destination && !destination.disabled ? destination : root).focus({ preventScroll: true });
+    }
   }
   root.tabIndex = 0;
   root.onclick = (event) => {
     const button = event.target.closest("button, .round");
     if (!button || button.disabled) return;
-    const jump = button.closest?.(".moveset");
+    const jump = button.closest?.(".moveset, .graph");
     if (button.dataset.mode) state.fixed = button.dataset.mode === "fixed" && data.available;
     else state.i = Number(button.dataset.to);
     paint();
     if (jump) {
       const workspace = root.querySelector(".workspace");
-      if (workspace.getBoundingClientRect().top < 0) workspace.scrollIntoView({ block: "start" });
+      if (workspace.getBoundingClientRect().top < 65) workspace.scrollIntoView({ block: "start" });
     }
   };
   root.onkeydown = (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.target?.closest(".options")) return;
     const destination = { ArrowRight: state.i + 1, ArrowLeft: state.i - 1, Home: 0, End: last }[event.key];
     if (destination == null) return;
     event.preventDefault();

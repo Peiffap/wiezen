@@ -244,3 +244,28 @@ test("screened bids keep initial comparison distinct from rechecked and conditio
   assert.match(aside, /Independent recheck/);
   assert.doesNotMatch(aside, /NaN|undefined/);
 });
+
+test("a new estimate preserves both scroll regions even when detached nodes reset", () => {
+  const { root, data, paint } = fixture();
+  let options = { scrollTop: 34, scrollLeft: 21 };
+  let list = { scrollTop: 110, clientHeight: 140 };
+  const active = { closest: () => list, offsetTop: 80, offsetHeight: 30 };
+  root.querySelector = (s) => ({ ".options": options, ".moveset": list, ".moveset [aria-current]": active })[s];
+  Object.defineProperty(root, "innerHTML", {
+    set() {
+      options.scrollTop = options.scrollLeft = list.scrollTop = 0;
+      options = {};
+      list = {};
+    },
+  });
+  data.events[0].analysis.actual++;
+  paint();
+  assert.equal(list.scrollTop, 110);
+  assert.deepEqual(options, { scrollTop: 34, scrollLeft: 21 });
+});
+
+test("replay shortcuts leave keyboard scrolling in the options table alone", () => {
+  const { root } = fixture();
+  root.onkeydown({ key: "End", target: { closest: () => true }, preventDefault: assert.fail });
+  assert.equal(root.view.i, 0);
+});

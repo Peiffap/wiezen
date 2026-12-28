@@ -248,3 +248,33 @@ nav button:nth-of-type(-n + 4) {
     padding-inline: 3px;
   }
 }
+/* On a phone the decision follows the hand immediately. */
+@container (min-width: 821px) {
+  .workspace {
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .workspace aside {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .workspace .graph {
+    grid-column: 1;
+  }
+}
+.options:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: 2px;
+}
+@container (max-width: 430px) {
+  nav {
+    gap: 4px;
+    margin-bottom: 0;
+  }
+  nav button, nav button:nth-of-type(-n + 4) {
+    padding-inline: 8px;
+  }
+  .hand {
+    gap: 5px;
+  }
+}

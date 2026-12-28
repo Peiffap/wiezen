@@ -97,17 +97,33 @@ def patterns(games):
         st.info(
             "No recurring differences yet. Review more deals to compare similar bidding and play decisions."
         )
+    numbers = {k: i for i, k in enumerate(reversed(games), 1)}
     for pattern in found:
         with st.container(border=True):
             st.caption(pattern["context"])
-            st.markdown(f"**{pattern['lesson']}**")
+            lesson = {
+                "Playing alone too often": "Playing alone when the engine preferred a redeal",
+                "Declining playable Vraag hands": "Redealing when the engine preferred playing alone",
+            }.get(pattern["lesson"], pattern["lesson"]).replace(" NT", " without trump")
+            st.markdown(f"**{lesson}**")
             st.write(
-                f"{pattern['count']} of {pattern['total']} deals with this type of decision · {pattern['gap']:.2f} points on average for the largest flagged difference per affected deal."
+                f"{pattern['count']} of {pattern['total']} reviewed deals with this decision · "
+                f"{pattern['gap']:.2f} expected points per flagged deal on average."
             )
-            for key, (_, label) in list(pattern["examples"].items())[:3]:
-                game = games[key][0]
+            st.caption(
+                "The largest gap in each deal counts. Open an example to compare the two moves."
+            )
+            examples = sorted(pattern["examples"].items(), key=lambda item: -item[1][0])
+            for key, (gap, label) in examples[:3]:
+                game, results = games[key]
+                turn, result = next(
+                    (t, r)
+                    for t, r in zip(review.decisions(game), results)
+                    if t.label == label
+                )
                 if st.button(
-                    f"{game['date'][:16].replace('T', ' ')} · {game['contract']} · {label} →",
+                    f"#{numbers[key]} · {game['date'][:16].replace('T', ' ')} · {game['contract']} · {label} · "
+                    f"{display(turn.chosen)} → {display(result['best'])} · {gap:.2f} pts",
                     key=f"example-{key}-{label}",
                 ):
                     st.session_state.review_example = (key, label)
@@ -287,6 +303,13 @@ def render(page):
                 for k, status in latest.items():
                     if status == "running" or status != jobs.get(k):
                         games[k] = review.load_deal(review.HISTORY, k, human_only=True)
+                if latest.keys() - jobs.keys():
+                    # Preserve the selector's newest-first order on new arrivals.
+                    games = {
+                        k: games[k]
+                        for k in review.summaries(review.HISTORY)
+                        if k in games
+                    }
             jobs = latest
             if not games:
                 st.info(

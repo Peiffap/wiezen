@@ -199,7 +199,10 @@ def test_review_screen_preserves_table_and_opens_pattern_examples(
     original = app.session_state["practice_match"]["table"].view()
     app.segmented_control(key="practice_page").select("Patterns").run()
     assert not app.exception
-    next(b for b in app.button if b.key and b.key.startswith("example-")).click().run()
+    examples = [b for b in app.button if b.key and b.key.startswith("example-")]
+    assert [b.label.split()[0] for b in examples] == ["#3", "#2", "#1"]
+    assert all("Pass → Vraag · 2.00 pts" in b.label for b in examples)
+    examples[0].click().run()
     assert not app.exception and app.session_state["practice_page"] == "Deal review"
     import practice_coach
 
