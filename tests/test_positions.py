@@ -399,3 +399,26 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
     for row, original in zip(trace, control_rows, strict=True):
         if row["screen_n"] == original["screen_n"]:
             assert row["screen_ev"] == original["screen_ev"]
+
+
+@compiled
+def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
+    prefix = [74, 52, 52]
+    view = native.position_view(0, prefix)
+    args = 0, prefix, view[-1], "adaptive_auction", 1, 7134, 96
+    row = native.position_search(*args, profile=native.SearchProfile(), trace_bids=True)
+    assert row["declaration"] is None
+    assert row["choice"] == 52 and row["confirmations"] == 48
+    slim, passed = row["bid_trace"]
+    assert slim["reason"] == "gap" and slim["confirm_n"] == 0
+    assert passed["confirm_n"] == passed["screen_n"] == 48
+    assert passed["confirm_ev"] == row["value"]
+    assert row["full"] == 96 + slim["screen_n"]
+
+    seed = (87 << 56) + 12
+    view = native.position_view(seed, [])
+    args = seed, [], view[-1], "adaptive_auction", 1, 922, 2
+    assert "declaration" not in native.position_search(*args)
+    profile = native.SearchProfile()
+    name, caller = native.position_search(*args, profile=profile)["declaration"]
+    assert name == "Troel" and caller in range(4)

@@ -606,7 +606,6 @@ pub(super) fn evaluate(
         if !alone
             && !plan.review
             && confirmation.is_none()
-            && (!adaptive || active.len() > 1)
             && stats[active[0]].n >= 8
             && plan.halfway(stats[active[0]].n)
         {
@@ -621,6 +620,8 @@ pub(super) fn evaluate(
                 vec![OnlineStats::default(); roots.len()],
                 vec![OnlineStats::default(); roots.len()],
             ));
+            // Even a sole remaining Pass needs a deeper, independent
+            // estimate of its settlement, including defensive outcomes.
             budget.deepen(sample_index);
         }
         let batch_results = budget.batch(

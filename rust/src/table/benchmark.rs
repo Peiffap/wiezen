@@ -80,6 +80,10 @@ pub(super) fn position_search<'py>(
         out.set_item("hand", hand.cards().map(|c| c.text()).collect::<Vec<_>>())?;
         out.set_item("turned", g.auction.turned.text())?;
         out.set_item("dealer", g.auction.dealer)?;
+        out.set_item(
+            "declaration",
+            g.declaration.map(|(name, caller, _)| (name, caller)),
+        )?;
     }
     if g.phase == Phase::Play {
         out.set_item(

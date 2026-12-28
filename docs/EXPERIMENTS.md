@@ -2002,7 +2002,7 @@ a calibrated confidence claim.
 
 At halfway, after at least eight completed screening sweeps, the surviving
 set is fixed for fresh confirmation. No quota or family-specific ranking.
-If only Pass survives, its estimate continues on the remaining draws.
+Even if only Pass survives, it gets deeper confirmation at halfway.
 A failed first confirmation sweep leaves the screening decision intact.
 Eliminated rows stay analyzable and cannot displace a surviving option.
 Deal streams, auction evidence, simulated replies and card search are
@@ -2023,7 +2023,7 @@ separately, retain repeat disagreements and group uncertainty by deal.
 
 - `draws` includes `confirmations`. `full` is the sum of all initial
   and confirmation root evaluations. `eliminated` counts early gap cuts
-  for adaptive bidding. Pass-only continuation still counts draws.
+  for adaptive bidding. Pass-only confirmation still counts draws.
 - `bid_trace` lists the evaluated bids in legal order. `action` is the
   native ID. `screen_n`, `screen_ess`, `screen_ev` and the corresponding
   `confirm_` fields are stage-specific. Unsupported stages have zero
@@ -2036,7 +2036,21 @@ separately, retain repeat disagreements and group uncertainty by deal.
   prefix. Unsupported comparisons are null. A zero gap is a tie. Reference
   traces expose the hypothetical comparison without applying the cut.
 
+Profiles also include `declaration` as a pair of name and zero-based
+public caller, or null. No partner or forced opening is added.
+
 For advice the keyword `adaptive_auction=True` explicitly requests this
 candidate. Both `exhaust_candidates=True` and supplying fixed hands disable
 screening and confirmation. Known hands bypass the outer evidence only.
 The benchmark and review paths do not change app defaults or saved data.
+
+**Initial fixed-work check.** With synthetic seed 0, empty prefix,
+search seed 20261228 and 96 sweeps, both policies selected Vraag.
+The candidate dropped 11 bids during screening but confirmed 16 instead
+of four. The reference spent 11,139,376 tree visits across 1,488 root
+evaluations. The candidate spent 14,898,508 across 1,841. This is a
+real cost risk with small effective samples. It does not measure typical
+speed, seat-point gains or the frequency of missed rare contracts.
+The first checkpoint `cbc7432` also kept a sole Pass at shallow effort
+for the whole search. The revised path deepens that estimate at halfway
+without bringing excluded bids back.
