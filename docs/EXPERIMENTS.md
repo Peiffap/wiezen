@@ -1768,3 +1768,95 @@ visits and score bits. Uninstrumented extensions (SHA-256 prefixes
 These included the 62 effort-four reviews plus Rust A, contract_ranks,
 uniform, inference, follow_count and stratified at 16 sweeps on the first
 case of each scenario. The policy and full-depth settlement stay unchanged.
+
+## What did the bid shortlist miss?
+
+**Fixed work at 327d0e8.** Pass plus the three best other bids kept both
+independent reviewers' favorites in all 52 auctions. Confirming every
+legal bid on the same fresh draws changed no choice. A predeclared
+variable shortlist also kept every favorite and cut total tree visits
+by 13.0%. Keep this experimental. The sample contains little evidence
+about strong rare bids or the effect of spending saved work.
+
+**Design.** For zero-based scenario i use `tag = 0xe901 + 4*i`. From
+`tag << 48` scan `position_case` for the first multi-choice auctions
+in ordinary_bid (32, excluding alone), opening, join, reopened,
+simultaneous and declaration (four each), then ordinary_play (24).
+Use `((tag+j)<<48)+n` for zero-based case n per scenario. One worker,
+fresh development deals and Rust A throughout.
+
+- Stream 1 used 16 screening sweeps at four private draws, then 16 new
+  confirmation sweeps at eight. Replay with every bid active, retaining
+  the depth change. Cards used 160 sweeps at four draws with normal
+  elimination or none. Check identical outer streams and retained prices.
+- Streams 2 and 3 independently priced every action at eight private
+  draws for 48 bid or 64 card sweeps each. On one review select the best
+  legal and best retained action. Price their difference on the other,
+  swap roles and average. Tied maxima count as covered. All 76 current
+  searches matched the uninstrumented extension `ec1c9f75a5d4` on all
+  non-time fields.
+
+| Decisions | Reviewer favorites differed | Deals missing a best action on either review | Mean exclusion loss |
+| --- | ---: | ---: | ---: |
+| 32 ordinary bids | 3 | 0 | 0 |
+| 20 targeted bids | 3 | 0 | 0 |
+| 24 ordinary plays | 13 | 0 | 0 |
+
+Zero observed loss gives a degenerate bootstrap. Even with independent
+ordinary deals, zero misses in 32 gives a one-sided 95% upper frequency
+of 8.9% for missing either reviewer's best bid. Reviews share the deal
+and bounded policy. They do not establish true action values.
+
+**One alternative.** Test if any strict miss occurs or if confirmation
+uses ≥10% of visits and ≥10% of finalists fall outside the proposed
+band. The latter held (49.4% and 97/208). Always keep Pass, plus bids
+within 3.25 paired standard errors of the screen leader, using native
+`Comparison` on the common weighted draws. Keep the current list below
+eight effective samples (three cases). This borrows the card multiplier
+as a heuristic. There is no cap or claim of calibrated coverage.
+
+| Bid family | Legal options | Current finalists | Variable finalists | Chosen by both rules | Review favorites / 104 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pass | 52 | 52 | 52 | 37 | 81 |
+| Vraag | 12 | 12 | 12 | 8 | 16 |
+| Meegaan | 20 | 20 | 11 | 0 | 0 |
+| Piccolo | 37 | 31 | 19 | 5 | 3 |
+| Abondance | 588 | 43 | 12 | 1 | 2 |
+| Closed Misérie | 38 | 8 | 6 | 1 | 2 |
+| Open Misérie | 52 | 14 | 4 | 0 | 0 |
+| Solo including slim | 312 | 28 | 0 | 0 | 0 |
+
+The variable list narrowed 45 times and widened three times. It left
+only Pass 17 times. The closest excluded alternative on either review
+was 0.93 points behind (Meegaan), versus 5.23 for the current list.
+Six rejected bids had zero observed paired error. None of the 52
+confirmation winners changed. These results warrant a fresh check
+where high bids are competitive before considering a policy change.
+
+| Bid confirmation | Root evaluations | New plays | Reused plays | No play | Private draws | Tree visits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All actions | 17,776 | 17,073 | 191 | 512 | 2,243,014 | 191,144,952 |
+| Current | 3,328 | 2,770 | 46 | 512 | 857,198 | 92,973,612 |
+| Variable | 1,856 | 1,310 | 34 | 512 | 638,166 | 68,472,912 |
+
+Screening added 95,342,728 visits in each run. Cached standing values
+answered 83,552/284,029 queries in current confirmation and
+40,238/227,606 with the variable list. Including screening, visits fell
+13.8% on ordinary auctions and 11.5% on targeted ones. The pooled
+reduction was 13.0% [10.0%, 15.9%], 12.5% excluding the largest change.
+Intervals resample deals within scenario 10,000 times (seed 20261230).
+Two deals cost more visits. Visits omit paired-statistic overhead
+(209,648 pair updates). Throughput and strength are unmeasured.
+
+**Selection noise.** Both reviews preferred the same different bid on
+three deals. All three 32-sweep choices were Piccolo. In opening
+case 2, confirmation put Piccolo at +7.19 versus Vraag at −2.13. Both
+reviews favored Vraag at −0.25 over Piccolo at −6.77 and −5.00. Both
+bids survived both screens. Selecting on one review and pricing on the
+other improved on the current choice by an estimated +0.12 points per
+auction [−0.16, +0.44], falling to +0.01 without that opening.
+
+**Cards.** Existing bounds removed five of 117 cards on four deals at
+sweep 120. Visits fell from 126,584,028 to 125,823,196 (0.6%). No choice
+changed. The two reviews disagreed on 13 plays. On 12, each strictly
+preferred its own choice. Keep card elimination unchanged.
