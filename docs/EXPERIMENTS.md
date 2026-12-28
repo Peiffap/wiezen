@@ -1639,3 +1639,82 @@ including the six additional modes from #27 at 16 sweeps on the first
 stream of the first position in each scenario. The 71.6% reduction
 measures payout checks on this mix. Throughput and playing strength
 remain unmeasured.
+
+## How far does private UCT influence play?
+
+**Fixed work at 34cd65f.** Extra private draws often changed the
+simulated actor's choice. Most use of backed-up values was confined to
+the first two replies. Full play to settlement still supplied the scores.
+
+**Card roots.** `Evidence::choose` skips singletons and forces each
+candidate at depth 0 on every common private draw. It compares mean
+personal points outside UCT. Within effort-32 searches, compare that
+same actor's choice after draws 4 and 12 with its final choice.
+
+| Outer search | Nonforced private card decisions | Changed from 4 | Changed from 12 |
+| --- | ---: | ---: | ---: |
+| Bid | 43,525 | 14.5% | 11.0% |
+| Play | 19,473 | 40.2% | 29.9% |
+
+Omitting any one deal gave 14.1–15.1% and 38.8–40.7% respectively for
+the first comparison. At draw 32 the earlier choice scored strictly
+lower in 13.9% and 38.7% of all decisions. These are changes in sampled
+preferences, with no independent evidence of better play.
+
+**Deeper cards.** Percent of all replies after the forced candidate,
+weighted by visits. Count a singleton first. For a new edge distinguish
+a new parent, a revisited parent with no legal overlap, and widening
+with at least one visited legal option. Count UCT only when selecting
+between at least two visited legal edges, even if their means tie.
+
+| Search | Draws | Singleton | New parent | No overlap | Widen | UCT |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bid | 4 | 18.74 | 75.60 | 2.36 | 2.48 | 0.81 |
+| Bid | 12 | 18.67 | 72.99 | 2.12 | 3.86 | 2.36 |
+| Bid | 32 | 18.74 | 69.99 | 2.29 | 3.97 | 5.02 |
+| Play | 4 | 32.02 | 64.50 | 1.26 | 1.63 | 0.58 |
+| Play | 12 | 32.05 | 62.66 | 1.18 | 2.39 | 1.71 |
+| Play | 32 | 31.99 | 60.93 | 1.20 | 2.55 | 3.34 |
+
+Now restrict to **multiple legal cards at each depth**. Each cell gives
+UCT selection % / % picking a different card if the means were zeroed
+at that selection alone. Preserve availability, visits and sibling tie
+order. This local comparison holds the path fixed.
+
+| Search | Draws | Reply 1 | Reply 2 | Reply 3 | Reply 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bid | 4 | 12.69 / 0.70 | 0.29 / 0.03 | 0.01 / <0.01 | <0.01 / 0 |
+| Bid | 12 | 34.53 / 2.50 | 2.96 / 0.24 | 0.16 / 0.02 | 0.02 / <0.01 |
+| Bid | 32 | 65.96 / 6.45 | 12.96 / 0.97 | 0.93 / 0.12 | 0.13 / 0.02 |
+| Play | 4 | 15.23 / 2.57 | 0.64 / 0.10 | 0.05 / 0.01 | <0.01 / <0.01 |
+| Play | 12 | 39.99 / 9.63 | 6.59 / 1.11 | 0.77 / 0.13 | 0.11 / 0.02 |
+| Play | 32 | 68.30 / 23.28 | 20.61 / 4.22 | 3.71 / 0.61 | 0.69 / 0.13 |
+
+Across replies 5–7 at effort 32 the rates were 0.005 / 0.001% in bids
+and 0.038 / 0.007% in play. **Bid pricing** is separate. A simulated
+bidder ranks bids outside the tree. Its standing-contract trials start
+UCT on the lead. At efforts 4, 12 and 32 the multi-card lead rates were
+25.16 / 0.43%, 34.63 / 1.59% and 42.11 / 3.17%. At 32 the next two
+cards fell to 3.77 / 0.13% and 0.03 / 0.003%. History pricing stays at
+four draws. Count it and exchanges separately from standing contracts.
+
+**Disposable follow-up.** Across all contexts, depths 8+ contained
+130,566,141 multi-card turns. Only two used UCT and one changed with
+means zeroed. Keeping edges only for depths 0–7 and using the usual
+first-expansion rule thereafter, still to settlement, cut edge creations
+from 272,925,146 to 94,137,087. All 120 choices and 1,458 action prices
+matched, but 15 path checksums and eight visit counts changed. Widening
+also uses history. Reject this as an exact optimization. No speed or
+strength claim. Keep the live tree unchanged.
+
+**Reproduction.** Scan `position_case` from `tag << 48` for the first 16
+`ordinary_bid` auctions and 24 `ordinary_play` positions with multiple
+choices, tags `0xe6a1` and `0xe6a3` respectively. Use `((tag+1)<<48)+n`
+for zero-based index n in each group. Run single-worker Rust A review
+on eight fixed sweeps, setting initial fixed effort to 4, 12 or 32 as
+in the allocation probe. Retain the native nested Vraag widths.
+In a disposable archive classify each `Tree::select` result before
+backup by caller and zero-based path length. Counts reconciled with
+all 300,746,480 visits. Choices, work and action estimates matched the
+counter-free control throughout and the unmodified extension at effort
+4 (SHA-256 prefix `88e6806129f7`).
