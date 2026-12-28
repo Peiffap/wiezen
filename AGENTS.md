@@ -27,7 +27,9 @@ Report any push failure immediately. Respect later requests to work locally.
 
 ## Implementation
 
-- `practice.py`, `practice.js` and `practice.css` render both tables.
+- `practice.py`, `practice.js` and `practice.css` render both live modes.
+  Share the seat layout, cards and styling with replay via `table_ui.py`,
+  `table.js` and `table.css`.
   Keep hidden cards and action validation in `rust/src/rl/practice.rs`.
   Reuse the native tournament Game and policy selection. Keep bot results
   out of manual standings. `practice_review.py` archives both modes, queues

@@ -243,10 +243,9 @@ state.scores = game_history.leaderboard(state.game_history, players)
 game_tab, log_tab = st.tabs(["Game", "Review & export"])
 
 with game_tab:
-    st.title("🂡 Wiezen Assistant")
-    st.caption(
-        "Players → dealer and hand → turned card → Troel/Troela check → bidding → play"
-    )
+    if state.phase in ("players", "hand", "trump", "troel"):
+        st.title("Wiezen Assistant")
+        st.caption("Players → hand → turned card → declarations → bidding → play")
 
     # Persistent table setup
     if state.phase == "players":
@@ -436,18 +435,11 @@ with game_tab:
                 st.error(str(exc))
 
     if state.phase == "auction":
-        st.subheader("5. Bidding")
-        st.write(f"Dealer's turned-up card — **{card_name(state.turned_card)}**")
-        if state.base_contract:
-            st.caption(
-                f"{pname(state.troel_leader)} announced {state.base_contract}. The partner stays anonymous until bidding ends."
-            )
         seat = rules.next_bidder(state.dealer, state.bids)
         if seat is None:
             state.phase = "resolve"
             st.rerun()
         idx = len(state.bids)
-        st.info(f"{pname(seat)}'s turn to speak.")
         options = rules.legal_actions(
             state.bids, state.turned_card, state.base_contract
         )
@@ -486,16 +478,18 @@ with game_tab:
 
     if state.phase == "ask_alone":
         asker = next(b["seat"] for b in state.bids if b["action"] == "Vraag")
-        st.subheader("5. Vraag alone")
-        st.info(f"Nobody joined {pname(asker)}. They can now play Vraag alone.")
+        clicked = practice.manual_table(state, asker)
         if asker == 0 and analysis_enabled:
             live_advice.auction_adviser(state)
-        if st.button(f"Confirm {pname(asker)} plays Vraag alone", type="primary"):
+        with st.expander("Enter the asker's decision with buttons"):
+            accept = st.button(f"Confirm {pname(asker)} plays Vraag alone")
+            decline = st.button("Decline Vraag and redeal with the next dealer")
+        if accept or clicked == "Play alone":
             live_advice.log_bid(state)
             state.confirmed_alone = True
             state.phase = "resolve"
             st.rerun()
-        if st.button("Decline Vraag and redeal with the next dealer"):
+        if decline or clicked == "Pass & redeal":
             start_new_deal(rotate=True)
             st.rerun()
 
@@ -571,7 +565,6 @@ with game_tab:
     # Play phase
     if state.phase == "play":
         contract = state.contract
-        st.subheader("6. Play")
         forced = not state.played and contract in ("Troel", "Troela")
         if forced:
             required = (

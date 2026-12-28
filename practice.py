@@ -14,6 +14,7 @@ import practice_review
 import strategy
 from practice_coach import SEATS
 from rl.player_names import LABELS
+from table_ui import table_component
 
 ROOT = Path(__file__).parent
 RUST_PLAYER = LABELS["rust_a"]
@@ -301,12 +302,7 @@ def render():
             st.rerun()
 
 
-board = st.components.v2.component(
-    "wiezen_table",
-    html='<div id="table"></div>',
-    css=(ROOT / "practice.css").read_text(),
-    js=(ROOT / "practice.js").read_text(),
-)
+board = table_component("wiezen_table", "practice", "table")
 
 
 def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
@@ -314,7 +310,10 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
     import rules
 
     bidding = bids is not None
-    if bidding:
+    alone = state.phase == "ask_alone"
+    if alone:
+        menu = [(80, "Play alone", None), (81, "Pass & redeal", None)]
+    elif bidding:
         choices = [
             (bid, suit)
             for bid in bids
@@ -336,7 +335,7 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
         declaration=(state.base_contract, state.troel_leader)
         if state.base_contract
         else None,
-        phase="Auction" if bidding else "Play",
+        phase="Alone" if alone else "Auction" if bidding else "Play",
         menu=menu,
         hand=sorted(set(state.your_hand) - set(state.played), key=strategy.DECK.index),
         bids=[(b["seat"], b["action"], b.get("trump")) for b in state.bids],
@@ -349,7 +348,7 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
         contract=state.contract,
         trump=state.trump,
     )
-    if not bidding:
+    if not bidding and not alone:
         view["side"] = state.miserie_players or [
             p for p in (state.declarer, state.partner) if p is not None
         ]

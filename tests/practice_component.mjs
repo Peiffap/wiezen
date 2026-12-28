@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const source = readFileSync(new URL("../practice.js", import.meta.url));
-const { default: render } = await import("data:text/javascript;base64," + source.toString("base64"));
+const source = ["table", "practice"]
+  .map((name) => readFileSync(new URL(`../${name}.js`, import.meta.url), "utf8"))
+  .join("\n");
+const { default: render } = await import(
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
+);
 
 function fixture(values) {
   const root = {},
@@ -88,11 +92,76 @@ test("show the final trick and apply the score exactly once", () => {
 
 test("manual play uses the same legal menu and escapes names", () => {
   const { html } = fixture({
-    manual: true, actor: 2, picks: null,
+    manual: true,
+    actor: 2,
+    picks: null,
     names: ["A", "B", "<b>Ace</b>", "D"],
-    menu: [[52, "Pass", null], [53, "Vraag", "H"]],
+    menu: [
+      [52, "Pass", null],
+      [53, "Vraag", "H"],
+    ],
   });
   assert.match(html, /Record &lt;b&gt;Ace&lt;\/b&gt;’s bid/);
   assert.match(html, /data-id="53"/);
   assert.doesNotMatch(html, /<b>Ace<\/b>|thinking…/);
+});
+
+test("the seats stay fixed when the right player leads", () => {
+  const { html } = fixture({
+    actor: 2,
+    phase: "Play",
+    leader: 3,
+    contract: "Piccolo",
+    side: [1],
+    records: [
+      [3, "C7"],
+      [0, "C8"],
+      [1, "C9"],
+    ],
+  });
+  assert.match(html, /class="seat p2 active"/);
+  assert.match(html, /class="played p3".*7 of Clubs/);
+  assert.match(html, /class="played p0".*8 of Clubs/);
+  assert.match(html, /class="played p1".*9 of Clubs/);
+  assert.doesNotMatch(html, /class="played p2"|data-id=/);
+});
+
+test("show public hands, the previous trick and both unjoined options", () => {
+  const { html } = fixture({
+    phase: "Play",
+    contract: "Miserie op tafel",
+    side: [1],
+    leader: 0,
+    open: { 1: ["DA", "H5"] },
+    records: [
+      [0, "C8"],
+      [1, "C2"],
+      [2, "C3"],
+      [3, "C4"],
+    ],
+    menu: [[8, "S2", null]],
+  });
+  assert.match(html, /Last trick · You won/);
+  assert.match(html, /class="others".*5 of Hearts.*A of Diamonds/);
+  assert.doesNotMatch(html, /class="played p/);
+  const alone = fixture({
+    phase: "Alone",
+    menu: [
+      [80, "Play alone", null],
+      [81, "Pass & redeal", null],
+    ],
+  });
+  assert.match(alone.html, /data-id="80".*data-id="81"/);
+});
+
+test("exchange requests are separate from the human hand", () => {
+  const { html } = fixture({
+    phase: "Exchange",
+    menu: [
+      [4, "H6", null],
+      [82, "Keep turned card", null],
+    ],
+  });
+  assert.match(html, /Request a card.*6 of Hearts.*data-id="4"/);
+  assert.doesNotMatch(html.split("</main>")[0], /data-id=/);
 });

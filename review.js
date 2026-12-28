@@ -20,27 +20,7 @@ export default function ({ parentElement, data }) {
     state = { key: data.key, revision: data.revision, i: target ?? flagged[0] ?? own[0] ?? 0, fixed: false };
   }
   root.view = state;
-  const esc = (s) =>
-    String(s)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;");
-  const pts = (n, digits = 2) => (Number.isFinite(n) ? (n > 0 ? "+" : "") + n.toFixed(digits) : "—");
   const pct = (n) => (Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "—");
-  const glyph = { H: "♥", C: "♣", D: "♦", S: "♠" };
-  const suits = { H: "Hearts", C: "Clubs", D: "Diamonds", S: "Spades" };
-  const ranks = "23456789TJQKA";
-  const order = (c) => Object.keys(suits).indexOf(c[0]) * 13 + ranks.indexOf(c.slice(1).replace("10", "T"));
-  function card(c, style = "") {
-    const rank = esc(c.slice(1)),
-      s = c[0];
-    return `<span class="card ${"HD".includes(s) ? "red" : ""} ${style}" aria-label="${rank} of ${suits[s]}"><b>${rank}</b><i>${glyph[s]}</i></span>`;
-  }
-  function move(name) {
-    if (/^[HCDS](10|[2-9JQKA])$/.test(name)) return card(name, "mini");
-    return esc(name).replace(/ (H|C|D|S|NT)$/, (_, s) => " " + (glyph[s] || "· no trump"));
-  }
   const estimate = (e) => (state.fixed ? e.fixed : e.analysis);
   const picked = (e) => estimate(e)?.options?.find((o) => o.name === e.action);
   const next = (ids, i) => ids.find((j) => j > i) ?? ids[0];
@@ -71,50 +51,31 @@ export default function ({ parentElement, data }) {
         if (t.label === e.label) trick.set(t.seat, t.action);
       } else if (t.seat != null) calls.set(t.seat, t.action);
     }
-    const seat = (p) => {
-      const show =
-        e.kind === "end"
-          ? pts(scores[p], 0) + " pts"
-          : playing
-            ? e.won[p] + (e.won[p] === 1 ? " trick" : " tricks")
-            : move(calls.get(p) ?? "—");
-      return `<span class="seat p${p} ${p === e.seat ? "active" : ""}"><b>${esc(names[p])}${data.dealer === p ? '<sup title="Dealer">D</sup>' : ""}</b><span>${show}</span></span>`;
-    };
-    const center =
-      e.kind === "card"
-        ? [...trick]
-            .map(([p, c]) => `<div class="played p${p}">${card(c, p === e.seat ? "current" : "")}</div>`)
-            .join("")
-        : `<div class="call">${e.kind === "end" ? "Final score" : esc(e.label)}<strong>${move(e.action)}</strong></div>`;
-    const lead =
-      e.winner != null
-        ? esc(names[e.winner]) + (e.winner === 0 ? " take" : " takes") + " the trick"
-        : playing && data.side.length
-          ? data.side.map((p) => esc(names[p])).join(" + ") +
-            " · " +
-            esc(data.contract) +
-            " · " +
-            (data.trump ? suits[data.trump] : "No trump")
-          : "Dealer · " + esc(names[data.dealer]);
-    let html = `<div class="felt"><div class="layout">${names.map((_, p) => seat(p)).join("")}${center}</div><div class="caption">${lead}</div></div>`;
+    let html = felt(data, {
+      actor: e.seat,
+      current: e.seat,
+      calls,
+      trick: [...trick],
+      won: playing ? e.won : null,
+      scores: e.kind === "end" ? scores : null,
+      label: e.kind === "end" ? "Final score" : e.label,
+      action: e.action,
+      caption: !playing
+        ? "Dealer · " + names[data.dealer]
+        : e.winner == null
+          ? null
+          : names[e.winner] + (e.winner === 0 ? " take" : " takes") + " the trick",
+    });
     if (e.kind === "end") return html;
     const actor = e.context ? e.seat : 0;
-    const cards = hands[actor]
-      .map((c) =>
-        card(
-          c,
-          e.kind === "card" && e.seat === actor && e.action === c
-            ? "current"
-            : c === estimate(e)?.best
-              ? "best"
-              : "",
-        ),
-      )
-      .join("");
-    html += `<div class="holding"><small>${actor === 0 ? "Your hand" : esc(names[actor]) + " · hand"} before the move</small><div class="hand">${cards}</div></div>`;
+    const label = actor === 0 ? "Your hand" : names[actor] + " · hand";
+    html += holding(label + " before the move", hands[actor], {
+      current: e.kind === "card" && e.seat === actor ? e.action : null,
+      best: estimate(e)?.best,
+    });
     for (let p = 0; p < 4; p++) {
       if (p === actor || !(state.fixed || (playing && data.exposed.includes(p)))) continue;
-      html += `<div class="others"><b>${esc(names[p])}</b> ${hands[p].map((c) => card(c, "mini")).join("") || "—"}</div>`;
+      html += otherHand(names[p], hands[p]);
     }
     return html;
   }
@@ -262,9 +223,10 @@ export default function ({ parentElement, data }) {
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {
       const list = active.parentElement;
-      list.scrollTop = sameMove && previousList
-        ? previousList.scrollTop
-        : active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2;
+      list.scrollTop =
+        sameMove && previousList
+          ? previousList.scrollTop
+          : active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2;
     }
     const options = root.querySelector?.(".options");
     if (options && previous && sameMove) {

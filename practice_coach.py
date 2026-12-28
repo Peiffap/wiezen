@@ -1,7 +1,6 @@
 """Saved deals, interactive move replay and recurring decisions."""
 
 from hashlib import sha256
-from pathlib import Path
 from time import monotonic
 
 import streamlit as st
@@ -10,6 +9,7 @@ import practice_review as review
 import rules
 import strategy
 from live_advice import SUIT_NAMES, card_name
+from table_ui import table_component
 
 SEATS = ("You", "Left", "Across", "Right")
 
@@ -241,13 +241,7 @@ def replay(game, results):
     )
 
 
-_ROOT = Path(__file__).parent
-viewer = st.components.v2.component(
-    "wiezen_review",
-    html='<div id="review"></div>',
-    css=(_ROOT / "review.css").read_text(),
-    js=(_ROOT / "review.js").read_text(),
-)
+viewer = table_component("wiezen_review", "review", "review")
 
 
 # Mounted only while work is pending. A single tick reruns the enclosing

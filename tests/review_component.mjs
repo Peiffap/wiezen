@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const source = readFileSync(new URL("../review.js", import.meta.url));
-const { default: render } = await import("data:text/javascript;base64," + source.toString("base64"));
+const source = ["table", "review"]
+  .map((name) => readFileSync(new URL(`../${name}.js`, import.meta.url), "utf8"))
+  .join("\n");
+const { default: render } = await import(
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
+);
 
 function fixture(values = {}) {
   const bid = { kind: "bid", label: "Bid 1", seat: 0, action: "Miserie", context: "Opening auction" };
