@@ -48,7 +48,7 @@ pub(super) struct SearchConfig {
 pyo3::import_exception!(concurrent.futures, CancelledError);
 
 #[pyfunction]
-#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=false))]
+#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=false, focus=None))]
 pub(super) fn evaluate(
     py: Python<'_>,
     mut observation: Observation,
@@ -56,6 +56,7 @@ pub(super) fn evaluate(
     profile: Option<&profile::SearchProfile>,
     cancel: Option<&budget::SearchCancelToken>,
     adaptive_auction: bool,
+    focus: Option<&str>,
 ) -> PyResult<Rows> {
     budget::reset_visits();
     let check_cancel = || {
@@ -79,10 +80,20 @@ pub(super) fn evaluate(
     let mut plan = budget::Plan::timed(started, config.time_budget_ms.min(limit), config.seed);
     plan.profile = profile;
     plan.cancel = cancel;
-    plan.review = config.fixed_hands.is_some() || config.exhaust_candidates;
+    plan.review = config.exhaust_candidates;
     let rows = match (observation.phase.as_str(), observation.play.take()) {
-        ("play", Some(state)) => cards(py, observation, state, config, plan),
-        ("auction" | "ask_alone", None) => bids(py, observation, config, plan, adaptive_auction),
+        ("play", Some(state)) => cards(
+            py,
+            observation,
+            state,
+            config,
+            plan,
+            adaptive_auction,
+            focus,
+        ),
+        ("auction" | "ask_alone", None) => {
+            bids(py, observation, config, plan, adaptive_auction, focus)
+        }
         _ => return Err(PyValueError::new_err("phase and play state disagree")),
     };
     // A worker may have finished, timed out or stopped mid-sweep. Once
@@ -117,12 +128,21 @@ fn estimate(
     Ok(row)
 }
 
+pub(super) fn comparison(row: &Bound<'_, PyDict>, gap: decision::Gap) -> PyResult<()> {
+    row.set_item("paired_gap", gap.points)?;
+    row.set_item("paired_se", gap.se)?;
+    row.set_item("paired_samples", gap.samples)?;
+    row.set_item("paired_stage", gap.stage)?;
+    row.set_item("contender", gap.contender)
+}
+
 fn bids(
     py: Python<'_>,
     observation: Observation,
     config: SearchConfig,
-    plan: budget::Plan<'_>,
+    mut plan: budget::Plan<'_>,
     adaptive_auction: bool,
+    focus: Option<&str>,
 ) -> PyResult<Rows> {
     let Observation {
         hand,
@@ -195,6 +215,21 @@ fn bids(
             history.push((prefix, seat, bid));
         }
     }
+    if let Some(name) = focus {
+        plan.focus = Some(if alone {
+            match name {
+                "Vraag alleen" => 0,
+                "Redeal" => 1,
+                _ => return Err(PyValueError::new_err("illegal focus bid")),
+            }
+        } else {
+            state
+                .legal_bids()
+                .iter()
+                .position(|&b| auction::label(b, false) == name)
+                .ok_or_else(|| PyValueError::new_err("illegal focus bid"))?
+        });
+    }
     let results = py
         .detach(|| {
             auction::evaluate(
@@ -208,7 +243,6 @@ fn bids(
                     adaptive: adaptive_auction,
                     ..Default::default()
                 },
-                None,
             )
         })
         .map_err(PyValueError::new_err)?;
@@ -254,15 +288,14 @@ fn bids(
             row.set_item("initial_score", r.initial)?;
             row.set_item("initial_samples", r.initial_count)?;
             row.set_item("confirmed", r.finalist)?;
-            row.set_item(
-                "evaluated_samples",
-                st.n as usize
-                    + if r.finalist == Some(true) {
-                        r.initial_count
-                    } else {
-                        0
-                    },
-            )?;
+            row.set_item("confirmation_samples", r.confirmed_count)?;
+            row.set_item("evaluated_samples", r.initial_count + r.confirmed_count)?;
+            comparison(&row, r.gap)?;
+            if let Some(gap) = r.decline {
+                let decline = PyDict::new(py);
+                comparison(&decline, gap)?;
+                row.set_item("decline_comparison", decline)?;
+            }
             Ok(row.unbind())
         })
         .collect()
@@ -273,7 +306,9 @@ fn cards(
     observation: Observation,
     state: PlayState,
     config: SearchConfig,
-    plan: budget::Plan<'_>,
+    mut plan: budget::Plan<'_>,
+    adaptive: bool,
+    focus: Option<&str>,
 ) -> PyResult<Rows> {
     let Observation {
         hand,
@@ -467,6 +502,15 @@ fn cards(
     if legal.len() == 0 {
         return Ok(Vec::new());
     }
+    if let Some(name) = focus {
+        let card = Card::parse(name).map_err(PyValueError::new_err)?;
+        plan.focus = Some(
+            legal
+                .cards()
+                .position(|c| c == card)
+                .ok_or_else(|| PyValueError::new_err("illegal focus card"))?,
+        );
+    }
     let settled = position.settled();
     let evidence = search::Evidence {
         belief: None,
@@ -504,7 +548,7 @@ fn cards(
                 choices,
                 min_samples,
                 plan,
-                None,
+                adaptive,
             )
         })
         .map_err(PyValueError::new_err)?
@@ -521,6 +565,7 @@ fn cards(
                 r.standard_error,
             )?;
             row.set_item("card", r.card.text())?;
+            comparison(&row, r.gap)?;
             row.set_item(
                 "success_probability",
                 if declaring || multi {

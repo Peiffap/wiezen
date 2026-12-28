@@ -4,7 +4,7 @@ use super::game::{self, Game, Phase};
 use crate::{
     auction,
     budget::Plan,
-    decision::{self, Comparison},
+    decision::{self, Gap},
     search::Evidence,
     AuctionState, Belief, DealSampler, Hand, PlayerId,
 };
@@ -81,7 +81,7 @@ pub(super) fn card_choices(g: &Game, strict: bool) -> decision::CardChoices {
 
 #[derive(Default)]
 pub(super) struct Review {
-    pub pairs: Comparison,
+    pub gaps: Vec<Gap>,
     pub actions: Vec<(usize, f64, usize, f64)>,
     pub effective: f64,
 }
@@ -91,7 +91,7 @@ fn auction(
     actor: u8,
     plan: Plan,
     work: &mut Work,
-    mut review: Option<&mut Review>,
+    review: Option<&mut Review>,
 ) -> Result<usize, String> {
     // The shared auction kernel uses relative seats. Keep the same rotation
     // and order of hidden draws as live advice for a nonzero seat.
@@ -138,7 +138,6 @@ fn auction(
         alone,
         plan,
         &mut work.auction,
-        review.as_deref_mut().map(|r| &mut r.pairs),
     )?;
     let best = results.first().ok_or("missing bid")?;
     let points = best.stats.mean();
@@ -148,11 +147,13 @@ fn auction(
         review.effective = best.stats.effective_n();
         if alone {
             let n = best.stats.n as usize;
+            review.gaps = vec![best.gap, best.decline.unwrap()];
             review.actions = vec![
                 (game::ACCEPT, points, n, positive),
                 (game::DECLINE, 0., n, 0.),
             ];
         } else {
+            review.gaps = results.iter().map(|r| r.gap).collect();
             review.actions = results
                 .iter()
                 .map(|r| {
@@ -183,7 +184,7 @@ pub(super) fn play(
     actor: u8,
     plan: Plan,
     work: &mut Work,
-    mut review: Option<&mut Review>,
+    review: Option<&mut Review>,
 ) -> Result<usize, String> {
     let pos = g.position();
     let mut ev = evidence(g);
@@ -223,20 +224,13 @@ pub(super) fn play(
         g.exchange,
     )?;
     let cards = decision::CardChoices::new(pos.legal(known[actor as usize]), ev.ranks(), pos.spent);
-    let rows = decision::cards(
-        pos,
-        ev,
-        &sampler,
-        cards,
-        1,
-        plan,
-        review.as_deref_mut().map(|r| &mut r.pairs),
-    )?;
+    let rows = decision::cards(pos, ev, &sampler, cards, 1, plan, work.auction.adaptive)?;
     let best = rows.first().ok_or("missing card")?;
     work.estimate = Some(best.points);
     work.positive = Some(best.positive);
     if let Some(review) = review {
         review.effective = best.effective;
+        review.gaps = rows.iter().map(|r| r.gap).collect();
         review.actions = rows
             .iter()
             .map(|r| (r.card.index() as usize, r.points, r.samples, r.positive))
@@ -265,7 +259,9 @@ pub(super) fn select(
     let actor = g.actor().ok_or("cannot advise a finished deal")?;
     let legal = g.legal();
     if let [only] = legal.as_slice() {
-        return Ok(*only);
+        if review.is_none() || g.phase == Phase::Exchange {
+            return Ok(*only);
+        }
     }
     let choice = match g.phase {
         Phase::Auction | Phase::Alone => auction(g, actor, plan, work, review)?,

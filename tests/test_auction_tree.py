@@ -290,7 +290,14 @@ def test_unjoined_asker_can_compare_playing_to_redeal():
     asked = [*bids, {"seat": 0, "action": "Vraag"}]
     with pytest.raises(ValueError, match="unjoined"):
         strategy.auction_tree_advice(_hand(), bids=asked, **args)
-    play, decline = strategy.auction_tree_advice(_hand(), bids=asked + bids, **args)
+    play, decline = strategy.auction_tree_advice(
+        _hand(), bids=asked + bids, focus="Redeal", **args
+    )
+    assert play["paired_gap"] == 0
+    assert decline["paired_gap"] == pytest.approx(60)
+    assert decline["paired_se"] == pytest.approx(0)
+    assert decline["paired_samples"] == play["samples"] > 0
+    assert decline["evaluated_samples"] == 0
     assert play["action"] == "Vraag alleen"
     assert play["contract_probability"] == pytest.approx(1)
     assert play["expected_score"] == pytest.approx(60)
