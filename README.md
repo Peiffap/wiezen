@@ -89,6 +89,14 @@ You can start another deal immediately. Select **Review this deal** or pick
 a game from **Saved deals**. **Review last deal** in Assist opens the most
 recent manual settlement in the session.
 
+For either table, open **Recalculate my decisions** in Review, choose the
+seconds per bid and per play, then select **Start personal review**.
+You can keep playing while the review runs. If the same settings and
+engine already have a result, **Show saved review** reopens it immediately.
+Choose **Saved review** to switch between the original and your completed
+personal reviews. The replay stays on the same move. Other seats keep
+their original estimates. **Resume review** retries interrupted work.
+
 Download a Markdown report or JSON for the selected game below the replay.
 Each file contains the estimates available when the view last updated.
 Player view and actual-deal hindsight are separate. A linked manual JSON
@@ -106,11 +114,13 @@ player’s final points and **Gain** estimates their chance of finishing above
 zero. A higher average can come with a lower chance of gaining points.
 **Your result** shows the actual settlement for your seat.
 
-**SE** measures sampling error for each option in points. Searches are
-bounded and share draws, so these numbers alone cannot tell you whether
-a gap is reliable. Bids show how often they stand and, when they do, their
-success rate and average payout. Only shortlisted bids get rechecked. If
-your bid missed the shortlist, compare the initial estimates above the table.
+Each option shows its own sample count. Search can spend more time on
+the played move and close alternatives. The **paired gap** compares the
+engine choice with another option using only deals evaluated for both.
+It can differ from subtracting the two displayed averages. **SE** estimates
+sampling error in points. It excludes model bias. Close or unpaired
+estimates can leave the comparison unresolved. Earlier two-stage bid
+reviews retain their initial and rechecked estimates.
 
 - **Player view** uses that player's cards and what was public before the
   decision. This is the view to use for coaching.
@@ -201,19 +211,15 @@ and leaves your deal in place.
 5. **Review a manual game.** Select it in **Review**. Older entries open
    without writing to the archive. **Analyze this deal** queues a compatible
    entry on request. Incomplete logs may only support a report.
-   After scoring, open **Advanced manual analysis** and choose **Run deep
-   review** to replay your bids and recorded plays using only the facts
-   available then. The default is 45 seconds per bid and 30 per play.
-   One bid and 13 plays have a budget of 7 minutes 15 seconds per view.
-   When all four hands can be reconstructed, hindsight uses the same
-   budget again. Early settlements and exact payouts can save time.
-   Successful reviews replace earlier deep estimates while preserving the
-   original live advice and automatic estimates. Exports include the rules,
-   payouts, choices, estimates, card history and a prompt for another session.
+   **Original manual estimates** shows saved live advice and earlier manual
+   reports when present. New personal reviews use the shared replay above.
+   Return to the original review to download the earlier manual estimates.
 
 [Table rules](docs/RULES.md) includes an auction diagram, IWWA scoring and
 the local Piccolo extension. Completed games are stored locally in
-`wiezen_game_history.json`. Back up this file separately. Standings follow
+`wiezen_game_history.json`. Back it up together with `practice_history.sqlite3`,
+which stores all new reviews. A copy of the JSON log alone will omit new
+recalculations. Standings follow
 trimmed, case-insensitive player names across seat changes. A different
 spelling can create a separate identity.
 

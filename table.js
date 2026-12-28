@@ -25,9 +25,10 @@ function suitMark(s) {
 
 function dealInfo(data, bidding, opening) {
   const forced = !bidding && ["Troel", "Troela"].includes(data.contract);
-  const suit = bidding ? data.turned[0] : data.trump;
+  const suit = bidding ? data.turned?.[0] : data.trump;
   let trump = suit ? suitMark(suit) : "";
-  if (forced && opening) trump = card(opening, "mini") + " " + suits[opening[0]];
+  if (bidding && !data.turned) trump = "Unknown";
+  else if (forced && opening) trump = card(opening, "mini") + " " + suits[opening[0]];
   else if (forced && !suit) trump = "Set on lead";
   else if (!bidding && data.contract === "Redeal") trump = "—";
   const label = bidding ? "Default trump" : trump ? "Trump" : "";
@@ -38,7 +39,8 @@ function dealInfo(data, bidding, opening) {
     const side = data.side?.length > 1 ? (n <= 1 ? " each" : " together") : "";
     goal = `<span>Declarer goal <b>${target}${side}</b></span>`;
   }
-  return `<span class="deal-info"><span>Turned ${card(data.turned, "mini")}</span><span>${label} <b>${trump || "No trump"}</b></span>${goal}</span>`;
+  const turned = data.turned ? card(data.turned, "mini") : "card not recorded";
+  return `<span class="deal-info"><span>Turned ${turned}</span><span>${label} <b>${trump || "No trump"}</b></span>${goal}</span>`;
 }
 
 // Simultaneous zero- and one-trick bidders play for individual payouts.

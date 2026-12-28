@@ -1,10 +1,9 @@
-"""On-demand review and portable exports of a single completed deal."""
+"""Saved manual estimates and portable exports for a selected replay."""
 
 import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 import streamlit as st
 
@@ -25,15 +24,18 @@ to predict a different final score.
 For bids, stands measures how often your bid survives the auction. Success
 and points if standing are conditional on that outcome. Rechecked bids
 compete on a fresh set of deals. Initial-only bids did not reach that
-round. Each stage has its own sample count and uncertainty. For card play,
-contract success refers to the declaring side. Effective samples account for
-unequal weights. A pruned option received fewer trials in live analysis.
-Deep review compares every legal card on the same simulated deals.
+round. For card play, contract success refers to the declaring side.
+Effective samples account for unequal weights. Each option has its own
+sample count. The search can stop spending time on less promising choices.
+A paired gap is the engine choice minus the alternative on shared deals.
+It can differ from the difference between the two displayed averages.
+An unresolved comparison does not establish a clear winner.
 Private cards in one suit share an estimate if every intervening rank
 is also private in your hand or was played in a completed trick. A public
 card in hand breaks the run. Shared trial counts describe the same work.
 Hindsight repeats the search on the actual deal when all four hands can be
-reconstructed. SE is the estimated standard error in points. Zero samples
+reconstructed. SE estimates sampling error in points. It does not account
+for model bias or prove that a choice is better. Zero samples
 for a card means its payout was determined without simulation. Elapsed time
 and tree visits describe the search, so do not sum them across options.
 Earlier logs can show contract units instead of seat points.
@@ -74,15 +76,6 @@ When a record ends early, keep unobserved cards unknown. Use a complete
 deal only in a separate hindsight section."""
 
 
-def _bid_turns(game):
-    bids = game.get("bids") or []
-    for i, bid in enumerate(bids):
-        if bid["seat"] == 0:
-            yield i, "auction"
-    if bids and game.get("contract") == "Vraag alleen" and game.get("declarer") == 0:
-        yield len(bids), "ask_alone"
-
-
 def _declaration(game):
     if game.get("declaration"):
         return game["declaration"][:2]
@@ -92,81 +85,6 @@ def _declaration(game):
     if game.get("contract") in ("Troel", "Troela"):
         return game["contract"], game["declarer"]
     return None, None
-
-
-def deep_review(game, bid_seconds, move_seconds, progress):
-    """Return a replacement record only after every requested simulation succeeds."""
-    strategy.require_native()
-    turns = list(_bid_turns(game))
-    nplays = len(game.get("played_records", [])) // 4
-    seed = 20261226
-    auction = []
-    remaining = strategy.review_remaining(game)
-    known = remaining is not None or len(game["played_records"]) == 52
-    if turns:
-        dealer = game["dealer"]
-        hand = game.get("pre_exchange_hand")
-        if game.get("exchange") and not hand:
-            raise ValueError("The original bidding hand is missing from this exchange.")
-        if not game.get("turned_card"):
-            raise ValueError("Auction review requires the dealer's turned card.")
-        contract, caller = _declaration(game)
-        fixed = strategy.review_hands(
-            game["played_records"],
-            remaining,
-            0,
-            dealer=dealer,
-            undo_exchange=game.get("exchange"),
-        )
-        for done, (i, phase) in enumerate(turns):
-            progress(
-                done, len(turns) + nplays, f"Reviewing bid {done + 1} of {len(turns)}"
-            )
-            inputs = dict(
-                dealer=dealer,
-                turned_card=game["turned_card"],
-                bids=game["bids"][:i],
-                phase=phase,
-                bid_order=[(dealer + n) % 4 for n in range(1, 5)],
-                time_budget=bid_seconds,
-                exhaust_candidates=True,
-                seed=seed + i,
-                troel_overcall=bool(contract),
-                base_contract=contract,
-                base_declarer=caller,
-                base_partner=None,
-            )
-            original = hand or game["hand"]
-            advice = strategy.auction_tree_advice(original, **inputs)
-            bid = dict(bid_index=i, phase=phase, advice=advice)
-            if fixed is not None:
-                bid["hindsight_ranking"] = strategy.auction_tree_advice(
-                    original, **inputs, fixed_hands=fixed
-                )
-            auction.append(bid)
-
-    def play_progress(done, total):
-        progress(
-            len(turns) + done, len(turns) + total, f"Reviewed {done} of {total} plays"
-        )
-
-    play_progress(0, nplays)
-    plays = strategy.analyse_recorded_game(
-        game, time_budget_per_move=move_seconds, seed=seed, progress=play_progress
-    )
-    return {
-        **game,
-        "posthoc_analysis": plays,
-        "posthoc_perspective": "actor",
-        "posthoc_auction": auction,
-        "review_settings": dict(
-            bid_seconds=bid_seconds,
-            move_seconds=move_seconds,
-            fixed_deal=known,
-            seed=seed,
-            completed_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        ),
-    }
 
 
 def _text(value):
@@ -346,10 +264,15 @@ def _compare(title, chosen, rows, kind, multi=False):
     personal = all(row.get(score) is not None for row in rows)
     if not personal:
         score = "utility" if legacy_hindsight else "expected_value"
-    options = sorted(
-        rows,
-        key=lambda row: (row.get("confirmed") is not False, row.get(score) or 0),
-        reverse=True,
+    adaptive = "paired_gap" in rows[0]
+    options = (
+        rows
+        if adaptive
+        else sorted(
+            rows,
+            key=lambda row: (row.get("confirmed") is not False, row.get(score) or 0),
+            reverse=True,
+        )
     )
     values = {(_bid(r) if bid else r["card"]): r.get(score) for r in options}
     top = next(iter(values))
@@ -362,7 +285,27 @@ def _compare(title, chosen, rows, kind, multi=False):
             top = chosen
     gap = None
     explanation = "The record lacks an estimate for your choice."
-    if bid and any(r.get("confirmed") is False and _bid(r) == chosen for r in options):
+    if adaptive and chosen in values:
+        # Keep the engine order and the same comparison as interactive replay.
+        normalized = practice_review._options(options)
+        index = list(values).index(chosen)
+        result = practice_review.compare(normalized, normalized[index]["name"])
+        if result["best"] == normalized[index]["name"]:
+            gap = 0
+            explanation = "Your choice shared the top estimate."
+            if any(row["contender"] and row["unresolved"] for row in normalized):
+                explanation += " Other choices remain in contention."
+        elif not result["paired"]:
+            explanation = (
+                "Unpaired estimates. There is no shared comparison for this choice."
+            )
+        else:
+            explanation = f"Gap to {_text(top)} in points · {_reported_gap(result)}."
+            if not result["unresolved"]:
+                gap = result["gap"]
+    elif bid and any(
+        r.get("confirmed") is False and _bid(r) == chosen for r in options
+    ):
         explanation = "Your bid was evaluated only in the first round. Its estimate cannot be compared directly with the rechecked bids."
     elif values.get(chosen) is not None and values[top] is not None:
         gap = values[top] - values[chosen]
@@ -424,6 +367,8 @@ def _compare(title, chosen, rows, kind, multi=False):
     diagnostics = any("standard_error" in r or "tree_visits" in r for r in options)
     if diagnostics:
         headers.extend(["SE (points)", "Elapsed (ms)", "Tree visits"])
+    if adaptive:
+        headers.extend(["Paired gap", "Paired SE", "Shared deals"])
     data = []
     for r in options:
         option = _bid(r) if bid else r["card"]
@@ -469,6 +414,14 @@ def _compare(title, chosen, rows, kind, multi=False):
                     f"{error:.3f}" if error is not None else None,
                     round(elapsed, 1) if elapsed is not None else None,
                     r.get("tree_visits"),
+                ]
+            )
+        if adaptive:
+            row.extend(
+                [
+                    _points(r.get("paired_gap")),
+                    r.get("paired_se"),
+                    r.get("paired_samples"),
                 ]
             )
         data.append(row)
@@ -598,67 +551,13 @@ def export_json(game):
     )
 
 
-def _run_control(game, index, state, persist):
-    st.subheader("Review settings")
-    count = len(game.get("played_records") or [])
-    nplays = count // 4
-    if len(game.get("hand") or []) != 13 or not 0 < count <= 52 or count % 4:
-        st.caption(
-            "Review requires your 13 cards and complete tricks through settlement."
-        )
-        return game
-    try:
-        strategy.require_native()
-    except RuntimeError as exc:
-        st.caption(f"Simulation unavailable. {exc}")
-        return game
-    turns = len(list(_bid_turns(game)))
-    left, right = st.columns(2)
-    bid_seconds = left.slider(
-        "Seconds per bid", 1, 120, 45, disabled=not turns, key="review_bid_seconds"
-    )
-    move_seconds = right.slider(
-        "Seconds per play",
-        1,
-        30,
-        strategy.REVIEW_CARD_SECONDS,
-        key="review_play_seconds",
-    )
-    known = count == 52 or strategy.review_remaining(game) is not None
-    minutes, seconds = divmod(
-        (turns * bid_seconds + nplays * move_seconds) * (2 if known else 1), 60
-    )
-    st.caption(
-        f"Bids {turns} · Plays {nplays} · About {minutes} min {seconds} s plus overhead. "
-        + (
-            "Each decision gets separate searches for your original perspective and the actual deal. "
-            if known
-            else ""
-        )
-        + "A completed review replaces any earlier deep estimates for this game. Live estimates stay intact."
-    )
-    if not st.button("Run deep review", type="primary", key=f"posthoc_{index}"):
-        return game
-    bar = st.progress(0)
-
-    def progress(done, total, message):
-        bar.progress(done / total, text=message)
-
-    try:
-        reviewed = deep_review(game, bid_seconds, move_seconds, progress)
-    except Exception as exc:
-        st.error(f"Review failed. No changes were saved. {exc}")
-        return game
-    finally:
-        bar.empty()
-    updated = list(state.game_history)
-    updated[index] = reviewed
-    if persist(updated):
-        st.success(
-            f"Saved the review of {turns} bidding decisions and {len(reviewed['posthoc_analysis'])} plays."
-        )
-        return reviewed
-    return game
+def replay_view(record):
+    """Recover earlier declaration fields without changing the historical import ID."""
+    if not record.get("declaration"):
+        declaration = _declaration(record)
+        if declaration[0]:
+            record = dict(record, declaration=declaration)
+    return practice_review.manual_view(record)
 
 
 def manual_entries(history):
@@ -694,12 +593,15 @@ def manual_entries(history):
         yield key or f"log-{index}", index, label
 
 
-def advanced(index, persist):
-    state = st.session_state
-    game = state.game_history[index]
-    with st.expander("Advanced manual analysis"):
-        game = _run_control(game, index, state, persist)
-        for heading, group in _reviews(game).items():
+def saved_estimates(game):
+    groups = _reviews(game)
+    if not groups:
+        return
+    with st.expander("Original manual estimates"):
+        st.caption(
+            "Saved at the table or in an earlier manual review. Selecting a replay leaves these estimates unchanged."
+        )
+        for heading, group in groups.items():
             st.subheader(heading)
             st.caption(_note(heading, game))
             st.markdown(_overview(group))
@@ -710,7 +612,6 @@ def advanced(index, persist):
                     st.markdown(d.explanation)
                     st.markdown(d.table)
         st.markdown(GUIDE)
-    return game
 
 
 def legacy(stem, record):
@@ -756,11 +657,29 @@ def archive_report(payload):
     return "\n\n".join(lines) + "\n"
 
 
-def automatic_report(events):
+def _reported_gap(result):
+    if result.get("paired") is False:
+        return "Unpaired"
+    gap = _points(result.get("gap"))
+    if not result.get("paired") or not result.get("paired_samples"):
+        return gap
+    status = " · unresolved" if result.get("unresolved") else ""
+    se = result.get("paired_se")
+    error = f"{se:.3f}" if se is not None else "—"
+    return f"{gap} · {result['paired_samples']} shared · SE {error}{status}"
+
+
+def automatic_report(events, run=None):
     sections = [
-        "## Automatic review",
+        "## Selected review" if run else "## Automatic review",
         "Expected points belong to the acting seat. Only completed estimates are included. Revisit flags use player view alone.",
     ]
+    if run:
+        sections[1] += (
+            f" Your decisions were reviewed {run['completed_utc']} with "
+            f"{run['bid_seconds']} seconds per bid and {run['move_seconds']} seconds per play. "
+            "Other seats retain their original estimates."
+        )
     for field, heading in (
         ("analysis", "Player view"),
         ("fixed", "Actual deal · hindsight"),
@@ -777,9 +696,12 @@ def automatic_report(events):
                         _points(estimate.get("actual")),
                         estimate.get("best"),
                         _points(estimate.get("preferred")),
-                        _points(estimate.get("gap")),
+                        _reported_gap(estimate),
                         "Revisit"
-                        if field == "analysis" and estimate.get("flag")
+                        if field == "analysis"
+                        and estimate.get("flag")
+                        and not estimate.get("unresolved")
+                        and estimate.get("paired") is not False
                         else "",
                     ]
                 )
@@ -805,22 +727,59 @@ def automatic_report(events):
     return "\n\n".join(sections) if len(sections) > 2 else ""
 
 
-def downloads(stem, record, game=None, results=None, payload=None):
+def personal_report(game, run, raw):
+    """Project the selected personal run onto the existing manual export fields."""
+    auction, plays = [], []
+    for turn, saved in zip(practice_review.decisions(game), raw, strict=True):
+        fixed = saved.get("fixed") or []
+        if turn.card:
+            row = strategy._review_decision(
+                len(turn.inputs["played_records"]), turn.chosen, saved["rows"], fixed
+            )
+            plays.append(row)
+        else:
+            row = dict(
+                bid_index=len(turn.inputs["bids"]),
+                phase=turn.inputs["phase"],
+                advice=saved["rows"],
+            )
+            if fixed:
+                row["hindsight_ranking"] = fixed
+            auction.append(row)
+        row["seed"] = saved["seed"]
+        if fixed:
+            row["fixed_seed"] = saved["fixed_seed"]
+    return dict(
+        posthoc_analysis=plays,
+        posthoc_perspective="actor",
+        posthoc_auction=auction,
+        review_settings=run,
+    )
+
+
+def downloads(stem, record, game=None, results=None, payload=None, *, run=None, raw=()):
     """Build the selected snapshot on demand, outside the polling loop."""
 
+    def selected_record():
+        if not run:
+            return record
+        return {**(record or {}), **personal_report(game, run, raw)}
+
     def markdown():
-        report = export_markdown(record) if record else archive_report(payload)
+        report = (
+            export_markdown(selected_record()) if record else archive_report(payload)
+        )
         if payload:
-            report += "\n" + automatic_report(payload["events"])
+            report += "\n" + automatic_report(payload["events"], run)
         return report
 
     def data():
         if not game:
             return export_json(record)
         snapshot = dict(game, results=results)
-        return export_json(
-            dict(record, automatic_review=snapshot) if record else snapshot
-        )
+        if record:
+            return export_json(dict(selected_record(), automatic_review=snapshot))
+        return export_json({**snapshot, **(selected_record() or {})})
 
     st.caption(
         "Exports include names, cards and saved estimates. Check before sharing."

@@ -16,11 +16,13 @@ length before accepting each validated play. Undo restores those facts and
 increments the component revision. A different play clears the redo list.
 The pending result can be replayed in memory. Persist the score before
 queuing its review so corrections cannot leave stale jobs. `live_advice.py`
-renders the ranked bids and legal plays. `practice_coach.py` selects the deal
-for replay. `game_review.py` provides manual deep review and single-deal
-Markdown and JSON downloads for both tables. A completed
-deep run stores `posthoc_auction`, `posthoc_analysis` and `review_settings`.
-The original `auction_log` and `decision_log` remain available.
+renders the ranked bids and legal plays. `practice_coach.py` selects the
+deal and saved review for replay and requests personal recalculations via
+the shared SQLite queue. `game_review.py` reads earlier manual estimates and
+builds Markdown and JSON downloads from the selected snapshot. It projects
+the personal run into `posthoc_auction`, `posthoc_analysis` and
+`review_settings` at download time. The manual log retains the original
+`auction_log`, `decision_log` and any previous deep review.
 
 `rules.py` supplies priorities, targets, legal actions, speaker order, contract
 resolution and validation against public information. Before recording a
