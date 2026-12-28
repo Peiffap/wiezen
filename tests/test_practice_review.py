@@ -53,6 +53,10 @@ def raw(options):
             expected_score=row["ev"],
             samples=row["samples"],
             positive_probability=row["positive"],
+            paired_gap=options[0]["ev"] - row["ev"],
+            paired_samples=row["samples"],
+            paired_se=0.1,
+            contender=row is options[0],
         )
         for row in options
     ]
@@ -138,11 +142,78 @@ def test_forced_lead_has_a_forecast_but_no_error_and_keeps_bid_private(monkeypat
     assert row["gap"] == 0 and row["options"][0]["positive"] == 0.25
 
 
-def test_compare_uses_initial_scores_when_chosen_bid_was_screened():
-    a, b = estimates()
-    a.update(initial=1.5, confirmed=True)
-    b.update(initial=-1, confirmed=False)
-    assert review.compare([a, b], "Pass")["gap"] == 2.5
+def test_screened_bid_compares_only_common_trials():
+    a, b = raw(estimates())
+    a.update(initial_score=None, confirmed=False, samples=100)
+    b.update(
+        initial_score=-1,
+        confirmed=False,
+        samples=12,
+        paired_gap=0.8,
+        paired_samples=12,
+        pruned_early=True,
+        initial_samples=8,
+    )
+    options = review._options([a, b])
+    result = review.compare(options, "Pass")
+    assert result["gap"] == 0.8 and result["paired"] and not result["unresolved"]
+    assert result["preferred"] == 2 and result["actual"] == 0
+    assert result["paired_samples"] == 12 and result["paired_se"] == 0.1
+    assert options[1]["samples"] == 12 and options[1]["pruned_early"]
+    assert options[1]["initial_samples"] == 8 and not options[1]["contender"]
+
+
+@pytest.mark.parametrize(
+    "changes,paired",
+    [
+        (dict(paired_samples=0), False),
+        (dict(paired_gap=None), False),
+        (dict(contender=True, paired_se=0, paired_samples=2), True),
+        (dict(paired_se=None), True),
+    ],
+)
+def test_unresolved_choice_never_rechecked_or_flagged(monkeypatch, changes, paired):
+    (turn,) = review.decisions(deal())
+    a, b = raw(estimates())
+    b.update(changes)
+    trials = iter([[a, b]])
+    monkeypatch.setattr(review, "_evaluate", lambda *_: next(trials))
+    result = review.review(turn)
+    assert result["paired"] is paired and result["unresolved"]
+    assert not result["flag"] and "repeat" not in result
+
+
+def test_exact_cards_and_alias_do_not_need_samples():
+    rows = [
+        dict(
+            card=card,
+            representative=rep,
+            expected_score=ev,
+            samples=0,
+            exact=True,
+            paired_gap=2 - ev,
+            paired_samples=0,
+            paired_se=0,
+            contender=ev == 2,
+        )
+        for card, rep, ev in [("H5", "H5", 2), ("H7", "H5", 2), ("C3", "C3", 0)]
+    ]
+    options = review._options(rows)
+    for card, gap in [("H5", 0), ("H7", 0), ("C3", 2)]:
+        result = review.compare(options, card)
+        assert result["paired"] and result["gap"] == gap
+        assert not result["unresolved"]
+    assert review.compare(options, "H7")["best"] == "H7"
+
+
+def test_unresolved_confirmation_blocks_flag(monkeypatch):
+    (turn,) = review.decisions(deal())
+    uncertain = raw(estimates())
+    uncertain[1]["contender"] = True
+    trials = iter([raw(estimates()), uncertain])
+    monkeypatch.setattr(review, "_evaluate", lambda *_: next(trials))
+    result = review.review(turn)
+    assert result["repeat"]["unresolved"] and not result["flag"]
 
 
 def test_rechecks_need_consistent_evidence(monkeypatch):

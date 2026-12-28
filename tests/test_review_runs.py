@@ -53,7 +53,7 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
     assert first["runs"][0]["done"] == first["runs"][0]["total"] == 8
     assert first["raw"][0]["rows"][0]["effective_samples"] == 7.5
     assert first["results"][0]["options"][0]["effective_samples"] == 7.5
-    assert first["runs"][0]["policy"] == "reference-v1"
+    assert first["runs"][0]["policy"] == review.POLICY
     assert first["raw"][0]["fixed"][0]["expected_score"] == 60
     assert first["results"][0]["options"][0]["ev"] == 60
     assert "rows" not in first["results"][0]
@@ -75,6 +75,18 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
         assert not db.execute(
             "SELECT 1 FROM review_estimates WHERE json_type(result,'$.options') IS NOT NULL"
         ).fetchone()
+
+
+def test_policy_change_never_reuses_or_finishes_a_previous_run(queue, monkeypatch):
+    path, _, calls = queue
+    view = redeal()
+    old = review.request_review(path, "deal", 7, 3, view=view)
+    monkeypatch.setattr(review, "POLICY", "changed-confirmation")
+    review._worker(path)
+    snapshot = review.selected(path, "deal")
+    assert snapshot["status"].startswith("paused:") and not calls
+    assert review.matching_run(snapshot, 7, 3) is None
+    assert review.request_review(path, "deal", 7, 3) != old
 
 
 def test_retry_stale_engine_and_atomic_personal_publication(queue, monkeypatch):
