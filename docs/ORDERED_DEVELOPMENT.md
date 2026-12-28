@@ -91,3 +91,22 @@ settlement, error, posterior, selected action or disagreement.
   confirmations, stop for thermal warnings or app contention, and leave
   earlier speed and memory studies queued. Timing, full inner propagation,
   parameter fitting and independent confirmation require separate work.
+
+### Teacher transfer check fixed before generation
+
+Treat a play with one distinct evaluation representative as forced,
+even if several cards are legal. Log both counts. Include the number of
+forced steps, contractions, exchanges, completed games, redeals and
+missing observations for each cohort. Measure a first void from cards
+already played before the selected decision. Choose each stage on the
+path as it occurs. Never substitute a later observation on the basis
+of a forecast or score.
+
+Subject to the overnight budget, generate **32 additional deals** using
+the same Rust A with **192 bid and 48 card sweeps** on every voluntary
+step. Use indices 0 through 31 with high bits `d984` and teacher streams
+`d985`, using the same index and turn offsets as above. Report separately
+as a sensitivity check of the source of the observations. These deals are
+independent, so differences between cohorts combine sampling variation and
+teacher effects. Neither teacher has been demonstrated to match a 60/10
+second player.
