@@ -1,0 +1,35 @@
+[project]
+name = "wiezen-rl"
+version = "0.1.0"
+requires-python = ">=3.12,<3.16"
+dependencies = [
+    "wiezen-assistant",
+    "safetensors>=0.8,<1",
+    "torch==2.2.2 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "numpy==1.26.4 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch>=2.16,<3 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "numpy>=2.5,<3 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2"]
+
+[tool.uv]
+required-version = ">=0.14.0"
+package = false
+# The last Intel Mac torch wheel is for CPython 3.12.
+environments = [
+    "sys_platform != 'darwin' or platform_machine != 'x86_64' or python_version == '3.12'",
+]
+
+[tool.uv.sources]
+wiezen-assistant = { path = ".." }
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["."]

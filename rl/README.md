@@ -8,23 +8,32 @@ Training and evaluation run locally without game history or remote services.
 
 ## Install alongside the app
 
-Run the following from the repository root with uv, Python 3.11 and Rust.
-Use a wheel so the experimental extension stays in the isolated environment.
+Run from the repository root with uv 0.14.0 or newer and rustup.
+The RL project has its own lock and environment. It builds the local
+native package as a wheel without installing the Streamlit app. On
+Linux the lock uses PyTorch's official CPU index.
 
 ```sh
-uv venv --python 3.11 rl/.venv
-uv pip install --python rl/.venv/bin/python -r rl/requirements.txt
-rl/.venv/bin/maturin build --release --locked --features rl,pyo3/extension-module --interpreter rl/.venv/bin/python -o rl/.venv/wheels
-uv pip install --reinstall --no-deps --python rl/.venv/bin/python rl/.venv/wheels/*.whl
+python_version=$(cat .python-version)
+if [ "$(uname -s)-$(uname -m)" = Darwin-x86_64 ]; then
+    python_version=3.12.16
+fi
+uv lock --project rl --python "$python_version" --check
+uv sync --project rl --locked --python "$python_version"
+uv pip check --python rl/.venv/bin/python
 (cd rl && .venv/bin/python -m pytest -q)
-uv run --no-sync cargo test --release --locked --features rl --manifest-path rust/Cargo.toml
 ```
 
-The Intel Mac pilot ran PyTorch 2.2.2 with NumPy 1.26.4. Other platforms
-can use newer PyTorch. The Rust kernel has no libtorch dependency.
-Use `rl/.venv/bin/python rl/train.py` from the root as shown. Running
-Python interactively from the root can import the app's extension instead.
-Rebuild and reinstall the wheel after native changes.
+Intel macOS has [official PyTorch 2.2.2 wheels](https://pypi.org/project/torch/2.2.2/#files)
+through CPython 3.12. These need the NumPy 1.x ABI. The lock selects
+NumPy 1.26.4 there, and PyTorch 2.16 with NumPy 2.5 on the other
+supported platforms. This exception applies only to the RL environment.
+
+Use `rl/.venv/bin/python rl/train.py` from the root as shown. Run interactive
+RL imports from inside `rl/` to avoid the app checkout shadowing the wheel.
+After native changes, repeat the sync command with
+`--reinstall-package wiezen-assistant`. Keep active jobs on their original
+environment and build new wheels in a separate worktree.
 
 See [the neural search pilot and follow-up training](RESULTS.md) for measured results.
 

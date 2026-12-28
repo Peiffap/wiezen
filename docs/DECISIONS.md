@@ -53,8 +53,15 @@ Run every simulator in Rust, including offline tournaments. Direct engine
 imports surface loader failures. The manual app reports them when checking
 simulation availability. Require a server restart after binary replacement,
 including rebuilds with the same API number.
-Keep extension linking enabled in maturin and ordinary interpreter linking
-for Cargo tests. Use Python 3.10–3.13 with the pinned PyO3 release.
+Let maturin configure extension linking during wheel builds. Cargo tests
+use ordinary interpreter linking. Support Python 3.12–3.15. Keep the
+native wheel independent of the app and RL dependency groups so both
+environments can install the same API with their own interpreter and NumPy.
+
+Treat the interpretation of a saved seed as part of the archive format.
+Verify existing deals, action prefixes and fixed-work searches after
+upgrading a random number dependency. Never rewrite historical positions
+to make a new generator pass.
 
 A single declarer and optional partner cannot represent simultaneous
 Piccolo or Miserie. Carry an ordered list of declarers through resolution, play, scoring,

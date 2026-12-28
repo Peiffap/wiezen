@@ -367,9 +367,10 @@ Keep sampling, move choice and all simulated play in Rust.
 
 ## Native boundary
 
-Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core`. Only the
-extension build enables PyO3's extension-module feature, allowing standalone
-Cargo tests to link the interpreter. `wiezen_core/__init__.py` returns
+Maturin builds `rust/Cargo.toml` as `wiezen_core._wiezen_core` with
+the `rl` feature and a locked Cargo graph. Maturin sets
+`PYO3_BUILD_EXTENSION_MODULE` for the extension build. Cargo tests
+still link the interpreter. `wiezen_core/__init__.py` returns
 `None` if no extension is present. A direct import of a broken binary still
 raises its loader error. `strategy` retains that error for
 `require_native()` so manual entry, scoring, archive access and export
@@ -417,11 +418,30 @@ sampling. See [evaluation](EVALUATION.md) for private position benchmarks.
 See the [playing server update procedure](ARCHITECTURE_AUDIT.md#safe-update-of-a-playing-installation)
 before rebuilding a checkout with active games or review workers.
 
-Run from the root with a supported Python, uv and stable Rust with rustfmt
-and Clippy. Use the project interpreter for PyO3.
+Run from the root with uv 0.14.0 or newer and rustup. The Python, Rust
+and Node versions are in `.python-version`, `rust-toolchain.toml` and
+`.node-version`. Use the project interpreter for PyO3. The root lock
+includes the default app and dev groups. The standalone wheel contains
+the native package only. The [separate RL lock](../rl/README.md#install-alongside-the-app)
+selects that same local source as a non-editable wheel.
+
+The fixed development library generated at `785ea8c` starts at seed
+2^60. Its 3,048 records have SHA-256
+`bec929d7473b0f5410e3932dd557fa8fdcc203fd11fbe17fe57482d602f5ac59`.
+[Seeded draws](../rust/src/seeded.rs) preserve the historical selection
+widths, rejection boundaries and shuffle order. A different unbiased sampler
+can consume a different number of draws, changing every later hand.
+Regenerate the library in a fresh directory, compare the bytes and replay
+the old cases before accepting a generator upgrade. The archived bid and
+play tests in `tests/test_positions.py` also check fixed-work decisions.
 
 ```sh
+uv lock --check
 uv sync --locked --reinstall-package wiezen-assistant
+if [ "$(uname -s)" = Linux ]; then
+    libdir=$(uv run --no-sync python -c "import sysconfig; print(sysconfig.get_config_var('LIBDIR'))")
+    export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 uv run --no-sync ruff format --check .
 uv run --no-sync ruff check .
 cargo fmt --manifest-path rust/Cargo.toml -- --check
@@ -441,6 +461,13 @@ followed by `uv run --no-sync python -m pytest -q` there. A binary already
 present in the source directory remains importable even without installing the
 project. See [coverage and limitations](ROADMAP.md) and the [experiment
 commands](../README.md).
+
+When updating dependencies, run `uv lock --upgrade` in both projects
+and `cargo update --manifest-path rust/Cargo.toml`. Check the resolved
+graphs with `uv tree --locked --outdated` for both interpreters. Streamlit
+1.69 requires PyArrow below 27. SymPy 1.14 in RL requires mpmath below
+1.4. Keep these limits in the upstream metadata. The Intel Mac RL
+exception is documented alongside its installation commands.
 
 The AppTest fixtures load the favicon and dataframe dependencies before
 Streamlit starts timing widget interactions. On a cold environment the
