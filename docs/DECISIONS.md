@@ -37,6 +37,10 @@ including a negative round, constrain the deal before any card exchange.
 
 Match standings by trimmed, case-insensitive name so changing seats preserves
 totals. Four distinct names are required. A rename is a different identity.
+In Assist, start a fresh scoreboard only on explicit request at setup or
+between hands. Keep all earlier games and their review identities. Save
+the selected seating and dealer immediately. Each scoreboard starts at
+Game 1 with zero points for everyone. Play tables remain independent.
 Use atomic replacement and reject stale session writes. Keep history and
 experiment output outside source control.
 

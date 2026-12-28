@@ -128,6 +128,21 @@ def persist(updated):
     return True
 
 
+def scoreboard_button():
+    return st.button(
+        "Start new scoreboard",
+        help="Start Game 1 with everyone at zero. Keep the seats, dealer, saved games and reviews.",
+    )
+
+
+def reset_scoreboard(names, dealer):
+    start = game_history.scoreboard_start(names, dealer)
+    if not persist([*state.game_history, start]):
+        return False
+    state.update(game_no=1, dealer=dealer)
+    return True
+
+
 def start_contract(result):
     state.update(
         declarer=result["declarer"],
@@ -267,13 +282,16 @@ with content:
                 key = f"player_name_{i}"
                 state.setdefault(key, defaults[i])
                 names.append(st.text_input(labels[i], key=key))
-        if st.button("Save players and continue", type="primary"):
+        with st.container(horizontal=True):
+            save_players = st.button("Save players and continue", type="primary")
+            reset = scoreboard_button()
+        if save_players or reset:
             clean = [n.strip() for n in names]
             if any(not n for n in clean):
                 st.error("Please enter all four names.")
             elif len({n.casefold() for n in clean}) != 4:
                 st.error("Each player needs a distinct name.")
-            else:
+            elif not reset or reset_scoreboard(clean, state.dealer):
                 state.players = clean
                 start_new_deal()
                 st.rerun()
@@ -290,6 +308,7 @@ with content:
         for i, name in enumerate(players):
             st.write(f"{name}: **{state.scores[i]}**")
         if state.phase == "hand" and st.button("Edit player names"):
+            state.dealer = state.get("draft_dealer", state.dealer)
             state.phase = "players"
             st.rerun()
         if state.phase not in ("players", "hand", "resolve", "ask_alone") and st.button(
@@ -312,7 +331,12 @@ with content:
 
     # Deal and own hand
     if state.phase == "hand":
-        st.subheader("2. Dealer and your hand")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.subheader("2. Dealer and your hand", width="content")
+            if scoreboard_button() and reset_scoreboard(
+                players, state.get("draft_dealer", state.dealer)
+            ):
+                st.rerun()
         dealer_options = list(players)
         if players[0].casefold() != "you":
             dealer_options[0] += " (you)"

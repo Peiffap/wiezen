@@ -56,23 +56,44 @@ def player_names(game):
     return None
 
 
+def scoreboard_start(players, dealer):
+    """Remember the selected seats and next dealer even before Game 1 is scored."""
+    return {"type": "scoreboard_start", "players": players, "dealer": dealer}
+
+
+def is_scoreboard_start(entry):
+    return isinstance(entry, dict) and entry.get("type") == "scoreboard_start"
+
+
+def _current_games(history):
+    for entry in reversed(history):
+        if is_scoreboard_start(entry):
+            break
+        yield entry
+
+
 def next_table(history):
     numbers = [
         game["game_no"]
-        for game in history
+        for game in _current_games(history)
         if isinstance(game, dict) and type(game.get("game_no")) is int
     ]
     number = max([0, *numbers]) + 1
     for game in reversed(history):
         names = player_names(game)
         if names and type(game.get("dealer")) is int and game["dealer"] in range(4):
-            return number, names, (game["dealer"] + 1) % 4
+            dealer = game["dealer"]
+            return (
+                number,
+                names,
+                dealer if is_scoreboard_start(game) else (dealer + 1) % 4,
+            )
     return number, ["You", "Left", "Across", "Right"], 0
 
 
 def leaderboard(history, players):
     totals = {name.strip().casefold(): 0 for name in players}
-    for game in history:
+    for game in _current_games(history):
         names = player_names(game)
         if not names:
             continue

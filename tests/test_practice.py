@@ -101,6 +101,13 @@ def test_three_default_seats_without_any_published_checkpoint():
         app.session_state["practice_match"]["table"]
         == [("rust_a", 250, 2000, None)] * 3
     )
+    match = app.session_state["practice_match"]
+    match.update(number=5, totals=[3, -1, -1, -1])
+    next(b for b in app.button if b.label == "Deal a new table").click().run()
+    fresh = app.session_state["practice_match"]
+    assert fresh["number"] == 1 and fresh["totals"] == [0] * 4
+    assert any("Play scores at zero" in caption.value for caption in app.caption)
+    assert not game_history.HISTORY_FILE.exists()
 
 
 @requires_table

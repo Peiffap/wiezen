@@ -146,6 +146,12 @@ Nothing is uploaded.
 
 Choose **Assist** for manual entry. This is the default when you open the app.
 
+Choose **Start new scoreboard** when entering players or before submitting
+the next hand. Everyone starts Game 1 at zero with the selected seats and
+dealer. The reset is saved immediately, even if you close the app before
+scoring. Earlier games remain available in **Review**. To keep the current
+standings, use **Save players and continue**. Play has a separate scoreboard.
+
 **You can move while Assist is thinking.** Click a bid or card, use the
 dropdowns, type a card or decide whether to play Vraag alone. A legal move
 stops that search immediately. An invalid entry leaves it running. Only
