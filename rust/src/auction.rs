@@ -70,12 +70,28 @@ impl World {
     }
 }
 
+enum Price {
+    Exact(f64),
+    Paused(Box<Prefix>),
+}
+
+/// Private UCT depends on earlier draws. Resume with the same trees and
+/// weighted accumulator, never an approximate score or a fresh tree.
+#[derive(Default)]
+struct Prefix {
+    trials: Trials,
+    used: usize,
+    sum: f64,
+    upper: f64,
+}
+
 /// One reply policy per actor and outer deal. All alternatives see the same
 /// private draws. A score cache never crosses an actor or outer deal.
 pub(crate) struct Bidder {
     seat: u8,
     worlds: Vec<World>,
-    scores: Vec<(Standing, f64)>,
+    scores: Vec<(Standing, Price)>,
+    bounded: bool,
 }
 
 impl Bidder {
@@ -129,33 +145,85 @@ impl Bidder {
             seat,
             worlds,
             scores: Vec::new(),
+            bounded: false,
         })
     }
 
     /// The value of actually playing the standing contract. The unjoined
     /// asker's choice to decline is evaluated separately, on their own view.
     pub(crate) fn standing_value(&mut self, state: AuctionState) -> Result<f64, String> {
+        Ok(self
+            .price_until(state, None)?
+            .expect("exact price requested"))
+    }
+
+    /// None proves the standing contract cannot beat the incumbent.
+    /// Exact lookups and weaker incumbents resume a saved prefix.
+    fn price_until(
+        &mut self,
+        state: AuctionState,
+        incumbent: Option<f64>,
+    ) -> Result<Option<f64>, String> {
         if state.primary.is_none() {
-            return Ok(0.0);
+            return Ok(Some(0.));
         }
         let key = (state.bid, state.primary, state.standing);
-        if let Some((_, value)) = self.scores.iter().find(|(k, _)| *k == key) {
-            return Ok(*value);
+        let mut prefix = Prefix::default();
+        if let Some(i) = self.scores.iter().position(|(k, _)| *k == key) {
+            match &self.scores[i].1 {
+                Price::Exact(v) => return Ok(Some(*v)),
+                Price::Paused(p) if incumbent.is_some_and(|c| p.upper <= c) => return Ok(None),
+                Price::Paused(_) => {
+                    let (_, Price::Paused(saved)) = self.scores.swap_remove(i) else {
+                        unreachable!()
+                    };
+                    prefix = *saved;
+                }
+            }
         }
-        let mut trials = Trials::default();
-        let mut total = 0.0;
-        for world in &self.worlds {
+        let n = self.worlds.len();
+        // An anonymous partner can differ between draws. Never bound
+        // their role using the first resolved contract.
+        let cutoff =
+            incumbent.filter(|_| !matches!(state.bid.action, BidAction::Troel | BidAction::Troela));
+        let mut ceiling = None;
+        for (i, world) in self.worlds.iter().enumerate().skip(prefix.used) {
             search::check_time()?;
-            total += world.weight * trials.points(self.seat, state, world.hands)?;
+            prefix.sum += world.weight * prefix.trials.points(self.seat, state, world.hands)?;
+            if let Some(cut) = cutoff.filter(|_| i + 1 < n) {
+                let max = match ceiling {
+                    Some(v) => v,
+                    None => {
+                        let (_, v) = prefix.trials.0[0].0.seat_range(self.seat)?;
+                        ceiling = Some(v);
+                        v
+                    }
+                };
+                // Match exact addition order and division, including
+                // informative positive weights. At most 32 private draws.
+                let upper = self.worlds[i + 1..]
+                    .iter()
+                    .fold(prefix.sum, |sum, w| sum + w.weight * max)
+                    / n as f64;
+                if upper <= cut {
+                    // One-shot join and acceptance bidders cannot be reused.
+                    if self.bounded {
+                        prefix.used = i + 1;
+                        prefix.upper = upper;
+                        self.scores.push((key, Price::Paused(Box::new(prefix))));
+                    }
+                    return Ok(None);
+                }
+            }
         }
-        let value = total / self.worlds.len() as f64;
-        self.scores.push((key, value));
-        Ok(value)
+        let value = prefix.sum / n as f64;
+        self.scores.push((key, Price::Exact(value)));
+        Ok(Some(value))
     }
 
     /// At the extra bidding layer, compare joining with letting the asker
     /// decide. Do not count a declined solo as income for the defender.
-    fn joins(&mut self, state: AuctionState, width: usize) -> Result<bool, String> {
+    fn joins(&mut self, state: AuctionState, width: usize, bounded: bool) -> Result<bool, String> {
         let mut joined = state;
         joined.advance(
             self.seat,
@@ -164,9 +232,14 @@ impl Bidder {
                 trump: None,
             },
         );
-        let join = self.standing_value(joined)?;
-        let pass = self.vraag_value(state, width, false)?;
-        Ok(join > pass)
+        if !bounded {
+            let join = self.standing_value(joined)?;
+            return Ok(join > self.vraag_value(state, width, false, false)?);
+        }
+        let pass = self.vraag_value(state, width, false, true)?;
+        Ok(self
+            .price_until(joined, Some(pass))?
+            .is_some_and(|v| v > pass))
     }
 
     /// A Vraag can still receive a partner after this action. Model the
@@ -177,6 +250,7 @@ impl Bidder {
         state: AuctionState,
         width: usize,
         invite: bool,
+        bounded: bool,
     ) -> Result<f64, String> {
         let asker = state.primary.ok_or("unjoined Vraag has no asker")?;
         // Never allow an asker to accept only the favourable hidden deals.
@@ -198,7 +272,9 @@ impl Bidder {
             if invite {
                 while let Some(p) = next.next_bidder() {
                     search::check_time()?;
-                    let join = world.vraag_actor(p, next, width)?.joins(next, width)?;
+                    let join = world
+                        .vraag_actor(p, next, width)?
+                        .joins(next, width, bounded)?;
                     next.advance(
                         p,
                         Bid {
@@ -218,12 +294,10 @@ impl Bidder {
             if next.bid.action == BidAction::Vraag {
                 let play = match accept {
                     Some(choice) => choice,
-                    None => {
-                        world
-                            .vraag_actor(asker, next, width)?
-                            .standing_value(next)?
-                            > 0.0
-                    }
+                    None => world
+                        .vraag_actor(asker, next, width)?
+                        .price_until(next, bounded.then_some(0.))?
+                        .is_some_and(|v| v > 0.),
                 };
                 if !play {
                     continue;
@@ -247,7 +321,7 @@ impl Bidder {
         search::check_time()?;
         state.advance(self.seat, bid);
         if state.bid.action == BidAction::Vraag {
-            self.vraag_value(state, width, true)
+            self.vraag_value(state, width, true, self.bounded)
         } else {
             self.standing_value(state)
         }
@@ -263,8 +337,28 @@ impl Bidder {
             trump: None,
         };
         let mut value = f64::NEG_INFINITY;
-        for bid in state.legal_bids() {
-            let candidate = self.price(state, bid, width)?;
+        let mut menu = state.legal_bids();
+        if self.bounded {
+            // Pass wins ties. Price it first, keeping the relative order
+            // of every other alternative. Always price evidence exactly.
+            debug_assert_eq!(menu.last(), Some(&best));
+            menu.rotate_right(1);
+        }
+        for bid in menu {
+            let candidate = if self.bounded
+                && observed != Some(bid)
+                && !matches!(bid.action, BidAction::Pass | BidAction::Vraag)
+            {
+                search::check_time()?;
+                let mut next = state;
+                next.advance(self.seat, bid);
+                let Some(v) = self.price_until(next, Some(value))? else {
+                    continue;
+                };
+                v
+            } else {
+                self.price(state, bid, width)?
+            };
             if observed == Some(bid) {
                 observed_value = candidate;
             }
@@ -288,6 +382,7 @@ pub(super) fn evidence_weight(
     deal: &[Hand; 4],
     declaration: Declaration<'_>,
     seed: u64,
+    bounded: bool,
 ) -> Result<f64, String> {
     if history.is_empty() {
         return Ok(1.);
@@ -298,6 +393,7 @@ pub(super) fn evidence_weight(
     let mut log_weight = 0.;
     for &(prefix, p, bid) in history {
         let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, rng.random(), 4)?;
+        actor.bounded = bounded;
         let (_, regret) = actor.rank(prefix, Some(bid))?;
         log_weight -= (regret / 2.).min(4.);
     }
@@ -311,6 +407,7 @@ pub(super) fn evidence_weight(
 pub(crate) struct AuctionWork {
     pub belief: Option<Belief>,
     pub adaptive: bool,
+    pub bounded: bool,
     pub eliminated: u64,
     #[cfg(feature = "rl")]
     pub trace: Option<Vec<BidTrace>>,
@@ -416,6 +513,7 @@ struct Replies<'a> {
     declaration: Declaration<'a>,
     seeds: [u64; 4],
     bidders: [Option<Bidder>; 4],
+    bounded: bool,
 }
 
 impl<'a> Replies<'a> {
@@ -425,6 +523,7 @@ impl<'a> Replies<'a> {
             seeds: rng.random(),
             belief: None,
             bidders: std::array::from_fn(|_| None),
+            bounded: false,
         }
     }
 
@@ -441,6 +540,7 @@ impl<'a> Replies<'a> {
             )?);
         }
         let bidder = slot.as_mut().unwrap();
+        bidder.bounded = self.bounded;
         if let Some(belief) = &self.belief {
             // The same seat may respond to different hypothetical prefixes.
             // Retain its private samples but discard their previous prices.
@@ -634,7 +734,7 @@ pub(super) fn evaluate(
                 let mut outcomes = Vec::new();
                 let weight = match belief {
                     Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
-                    None => evidence_weight(history, deal, declaration, sweep_seed)?,
+                    None => evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?,
                 };
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
                 let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
@@ -647,6 +747,7 @@ pub(super) fn evaluate(
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
+                        reply.bounded = work.bounded;
                         reply.belief = continuation.cloned();
                         auction_terminal(deal, state, roots[i], reply)?
                     } else {
@@ -1068,11 +1169,14 @@ mod tests {
                 trump: None,
             },
         )];
-        assert_eq!(evidence_weight(&[], &deal, None, 17).unwrap(), 1.);
-        let weight = evidence_weight(&history, &deal, None, 17).unwrap();
+        assert_eq!(evidence_weight(&[], &deal, None, 17, false).unwrap(), 1.);
+        let weight = evidence_weight(&history, &deal, None, 17, false).unwrap();
         assert!(weight > 0. && weight < 1.);
         deal.swap(2, 3);
-        assert_eq!(evidence_weight(&history, &deal, None, 17).unwrap(), weight);
+        assert_eq!(
+            evidence_weight(&history, &deal, None, 17, false).unwrap(),
+            weight
+        );
     }
 
     #[test]
@@ -1121,7 +1225,7 @@ mod tests {
             state.replay(seat, "Pass", None, None).unwrap();
         }
         let mut strong = Bidder::new(0, deal[0], state, None, 7).unwrap();
-        assert!(strong.vraag_value(state, 2, true).unwrap() > 0.0);
+        assert!(strong.vraag_value(state, 2, true, false).unwrap() > 0.0);
         assert_eq!(
             state.resolve(&deal).unwrap().unwrap().kind,
             ContractKind::VraagAlone
@@ -1158,11 +1262,12 @@ mod tests {
                 seeds: [1, 2, 3, 4],
             }],
             scores: vec![],
+            bounded: false,
         };
         assert_eq!(responder.standing_value(state).unwrap(), 12.0);
-        assert_eq!(responder.vraag_value(state, 2, true).unwrap(), 0.0);
+        assert_eq!(responder.vraag_value(state, 2, true, false).unwrap(), 0.0);
         let mut asker = Bidder::new(1, hands[1], state, None, 7).unwrap();
-        assert_eq!(asker.vraag_value(state, 2, true).unwrap(), 0.0);
+        assert_eq!(asker.vraag_value(state, 2, true, false).unwrap(), 0.0);
     }
 
     #[test]
@@ -1228,6 +1333,51 @@ mod tests {
         assert_eq!(ranks.choices(hands[1], 0), hands[1]); // exposed hand
         let king_ace = Hand(3 << 11);
         assert_eq!(ranks.choices(king_ace, 0), king_ace); // displaced declaration
+    }
+
+    #[test]
+    fn bounded_cache_never_substitutes_for_an_observed_price() {
+        let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+        let hand = suit(Suit::Hearts);
+        let mut bidder = Bidder::sample(0, hand, state, None, 123, 8).unwrap();
+        bidder.bounded = true;
+        let bid = state.legal_bids()[0];
+        assert_eq!(bid.action, BidAction::SoloSlim);
+        let mut next = state;
+        next.advance(0, bid);
+        // No spades. Four lost worlds suffice to rule out beating a redeal.
+        assert_eq!(bidder.price_until(next, Some(0.)).unwrap(), None);
+        assert!(matches!(&bidder.scores[0].1, Price::Paused(p) if p.upper == 0. && p.used == 4));
+        assert_eq!(bidder.price_until(next, Some(5.)).unwrap(), None);
+        assert_eq!(bidder.price_until(next, Some(-30.)).unwrap(), None);
+        assert!(matches!(&bidder.scores[0].1, Price::Paused(p) if p.upper == -45. && p.used == 6));
+        let expected = Bidder::sample(0, hand, state, None, 123, 8)
+            .unwrap()
+            .rank(state, Some(bid))
+            .unwrap();
+        assert_eq!(bidder.rank(state, Some(bid)).unwrap(), expected);
+        assert_eq!(bidder.standing_value(next).unwrap(), -90.);
+        assert!(bidder
+            .scores
+            .iter()
+            .any(|(key, v)| key.0 == bid && matches!(v, Price::Exact(-90.))));
+    }
+
+    #[test]
+    fn a_changed_private_view_invalidates_partial_prices_too() {
+        let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+        let hand = suit(Suit::Hearts);
+        let mut replies = Replies::new(None, &mut StdRng::seed_from_u64(42));
+        replies.bounded = true;
+        let mut next = state;
+        next.advance(0, state.legal_bids()[0]);
+        let bidder = replies.bidder(0, hand, state).unwrap();
+        assert_eq!(bidder.price_until(next, Some(0.)).unwrap(), None);
+        assert!(!bidder.scores.is_empty());
+        replies.belief = Some(Belief::default());
+        let again = replies.bidder(0, hand, state).unwrap();
+        assert!(again.scores.is_empty());
+        assert_eq!(again.standing_value(next).unwrap(), -90.);
     }
 
     #[test]

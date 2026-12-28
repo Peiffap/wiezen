@@ -2104,3 +2104,67 @@ different comparison against the screening witness. `contender` keeps
 unresolved alternatives visible even at zero observed variance.
 A zero gap for the winner or an alias establishes only equivalence to
 that row. Missing pairs give descriptive standalone differences only.
+
+### Exact bounds on private auction replies
+
+The offline `bounded_replies` option in native `position_search` uses Rust A
+with a change to the work inside each simulated bidder. Live Rust A stays
+unchanged. Compare with `rust_a` at fixed draws, including the complete
+`actions`, `comparisons` and `bid_trace` outputs. For development case 210
+use deal 1152921504606847399, empty prefix, observation
+`8807f87a4c8bddc1`, search seed 3170534137668829394, 256 fixed draws,
+`comparisons=True` and `trace_bids=True`. A nominal 1 ms clock is ignored
+in fixed mode.
+
+Price Pass first because it already wins ties. Leave every other relative
+priority intact. For a standing bid, add the actor's maximum settlement
+from each remaining private deal to the weighted sum in normal draw
+order and divide as for a complete price. Stop if even that result cannot
+beat the incumbent. This uses the existing settlement table, including
+the other declarers' contributions. Never assume a fixed anonymous
+partner. Always finish the observed action used to price auction evidence.
+The join decision compares against the value of passing and letting the
+asker decide. The asker's private acceptance compares against zero.
+
+A cached bound only rules a bid out. For a weaker incumbent or an exact
+request, resume with the original trees, weighted sum and next draw.
+Reweighting a reply invalidates both kinds of cached result. Saving only
+a bound cost 38,680 evaluations on restarts on case 210, including
+reopened suffixes. One of 36 other development cases regressed.
+
+Single-worker fixed work on the paired reference at `8823534` with
+disposable counters on each private contract trial gave the following
+totals. Each row charges work to the root that ran it, including any
+later resumption. Terminal play is counted once per distinct resolution
+per outer draw. Counts for Pass and Vraag are subsets of the first row.
+
+| Case | Private evaluations saved / original | Original visits | Bounded visits |
+| --- | ---: | ---: | ---: |
+| 210, 256 draws, effort 4 then 8 | 77,059 / 364,154 | 24,399,980 | 22,784,136 |
+| Pass | 17,551 / 162,114 | 9,906,128 | 9,388,140 |
+| Vraag | 9,782 / 84,896 | 5,539,908 | 5,152,588 |
+| 210, 96 draws, effort 8 then 16 | 77,714 / 383,732 | 25,767,580 | 23,612,832 |
+| 210, 32 draws, effort 16 then 32 | 76,704 / 421,526 | 25,963,484 | 23,267,224 |
+| Other 36 development cases combined | 265,692 / 744,126 | 55,438,372 | 51,857,196 |
+
+At 256 draws, 6,123 resumptions reopened 20,142 of 97,201 skipped
+terms. Both arms selected Vraag and priced 1,796 root actions. Nested
+unjoined acceptance alone cost 4,716,660 visits under Pass and 2,174,796
+under Vraag, explaining 58% of their original difference. The bound
+removed only 2.3% and 2.6% of that work. Direct Misérie and Solo family
+prices combined cost 72,580 and 8,624 visits respectively.
+
+The other cases covered opening, ordinary bidding, joining, reopening,
+overcalls, suit raises, simultaneous bids, declarations and unjoined
+decisions. For each category i in that order, use the first eligible
+multi-option position from deal seed `0x4070000000000000 + 4096*i + 1024*j`
+and search seed `0x4071000000000000 + 4*i + j` (zero-based). The four
+test settings j were Rust A 24 draws at initial effort 4, exhaustive
+10 at 8, inference 5 at 12 and uniform exhaustive 4 at 16. The latter
+three are test-only controls. Visits fell in 33 cases and tied in three.
+
+All 39 pairs agreed on the selected bid, prices, paired comparisons,
+screening and confirmation, private draw counts, observed regrets,
+simulated auction decisions, play streams and subsequent cards.
+These are fixed-work checks. Retained trees and computing bounds cost
+memory and CPU. Elapsed time and playing strength remain unmeasured.

@@ -158,24 +158,32 @@ pub(super) fn settle(
 }
 
 impl ContractSpec {
-    /// Largest possible change of this actor's payout between two plays.
-    /// Independent declarations contribute separately, including losses
-    /// against a successful co-declarer. Ignore feasibility for an upper bound.
-    pub(super) fn seat_swing(self, actor: u8) -> Result<f64, String> {
+    /// Bounds on the actor's settlement across legal completions. Independent
+    /// bids settle separately, so include even opposing contracts. Ignore
+    /// feasibility of simultaneous extremes for a conservative range.
+    pub(super) fn seat_range(self, actor: u8) -> Result<(f64, f64), String> {
         let unit = |n| contract_utility_value(self.kind, self.target, n, n);
         if self.kind.independent() {
             let shares: i32 = (0..4)
                 .filter(|&p| self.independent[p])
                 .map(|p| if p == actor as usize { 3 } else { 1 })
                 .sum();
-            return Ok(f64::from(2 * shares * unit(self.target)?));
+            let limit = f64::from(shares * unit(self.target)?);
+            return Ok((-limit, limit));
         }
-        let shares = if self.partner.is_none() && self.declarer.0 == actor {
-            3
+        let (loss, win) = (f64::from(unit(0)?), f64::from(unit(13)?));
+        if self.declarer.0 == actor && self.partner.is_none() {
+            Ok((3. * loss, 3. * win))
+        } else if self.declarer.0 == actor || self.partner.is_some_and(|p| p.0 == actor) {
+            Ok((loss, win))
         } else {
-            1
-        };
-        Ok(f64::from(shares * (unit(13)? - unit(0)?)))
+            Ok((-win, -loss))
+        }
+    }
+
+    pub(super) fn seat_swing(self, actor: u8) -> Result<f64, String> {
+        let (min, max) = self.seat_range(actor)?;
+        Ok(max - min)
     }
 
     pub(super) fn scores(self, won: [u8; 4]) -> Result<[i32; 4], String> {
@@ -203,9 +211,12 @@ mod tests {
     fn payout_swing_uses_the_actor_and_every_independent_contract() {
         let mut spec = ContractSpec::new(0, None, "Miserie op tafel", 0, None, 1).unwrap();
         spec.independent[2] = true;
+        assert_eq!(spec.seat_range(2).unwrap(), (-56., 56.));
         assert_eq!(spec.seat_swing(2).unwrap(), 112.);
         assert_eq!(spec.seat_swing(1).unwrap(), 56.);
         let spec = ContractSpec::new(0, None, "Vraag alleen", 5, Some(Suit::Hearts), 1).unwrap();
+        assert_eq!(spec.seat_range(0).unwrap(), (-36., 60.));
+        assert_eq!(spec.seat_range(1).unwrap(), (-20., 12.));
         assert_eq!(spec.seat_swing(0).unwrap(), 96.);
         assert_eq!(spec.seat_swing(1).unwrap(), 32.);
     }

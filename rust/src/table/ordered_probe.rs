@@ -166,8 +166,14 @@ fn bank(
         };
         let before = (ordered::worlds(), budget::last_tree_visits());
         let a = if g.bidding() && scope == Scope::Outer {
-            auction::evidence_weight(&reference, &hands, g.declaration, settings.seed ^ offset)?
-                .ln()
+            auction::evidence_weight(
+                &reference,
+                &hands,
+                g.declaration,
+                settings.seed ^ offset,
+                false,
+            )?
+            .ln()
         } else {
             0.
         };
