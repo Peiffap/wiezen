@@ -249,12 +249,7 @@ pub(super) fn cards(
                     )?;
                     rows.push((i, totals));
                 }
-                Ok((
-                    rows,
-                    evidence
-                        .belief
-                        .map_or(1., |b| b.weight(deal, position.next)),
-                ))
+                Ok((rows, evidence.weight(deal, position.next, true)?))
             },
         )?;
         attempts += width;

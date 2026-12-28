@@ -227,6 +227,28 @@ impl Bidder {
         self.rank(state, None).map(|(bid, _)| bid)
     }
 
+    fn price(&mut self, mut state: AuctionState, bid: Bid, width: usize) -> Result<f64, String> {
+        search::check_time()?;
+        state.advance(self.seat, bid);
+        if state.bid.action == BidAction::Vraag {
+            self.vraag_value(state, width, true)
+        } else {
+            self.standing_value(state)
+        }
+    }
+
+    /// Likelihood policy stops at the ordinary private bidder. It never
+    /// calls the outer auction evaluator or recursively fits earlier bids.
+    pub(super) fn probabilities(&mut self, state: AuctionState) -> Result<Vec<(Bid, f64)>, String> {
+        let width = (self.worlds.len() as f64).sqrt().ceil() as usize;
+        let mut menu = Vec::new();
+        for bid in state.legal_bids() {
+            menu.push((bid, self.price(state, bid, width)?));
+        }
+        crate::ordered::normalize(&mut menu);
+        Ok(menu)
+    }
+
     fn rank(&mut self, state: AuctionState, observed: Option<Bid>) -> Result<(Bid, f64), String> {
         let mut observed_value = f64::NEG_INFINITY;
         // Bound the extra invitation and opt-out layers to roughly quadratic
@@ -238,14 +260,7 @@ impl Bidder {
         };
         let mut value = f64::NEG_INFINITY;
         for bid in state.legal_bids() {
-            search::check_time()?;
-            let mut next = state;
-            next.advance(self.seat, bid);
-            let candidate = if next.bid.action == BidAction::Vraag {
-                self.vraag_value(next, width, true)?
-            } else {
-                self.standing_value(next)?
-            };
+            let candidate = self.price(state, bid, width)?;
             if observed == Some(bid) {
                 observed_value = candidate;
             }
@@ -343,7 +358,7 @@ impl<'a> Replies<'a> {
             bidder.scores.clear();
             let mut sum = 0.;
             for w in &mut bidder.worlds {
-                w.weight = belief.weight(&w.hands, seat);
+                w.weight = belief.deal_weight(&w.hands, &[Hand(0); 4], None, seat, false)?;
                 sum += w.weight;
             }
             // All draws are available here. Avoid a rounded reciprocal
@@ -401,7 +416,7 @@ fn auction_terminal(
             return Ok((None, false));
         }
         if let Some(b) = &mut replies.belief {
-            b.accepted(p, state.turned);
+            b.accepted(p, state);
         }
     }
     stands |= declared && pass_on_declaration(state, root);
@@ -501,7 +516,7 @@ pub(super) fn evaluate(
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
                 let weight = match belief {
-                    Some(b) => b.weight(deal, 0),
+                    Some(b) => b.deal_weight(deal, &[Hand(0); 4], None, 0, true)?,
                     None => evidence_weight(history, deal, declaration, sweep_seed)?,
                 };
                 let mut streams = StdRng::seed_from_u64(sweep_seed);

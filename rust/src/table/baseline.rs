@@ -15,10 +15,14 @@ use std::time::Instant;
 pub(super) enum Inference {
     Pairwise,
     FollowCount,
+    Ordered,
 }
 
 impl Inference {
-    pub(super) fn prior(self) -> Belief {
+    pub(super) fn prior(self, seed: u64) -> Belief {
+        if matches!(self, Self::Ordered) {
+            return Belief::ordered(seed, false);
+        }
         let mut belief = Belief::default();
         if matches!(self, Self::FollowCount) {
             belief.follows = Some(Default::default());
@@ -82,14 +86,13 @@ fn auction(
     let declaration = g.declaration.map(|(label, p, _)| (label, rotate(p), None));
     let mut state = AuctionState::new(PlayerId(dealer), g.auction.turned, &[], declaration)?;
     state.contract_ranks = work.contract_ranks;
-    work.auction.belief = work.inference.map(Inference::prior);
+    work.auction.belief = work.inference.map(|mode| mode.prior(plan.seed));
     let mut history = Vec::with_capacity(g.bids.len());
     for &(seat, bid) in &g.bids {
         let p = rotate(seat);
         if let Some(b) = &mut work.auction.belief {
             b.bid(state, p, bid);
-        }
-        if p != 0 && !work.uniform {
+        } else if p != 0 && !work.uniform {
             history.push((state, p, bid));
         }
         state.advance(p, bid);
@@ -102,7 +105,7 @@ fn auction(
         // Only acceptance leads to card play. The actor never weights
         // their own action, other simulated seats can observe it.
         if let Some(b) = &mut work.auction.belief {
-            b.accepted(0, state.turned);
+            b.accepted(0, state);
         }
     }
     let results = auction::evaluate(
@@ -163,7 +166,7 @@ fn play(
     let pos = g.position();
     let mut ev = evidence(g);
     ev.contract_ranks = work.contract_ranks;
-    let mut belief = work.inference.map(Inference::prior);
+    let mut belief = work.inference.map(|mode| mode.prior(plan.seed));
     if let Some(b) = &mut belief {
         let declaration = g.declaration.map(|(kind, p, _)| (kind, p, None));
         let mut prefix = AuctionState::new(
@@ -177,7 +180,7 @@ fn play(
             prefix.advance(seat, bid);
         }
         if pos.spec.kind == crate::ContractKind::VraagAlone {
-            b.accepted(pos.spec.declarer.0, prefix.turned);
+            b.accepted(pos.spec.declarer.0, prefix);
         }
         b.plays(pos.spec, &g.records);
     }

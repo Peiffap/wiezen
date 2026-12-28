@@ -48,13 +48,14 @@ pub(super) struct SearchConfig {
 pyo3::import_exception!(concurrent.futures, CancelledError);
 
 #[pyfunction]
-#[pyo3(signature = (observation, config, profile=None, *, cancel=None))]
+#[pyo3(signature = (observation, config, profile=None, *, cancel=None, ordered_auction=false))]
 pub(super) fn evaluate(
     py: Python<'_>,
     mut observation: Observation,
     config: SearchConfig,
     profile: Option<&profile::SearchProfile>,
     cancel: Option<&budget::SearchCancelToken>,
+    ordered_auction: bool,
 ) -> PyResult<Rows> {
     budget::reset_visits();
     let check_cancel = || {
@@ -79,9 +80,14 @@ pub(super) fn evaluate(
     plan.profile = profile;
     plan.cancel = cancel;
     plan.review = config.fixed_hands.is_some() || config.exhaust_candidates;
+    if ordered_auction && config.contract_ranks {
+        return Err(PyValueError::new_err(
+            "ordered auction cannot be combined with contract_ranks",
+        ));
+    }
     let rows = match (observation.phase.as_str(), observation.play.take()) {
-        ("play", Some(state)) => cards(py, observation, state, config, plan),
-        ("auction" | "ask_alone", None) => bids(py, observation, config, plan),
+        ("play", Some(state)) => cards(py, observation, state, config, plan, ordered_auction),
+        ("auction" | "ask_alone", None) => bids(py, observation, config, plan, ordered_auction),
         _ => return Err(PyValueError::new_err("phase and play state disagree")),
     };
     // A worker may have finished, timed out or stopped mid-sweep. Once
@@ -121,6 +127,7 @@ fn bids(
     observation: Observation,
     config: SearchConfig,
     plan: budget::Plan<'_>,
+    ordered: bool,
 ) -> PyResult<Rows> {
     let Observation {
         hand,
@@ -181,6 +188,10 @@ fn bids(
         known = review_hands(raw, known, [Hand::default(); 4]).map_err(PyValueError::new_err)?;
     }
     state.contract_ranks = contract_ranks && !fixed;
+    let mut work = auction::AuctionWork::default();
+    if ordered {
+        work.belief = Some(Belief::ordered(plan.seed, fixed));
+    }
     let mut history = Vec::new();
     for (seat, action, joins, trump) in bids {
         let prefix = state;
@@ -189,8 +200,15 @@ fn bids(
             .map_err(PyValueError::new_err)?;
         // Replay every action for legality. No likelihood weighting when
         // the outer deal is known, even if an earlier choice was surprising.
-        if seat != 0 && !fixed {
+        if let Some(model) = &mut work.belief {
+            model.bid(prefix, seat, bid);
+        } else if seat != 0 && !fixed {
             history.push((prefix, seat, bid));
+        }
+    }
+    if alone {
+        if let Some(model) = &mut work.belief {
+            model.accepted(0, state);
         }
     }
     let results = py
@@ -202,7 +220,7 @@ fn bids(
                 &history,
                 alone,
                 plan,
-                &mut auction::AuctionWork::default(),
+                &mut work,
                 None,
             )
         })
@@ -269,6 +287,7 @@ fn cards(
     state: PlayState,
     config: SearchConfig,
     plan: budget::Plan<'_>,
+    ordered: bool,
 ) -> PyResult<Rows> {
     let Observation {
         hand,
@@ -463,8 +482,39 @@ fn cards(
         return Ok(Vec::new());
     }
     let settled = position.settled();
+    let belief = if ordered && !bids.is_empty() {
+        let dealer =
+            dealer.ok_or_else(|| PyValueError::new_err("auction history requires dealer"))?;
+        let turned = turned_card
+            .ok_or_else(|| PyValueError::new_err("auction history requires turned card"))?;
+        let anonymous = declared.map(|(kind, caller, _)| (kind, caller, None));
+        let mut state =
+            AuctionState::new(dealer, turned, &[], anonymous).map_err(PyValueError::new_err)?;
+        let mut model = Belief::ordered(plan.seed, fixed);
+        for (seat, action, joins, trump) in bids {
+            let prefix = state;
+            let bid = state
+                .replay(seat, &action, joins, trump.as_deref())
+                .map_err(PyValueError::new_err)?;
+            model.bid(prefix, seat, bid);
+        }
+        if state.next_bidder().is_some() {
+            return Err(PyValueError::new_err("incomplete auction before card play"));
+        }
+        if kind == ContractKind::VraagAlone {
+            model.accepted(declarer.0, state);
+        }
+        Some(model)
+    } else {
+        for (p, label, _, suit) in bids {
+            PlayerId::try_from(p).map_err(PyValueError::new_err)?;
+            BidAction::parse(&label).map_err(PyValueError::new_err)?;
+            parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
+        }
+        None
+    };
     let evidence = search::Evidence {
-        belief: None,
+        belief: belief.as_ref(),
         contract_ranks: contract_ranks && !fixed && !settled,
         public,
         played: played_by,
@@ -475,11 +525,6 @@ fn cards(
         swap,
     };
     let declaring = seat == declarer || Some(seat) == partner;
-    for (p, label, _, suit) in bids {
-        PlayerId::try_from(p).map_err(PyValueError::new_err)?;
-        BidAction::parse(&label).map_err(PyValueError::new_err)?;
-        parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
-    }
     // Group only the real review decision. The public prefix is identical
     // for player-view and actual-deal review. Profilers need all actions.
     let history =

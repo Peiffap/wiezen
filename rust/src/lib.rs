@@ -13,6 +13,7 @@ mod budget;
 mod decision;
 mod evidence;
 mod likelihoods;
+mod ordered;
 mod profile;
 mod sampling;
 mod scoring;
@@ -514,6 +515,7 @@ mod tests {
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 14)?;
+    m.add("ORDERED_AUCTION", true)?;
     #[cfg(feature = "rl")]
     table::register(m)?;
     m.add_class::<profile::SearchProfile>()?;

@@ -23,6 +23,7 @@ impl Policy {
             (5, None) => Ok(Self::ContractRanks),
             (6, None) => Ok(Self::Inference(baseline::Inference::Pairwise)),
             (7, None) => Ok(Self::Uniform),
+            (9, None) => Ok(Self::Inference(baseline::Inference::Ordered)),
             (8, None) => Ok(Self::Inference(baseline::Inference::FollowCount)),
             _ => Err("invalid engine mode or weights".into()),
         }
@@ -34,6 +35,7 @@ impl Policy {
             "contract_ranks" => Ok(Self::ContractRanks),
             "inference" => Ok(Self::Inference(baseline::Inference::Pairwise)),
             "uniform" => Ok(Self::Uniform),
+            "ordered" => Ok(Self::Inference(baseline::Inference::Ordered)),
             "follow_count" => Ok(Self::Inference(baseline::Inference::FollowCount)),
             _ => Err("unknown Rust player".into()),
         }

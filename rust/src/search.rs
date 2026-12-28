@@ -136,6 +136,18 @@ pub(super) struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
+    pub(super) fn weight(
+        &self,
+        hands: &[Hand; 4],
+        observer: u8,
+        root: bool,
+    ) -> Result<f64, String> {
+        match self.belief {
+            Some(b) => b.deal_weight(hands, &self.played, self.swap, observer, root),
+            None => Ok(1.),
+        }
+    }
+
     pub(super) fn record(&mut self, pos: Position, card: Card) {
         transitions::record(
             &mut self.public,
@@ -177,9 +189,11 @@ impl Evidence<'_> {
                 self.swap,
                 rng,
             )?;
-            let weight = self
-                .belief
-                .map_or(1., |b| scale.relative(b.weight(&sample, pos.next)));
+            let weight = if self.belief.is_some() {
+                scale.relative(self.weight(&sample, pos.next, false)?)
+            } else {
+                1.
+            };
             for (i, candidate) in legal.cards().enumerate() {
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
                 totals[i].record(pos, won, weight)?;

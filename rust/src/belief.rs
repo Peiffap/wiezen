@@ -21,6 +21,7 @@ impl LikelihoodScale {
 pub(super) struct Belief {
     scores: [[i16; 52]; 4],
     pub follows: Option<FollowCounts>,
+    ordered: Option<ordered::Ordered>,
 }
 
 /// For each player and suit, bit k marks a follow with k subsequent
@@ -65,6 +66,7 @@ impl Default for Belief {
         Self {
             scores: [[0; 52]; 4],
             follows: None,
+            ordered: None,
         }
     }
 }
@@ -74,6 +76,27 @@ fn feature(card: Card, trump: Option<Suit>) -> usize {
 }
 
 impl Belief {
+    pub fn ordered(seed: u64, fixed: bool) -> Self {
+        Self {
+            ordered: Some(ordered::Ordered::new(seed, fixed)),
+            ..Self::default()
+        }
+    }
+
+    pub fn deal_weight(
+        &self,
+        hands: &[Hand; 4],
+        played: &[Hand; 4],
+        swap: Option<sampling::Exchange>,
+        observer: u8,
+        root: bool,
+    ) -> Result<f64, String> {
+        if let Some(model) = &self.ordered {
+            return model.weight(hands, played, swap, observer, root);
+        }
+        Ok(self.weight(hands, observer))
+    }
+
     fn add(&mut self, seat: u8, row: usize, trump: Option<Suit>) {
         for (i, score) in self.scores[seat as usize].iter_mut().enumerate() {
             *score += LOG_RATIOS[row][feature(Card::from_index(i as u8), trump)];
@@ -81,6 +104,10 @@ impl Belief {
     }
 
     pub fn bid(&mut self, prefix: AuctionState, seat: u8, bid: Bid) {
+        if let Some(model) = &mut self.ordered {
+            model.record(prefix, seat, Some(bid));
+            return;
+        }
         use BidAction::*;
         let row = match bid.action {
             Pass if prefix.bid.action == Pass => 0,
@@ -103,12 +130,19 @@ impl Belief {
         self.add(seat, row, suit);
     }
 
-    pub fn accepted(&mut self, seat: u8, turned: Card) {
-        self.add(seat, 14, Some(turned.suit));
+    pub fn accepted(&mut self, seat: u8, state: AuctionState) {
+        if let Some(model) = &mut self.ordered {
+            model.record(state, seat, None);
+        } else {
+            self.add(seat, 14, Some(state.turned.suit));
+        }
     }
 
     #[cfg(feature = "rl")]
     pub fn plays(&mut self, spec: ContractSpec, records: &[(u8, Card)]) {
+        if self.ordered.is_some() {
+            return;
+        }
         if let Some(counts) = &mut self.follows {
             for trick in records.chunks(4) {
                 for (offset, &(seat, card)) in trick.iter().enumerate() {

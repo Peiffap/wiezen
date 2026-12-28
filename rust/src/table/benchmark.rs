@@ -231,7 +231,7 @@ mod tests {
                 .unwrap();
             let g = positions::replay(seed, &prefix).unwrap();
             let spec = g.spec.unwrap();
-            let mut model = baseline::Inference::FollowCount.prior();
+            let mut model = baseline::Inference::FollowCount.prior(0);
             model.plays(spec, &g.records);
             for _ in 0..8 {
                 let mut sample = g.sample(&mut rng).unwrap();
