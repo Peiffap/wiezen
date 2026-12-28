@@ -182,9 +182,14 @@ and follow only compulsory replies outside the last three tricks.
 The proof is bounded by the decision clock and a node cap. If it cannot
 prove every option, normal search proceeds. Exact rows have zero samples.
 
-For review, the Rust root evaluates one representative of each run of
-consecutive private ranks. A missing rank, suit boundary or publicly
-identified card breaks a run. Every legal card keeps its own result row,
+For game review, Rust removes completed tricks from rank order and
+evaluates the lowest card of each remaining run of legal private cards.
+The entire current trick stays live. A missing live rank, suit boundary
+or publicly identified card breaks a run. Turned, exchanged, refused
+and exposed cards stay distinct, as do aces under a declaration and
+higher hearts identified by a Troela lead. Both review views use only
+the public prefix and the actor's legal choices for grouping. Actual
+holdings affect only the outer sampler. Every legal card keeps its own row,
 but only the representative contributes evaluated samples. The other
 actors keep their normal search policy. Fixed-work benchmarks, profilers
 and paired audits retain their requested action sets. Each worker can

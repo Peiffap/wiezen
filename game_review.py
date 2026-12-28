@@ -29,8 +29,9 @@ round. Each stage has its own sample count and uncertainty. For card play,
 contract success refers to the declaring side. Effective samples account for
 unequal weights. A pruned option received fewer trials in live analysis.
 Deep review compares every legal card on the same simulated deals.
-Consecutive private cards in one suit share an estimate. Their trial
-counts describe the same work.
+Private cards in one suit share an estimate if every intervening rank
+is also private in your hand or was played in a completed trick. A public
+card in hand breaks the run. Shared trial counts describe the same work.
 Hindsight repeats the search on the actual deal when all four hands can be
 reconstructed. SE is the estimated standard error in points. Zero samples
 for a card means its payout was determined without simulation. Elapsed time

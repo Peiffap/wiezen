@@ -369,6 +369,92 @@ def test_contraction_preserves_exposed_open_cards():
 
 
 @native
+def test_review_groups_mixed_gaps_by_suit_and_preserves_every_live_boundary():
+    cards = "H10 H6 H8 H9 C10 C4 C6 C7".split()
+    hand = "H5 H7 HJ HQ HA C3 C5 C8 C9 D2 D3".split()
+
+    def run(**kwargs):
+        rows = strategy.recommend(
+            hand,
+            cards,
+            [(i % 4, c) for i, c in enumerate(cards)],
+            [],
+            [2, 0, 0, 0],
+            0,
+            0,
+            "C",
+            {},
+            dealer=0,
+            turned_card="C8",
+            contract="Abondance 9",
+            declarer=0,
+            samples=1,
+            time_budget_seconds=0.25,
+            **kwargs,
+        )
+        return {r["card"]: r["representative"] for r in rows}
+
+    # H8 through H10 are spent, HK is live. The turned C8 splits the
+    # clubs, even though C6 and C7 were played and C9 is adjacent.
+    assert run(exhaust_candidates=True) == dict(
+        zip(hand, "H5 H5 H5 H5 HA C3 C3 C8 C9 D2 D2".split(), strict=True)
+    )
+    assert run() == {c: c for c in hand}
+    profile = _wiezen_core.SearchProfile()
+    assert run(exhaust_candidates=True, profile=profile) == {c: c for c in hand}
+    assert profile.read()[0] == hand
+    assert run(contract_ranks=True) == dict(
+        zip(hand, "H5 H7 HJ HJ HA C3 C5 C8 C9 D2 D2".split(), strict=True)
+    )
+
+
+@native
+@pytest.mark.parametrize("lead", ["H6", "H6 HK", "H2 H6 HK"])
+def test_review_keeps_every_rank_in_the_current_trick_live(lead):
+    cards = lead.split()
+    trick = [(p, c) for p, c in enumerate(cards)]
+    rows = strategy.recommend(
+        "H5 H7 C2 C3 C4 C5 C6 C7 C8 C9 C10 CJ CQ".split(),
+        cards,
+        trick,
+        trick,
+        [0] * 4,
+        len(cards),
+        0,
+        None,
+        {},
+        contract="Piccolo",
+        declarer=0,
+        exhaust_candidates=True,
+        samples=1,
+        time_budget_seconds=0.15,
+    )
+    assert {r["representative"] for r in rows} == {"H5", "H7"}
+
+
+@native
+def test_review_preserves_hearts_revealed_by_troela_lead():
+    rows = strategy.recommend(
+        "HJ HQ HK HA CA DA SA C2 C3 C4 D2 D3 D4".split(),
+        ["H10"],
+        [(3, "H10")],
+        [(3, "H10")],
+        [0] * 4,
+        0,
+        3,
+        "H",
+        {},
+        contract="Troela",
+        declarer=0,
+        partner=3,
+        exhaust_candidates=True,
+        samples=1,
+        time_budget_seconds=0.25,
+    )
+    assert {r["representative"] for r in rows} == {"HJ", "HQ", "HK", "HA"}
+
+
+@native
 def test_defender_prefers_to_beat_the_declarer_after_showing_void():
     # Seat 1 took trick one with HA and showed out of hearts on trick three.
     # Now SA beats declarer's SK. All possible hidden deals give the same values.

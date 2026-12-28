@@ -92,9 +92,11 @@ cursor when the background worker reports progress.
 Keep the SQLite schema and inline legacy records readable without migration.
 Load estimates for the selected deal only.
 
-Group consecutive private ranks at the review root. Independent estimates
-of interchangeable cards can produce false coaching flags. Preserve public
-card identities and use ordinary search for future decisions.
+Group private ranks of one suit at the review root, skipping only cards
+from completed tricks. Independent estimates of interchangeable cards can
+produce false coaching flags. Keep the whole current trick and public
+card identities distinct. Use the same groups for both review views and
+ordinary search for future decisions.
 
 Grade decisions with information available at the time. For a known deal,
 repeat searches with actual holdings to distinguish the effect of the deal
