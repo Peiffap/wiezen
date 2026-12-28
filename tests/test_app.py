@@ -17,8 +17,7 @@ HEARTS = " ".join(rules.HEARTS)
 
 
 @pytest.fixture(autouse=True)
-def isolated_history(monkeypatch, tmp_path):
-    monkeypatch.setattr(game_history, "HISTORY_FILE", tmp_path / "log.json")
+def stub_advice(monkeypatch):
     monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", lambda *args, **kwargs: [])
 
