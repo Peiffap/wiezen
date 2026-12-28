@@ -146,6 +146,12 @@ def request(db, key, settings, scope):
         if found and found[2]:
             return found[0]
         raise ValueError("A different review is already active for this deal")
+    if (
+        state
+        and state[0].startswith("error:")
+        and not db.execute("SELECT 1 FROM review_runs WHERE id=?", (key,)).fetchone()
+    ):
+        raise ValueError("Resume the original review before recalculating")
     db.execute("UPDATE review_runs SET current=0 WHERE id=?", (key,))
     run = db.execute(
         """INSERT INTO review_runs(id, settings, scope, current) VALUES(?,?,?,1)
@@ -225,7 +231,10 @@ def selected(path, key, run=None):
         state = _status(db, key).get(key, "")
         runs = _runs(db, key, state)
         original = next((r["run"] for r in runs if r["scope"] == "all"), 0)
-        published = next((r["run"] for r in runs if r["completed_utc"]), original)
+        published = next(
+            (r["run"] for r in runs if r["completed_utc"] and r["scope"] == "personal"),
+            original,
+        )
         choice = published if run is None else run or original
         if choice != original and not any(
             r["run"] == choice and r["completed_utc"] for r in runs
@@ -252,12 +261,46 @@ def selected(path, key, run=None):
         )
 
 
+def history(path):
+    """Bulk export in one snapshot, independent of the number of saved deals."""
+    if not Path(path).exists():
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("BEGIN")
+        games = _read(db)
+        if _has(db, "review_runs"):
+            for key, seat, turn, fixed, result in db.execute(
+                """WITH visible AS (
+                       SELECT id, run, scope, row_number() OVER (
+                         PARTITION BY id ORDER BY scope='personal' DESC, completed_utc DESC, run DESC
+                       ) AS priority
+                       FROM review_runs WHERE completed_utc IS NOT NULL OR scope='all'
+                   )
+                   SELECT id,seat,turn,fixed,result FROM visible JOIN review_estimates USING(run)
+                   WHERE (seat=0 AND priority=1) OR (seat<>0 AND scope='all')
+                   ORDER BY id,seat,turn,fixed"""
+            ):
+                if seat == 0 and turn == 0 and not fixed:
+                    games[key][1].clear()
+                _add(games[key], seat, turn, fixed, json.loads(result))
+        return games
+
+
 def publish(db, key):
+    """Publish a complete run and retain any interrupted opponent work."""
     db.execute(
         """UPDATE review_runs SET completed_utc=?
                WHERE id=? AND current=1 AND completed_utc IS NULL""",
         (datetime.now(UTC).isoformat(), key),
     )
+    if db.execute(
+        """SELECT 1 FROM review_runs WHERE id=? AND scope='all'
+                      AND completed_utc IS NULL""",
+        (key,),
+    ).fetchone():
+        db.execute("UPDATE review_runs SET current=(scope='all') WHERE id=?", (key,))
+        return "paused: The original automatic review still has missing estimates."
+    return "done"
 
 
 def checkpoint(path, key, updates):
@@ -292,4 +335,5 @@ def checkpoint(path, key, updates):
                         (key, seat, index, fixed, json.dumps(result)),
                     )
                 if not inserted.rowcount:
-                    return
+                    return True  # Reload before deciding whether to publish.
+    return False

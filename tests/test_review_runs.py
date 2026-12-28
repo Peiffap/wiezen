@@ -142,3 +142,109 @@ def test_bad_request_never_creates_archive(queue, bid, card):
     with pytest.raises(ValueError):
         review.request_review(path, "bad", bid, card, view=redeal())
     assert not path.exists()
+
+
+def test_interrupted_automatic_opponents_resume_after_personal_publication(
+    queue, monkeypatch
+):
+    path, _, calls = queue
+    review.enqueue(path, "deal", redeal())
+    evaluate = review._evaluate
+
+    def interrupt(turn, *args):
+        if turn.actor == 1:
+            raise RuntimeError("opponents interrupted")
+        return evaluate(turn, *args)
+
+    monkeypatch.setattr(review, "_evaluate", interrupt)
+    review._worker(path)
+    original = review.selected(path, "deal")
+    assert original["status"].startswith("error:")
+    assert len(calls) == 2
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    personal = review.request_review(path, "deal", 17, 6)
+    review._worker(path)
+    paused = review.selected(path, "deal")
+    assert paused["active"] == original["selected"]
+    assert paused["status"].startswith("paused:")
+    assert paused["selected"] == personal
+    review.resume(path, ["deal"])
+    review._worker(path)
+    done = review.selected(path, "deal")
+    assert done["selected"] == personal and done["status"] == "done"
+    assert done["results"][0]["seconds"] == 17
+    assert len(calls) == 10
+    assert set(done["game"]["others"]) == {1, 2, 3}
+    assert review.history(path)["deal"] == (done["game"], done["results"])
+    assert review.selected(path, "deal", 0)["results"] == original["results"]
+
+
+def test_legacy_fixed_placeholder_survives_personal_replacement(queue):
+    path, _, _ = queue
+    review.save(path, "legacy", redeal())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            """UPDATE deals SET results='[{"forced":true,"options":null,"fixed":null}]'"""
+        )
+    before = review.selected(path, "legacy")
+    assert before["raw"] == [] and before["results"][0]["fixed"] is None
+    review.request_review(path, "legacy", 15, 3)
+    review._worker(path)
+    latest = review.selected(path, "legacy")
+    assert latest["results"][0]["fixed"]["actual"] == 15
+    assert review.selected(path, "legacy", 0)["results"] == before["results"]
+    assert review.history(path)["legacy"][1] == latest["results"]
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_manual_play_preserves_only_recorded_bids(queue, monkeypatch, sparse):
+    from test_game_review import game
+
+    path, _, _ = queue
+    record = game()
+    if sparse:
+        record["bids"] = [dict(seat=0, action="Solo", trump=None)]
+    else:
+        del record["bids"], record["turned_card"]
+    view = review.manual_view(record)
+    calls = []
+
+    def evaluate(turn, seed, seconds):
+        calls.append(
+            (turn.card, seconds, len(turn.inputs["bids"]), "fixed_hands" in turn.inputs)
+        )
+        return (
+            [dict(card=turn.chosen, expected_score=4, samples=1)]
+            if turn.card
+            else [dict(action="Solo", trump=None, expected_score=0, samples=1)]
+        )
+
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    review.request_review(path, "log", 8, 3, view=view)
+    review._worker(path)
+    snapshot = review.selected(path, "log")
+    assert snapshot["status"] == "done"
+    assert calls == ([(False, 8, 0, False), (False, 8, 0, True)] if sparse else []) + [
+        (True, 3, int(sparse), fixed) for _ in range(13) for fixed in (False, True)
+    ]
+    assert snapshot["runs"][0]["total"] == len(calls)
+    assert len(snapshot["raw"]) == 13 + int(sparse)
+
+
+def test_all_actual_bid_choices_use_complete_sweeps(monkeypatch):
+    import strategy
+
+    calls = []
+
+    def bid(**kw):
+        calls.append((kw["exhaust_candidates"], "fixed_hands" in kw))
+        return [dict(action="Pass", expected_score=0, samples=3)]
+
+    monkeypatch.setattr(strategy, "auction_tree_advice", bid)
+    view = redeal()
+    (turn,) = review.decisions(view)
+    review.review(turn)
+    review.review(review._fixed_turn(view, turn))
+    live = review.live_turn(dict(view, phase="Auction", actor=0, bids=[]))
+    review.search(live)
+    assert calls == [(True, False), (True, True), (False, False)]

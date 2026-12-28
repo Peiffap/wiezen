@@ -146,6 +146,9 @@ def _settings(bid_seconds, move_seconds):
         move_seconds=move_seconds,
         build=engine_build(),
         policy=POLICY,
+        confirmation_gap=MIN_GAP,
+        opponent_bid_seconds=OPPONENT_BID_SECONDS,
+        opponent_move_seconds=OPPONENT_CARD_SECONDS,
     )
 
 
@@ -178,12 +181,26 @@ def request_review(path, key, bid_seconds, move_seconds, *, view=None):
 def enqueue(path, key, view, picks=()):
     """Insert once. Repeated UI renders never rerun a completed or failed job."""
     game = review_store.snapshot(view, picks)
-    settings = _settings(BID_SECONDS, CARD_SECONDS)
     with review_store.write(path) as db:
         review_store.insert(db, key, game)
         if not db.execute("SELECT 1 FROM jobs WHERE id=?", (key,)).fetchone():
-            review_store.request(db, key, settings, "all")
+            _queue_original(db, key)
         _start(db, path)
+
+
+def _queue_original(db, key):
+    # A previous release can have saved estimates but no jobs table.
+    # Do not relabel or repeat them under the current engine identity.
+    saved = db.execute(
+        """SELECT results!='[]' OR EXISTS (SELECT 1 FROM estimates WHERE id=deals.id)
+           OR CASE WHEN json_valid(game) THEN json_type(game,'$.others') IS NOT NULL END
+           FROM deals WHERE id=?""",
+        (key,),
+    ).fetchone()
+    if saved and saved[0]:
+        db.execute("INSERT INTO jobs(id,state) VALUES(?, 'queued')", (key,))
+    elif saved:
+        review_store.request(db, key, _settings(BID_SECONDS, CARD_SECONDS), "all")
 
 
 def resume(path, keys):
@@ -193,21 +210,10 @@ def resume(path, keys):
     with review_store.write(path) as db:
         for key in keys:
             job = db.execute("SELECT state FROM jobs WHERE id=?", (key,)).fetchone()
-            if job:
-                if job[0].startswith(("error:", "paused:")):
-                    db.execute(
-                        "UPDATE jobs SET state='queued',pid=NULL WHERE id=?", (key,)
-                    )
-            else:
-                saved = db.execute(
-                    "SELECT results FROM deals WHERE id=?", (key,)
-                ).fetchone()
-                if saved and saved[0] == "[]":
-                    review_store.request(
-                        db, key, _settings(BID_SECONDS, CARD_SECONDS), "all"
-                    )
-                elif saved:
-                    db.execute("INSERT INTO jobs(id,state) VALUES(?, 'queued')", (key,))
+            if not job:
+                _queue_original(db, key)
+            elif job[0].startswith(("error:", "paused:")):
+                db.execute("UPDATE jobs SET state='queued',pid=NULL WHERE id=?", (key,))
         _start(db, path)
 
 
@@ -231,7 +237,7 @@ def _worker(path):
             state = f"error: {type(exc).__name__}: {exc}"
         with review_store.write(path) as db:
             if state == "done":
-                review_store.publish(db, key)
+                state = review_store.publish(db, key)
             db.execute("UPDATE jobs SET state=?,pid=NULL WHERE id=?", (state, key))
             key = _next(db)
             if key is not None:
@@ -374,6 +380,16 @@ def decisions(game, seat=0):
             else None,
             miserie_players=side if contract in rules.MULTI and len(side) > 1 else None,
         )
+    elif (
+        phase == "Done"
+        and contract != "Redeal"
+        and rules.next_bidder(dealer, bids) is not None
+    ):
+        # Some saved auctions omit the closing passes. Only use the recorded
+        # standing bid when it agrees with the settled contract below.
+        spec = rules.standing_contract(
+            bids, dealer, turned, declaration, caller, partner
+        )
     else:
         spec = rules.resolve(bids, dealer, turned, declaration, caller, partner)
     if bids and spec and spec["contract"] == "Vraag alleen" and spec["declarer"] == 0:
@@ -386,7 +402,8 @@ def decisions(game, seat=0):
     if contract == "Redeal" or phase == "Alone":
         return
     if (
-        contract == "Miserie"
+        spec
+        and contract == "Miserie"
         and dealer not in game["side"]
         and dealer in (spec.get("miserie_players") or [spec["declarer"]])
     ):
@@ -584,7 +601,11 @@ def review_deal(path, key):
                 current_build = engine_build()
             except (OSError, RuntimeError) as exc:
                 raise BuildMismatch(str(exc)) from exc
-            if settings["policy"] != POLICY or settings["build"] != current_build:
+            if (
+                settings["policy"] != POLICY
+                or settings["build"] != current_build
+                or settings["confirmation_gap"] != MIN_GAP
+            ):
                 raise BuildMismatch(
                     "This review needs its original engine and review policy."
                 )
@@ -601,37 +622,51 @@ def review_deal(path, key):
                 ):
                     paused = True
                     return
-                if settings and not seat:
+                if settings:
+                    clock = "move_seconds" if turn.card else "bid_seconds"
                     turn = replace(
-                        turn,
-                        budget=settings["move_seconds" if turn.card else "bid_seconds"],
+                        turn, budget=settings["opponent_" + clock if seat else clock]
                     )
                 result = review(turn)
                 if "rows" in result:
-                    # Store native rows once. Derive compact replay options on read.
-                    del result["options"]
+                    # New runs store only native rows. Old archives expect options.
+                    if settings:
+                        del result["options"]
+                    else:
+                        del result["rows"]
                 yield seat, index, fixed, result
 
-    review_store.checkpoint(path, key, updates)
-    return paused
+    conflict = review_store.checkpoint(path, key, updates)
+    return paused or conflict
+
+
+def _project(game, results):
+    for other in game.get("others", {}).values():
+        for entry in other:
+            for view in (entry, entry.get("fixed")):
+                if view and "rows" in view:
+                    view["options"] = _options(view.pop("rows"))
+    raw = []
+    for result in results:
+        if "rows" not in result:
+            continue
+        rows = result.pop("rows")
+        entry = dict(rows=rows, seed=result["seed"])
+        result["options"] = _options(rows)
+        fixed = result.get("fixed")
+        if fixed and "rows" in fixed:
+            rows = fixed.pop("rows")
+            entry.update(fixed=rows, fixed_seed=fixed["seed"])
+            fixed["options"] = _options(rows)
+        raw.append(entry)
+    return raw
 
 
 def selected(path, key, run=None):
     """Project the same committed estimates for replay and lossless exports."""
     snapshot = review_store.selected(path, key, run)
     game, human = snapshot["game"], snapshot["results"]
-    raw = []
-    for seat, results in [(0, human), *game.get("others", {}).items()]:
-        for result in results:
-            if not seat and "rows" in result:
-                raw.append(dict(rows=result["rows"], seed=result["seed"]))
-                if "rows" in (result.get("fixed") or {}):
-                    fixed = result["fixed"]
-                    raw[-1].update(fixed=fixed["rows"], fixed_seed=fixed["seed"])
-            for view in (result, result.get("fixed")):
-                if view and "rows" in view:
-                    view["options"] = _options(view.pop("rows"))
-    snapshot["raw"] = raw
+    snapshot["raw"] = _project(game, human)
     if not snapshot["runs"]:
         return snapshot
     available = fixed_available(game)
@@ -657,7 +692,10 @@ def load_deal(path, key):
 
 
 def history(path):
-    return {key: load_deal(path, key) for key in summaries(path)}
+    games = review_store.history(path)
+    for game, results in games.values():
+        _project(game, results)
+    return games
 
 
 if __name__ == "__main__":
