@@ -100,5 +100,8 @@ def test_coaching_separates_disagreement_small_gaps_and_different_solo_stakes():
     assert "fell below" in coach.describe(
         turn, dict(result, repeat={"best": "Solo slim"})
     )
+    assert "could not resolve" in coach.describe(
+        turn, dict(result, repeat={"best": "Solo slim", "unresolved": True})
+    )
     assert "tied" in coach.describe(turn, dict(result, gap=0))
     assert "90 points" in coach.describe(turn, dict(result, flag=True))

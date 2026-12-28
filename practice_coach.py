@@ -36,7 +36,7 @@ def describe(turn, result, names=SEATS):
         if repeat and (repeat.get("unresolved") or repeat.get("paired") is False):
             return "The second search could not resolve the difference."
         if repeat:
-            return "The same alternative led again, but its advantage did not clear the review threshold twice."
+            return "The same alternative led again, but its advantage fell below the review threshold on the second search."
         if result.get("gap") == 0:
             return "These options tied on expected points. A tie alone does not establish that the moves are equivalent."
         return "This difference has no independent confirmation. Small gaps can reflect sampling noise."
