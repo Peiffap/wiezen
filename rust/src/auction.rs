@@ -53,6 +53,7 @@ impl Trials {
 /// Each actor redraws the other hands even inside a simulated reply. Seed
 /// streams are assigned before sampling, independent of the hidden cards.
 struct World {
+    weight: f64,
     hands: [Hand; 4],
     seeds: [u64; 4],
 }
@@ -119,6 +120,7 @@ impl Bidder {
                 &mut rng,
             )?;
             worlds.push(World {
+                weight: 1.,
                 hands,
                 seeds: seeds.gen(),
             });
@@ -144,7 +146,7 @@ impl Bidder {
         let mut total = 0.0;
         for world in &self.worlds {
             search::check_time()?;
-            total += trials.points(self.seat, state, world.hands)?;
+            total += world.weight * trials.points(self.seat, state, world.hands)?;
         }
         let value = total / self.worlds.len() as f64;
         self.scores.push((key, value));
@@ -227,7 +229,7 @@ impl Bidder {
                     continue;
                 }
             }
-            total += trials.points(self.seat, next, world.hands)?;
+            total += world.weight * trials.points(self.seat, next, world.hands)?;
         }
         Ok(total / self.worlds.len() as f64)
     }
@@ -295,6 +297,7 @@ fn evidence_weight(
 /// Counters cover accepted sweeps only. The table always uses the default.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
+    pub belief: Option<Belief>,
     pub prune: bool,
     pub full: u64,
     pub draws: u64,
@@ -361,6 +364,7 @@ fn finalists(roots: &[Bid], stats: &[OnlineStats], active: &[usize]) -> Vec<usiz
 /// each actor's stream before visiting any roots so evaluation order, hidden
 /// cards and the decisions made by other bidders never select its seed.
 struct Replies<'a> {
+    belief: Option<Belief>,
     declaration: Declaration<'a>,
     seeds: [u64; 4],
     bidders: [Option<Bidder>; 4],
@@ -371,6 +375,7 @@ impl<'a> Replies<'a> {
         Self {
             declaration,
             seeds: rng.gen(),
+            belief: None,
             bidders: std::array::from_fn(|_| None),
         }
     }
@@ -378,16 +383,31 @@ impl<'a> Replies<'a> {
     fn bidder(&mut self, seat: u8, hand: Hand, state: AuctionState) -> Result<&mut Bidder, String> {
         let i = seat as usize;
         let slot = &mut self.bidders[i];
-        if let Some(bidder) = slot {
-            return Ok(bidder);
+        if slot.is_none() {
+            *slot = Some(Bidder::new(
+                seat,
+                hand,
+                state,
+                self.declaration,
+                self.seeds[i],
+            )?);
         }
-        Ok(slot.insert(Bidder::new(
-            seat,
-            hand,
-            state,
-            self.declaration,
-            self.seeds[i],
-        )?))
+        let bidder = slot.as_mut().unwrap();
+        if let Some(belief) = &self.belief {
+            // The same seat may respond to different hypothetical prefixes.
+            // Retain its private samples but discard their previous prices.
+            bidder.scores.clear();
+            let mut sum = 0.;
+            for w in &mut bidder.worlds {
+                w.weight = belief.weight(&w.hands, seat);
+                sum += w.weight;
+            }
+            let scale = bidder.worlds.len() as f64 / sum;
+            for w in &mut bidder.worlds {
+                w.weight *= scale;
+            }
+        }
+        Ok(bidder)
     }
 }
 
@@ -404,6 +424,9 @@ fn auction_terminal(
     replies: &mut Replies<'_>,
 ) -> Result<(Option<ContractSpec>, bool), String> {
     let declared = pass_on_declaration(state, root);
+    if let Some(b) = &mut replies.belief {
+        b.bid(state, 0, root);
+    }
     state.advance(0, root);
     let mut stands = state.standing[0];
     // Each non-pass raises the bid, improves an Abondance to the turned
@@ -412,6 +435,9 @@ fn auction_terminal(
         let hand = deal[p as usize];
         search::check_time()?;
         let bid = replies.bidder(p, hand, state)?.choose(state)?;
+        if let Some(b) = &mut replies.belief {
+            b.bid(state, p, bid);
+        }
         state.advance(p, bid);
         // Seat zero may bid again after an overcall. Its new contract does
         // not count as having played the original one.
@@ -425,6 +451,9 @@ fn auction_terminal(
             <= 0.
         {
             return Ok((None, false));
+        }
+        if let Some(b) = &mut replies.belief {
+            b.accepted(p, state.turned);
         }
     }
     stands |= declared && pass_on_declaration(state, root);
@@ -662,6 +691,7 @@ pub(super) fn evaluate(
         state.legal_bids()
     };
     let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
+    let belief = work.belief.as_ref();
     let mut budget = plan.budget();
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
@@ -697,7 +727,10 @@ pub(super) fn evaluate(
                 // Identical terminal contracts share the full trajectory,
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
-                let weight = evidence_weight(history, deal, declaration, sweep_seed)?;
+                let weight = match belief {
+                    Some(b) => b.weight(deal, 0),
+                    None => evidence_weight(history, deal, declaration, sweep_seed)?,
+                };
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
                 let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
                 let play_seed = streams.gen();
@@ -708,13 +741,15 @@ pub(super) fn evaluate(
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
+                        reply.belief = belief.cloned();
                         auction_terminal(deal, state, roots[i], reply)?
                     } else {
                         (state.resolve(deal)?, true)
                     };
                     if let Some(spec) = spec {
-                        let won = if let Some((_, won)) =
-                            outcomes.iter().find(|(contract, _)| *contract == spec)
+                        let won = if let Some((_, won)) = outcomes
+                            .iter()
+                            .find(|(contract, _)| *contract == spec && belief.is_none())
                         {
                             *won
                         } else {
@@ -726,6 +761,7 @@ pub(super) fn evaluate(
                                 declaration,
                                 &mut rng,
                                 contract_ranks,
+                                replies.as_ref().and_then(|r| r.belief.as_ref()).or(belief),
                                 prune.then_some(&mut private_skips),
                             )?;
                             outcomes.push((spec, won));
@@ -987,6 +1023,9 @@ mod tests {
         assert_ne!(spec.unwrap().kind, ContractKind::VraagAlone);
 
         // Only three passes *after* Vraag leave the dealer the choice.
+        if let Some(b) = &mut replies.belief {
+            b.bid(state, 0, root);
+        }
         state.advance(0, root);
         for seat in 1..4 {
             state.replay(seat, "Pass", None, None).unwrap();
@@ -1024,6 +1063,7 @@ mod tests {
         let mut responder = Bidder {
             seat: 3,
             worlds: vec![World {
+                weight: 1.,
                 hands,
                 seeds: [1, 2, 3, 4],
             }],

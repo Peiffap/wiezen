@@ -324,3 +324,26 @@ followed by `uv run --no-sync python -m pytest -q` there. A binary already
 present in the source directory remains importable even without installing the
 project. See [coverage and limitations](ROADMAP.md) and the [experiment
 commands](../README.md).
+
+### Experimental opponent beliefs
+
+`rust/src/belief.rs` stores a small table of log weights per seat and card.
+The fitted rank frequencies are frozen in `rust/src/likelihoods.rs`.
+In the inference variant each real decision rebuilds the table from the
+public history. A played card provides pairwise evidence against possible
+alternatives, respecting follow suit and the compulsory lead. The same
+historical evidence is reused throughout a search. New simulated plays
+update card ownership and void constraints. Their strategic choice effects
+are added on the next real decision. Each simulated bidder updates the
+auction evidence as bids are made, and every actor excludes its own
+actions when weighting private samples. Fixed or already played cards
+contribute a constant across a set of alternatives. This also applies
+to publicly exchanged cards.
+
+Every candidate at a decision sees the same sampled hands and weight.
+Keep scores, positive payoff probabilities and uncertainty estimates
+weighted consistently. Cached bidder hands are reusable across alternative
+prefixes, but their values must be recalculated. Two auctions reaching the
+same contract can give different beliefs, so the inference variant cannot
+reuse their completed trajectory. The control and current reference
+keep their existing trajectory cache.

@@ -18,6 +18,9 @@ type CardRow = (
     Option<String>,
 );
 mod auction;
+mod belief;
+mod likelihoods;
+use belief::Belief;
 mod budget;
 mod decision;
 mod open_miserie;
@@ -1350,6 +1353,7 @@ fn evaluate_candidates_fast(
                         forced_opening: None,
                     };
                     let info = search::Evidence {
+                        belief: None,
                         contract_ranks: false,
                         public,
                         played,
@@ -2530,6 +2534,7 @@ fn recommend_fast(
     };
     let position = search::Position::new(spec, won, &current);
     let evidence = search::Evidence {
+        belief: None,
         contract_ranks,
         public,
         played: played_by,

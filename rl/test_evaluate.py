@@ -237,7 +237,12 @@ def test_adaptive_work_is_separated_from_full_settlements():
 
 @pytest.mark.parametrize(
     "engine,mode,index",
-    [("incumbent", "incumbent_v1", 3), ("contraction", "contract_ranks", 5)],
+    [
+        ("incumbent", "incumbent_v1", 3),
+        ("contraction", "contract_ranks", 5),
+        ("inference", "inference", 6),
+        ("uniform", "uniform", 7),
+    ],
 )
 def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index):
     from league import LONG_ANCHOR, fit, player
@@ -281,14 +286,16 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
     assert "per seat" not in partial
     if engine == "incumbent":
         assert "4 cards eliminated" in partial
-    else:
+    elif engine == "contraction":
         assert "consecutive rank grouping" in partial
+    else:
+        assert engine in partial
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)
     assert ratings[left][0] > ratings[right][0] == 1500
     page = render(games, 1)
     if engine == "incumbent":
         assert "8 cut mid-play" in page
-    else:
+    elif engine == "contraction":
         assert "16 legal cards reused a representative" in page
     assert (
         "16 cards eliminated" in page
@@ -351,3 +358,34 @@ def test_forecasts_match_seat_and_filter_missing_predictions_and_exchanges():
     ]
     assert "Mean absolute error" in render(games, 1)
     assert "Mean absolute error" not in render(games[:3], 1)
+
+
+def test_inference_and_uniform_have_distinct_rust_routes_and_no_model():
+    from league import player
+    from match_dashboard import render
+
+    args = evaluate.parse_args(
+        [
+            "--engine",
+            "inference",
+            "--reference-engine",
+            "uniform",
+            "--reference",
+            "live",
+            "--output",
+            "ignored.jsonl",
+        ]
+    )
+    args.boards = 1
+    out = io.StringIO()
+
+    def match(*params):
+        assert params[:2] == (None, None) and params[-2:] == (6, 7)
+        assert params[4:6] == (1000, 15000)
+        return ("Redeal", [0] * 4, [0] * 4, [0.0] * 4), [{}] * 4
+
+    evaluate.evaluate(args, "live", None, None, match, out)
+    games = list(map(json.loads, out.getvalue().splitlines()))
+    assert player(games[0], "candidate")[0] == "inference"
+    assert player(games[0], "reference")[0] == "uniform"
+    assert "overcalls" in render(games, 1)

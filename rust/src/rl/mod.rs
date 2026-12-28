@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 // Stable mode index shared by rl/evaluate.py and the human table.
 const CONTRACT_RANKS: u8 = 5;
+const INFERENCE: u8 = 6;
+const UNIFORM: u8 = 7;
 
 type Example = (Vec<usize>, Vec<usize>, Vec<f32>, f32);
 type Episode = (&'static str, Vec<Example>);
@@ -284,6 +286,8 @@ fn choose_action(
         (model, _) => {
             let incumbent = matches!(hybrid, 3 | 4);
             work.contract_ranks = hybrid == CONTRACT_RANKS;
+            work.inference = hybrid == INFERENCE;
+            work.uniform = hybrid == UNIFORM;
             work.auction.prune = hybrid == 4;
             let use_screen = game.phase == game::Phase::Play
                 && (incumbent
@@ -353,9 +357,9 @@ fn rl_duel(
     reference_paired: u8,
     trace: Option<&Bound<'_, pyo3::types::PyList>>,
 ) -> PyResult<(Match, [Counters; 4])> {
-    if paired > CONTRACT_RANKS
+    if paired > UNIFORM
         || (paired >= 3) != candidate.is_none()
-        || reference_paired > CONTRACT_RANKS
+        || reference_paired > UNIFORM
         || ((paired != 0 || reference_paired != 0) && simulations != 0)
         || ((paired != 0 || reference_paired != 0) && policy_only)
         || (reference_paired != 0 && (reference_paired >= 3) != reference.is_none())

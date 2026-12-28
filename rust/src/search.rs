@@ -144,10 +144,15 @@ pub(super) struct CardEstimate {
 }
 
 impl CardEstimate {
-    pub(super) fn record(&mut self, pos: Position, won: [u8; 4]) -> Result<f64, String> {
+    pub(super) fn record(
+        &mut self,
+        pos: Position,
+        won: [u8; 4],
+        weight: f64,
+    ) -> Result<f64, String> {
         let points = score_for_seat(won, pos.spec, pos.next)?;
-        self.points += points;
-        self.count += 1.;
+        self.points += points * weight;
+        self.count += weight;
         Ok(points)
     }
 
@@ -163,6 +168,7 @@ impl CardEstimate {
 
 #[derive(Clone, Copy)]
 pub(super) struct Evidence<'a> {
+    pub belief: Option<&'a Belief>,
     pub contract_ranks: bool,
     pub public: [Hand; 4],
     pub played: [Hand; 4],
@@ -229,12 +235,13 @@ impl Evidence<'_> {
                 self.swap,
                 rng,
             )?;
+            let weight = self.belief.map_or(1., |b| b.weight(&sample, pos.next));
             for (i, candidate) in legal.cards().enumerate() {
                 if PRUNE && !active.contains(candidate) {
                     continue;
                 }
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
-                let score = totals[i].record(pos, won)?;
+                let score = totals[i].record(pos, won, weight)?;
                 if prune {
                     history[draw][i] = score;
                 }
@@ -443,6 +450,7 @@ pub(super) fn play_contract(
     declaration: Declaration<'_>,
     rng: &mut StdRng,
     contract_ranks: bool,
+    belief: Option<&Belief>,
     private_skips: Option<&mut u64>,
 ) -> Result<[u8; 4], String> {
     let d = dealer as usize;
@@ -489,6 +497,7 @@ pub(super) fn play_contract(
         }
     }
     let evidence = Evidence {
+        belief,
         contract_ranks,
         public,
         played: [Hand::default(); 4],
@@ -548,6 +557,7 @@ mod tests {
     fn open_endgame(cards: [[&str; 2]; 4]) -> (Position, Evidence<'static>, [Hand; 4]) {
         let pos = position("Miserie op tafel", 0, [0, 4, 4, 3]);
         let mut info = Evidence {
+            belief: None,
             contract_ranks: false,
             public: [Hand::default(); 4],
             played: [Hand::default(); 4],

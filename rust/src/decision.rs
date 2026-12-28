@@ -59,7 +59,7 @@ pub(super) fn cards(
         } else {
             batch_size
         };
-        let evaluated: Vec<Vec<CardSample>> = budget.batch(
+        let evaluated: Vec<(Vec<CardSample>, f64)> = budget.batch(
             sampler,
             plan.seed,
             attempts as u64,
@@ -80,20 +80,25 @@ pub(super) fn cards(
                     )?;
                     rows.push((i, totals));
                 }
-                Ok(rows)
+                Ok((
+                    rows,
+                    evidence
+                        .belief
+                        .map_or(1., |b| b.weight(deal, position.next)),
+                ))
             },
         )?;
         attempts += width;
         accepted += evaluated.len() as u64;
-        for row in evaluated {
+        for (row, weight) in evaluated {
             let mut values = [0.; 13];
             for (i, totals) in row {
-                let points = estimates[i].record(position, totals)?;
+                let points = estimates[i].record(position, totals, weight)?;
                 values[i] = points;
-                stats[i].add(points / multiplier, points > 0., 1.);
+                stats[i].add(points / multiplier, points > 0., weight);
             }
             if let Some(audit) = audit.as_deref_mut() {
-                audit.record(&values[..stats.len()], 1.);
+                audit.record(&values[..stats.len()], weight);
             }
         }
         if !plan.review && accepted >= 120 && stats.len() > 1 {

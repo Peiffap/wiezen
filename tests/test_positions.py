@@ -160,3 +160,44 @@ def test_stratified_search_is_repeatable_and_keeps_actions_legal(engine, scenari
     assert 0 <= first["positive"] <= 1
     if scenario == "opening":
         assert first["confirmations"] == 8
+
+
+@compiled
+@pytest.mark.parametrize("engine", ["inference", "uniform"])
+@pytest.mark.parametrize("scenario", ["reopened", "ordinary_play", "swapped", "open"])
+def test_opponent_inference_receives_the_recorded_private_position(engine, scenario):
+    for seed in range(300):
+        row = native.position_case(seed, scenario)
+        if row:
+            break
+    assert row and row[0]
+
+    def run():
+        r = native.position_search(seed, row[0], row[-1], engine, 15000, 77821, 12)
+        r.pop("elapsed_ms")
+        return r
+
+    a = run()
+    assert a == run() and a["choice"] in row[2]
+    assert 0 < a["draws"] <= 12
+    assert 0 <= a["positive"] <= 1
+    with pytest.raises(ValueError):
+        native.position_search(seed, [], row[-1], engine, 15000, 77821, 12)
+
+
+@compiled
+def test_overcalled_piccolo_changes_miserie_estimates_with_identical_cards():
+    # The first bidder leads the same two of hearts in both histories.
+    # The second bidder won the auction and now decides what to discard.
+    def estimate(first, engine):
+        prefix = [first, 72, 52, 52, 52, 0]
+        view = native.position_view(0, prefix)
+        assert view[3:6] == ("play", "Miserie", 1)
+        result = native.position_search(0, prefix, view[-1], engine, 1000, 5231, 32)
+        return view[1:6], (result["value"], result["positive"])
+
+    control = [estimate(first, "uniform") for first in (52, 55)]
+    weighted = [estimate(first, "inference") for first in (52, 55)]
+    assert control[0] == control[1]
+    assert weighted[0][0] == weighted[1][0] == control[0][0]
+    assert weighted[0][1] != weighted[1][1]

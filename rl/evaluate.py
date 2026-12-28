@@ -21,8 +21,10 @@ ENGINES = {
     "incumbent": "incumbent_v1",
     "auction": "incumbent_v2",
     "contraction": "contract_ranks",
+    "inference": "inference",
+    "uniform": "uniform",
 }
-RUST_ONLY = {"incumbent", "auction", "contraction"}
+RUST_ONLY = {"incumbent", "auction", "contraction", "inference", "uniform"}
 ORDERS = [(0, *others) for others in itertools.permutations((1, 2, 3))]
 
 
@@ -231,7 +233,7 @@ def parse_args(argv=None):
             flag,
             choices=ENGINES,
             default="neural",
-            help="Incumbent, auction and contraction use Rust only. Other challengers use frozen weights.",
+            help="Only neural, paired and adaptive use frozen weights.",
         )
     parser.add_argument("candidates", type=Path, nargs="*")
     parser.add_argument(
@@ -288,9 +290,7 @@ def parse_args(argv=None):
     )
     args = parser.parse_args(argv)
     if (args.engine in RUST_ONLY) == bool(args.candidates):
-        parser.error(
-            "Provide model paths except for incumbent, auction or contraction, which take none"
-        )
+        parser.error("Provide model paths only for neural, paired or adaptive search")
     if args.engine != "neural" or args.reference_engine != "neural":
         if (
             args.simulations

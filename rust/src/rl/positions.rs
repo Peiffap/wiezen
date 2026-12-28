@@ -383,3 +383,61 @@ mod tests {
         }
     }
 }
+
+/// Offline teacher for experiments.fit_beliefs, on a dedicated seed range.
+#[test]
+#[ignore = "generates a fresh offline choice log for the inference experiment"]
+fn collect_choices() -> Result<(), String> {
+    use std::{fs::File, io::Write};
+    let mut out =
+        std::io::BufWriter::new(File::create_new(std::env::var("CHOICES").unwrap()).unwrap());
+    for i in 0..8192u64 {
+        let seed = (57u64 << 56) + i;
+        let mut game = Game::deal(seed);
+        let mut rng = StdRng::seed_from_u64(seed ^ 0xfde720d229b58fa1);
+        while let Some(p) = game.actor() {
+            let legal = game.legal();
+            let id = if legal.len() == 1 {
+                legal[0]
+            } else {
+                choose(&game, false, &mut rng)?
+            };
+            if legal.len() > 1 && game.phase != Phase::Exchange {
+                let auction = game.auction;
+                let trump = game
+                    .spec
+                    .map_or(Some(auction.turned.suit), |s| s.trump)
+                    .map_or(4, |s| s as usize);
+                let mut role = 0;
+                let hand = if game.phase == Phase::Play {
+                    let s = game.spec.unwrap();
+                    let declarer = if s.kind.independent() {
+                        s.independent[p as usize]
+                    } else {
+                        s.declarer.0 == p || s.partner.map(|v| v.0) == Some(p)
+                    };
+                    role = 1
+                        + usize::from(s.kind.independent()) * 4
+                        + usize::from(declarer) * 2
+                        + usize::from(game.trick.lead_suit().is_some());
+                    game.position().legal(game.hands[p as usize])
+                } else {
+                    game.hands[p as usize]
+                };
+                writeln!(
+                    out,
+                    "{i} {role} {trump} {id} {} {}",
+                    hand.0,
+                    legal.iter().fold(0u128, |m, &a| m | (1u128 << a))
+                )
+                .unwrap();
+            }
+            game.step(id)?;
+        }
+        if i % 256 == 255 {
+            out.flush().unwrap();
+            println!("{} teacher deals", i + 1);
+        }
+    }
+    Ok(())
+}

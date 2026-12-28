@@ -147,6 +147,16 @@ def render(games, target):
     <h1>{left} vs {right}</h1>
     <progress max="{target}" value="{n}"></progress>"""
     ]
+    if games and "inference" in (
+        games[0]["candidate_mode"],
+        games[0]["reference_mode"],
+    ):
+        body.append(
+            "<p>Bid and card inference weights legal hands using observed bids, passes, "
+            "overcalls and earlier card choices. Uniform legal hands uses only known cards "
+            "and hard constraints. Both observe the auction and follow the same rules. "
+            "The original full rollout player separately discounts implausible bids during bidding.</p>"
+        )
     if games and "contract_ranks" in (
         games[0]["candidate_mode"],
         games[0]["reference_mode"],
@@ -206,7 +216,8 @@ def render(games, target):
                         f"""<p>{work["bid_eliminated"]:,} bids eliminated · {work["bid_skipped"]:,} bid evaluations skipped · {work["bid_private_skips"]:,} private card trials skipped</p>"""
                     )
             if mode.startswith("incumbent_") or (
-                mode in ("rust_a", "contract_ranks") and work["plays"]
+                mode in ("rust_a", "contract_ranks", "uniform", "inference")
+                and work["plays"]
             ):
                 body.append(f"""<h2>{label} · card search</h2>
                 <p>{work["plays"]:,} choices · {work["full"]:,} completed continuations · {work["eliminated"]:,} cards eliminated</p>""")

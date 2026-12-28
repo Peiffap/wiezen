@@ -54,6 +54,8 @@ DIAGNOSTICS = dict(forced=16, forced_open=16, exchange=16)
 ENGINES = (
     "rust_a",
     "contract_ranks",
+    "uniform",
+    "inference",
     "stratified",
     "stratified_ranks",
     "incumbent_v1",

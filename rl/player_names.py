@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 LABELS = {
+    "inference": "Rust · bid and card inference",
+    "uniform": "Rust · uniform legal hands",
     "rust_a": "Rust · full rollouts",
     "incumbent_v1": "Rust · early card pruning",
     "incumbent_v2": "Rust · early bid and card pruning",

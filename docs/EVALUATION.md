@@ -816,3 +816,24 @@ attributing any point loss to the original move. In Piccolo the
 reviewer's original card consistently outscored the player's on fresh
 draws, though none of the repeats ranked it first. These cases were
 selected for disagreement, so they cannot measure a population effect.
+
+### Comparing opponent inference
+
+From the repository root, use the RL environment with the rebuilt Rust
+extension on its import path. Neither contestant uses a network. Give
+each match a fresh directory and a disjoint seed range.
+
+```sh
+export RAYON_NUM_THREADS=1
+export PYTHONPATH="$PWD"
+mkdir -p "$RUN"
+rl/.venv/bin/python rl/evaluate.py --engine inference --reference live --reference-engine uniform --trace --boards 102 --workers 4 --seed "$SEED" --bid-ms 15000 --card-ms 1000 --output "$RUN/games.jsonl"
+```
+
+Run `rl/.venv/bin/python rl/match_dashboard.py "$RUN" --boards 102`
+in parallel. Omit `--reference-engine uniform` to compare against the
+current Rust anchor. In the position benchmark, use distinct names with
+`--engine uniform` and `--engine inference` and the same compiled extension.
+The saved prefix replays all preceding auction actions, exchanges and
+played cards. Earlier bids stay available even when overcalled. A changed
+prefix must match the saved observation fingerprint before search.

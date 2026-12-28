@@ -24,6 +24,16 @@ METHODS = {
         "it searches one card for the whole run. A public card breaks the group. "
         "This saves repeated work in both bidding and play.",
     ),
+    "uniform": (
+        "Inference control",
+        "Samples all compatible deals uniformly. Knows the auction and past plays, "
+        "including proven voids and public cards. Voluntary actions carry no extra weight.",
+    ),
+    "inference": (
+        "Opponent model",
+        "Weights compatible hands by earlier bids, passes and card choices. "
+        "Keeps overcalled bids as evidence. Uses the same full rollout search as the control.",
+    ),
     "stratified": (
         "Sampling experiment",
         "Counts legal deals and spreads draws across equally likely groups. "
@@ -540,7 +550,11 @@ def _section(cases, reviews, confirmations, runs, engines):
                     (label, "Deep review", phase, *_relative(common, run, reviews))
                 )
             # Hold contraction constant when testing the sampler.
-            controls = {"stratified": "rust_a", "stratified_ranks": "contract_ranks"}
+            controls = {
+                "inference": "uniform",
+                "stratified": "rust_a",
+                "stratified_ranks": "contract_ranks",
+            }
             target = controls.get(engines[label])
             for name, base in runs if target else runs[:index]:
                 if target and engines[name] != target:

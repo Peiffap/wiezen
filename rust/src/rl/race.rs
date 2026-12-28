@@ -12,6 +12,8 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub(super) struct Work {
+    pub inference: bool,
+    pub uniform: bool,
     pub contract_ranks: bool,
     pub grouped_cards: u64,
     pub estimate: Option<f64>,
@@ -36,6 +38,7 @@ pub(super) struct Work {
 
 pub(super) fn evidence(g: &Game) -> Evidence<'_> {
     Evidence {
+        belief: None,
         contract_ranks: false,
         public: g.public,
         played: g.played,

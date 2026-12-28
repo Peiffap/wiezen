@@ -29,6 +29,8 @@ pub(super) fn position_search<'py>(
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let mode = match engine {
         "rust_a" | "review" | "stratified" => 0,
+        "inference" => super::INFERENCE,
+        "uniform" => super::UNIFORM,
         "incumbent_v1" => 3,
         "incumbent_v2" => 4,
         "contract_ranks" | "stratified_ranks" => CONTRACT_RANKS,
@@ -42,6 +44,8 @@ pub(super) fn position_search<'py>(
     }
     let mut counters = race::Work {
         contract_ranks: mode == CONTRACT_RANKS,
+        inference: mode == super::INFERENCE,
+        uniform: mode == super::UNIFORM,
         ..Default::default()
     };
     let mut visits = 0;
@@ -148,8 +152,11 @@ mod tests {
                 .unwrap();
             let g = positions::replay(seed, &prefix).unwrap();
             let other = g.sample(&mut StdRng::seed_from_u64(31)).unwrap();
-            let run = |game, stratified| {
-                let mut work = race::Work::default();
+            let run = |game, stratified, inference| {
+                let mut work = race::Work {
+                    inference,
+                    ..Default::default()
+                };
                 let mut review = baseline::Review::default();
                 let plan = Plan {
                     started: Instant::now(),
@@ -164,8 +171,12 @@ mod tests {
                 assert!(review.actions.iter().all(|row| row.2 == 3));
                 (id, review.actions, budget::last_tree_visits())
             };
-            for stratified in [false, true] {
-                assert_eq!(run(&g, stratified), run(&other, stratified), "{scenario}");
+            for (stratified, inference) in [(false, false), (true, false), (false, true)] {
+                assert_eq!(
+                    run(&g, stratified, inference),
+                    run(&other, stratified, inference),
+                    "{scenario}"
+                );
             }
         }
     }

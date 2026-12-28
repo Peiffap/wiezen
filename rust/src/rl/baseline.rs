@@ -8,7 +8,7 @@ use crate::{
     auction,
     budget::Plan,
     decision::{self, Comparison},
-    AuctionState, DealSampler, Hand, PlayerId,
+    AuctionState, Belief, DealSampler, Hand, PlayerId,
 };
 use rand::{rngs::StdRng, SeedableRng};
 use std::time::Instant;
@@ -34,10 +34,14 @@ fn auction(
     let declaration = g.declaration.map(|(label, p, _)| (label, rotate(p), None));
     let mut state = AuctionState::new(PlayerId(dealer), g.auction.turned, &[], declaration)?;
     state.contract_ranks = work.contract_ranks;
+    work.auction.belief = work.inference.then(Belief::default);
     let mut history = Vec::with_capacity(g.bids.len());
     for &(seat, bid) in &g.bids {
         let p = rotate(seat);
-        if p != 0 {
+        if let Some(b) = &mut work.auction.belief {
+            b.bid(state, p, bid);
+        }
+        if p != 0 && !work.uniform {
             history.push((state, p, bid));
         }
         state.advance(p, bid);
@@ -46,6 +50,13 @@ fn auction(
     known[dealer as usize].insert(state.turned)?;
     known[0] = g.hands[actor as usize];
     let alone = g.phase == Phase::Alone;
+    if alone {
+        // Only acceptance leads to card play. The actor never weights
+        // their own action, other simulated seats can observe it.
+        if let Some(b) = &mut work.auction.belief {
+            b.accepted(0, state.turned);
+        }
+    }
     let results = auction::evaluate(
         state,
         known,
@@ -104,6 +115,25 @@ fn play(
     let pos = g.position();
     let mut ev = evidence(g);
     ev.contract_ranks = work.contract_ranks;
+    let mut belief = work.inference.then(Belief::default);
+    if let Some(b) = &mut belief {
+        let declaration = g.declaration.map(|(kind, p, _)| (kind, p, None));
+        let mut prefix = AuctionState::new(
+            PlayerId(g.auction.dealer),
+            g.auction.turned,
+            &[],
+            declaration,
+        )?;
+        for &(seat, bid) in &g.bids {
+            b.bid(prefix, seat, bid);
+            prefix.advance(seat, bid);
+        }
+        if pos.spec.kind == crate::ContractKind::VraagAlone {
+            b.accepted(pos.spec.declarer.0, prefix.turned);
+        }
+        b.plays(pos.spec, &g.records);
+    }
+    ev.belief = belief.as_ref();
     let mut known = g.public;
     known[actor as usize] = g.hands[actor as usize];
     let sampler = DealSampler::with_exchange(

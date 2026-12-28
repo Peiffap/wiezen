@@ -717,3 +717,54 @@ on both deals and case 10, where stratification originally hurt. These
 selected repeats diagnose sensitivity to work limits. They do not
 establish a gain. Keep the live player unchanged and compare all four
 players under equal 15 s bid and 1 s card clocks.
+
+### Opponent inference from the public record
+
+**Hypothesis.** A bid can predict card ownership even after another
+contract wins. An earlier card play can also make some remaining holdings
+less likely. The primary test is realized seat points and board wins in a
+duplicate tournament. A reviewer that samples uniformly in play can share
+the control's bias, so reviewer agreement alone cannot settle this question.
+
+The candidate `inference` adds soft weights to the existing legal sampler.
+The `uniform` control uses the same clocks, auction, legal constraints, tree,
+action order, pruning and scoring, with all compatible deals weighted equally.
+The existing `rust_a` has a third policy. It discounts implausible bids with
+four-draw private searches while bidding and uses equal weights in play.
+This remains the live default. Keep the two comparisons distinct.
+
+**Fit.** The offline Rust generator plays 8,192 fresh deals using the native
+private policy, starting at seed `57 << 56`. It recorded 209,212 choices.
+There is no network training. Each rank's frequency in a bidder's hand
+is compared with its frequency when that bid was available. Distinguish
+the proposed trump suit, opening passes, passes on a Vraag and later
+passes. For play, compare selected ranks with uniform legal choices in
+the same position, splitting by side, lead vs response and whether
+declarers score individually. Reproduce the frozen table from the root
+with a new output path and the same Rust build.
+
+```sh
+export CHOICES="$(mktemp -d)/choices.txt"
+uv run --no-sync cargo test --release --locked --manifest-path rust/Cargo.toml --features rl --lib collect_choices -- --ignored
+uv run --no-sync python -m experiments.fit_beliefs "$CHOICES" > "$CHOICES.rs"
+diff rust/src/likelihoods.rs "$CHOICES.rs"
+```
+
+**Limitations.** The teacher uses bounded private search. It produced no
+closed Miserie, Abondance 11 or 12, Solo or Solo slim choices. Those rows
+borrow half the log ratios of open Miserie or Abondance 9 respectively.
+This is a provisional approximation. The fit has no human labels.
+Frequent ranks and repeated observations are correlated. The model
+shrinks sparse counts toward zero and halves the combined log evidence.
+It can never make a legal deal impossible. This compact statistical model
+approximates action likelihoods. It does not encode every hand interaction.
+
+**Test plan.** Use 102 new boards with four balanced rotations per board,
+15 s per bid and 1 s per card, two seats per player. Compare inference
+against uniform, then against the unchanged live player on fresh boards.
+Report points per seat, W/D/L, paired board Elo and intervals over whole
+boards. The first comparison is unlinked until a participant faces an
+anchored engine. Require at least 30 decisive boards, positive lower
+95% bounds for both point gap and board Elo, and independent confirmation
+against the live reference before promotion. Inspect unjoined Vraag,
+overcalls and high-stakes errors separately. Do not tune on rating games.
