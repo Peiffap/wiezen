@@ -122,6 +122,53 @@ pub(super) fn position_search<'py>(
 mod tests {
     use super::*;
     use rand::{rngs::StdRng, SeedableRng};
+
+    #[test]
+    fn identical_pass_evidence_preserves_every_card_price_and_trajectory() {
+        // Four passes over Troel give every seat the same likelihood row.
+        // The compulsory diamond ace supplies no voluntary card evidence.
+        let g = positions::replay((87 << 56) + 12, &[52, 52, 52, 52, 38]).unwrap();
+        let run = |name| {
+            let mut work = Policy::named(name).unwrap().work();
+            let mut review = baseline::Review::default();
+            let mut plan = Plan::timed(Instant::now(), 1, (88 << 56) + 3);
+            plan.fixed = 12;
+            plan.review = true;
+            let choice = baseline::select(&g, plan, &mut work, Some(&mut review)).unwrap();
+            assert_eq!(review.effective, 12.);
+            (choice, review.actions, budget::last_tree_visits())
+        };
+        assert_eq!(run("inference"), run("uniform"));
+    }
+
+    #[test]
+    fn constant_bid_factors_leave_the_contract_continuation_unchanged() {
+        let seed = (87 << 56) + 12;
+        let g = positions::replay(seed, &[52; 4]).unwrap();
+        let mut state = positions::replay(seed, &[]).unwrap().auction;
+        let mut model = crate::Belief::default();
+        for &(seat, bid) in &g.bids {
+            model.bid(state, seat, bid);
+            state.advance(seat, bid);
+        }
+        let run = |belief| {
+            budget::reset_visits();
+            let won = crate::search::play_contract(
+                g.hands,
+                g.spec.unwrap(),
+                state.dealer,
+                state.turned,
+                g.declaration,
+                &mut StdRng::seed_from_u64(331),
+                false,
+                belief,
+            )
+            .unwrap();
+            (won, budget::last_tree_visits())
+        };
+        assert_eq!(run(Some(&model)), run(None));
+    }
+
     #[test]
     fn fixed_search_ignores_actual_opponent_cards() {
         for scenario in [
