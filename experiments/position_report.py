@@ -33,6 +33,12 @@ METHODS = {
         "Weights compatible hands by earlier bids, passes and card choices. "
         "Keeps overcalled bids as evidence. Uses the same full rollout search as the control.",
     ),
+    "follow_count": (
+        "Opponent model",
+        "Uses the same bid evidence as inference. Seeing a particular card when following "
+        "suit favors hands with fewer cards of that suit. Updates this evidence after "
+        "each simulated play, including in bid continuations.",
+    ),
     "stratified": (
         "Sampling experiment",
         "Counts legal deals and spreads draws across equally likely groups. "
@@ -559,6 +565,7 @@ def _section(cases, reviews, confirmations, runs, specs):
             # Hold contraction constant when testing the sampler.
             controls = {
                 "inference": "uniform",
+                "follow_count": "inference",
                 "stratified": "rust_a",
                 "stratified_ranks": "contract_ranks",
             }

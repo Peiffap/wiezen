@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 pub(super) enum Policy {
     RustA,
     ContractRanks,
-    Inference,
+    Inference(baseline::Inference),
     Uniform,
     Neural(Net),
 }
@@ -21,8 +21,9 @@ impl Policy {
             (0, Some(w)) => Net::new(w).map(Self::Neural),
             (0, None) => Ok(Self::RustA),
             (5, None) => Ok(Self::ContractRanks),
-            (6, None) => Ok(Self::Inference),
+            (6, None) => Ok(Self::Inference(baseline::Inference::Pairwise)),
             (7, None) => Ok(Self::Uniform),
+            (8, None) => Ok(Self::Inference(baseline::Inference::FollowCount)),
             _ => Err("invalid engine mode or weights".into()),
         }
     }
@@ -31,8 +32,9 @@ impl Policy {
         match engine {
             "rust_a" => Ok(Self::RustA),
             "contract_ranks" => Ok(Self::ContractRanks),
-            "inference" => Ok(Self::Inference),
+            "inference" => Ok(Self::Inference(baseline::Inference::Pairwise)),
             "uniform" => Ok(Self::Uniform),
+            "follow_count" => Ok(Self::Inference(baseline::Inference::FollowCount)),
             _ => Err("unknown Rust player".into()),
         }
     }
@@ -40,7 +42,10 @@ impl Policy {
     pub(super) fn work(&self) -> Work {
         Work {
             contract_ranks: matches!(self, Self::ContractRanks),
-            inference: matches!(self, Self::Inference),
+            inference: match self {
+                Self::Inference(mode) => Some(*mode),
+                _ => None,
+            },
             uniform: matches!(self, Self::Uniform),
             ..Default::default()
         }

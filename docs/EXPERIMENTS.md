@@ -531,3 +531,247 @@ for borderline bids and Pass. Compare lost seat points on fresh decisions
 and duplicate boards before promotion. Measure actual savings because
 shared simulations and different search depths change cost after pruning.
 Leave live card elimination unchanged until broader evidence supports it.
+
+## Following suit as evidence
+
+**Plan from 00143d0, 28 December 2026.** Compare an opt-in `follow_count`
+policy with `inference` on development deals. Keep the same auction model.
+Replace pairwise card preferences with a tempered likelihood based on the
+number of ways to follow suit. Apply it to the real prefix and update it
+after each simulated public play, including in bid continuations. Hypothesis:
+later private searches should price replies better when the preceding
+players' choice sets are informative. An earlier isolated trial on recorded
+prefixes improved reconstruction but gave inconclusive reviewer scores.
+
+Check incremental weights against independent reconstruction and check
+that changing hidden opponents cannot affect fixed-work results. Compare
+paired decisions on development IDs 1000–1099, with 16 draws, seed
+`(59 << 56) + id` and one worker. Use existing 60 s / 10 s review labels
+and separate ordinary from constructed positions. Report the risk of
+concentrated weights. Reserve timed matches for the benchmark queue.
+
+### What the engine actually uses
+
+At the handoff `00143d0` (API 14), Rust A is still the reference.
+The following distinctions matter when diagnosing an optimistic bid.
+
+| Layer | Information and limits |
+|---|---|
+| Outer deal | `DealSampler` counts compatible completions, including original ace ownership, forced openings and known voids. All actions share the draw. Only real plays and exchanges change it. |
+| Rust A bidding | At the root, discount each other seat's past actions by clipped regret from four private draws per action, then take the geometric mean. This does **not** condition the responding bidders or play on voluntary bids. An action can still affect legality and resolution. |
+| Auction replies | A bidder prices most contracts as standing. The extra Vraag layer allows joins and a private opt-out. Its nested invitations use uniform private redraws even in the inference policy. Provisional closed Miserie in `Trials::points` omits the exchange. The actual simulated contract includes it. |
+| Rust A play | Uniform compatible worlds. The manual bridge validates bid fields but assigns no likelihood. Open declarers become public before the first lead. Hindsight fixes the outer deal separately. |
+| Inference | Replaces the root bid-regret weight with frozen rank factors, retains overcalls and updates them on simulated bids and acceptance. Reweights private replies and later card draws. Pairwise card evidence is frozen at the real prefix. Subsequent public ownership and voids still update. |
+| Private tree | At each nonforced outer play, redraw from the acting hand and public observations. Force each legal card on common draws. Deeper UCT edges share statistics by public path and use current legal masks. The leaf backup is unweighted within the tree. The actor weights the resulting action returns across draws. A new edge's expansion order cannot learn a defensive reply on its first visit. |
+
+The full-depth tree operates inside one actor's hypothetical worlds. Its
+statistics can reflect that observer's hand. This approximation differs from
+giving every node its own independent information set. The outer player
+never receives a private draw in place of its original cards. The distinction
+matters for interpreting [information-set search](https://eprints.whiterose.ac.uk/id/eprint/75048/1/CowlingPowleyWhitehouse2012.pdf).
+The timed controller uses 4–32 private draws. A fixed 16-draw auction uses
+eight initial sweeps at effort four and eight fresh confirmations at eight.
+A 16-draw card search uses effort four throughout. Neither reproduces a
+minute-long bid or a ten-second card decision.
+
+### Which evidence warrants another experiment?
+
+1. **Follow-suit counts** have the best direct evidence on a measurable
+   modelling error and modest implementation cost. Compare against
+   inference to isolate card evidence and against A for practical relevance.
+   The change affects bid simulations even with no previous cards.
+2. **Private reply quality** has potentially high value and higher cost.
+   Test whether sparse trees miss replies that can immediately guarantee
+   the maximum seat payout. Prove the bound from public facts and that
+   actor's legal actions. Check low-effort choices against exhaustive
+   small endings, then vary actor effort with fixed outer draws. Separately
+   compare the same closed Miserie bids with and without a private exchange
+   in the provisional valuation. Include declined and displaced bids.
+3. **Variable bid confirmation** has moderate expected value and cost.
+   Test a single prescheduled cut on paired draws, retaining Pass and
+   borderline alternatives for independent confirmation. Count actual
+   continuations saved after cache reuse. Use an all-action shadow run to
+   count false exclusions and lost points. [Sequential halving](https://proceedings.mlr.press/v28/karnin13.pdf)
+   motivates staged allocation. Unequal action costs, dependent draws and
+   changing effort preclude importing its guarantees. The retired v2
+   dropped many bids, yet on 415 common auction prefixes its 4% disagreement
+   was close to within-version variation. It also spent less time on cards.
+   The combined trial cannot identify which change helped or hurt.
+
+### Frozen evidence before the new screen
+
+Read-only artifacts below are relative to the original checkout's
+`tournament_results/`. No rating hand was used to fit or test the candidate.
+
+- Both `reopen-league/inference-*` builds pin `13684a89`, binary
+  `75873d2f3d9d`, four workers, four rotations, 15 s bids and 1 s cards.
+  These precede shared transition and search changes. The first 102 boards
+  (31040000–31040101) against uniform finished 15/73/14, −0.18 points per
+  seat [−0.79, +0.40], direct ΔElo +3.37 [−33.84, +40.66]. Only 29 boards
+  were decisive. Inference totaled −72 points, including −68 on 31040073.
+  Twice it overcalled Troel with open Miserie for −42 each. The independent
+  60 s private recheck preferred Pass by 4.37. The direct Rust A match is
+  separate and still running. At 14 complete boards through 31050013 it
+  was 3/8/3, +0.68 [−1.71, +3.46], ΔElo 0 [−120.41, +120.41]. These snapshots
+  use the league's whole-board bootstrap and cannot nominate a player.
+- On the same completed uniform match, inference recorded 440,158 bid
+  draws including confirmations vs 458,251, and 12,710,239 card draws vs
+  12,915,515. Late decisions dominate card counts. Replay of the six-field
+  traces through `position_view` verified actor and legal menu at each step.
+  At matched prefixes the two players had disjoint choices on 7/449 bids,
+  0/56 solo decisions and 93/175 plays. At 36 of those card positions
+  at least one player also varied within its own rotations.
+- For each common action at the same seed, seat and prefix, average each
+  player's forecasts, then compare each to the pooled realized seat mean
+  for that action. Average absolute errors within each board first. For
+  82 matched cards on 37 boards, inference minus uniform was −0.30 points
+  [−0.53, −0.08]. Across 443 matched bids on 102 boards it was −0.02
+  [−0.07, +0.04]. This exploratory subset favors agreements and the later
+  continuations differ. The old traces lack positive-payoff probabilities.
+- For **selected bids**, including possible overcalls, inference's 11 closed
+  Miseries on six boards forecast +10.12 personal points and settled −1.91.
+  Uniform's 16 on nine boards forecast +6.78 and settled −2.63. Piccolo
+  was +1.98 vs +0.31 for inference (16 bids, eight boards) and +1.84 vs
+  −6.84 for uniform (19 bids, 13 boards). Abondance 9 covered only two
+  boards. Neither Solo was played. These are unconditional forecasts for
+  selected actions. The older [fixed-action repeats](FORECAST_AUDIT.md)
+  implicate noisy maxima, while the [fixed-deal examples](RARE_CONTRACTS.md)
+  also show continuation errors. Actual outcomes alone cannot separate
+  these from unseen holdings or prove the discrepancy persists at 60/10 s.
+- In the previous league block (`d6027fca` search), v2 and consecutive
+  ranks remain inconclusive. The frozen 2,100,032-deal network lost
+  13/42/47, −1.62 [−2.40, −0.90] against A. Training remains paused.
+  Both 2,000-case development runs in `positions-001` finished. On the first
+  1,280 available development reviews, grouped (`afdd9cc52b09`) minus
+  full (`b4e0113a1605`, also the reviewer) was +0.007 [−0.032, +0.052]
+  across 374 bids, zero across 48 solo decisions and −0.021 [−0.049, +0.005]
+  across 858 plays. Review and confirmation are separate. The 150-position
+  timed stratification screen (`0ecd19e50d4f`, `positions-stratified`)
+  also failed to separate the players. Ungrouped gains were −0.01
+  [−0.05, +0.03] per bid and +0.06 [−0.08, +0.20] per play. No speed or
+  promotion claim follows from these different builds.
+
+### Choice likelihood and effective draws
+
+[Policy-based inference in Skat](https://arxiv.org/abs/1905.10911)
+scores worlds by the likelihood of the observed actions. For a minimal
+model, give each legal card equal probability **only when explaining a
+past observation**. The actor still chooses by searched personal points.
+On a lead or a discard the number of legal cards is the known hand size,
+so that factor cancels. On a follow it is the suit length at that instant.
+If a player has two hearts left and later played one more heart after
+the follow in question, they had four choices then. Multiply the deal's
+bid weight by 1/√4. This tempering limits concentration. A singleton
+follow has factor one. Exclude the current observer's own actions.
+
+The original `position-build/choice-set.XwAInM` probe at `e85a392`
+used 128 separate development deals from `61 << 56` played at 15/1 s.
+For each active position it compared the actual world with 127 compatible
+draws. The table gives mean gain in log probability of the actual world
+against pairwise inference in nats, with approximate 95% half widths across
+deals. The rank model normalizes fitted preferences over the whole legal
+menu. Both alternatives use half-strength log evidence.
+
+| Tricks | Deals | Count vs pairwise | Rank vs pairwise | Rank vs count | Effective draws, pairwise / count / rank |
+|---|---:|---:|---:|---:|---:|
+| 2 | 65 | +0.096 ±0.073 | +0.099 ±0.075 | +0.002 ±0.024 | 110 / 101 / 100 |
+| 6 | 63 | +0.179 ±0.107 | +0.213 ±0.103 | +0.034 ±0.036 | 118 / 101 / 98 |
+| 9 | 57 | +0.140 ±0.089 | +0.150 ±0.085 | +0.010 ±0.039 | 123 / 109 / 106 |
+
+The extra benefit from rank preferences is uncertain. Full-strength ranks
+left only 61 effective draws at trick six. Use the cheaper tempered count
+first. These diagnostics measure reconstruction on surviving deals, with
+no access to future actions at search time.
+
+The saved `position-build/suit-clock.EMoQhM/data.tsv` has 512 searches,
+128 positions × two streams × two policies at 1 s. The report still
+asserted 288 distinct IDs from the earlier fixed-work probe, leaving an
+empty log. Recalculation verified complete pairs, unique development
+positions and no overlap with the 288. Compare the 10 s review values,
+averaging both streams within each position before 3,000 bootstrap
+resamples (seed 216541). Counts changed 76/256 choices for −0.009 points
+[−0.061, +0.030]. On repeat, pairwise itself changed 55/128 and counts
+49/128. This earlier probe used the real prefix only.
+
+### Online follow counts on development positions
+
+The new policy also updates observations on each simulated trajectory.
+A mask per seat and suit stores which plays followed suit. Shifting that
+mask on every play of the suit preserves the number of later cards to
+restore. Only the sampled remaining hand supplies the missing length.
+Each trajectory starts from its own copy, leaving the root weights fixed.
+Bid factors, legal sampler, settlement, UCT and clocks remain as in
+`inference`. Inner UCT paths do not resample or reweight at each edge.
+
+The local extension SHA-256 starts with `88f0b2c2f5e8`. At the fixed
+settings above, Rust A and inference each reproduced their pre-change
+choice, value, positive probability and work counts on all 100 positions.
+The three players each completed 1,600 sweeps and 12,120 action evaluations.
+For 29 bids the new policy visited 66.33M tree positions vs 65.67M for
+inference and 56.99M for A. For 66 card decisions the counts were 40.12M,
+40.14M and 40.48M. Concurrent jobs preclude a throughput comparison.
+
+| Phase | Changes vs inference / A | Review gain vs inference [95%] | Review gain vs A [95%] |
+|---|---:|---:|---:|
+| Bid | 3 / 7 | +0.085 [−0.451, +0.750] | +0.137 [−0.393, +0.869] |
+| Unjoined Vraag | 0 / 0 | All five declined | All five declined |
+| Play | 24 / 27 | +0.264 [−0.073, +0.848] | +0.022 [−0.091, +0.140] |
+
+Use the same bootstrap as above on paired differences from the frozen
+`b4e0113a1605` reviews of library `bec929d7473b`. Relative to inference,
+ordinary bids (10) averaged −0.50, constructed bids (19) +0.39, ordinary
+plays (38) +0.47 and constructed plays (28) −0.01. The reviewer shares
+A's model. Neither forecast stability nor reviewer agreement establishes
+strength.
+
+Four diagnostic repeats on each of three selected cases used 48 draws
+and seeds `(60 << 56) + 10000 * repeat + id`, repeat 1–4.
+
+- **1069, open Miserie.** The declarer leads before any card evidence.
+  Inference chose ♦4, the new policy ♠6. The review priced these at
+  −20.37 and −1.98. Only simulated follow evidence can separate these
+  policies at this prefix. Excluding the case changes the play gain vs
+  inference to −0.015. Neither policy chose ♦4 again.
+- **1026, after Vraag.** The candidate chose Piccolo at +0.18 against
+  Pass at −0.18 on eight confirmation draws. The 617-draw review put
+  Piccolo 4.36 below Pass. Both policies passed on three repeats and
+  chose Piccolo on the fourth.
+- **1033, opener.** The initial change from Piccolo to Vraag gained
+  7.48 reviewer points. Both versions chose Vraag three times and
+  passed once on fresh draws. The initial advantage did not persist.
+
+A second fixed-work check on all 66 plays used 32 outer draws and a new
+stream, `(62 << 56) + id`. The two policies disagreed 23 times. The
+review difference vs inference reversed to −0.040 [−0.216, +0.085].
+Each policy changed 31 of its earlier choices. The mean effective number
+of outer draws fell from 29.22 to 26.51. The smallest candidate value was
+10.10 on case 1049, where both still chose ♠J. The comparison changes
+both seed and work, so it cannot isolate the effect of more draws.
+
+**Decision.** Keep Rust A. Keep `follow_count` opt-in for fixed-work
+diagnosis. No timed nomination, Elo or holdout use. The next cheap test
+should separate frozen prefix weighting from simulated updates and track
+effective sample loss at the inner effort cap. Recheck preselected actions
+on independent draws, including the ones each search rejects.
+
+The one-board integration smoke test used only Rust A, seed 20261227.
+The first attempt expired during rotation two under concurrent load. A
+fresh run at the same 75/100/125/150 ms clocks and 6× bid budgets completed
+all rotations. Three played Piccolo, one joined Vraag. In game one the
+100 ms player forecast +15 when discarding ♥9 on the opening club and
+settled −15. Even extreme estimates can occur at tiny sample counts.
+These four copies of one hand provide no strength evidence.
+
+### Measurement handoff
+
+For the proposed opt-in counters, accumulate locally inside each
+`Budget::batch` worker and return work separately from the optional
+completed row. Count an attempt at entry, a completion only after a
+whole sweep, and charge work on a discarded row to interrupted work.
+Count trajectory starts after the auction cache lookup, hits on its
+reuse branch, actual private draws at successful return and forced turns
+before private search. Separate invariant proofs from early settlement
+inside a rollout. Keep counters outside the UCT edge loop and compare
+fixed-work parity before measuring overhead. Existing visits include
+interrupted work and cannot recover these counts. No telemetry or trace
+schema changes are required for this policy.
