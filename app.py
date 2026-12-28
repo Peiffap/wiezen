@@ -632,11 +632,14 @@ with content:
                 f"Undo {pname(seat)} · {card_name(last)}",
                 key="undo_card",
                 on_click=practice.undo_play,
+                shortcut="ArrowLeft",
             )
         if state.redo_cards:
             seat, card = state.redo_cards[-1]
             redo = redo_col.button(
-                f"Redo {pname(seat)} · {card_name(card)}", key="redo_card"
+                f"Redo {pname(seat)} · {card_name(card)}",
+                key="redo_card",
+                shortcut="ArrowRight",
             )
 
     # Play phase

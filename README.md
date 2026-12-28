@@ -182,8 +182,9 @@ and leaves your deal in place.
    still rule out a play later. Each simulated player searches from
    their own information. The search uses observed outcomes to guide later
    choices in the tree. Even high probabilities are estimates.
-4. **Check and save.** Undo a card to return to the previous turn, even
-   across a trick boundary or after the last card. Redo restores the play.
+4. **Check and save.** Use **Undo** (←) to return to the previous turn, even
+   across a trick boundary or after the last card. **Redo** (→) restores
+   the play. Click the table outside the card field to use the shortcuts.
    Entering a different card clears the redo list. While correcting, request
    fresh advice explicitly. Review the pending result and apply the score
    to finish. The sidebar tracks cumulative points. The dealer rotates left
