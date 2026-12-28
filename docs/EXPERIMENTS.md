@@ -1190,3 +1190,147 @@ the probe for both streams. These are local build identities.
 reconstruction improvement survived the new test. Neither restricting
 evidence to earlier plays nor adding simulated updates gave reliable
 point gains. No retuning, live change, timed nomination or holdout use.
+
+## Distinguishing outer coverage from private reply noise
+
+**Plan from 5982868.** Compare Rust A's 32 fixed sweeps at four private
+draws with 16 sweeps at eight. Keep the actual bid shortlist and fresh
+confirmation on half the sweeps, doubling private effort as usual. On
+the first 32 ordinary auction decisions and 48 ordinary card decisions
+from separate new deal ranges, use two independent outer streams with
+two continuation streams each. Compare repeats holding deals and observed
+bid weights fixed with repeats changing everything. Require identical
+public views, actual work counts, and two independent all-action reviews
+at 48 sweeps with twelve private draws. Cluster by deal. Check sensitivity
+to the largest absolute effect and to retaining only cases within 20%
+of wide search visits. Use no clocks, rated deals or live policy changes.
+
+**Reproduce** from a checkout containing the pinned source commit with
+Rust 1.101.0, uv 0.14.0 and CPython 3.15.3. Add `--rows NEW_FILE` for
+the 640 paired search rows. The single-worker Rust test and counters
+exist only in a temporary archive. No app build is needed.
+
+```sh
+uv run --isolated --no-project --python 3.15.3 python -m experiments.allocation_audit
+```
+
+The existing native position generator supplies one ordinary decision
+per eligible development deal, skipping the separate choice to play
+alone. Start deal seeds at `tag << 56` with tags 145 for bids and 151
+for cards. For zero-based case n, search seeds are
+`((tag + j) << 56) + n` with j = 1, 2. Reviews use j = 3, 4.
+Only the harness sees the original deal seed. Both schedules and both
+reviews use the same replayed observation. The search keeps the sampled
+deal fixed while each future actor samples privately from their own
+hand and the public evidence.
+
+- **Wide** uses 32 sweeps at four private draws. **Deep** uses the
+  first 16 of those sweeps at eight draws. For bids both spend half the
+  sweeps screening all legal bids and half on a fresh set for Pass and
+  up to three other finalists. Private effort doubles for confirmation.
+  Deep's confirmation worlds overlap Wide's screen but never its own.
+  Cards evaluate every option on every sweep.
+- **Fixed** disagreement averages two comparisons per deal. Within each
+  outer stream, change the continuation seed by flipping bit 55 after
+  pricing any observed bids. The probe asserts that the root worlds and
+  weights match exactly. **Fresh** disagreement averages all four pairs
+  across the independent outer streams. For each action, let p be its
+  probability conditional on the sampled worlds and weights. Fixed
+  estimates the sum of mean p(1−p) across actions. Fresh minus fixed
+  estimates the sum of variances of p, including observed-bid pricing
+  noise. The difference can be negative in a finite sample. This measures
+  randomness in replies, leaving systematic errors in their model open.
+- **Review points** use each chosen action's expected personal payout
+  under two independent Rust A reviews. Each uses 48 sweeps across every
+  legal action with 12 private draws, more overall work but fewer draws
+  per reply than Deep's bid confirmation. Average paired differences over
+  four searches and both reviews within each deal. All intervals are
+  percentile 95% intervals from 2,000 resamples of whole deals within
+  phase, seed 20261228. Neither reviewer sees the actual hidden cards.
+
+**Work and coverage.** Means per search. A root evaluation is one
+action on one sweep, including reused outcomes. Private draws count
+calls to `private_draw`, including observed-bid pricing. Visits count
+repeated tree positions. ESS is (sum of weights)² / sum of squared
+weights within the stage. Repeated compatible worlds can count multiple
+times toward ESS, so distinct hands are reported separately.
+
+| Phase | Schedule | Distinct deals | Screen / confirmation ESS | Root evaluations | Private draws | Visits |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Bids | Wide | 32 | 14.42 / 14.34 | 398.50 | 39,306 | 3,665,823 |
+| Bids | Deep | 16 | 7.27 / 7.36 | 199.25 | 43,776 | 3,850,941 |
+| Cards | Wide | 29.35 | 32 / — | 191.33 | 18,743 | 2,000,248 |
+| Cards | Deep | 15.02 | 16 / — | 95.67 | 18,581 | 1,990,113 |
+
+All 80 deals met the 20% visit tolerance when summing four searches per
+schedule. Two late card positions had zero visits under both schedules.
+Deep spent 5.0% more visits on bids and 0.5% fewer on cards. Actual
+clock cost remains unknown. Wide retained 256/256 reviewer favorites
+on bid shortlists and Deep retained 253/256, counting both reviews on
+each search and including Pass.
+
+**Where choices changed.** Percentages are raw action disagreements,
+including ties and interchangeable cards. The final column compares the
+reply component with the outer component in percentage points.
+
+| Phase | Schedule | Fixed | Fresh | Fresh − fixed | Reply − outer, 95% interval |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bids | Wide | 29.7% | 27.3% | −2.3 | +32.0 [+10.2, +56.3] |
+| Bids | Deep | 26.6% | 30.5% | +3.9 | +22.7 [+5.5, +40.6] |
+| Cards | Wide | 58.3% | 64.6% | +6.3 | +52.1 [+31.8, +72.4] |
+| Cards | Deep | 58.3% | 61.5% | +3.1 | +55.2 [+39.6, +69.8] |
+
+Changing reply randomness alone reproduced most of the instability.
+Doubling reply effort at the expense of deal coverage gave no clear
+stability improvement. Wide minus Deep fresh disagreement was −3.1
+[−12.5, +7.8] percentage points for bids and +3.1 [−5.7, +12.5] for
+cards. On the 38 card cases where both Wide streams sampled 32 distinct
+deals each, fixed and fresh disagreement were still 69.7% and 71.1%
+for Wide, 65.8% and 70.4% for Deep.
+
+**Expected points per decision, Wide minus Deep.** The largest absolute
+effect is dropped only in the final column. Indices below start at zero.
+
+| Phase | Both reviewers | Reviewer 1 | Reviewer 2 | Without largest |
+| --- | ---: | ---: | ---: | ---: |
+| 32 bids | +0.178 [−0.131, +0.567] | +0.159 [−0.251, +0.614] | +0.197 [−0.043, +0.538] | +0.052 [−0.199, +0.298] |
+| 48 cards | −0.115 [−0.238, −0.020] | −0.161 [−0.339, −0.010] | −0.070 [−0.229, +0.091] | −0.068 [−0.134, −0.008] |
+
+- Bids changed on 43/128 comparisons. Both reviewers preferred Wide on
+  19, Deep on 21 and split on three. They disagreed about the overall
+  favorite on 2/32 deals. At index 11 after Pass, Vraag, Pass, both
+  preferred Abondance 9 ♥. Wide chose it three times and Deep once.
+  Deep missed it on one shortlist and chose Abondance 10 ♥ there. This
+  deal contributed +4.096 of the +5.70 total. At index 12, Wide chose
+  Piccolo twice, losing 2.582 on average against Deep's choices. Both
+  reviewers disliked Piccolo but valued closed Misérie at +3.37 and
+  −4.91 respectively.
+- Cards changed on 109/192 comparisons. Both preferred Wide on 24 and
+  Deep on 38. They split on 35, with at least one tie on the other 12.
+  Reviewers picked different favorites on 26/48 deals. The four search
+  stream pairs gave −0.109, −0.213, −0.156 and +0.017 points. These
+  repeats share deals, so they do not supply four independent samples.
+- At card index 8 after 28 cards in open Misérie, both reviewers preferred
+  ♥A (+8.75 and +10.50). Deep always played it. Wide instead led ♣7
+  and ♣K on the first outer stream. Both were worth about +5 on average.
+  This deal supplied 2.333 of Deep's 5.536 total advantage. The five
+  open Misérie deals together supplied 2.771. In the exploratory subset
+  with all draws distinct, Wide minus Deep was −0.077 [−0.158, −0.004].
+
+**Verification.** On macOS x86-64, source `5982868` produced instrumented
+test executable SHA-256
+`bdf5d99be526d15d3b4b8402cbf073819424051276da9676a09879a0732159ef`.
+The unmodified extension from that source had SHA-256
+`7be6eebec7fd9d15ca0bca7a45d265924cc396836537ebf43030e1f9dd50bffb`.
+At indices 0, 15 and 31 of both phases, both unsalted Wide streams
+matched that extension on choice, visits, draws, confirmation count,
+root evaluations and eliminations. These binaries identify local builds.
+The 640 decision rows had SHA-256
+`5ac8304febd4b4056f418dbbf231cc869ceb0a52e45997f18e7cba757b5a4c57`.
+
+**Decision.** Keep Rust A unchanged. The stronger reviewers share a
+model and use deeper replies themselves. Their preference for deeper
+card replies merits a fresh fixed-work check varying reviewer depth
+independently. The sample is small, the intervals are exploratory and
+the bid result is inconclusive. No claim about live strength, nomination,
+training or holdout use.
