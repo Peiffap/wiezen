@@ -515,9 +515,13 @@ def validate_play(
     )
 
 
-def validate_open_hands(hand, dealer, turned_card, open_hands, declaration=None):
+def validate_open_hands(
+    hand, dealer, turned_card, open_hands, declaration=None, *, partial=False
+):
     _seats(*open_hands)
-    if any(len(cards) != 13 or len(set(cards)) != 13 for cards in open_hands.values()):
+    if not partial and any(
+        len(cards) != 13 or len(set(cards)) != 13 for cards in open_hands.values()
+    ):
         raise ValueError("Expose all 13 distinct cards before trick one")
     _check_position(hand, [], dealer, turned_card, declaration, None, open_hands)
 

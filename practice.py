@@ -9,6 +9,7 @@ import streamlit as st
 from safetensors import SafetensorError
 
 import data_paths
+import manual_entry
 import practice_coach
 import practice_review
 import rules
@@ -397,7 +398,7 @@ def possible_cards(state, actor):
         yield card
 
 
-def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
+def manual_table(state, actor, *, bids=None, cards=()):
     """Reuse the bot table. Accept clicks only from this exact manual position."""
     bidding = bids is not None
     alone = state.phase == "ask_alone"
@@ -436,7 +437,10 @@ def manual_table(state, actor, *, bids=None, cards=(), exposed=None):
         leader=state.lead,
         refused=state.refused,
         exchange=state.exchange[1:] if state.exchange else None,
-        open=exposed,
+        known=manual_entry.known_hands(state),
+        left=[
+            13 - sum(p == seat for p, _ in state.played_records) for seat in range(4)
+        ],
         contract=state.contract,
         trump=state.trump,
     )

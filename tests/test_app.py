@@ -629,3 +629,25 @@ def test_correct_card_across_trick_boundary_and_reject_stale_click(monkeypatch):
     assert app.session_state["lead"] == 0
     assert not app.session_state["redo_cards"]
     assert app.session_state["played"] == ["C2", "D2", "S2", "H4"]
+
+
+def test_correct_setup_before_bidding_retains_valid_selections():
+    app = ordinary_auction()
+    key = app.session_state["manual_key"]
+    click(app, "Edit turned card")
+    assert app.text_input(key="draft_turned").value == "H2"
+    assert not app.session_state["declarations"]
+    app.text_input(key="draft_turned").input("H3").run()
+    click(app, "Edit hand")
+    assert app.text_input(key="draft_hand").value == HEARTS
+    assert app.selectbox(key="draft_dealer").value == 0
+    app.text_input(key="draft_hand").input(HEARTS.replace("H4", "C4"))
+    click(app, "Save hand and turn up dealer's card")
+    assert app.text_input(key="draft_turned").value == "H3"
+    click(app, "Reveal trump and continue")
+    click(app, "Edit hand")
+    app.text_input(key="draft_hand").input(HEARTS.replace("H3", "C3"))
+    click(app, "Save hand and turn up dealer's card")
+    assert app.text_input(key="draft_turned").value == ""
+    assert app.session_state["manual_key"] == key
+    assert not practice_review.history(practice_review.HISTORY)

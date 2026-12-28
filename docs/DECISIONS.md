@@ -216,6 +216,12 @@ points. Hindsight has no coaching flags. Preserve the stored estimates.
 
 ## Live entry
 
+Use four fixed suit rows for manual card entry with ranks two to ace.
+Show only eligible choices. Keep unplayable cards visible in your own
+hand. Distinguish known holdings from possible plays at an opponent's
+seat. An edit before the first bid keeps compatible selections and resets
+declarations and advice tied to the previous hand or turned card.
+
 Keep the full hand visible while following suit. Only legal cards can
 send a play. For another seat at a manual table, offer all cards that
 pass the existing public validator and check the submitted card again.

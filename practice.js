@@ -60,12 +60,18 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
     });
     if (done) return html;
     const choosing = playing && yourTurn;
-    const limited = choosing && legal.size < g.hand.length;
-    html += holding(limited ? "Your hand · Select a highlighted card" : "Your hand", g.hand, {
-      legal: choosing ? legal : null,
-    });
-    for (const [p, cards] of Object.entries(g.open ?? {})) {
-      if (p !== "0") html += otherHand(g.names[p], cards);
+    if (!g.manual || !choosing) {
+      const limited = choosing && legal.size < g.hand.length;
+      const label = limited ? "Your hand · Select a highlighted card" : "Your hand";
+      html += holding(g.manual ? label + " · " + g.hand.length + " left" : label, g.hand, {
+        legal: choosing ? legal : null,
+      });
+    }
+    for (const [p, cards] of Object.entries(g.known ?? g.open ?? {})) {
+      if (p === "0") continue;
+      if (g.known) {
+        if (cards.length) html += otherHand(`${g.names[p]} · ${cards.length} of ${g.left[p]} known`, cards);
+      } else html += otherHand(g.names[p], cards);
     }
     if (completed) {
       const previous = g.records.slice(completed - 4, completed);
@@ -134,14 +140,10 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
       if (g.pending)
         html += `<p>${names[g.dealer]} offers ${move(g.turned)} for your ${move(g.pending)}.</p>`;
       if (playing && yourTurn && legal.size === 1) html += "<p>Only one legal card.</p>";
-      if (playing && g.manual && !yourTurn) {
-        html += "<p>Cards consistent with play so far. Select one or type its code below the table.</p>";
-        html += '<div class="record-cards">';
-        for (const suit of Object.keys(suits)) {
-          const cards = [...legal.keys()].filter((c) => c[0] === suit).sort((a, b) => order(a) - order(b));
-          if (cards.length) html += `<div>${cards.map((c) => card(c, "mini", legal.get(c))).join("")}</div>`;
-        }
-        html += "</div>";
+      if (playing && g.manual) {
+        const label = yourTurn ? "legal" : "possible";
+        html += `<p class="note">${legal.size} ${label} · ${g.left?.[g.actor] ?? 13} left in hand</p>`;
+        html += cardRows(legal, { held: yourTurn ? new Set(g.hand) : null });
       }
       html += controls();
     }
@@ -160,7 +162,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
   }
 
   root.innerHTML = `<header><div><h1>${esc(title)} <span>Deal ${g.number}</span></h1>${dealInfo(g, bidding || g.phase === "Alone", g.trump_card)}</div>
-    <span class="badge">${g.manual ? "Assistant" : "Practice"}</span></header>
+    <span class="badge">${g.manual ? "Assist" : "Practice"}</span></header>
     <p class="note">${playing && trick.length ? "Led by " + names[trick[0][0]] + " · " + suits[trick[0][1][0]] : done ? "Final settlement" : g.actor === 0 ? "Your turn" : names[g.actor] + " to act"}</p>
     <div class="workspace"><main>${surface()}</main><aside>${panel()}</aside></div>`;
   let sent = false;

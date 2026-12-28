@@ -3,6 +3,11 @@
 ## Manual entry and persistence
 
 The Streamlit entry point is `app.py`. Session state holds the active deal.
+`manual_entry.py` projects public ownership and checks edits from the
+`entry.js` picker. A revision orders rapid clicks and a token binds the
+selection to a particular deal, phase, seat and request. The text fields
+and picker share one draft. Partial exposure checks use the same legal
+completion test as the full 13-card check at submission.
 The [auction diagram](RULES.md#auction-state-diagram) follows the live
 phases. Reveal the dealer's last card before declarations. Before play,
 resolve the surviving contract's partner, exchange or exposed hands.

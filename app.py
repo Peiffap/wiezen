@@ -1,4 +1,3 @@
-import re
 import secrets
 import sqlite3
 
@@ -6,12 +5,14 @@ import streamlit as st
 
 import game_history
 import live_advice
+import manual_entry
 import practice
 import practice_coach
 import practice_review
 import rules
 import strategy
 from live_advice import SUIT_NAMES, card_name
+from manual_entry import parse_cards
 
 st.set_page_config(page_title="Wiezen Assistant", page_icon="🂡", layout="wide")
 state = st.session_state
@@ -20,17 +21,6 @@ page = practice.navigation()
 if page == "Play":
     practice.render()
     st.stop()
-
-
-def parse_cards(raw):
-    raw = raw.upper().replace(",", " ").replace(";", " ")
-    toks = re.findall(r"[HCDS](?:10|[2-9JQKA])", raw)
-    residue = re.sub(r"[HCDS](?:10|[2-9JQKA])", "", raw)
-    if residue.strip():
-        raise ValueError(f"Unrecognised card notation: {residue.strip()}")
-    if len(set(toks)) != len(toks):
-        raise ValueError("Duplicate card in entry")
-    return toks
 
 
 def next_seat(seat):
@@ -66,6 +56,7 @@ def start_new_deal(*, rotate=False, scored=False):
             )
         )
     state.pop("pending_manual", None)
+    state.pop("previous_turned", None)
     if rotate or scored:
         state.dealer = next_seat(state.dealer)
     if scored:
@@ -79,6 +70,7 @@ def start_new_deal(*, rotate=False, scored=False):
         undo_plays=[],
         redo_cards=[],
         play_revision=0,
+        entry_revision=0,
         trick=[],
         tricks_won=[0] * 4,
         voids={i: set() for i in range(4)},
@@ -167,9 +159,6 @@ def record_exchange():
     if st.button("Keep the turned-up card"):
         state.phase = "play"
         st.rerun()
-    raw = st.text_input(
-        "Requested card", key="draft_requested", max_chars=3, placeholder="C2"
-    )
     owner = st.selectbox(
         "Holder of the requested card",
         [p for p in range(4) if p != dealer],
@@ -178,6 +167,12 @@ def record_exchange():
     )
     refuse = owner in (state.miserie_players or []) and st.checkbox(
         "Holder refuses the exchange", key="draft_refuse"
+    )
+    manual_entry.picker(
+        "draft_requested", owner, f"Request from {players[owner]}", refuse=refuse
+    )
+    raw = st.text_input(
+        "Requested card", key="draft_requested", max_chars=3, placeholder="C2"
     )
     if st.button("Record request", type="primary"):
         try:
@@ -209,6 +204,7 @@ def record_exchange():
         else:
             if refuse:
                 state.refused.append((card, owner))
+                state.pop("draft_requested", None)
             else:
                 state.pre_exchange_hand = state.your_hand
                 state.exchange = exchange
@@ -248,12 +244,10 @@ players = state.players
 state.scores = game_history.leaderboard(state.game_history, players)
 
 with st.container():
-    if state.phase in ("players", "hand", "trump", "troel"):
-        st.title("Wiezen Assistant")
-        st.caption("Players → hand → turned card → declarations → bidding → play")
-
     # Persistent table setup
     if state.phase == "players":
+        st.title("Wiezen Assistant")
+        st.caption("Players → hand → turned card → declarations → bidding → play")
         st.subheader("1. Players")
         st.write(
             "Enter the players in seating order, starting with you and moving to your left."
@@ -312,17 +306,18 @@ with st.container():
     # Deal and own hand
     if state.phase == "hand":
         st.subheader("2. Dealer and your hand")
-        st.write(
-            "The dealer moves one seat left after scoring, an all-pass auction or a declined Vraag."
-        )
-        dealer_options = [f"{players[i]}{' (you)' if i == 0 else ''}" for i in range(4)]
+        dealer_options = list(players)
+        if players[0].casefold() != "you":
+            dealer_options[0] += " (you)"
         state.setdefault("draft_dealer", state.dealer)
         dealer_idx = st.selectbox(
             "Who is dealing this game?",
             range(4),
             key="draft_dealer",
+            help="The dealer moves one seat left after scoring, an all-pass auction or a declined Vraag.",
             format_func=lambda i: dealer_options[i],
         )
+        manual_entry.picker("draft_hand", 0, "Your hand")
         hand_raw = st.text_input(
             "Your 13 cards",
             key="draft_hand",
@@ -338,12 +333,25 @@ with st.container():
                     )
                 state.dealer = dealer_idx
                 state.your_hand = cards
+                previous = state.pop("previous_turned", None)
+                if previous in rules.DECK and (previous in cards) == (dealer_idx == 0):
+                    state.draft_turned = previous
                 state.bid_order = seat_order(next_seat(dealer_idx))
                 state.declarations = {}
                 state.phase = "trump"
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))
+
+    if state.phase in ("trump", "troel", "auction") and not state.bids:
+        with st.container(horizontal=True):
+            st.button("Edit hand", on_click=manual_entry.edit_setup, args=("hand",))
+            if state.turned_card:
+                st.button(
+                    "Edit turned card",
+                    on_click=manual_entry.edit_setup,
+                    args=("trump",),
+                )
 
     # Troel/Troela declaration round
     if state.phase == "troel":
@@ -441,6 +449,9 @@ with st.container():
         st.subheader("3. Turn up the dealer's last card")
         st.write(
             "Enter the last card dealt to the dealer. Its suit is the default trump."
+        )
+        manual_entry.picker(
+            "draft_turned", state.dealer, f"Turned card · {pname(state.dealer)}"
         )
         raw = st.text_input(
             "Turned-up card", key="draft_turned", placeholder="e.g. H7", max_chars=3
@@ -556,6 +567,23 @@ with st.container():
                 "**Your exposed hand · already recorded**  "
                 + " ".join(map(card_name, state.your_hand))
             )
+        seats = [seat for seat in declarers if seat]
+        if state.dealer in seats:
+            state.setdefault(f"expose_{state.dealer}", state.turned_card)
+        seat = (
+            st.radio(
+                "Assign cards to",
+                seats,
+                format_func=pname,
+                horizontal=True,
+                key="draft_expose_seat",
+            )
+            if len(seats) > 1
+            else seats[0]
+        )
+        manual_entry.picker(
+            f"expose_{seat}", seat, f"Exposed hand · {pname(seat)}", seats=seats
+        )
         entries = {
             seat: st.text_input(
                 f"{pname(seat)}'s 13 exposed cards",
@@ -624,9 +652,7 @@ with st.container():
             legal = strategy.legal_cards(remaining, state.trick, state.trump)
             if forced:
                 legal = [strategy._forced_opening(contract, 0, remaining, 0, [])]
-        clicked = practice.manual_table(
-            state, expected, cards=legal, exposed=open_hands
-        )
+        clicked = practice.manual_table(state, expected, cards=legal)
         if expected == 0 and remaining and not forced and analysis_enabled:
             live_advice.play_adviser(state, remaining, open_hands)
         with st.form("play_card_form", clear_on_submit=True):

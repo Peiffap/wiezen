@@ -136,9 +136,12 @@ Nothing is uploaded.
 Choose **Assist** for manual entry. This is the default when you open the app.
 
 1. **Enter the deal.** Enter four distinct names clockwise, starting with you.
-   Choose the dealer. Enter all 13 cards, for example
-   `H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA`. Record the turned card and
-   the four Troel declarations in order. When everyone has denied Troel,
+   Choose the dealer. Select your 13 cards in the four suit rows. Click a
+   selected card again to remove it. You can also paste codes such as
+   `H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA`. Select the turned card from
+   cards that could belong to the dealer. Before the first bid, **Edit hand**
+   and **Edit turned card** let you correct the selections. Confirm the
+   four Troel declarations again after a correction. When everyone has denied Troel,
    **Everyone says No Troel** records all four responses in one step.
 2. **Compare bids.** Click a legal bid or use the dropdowns. On your turn click
    **Analyse auction**, or turn on automatic analysis in the sidebar. Set
@@ -148,16 +151,19 @@ Choose **Assist** for manual entry. This is the default when you open the app.
    and **Points if played** condition on those deals. Passing can still pay
    as a defender. You can compare an unjoined Vraag with a redeal separately.
 3. **Play the hand.** Identify a surviving Troel partner, record a dealer's
-   exchange or enter the hands of all other open Miserie declarers. Your
-   hand is reused if you also bid open. Everyone, including simulated
+   exchange or enter the hands of all other open Miserie declarers. Select
+   a seat to assign cards and switch seats to correct them before confirming.
+   Cards assigned elsewhere leave the picker. Your hand is reused if you
+   also bid open. Everyone, including simulated
    players, sees the exposed cards from the first lead. Closed Miserie
    requires no hand entry for opponents. Record one card at a time.
    The assistant tracks the lead, legal plays, current trick and trick counts.
    On your turn it compares legal cards automatically, using 9 seconds by
    default (adjustable from 1 to 30). Turn off **Analyse cards automatically**
    to request help only when needed. Forced plays skip the search.
-   Click a card or type its code. For other seats, the picker shows every
-   card consistent with public facts and your hand. Hidden ownership can
+   Each rank has a fixed column. Click a card or type its code. On your
+   turn, dimmed cards cannot be played. For other seats, known cards are
+   listed separately from options consistent with public facts and your hand. Hidden ownership can
    still rule out a play later. Each simulated player searches from
    their own information. The search uses observed outcomes to guide later
    choices in the tree. Even high probabilities are estimates.
