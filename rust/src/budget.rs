@@ -21,7 +21,7 @@ impl SearchCancelToken {
         Self::default()
     }
 
-    fn cancel(&self) {
+    pub(super) fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
 
@@ -112,6 +112,10 @@ impl Plan<'_> {
         clock.strata_start = self.stratified.then_some(0);
         if self.fixed > 0 {
             clock.remaining = Some(self.fixed);
+            #[cfg(all(test, feature = "rl"))]
+            if let Some(effort) = crate::ordered::effort() {
+                clock.effort = effort;
+            }
         }
         clock
     }

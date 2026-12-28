@@ -263,12 +263,17 @@ pub(super) fn cards(
                     )?;
                     rows.push((i, totals));
                 }
-                Ok((
-                    rows,
-                    evidence
-                        .belief
-                        .map_or(1., |b| b.weight(deal, position.next)),
-                ))
+                let weight = match evidence.belief {
+                    Some(b) => b.proposal_weight(
+                        deal,
+                        position.next,
+                        true,
+                        &evidence.played,
+                        evidence.swap,
+                    )?,
+                    None => 1.,
+                };
+                Ok((rows, weight))
             },
         )?;
         attempts += width;
@@ -283,6 +288,17 @@ pub(super) fn cards(
             let mut values = [0.; 13];
             for (i, totals) in row {
                 let points = estimates[i].record(position, totals, weight)?;
+                #[cfg(all(test, feature = "rl"))]
+                ordered::trace(|t| {
+                    t.samples.push(ordered::Sample {
+                        confirm: false,
+                        index: i,
+                        points,
+                        weight,
+                        stands: false,
+                        joined: ordered::Joined::from_play(position.spec, totals),
+                    })
+                });
                 values[i] = points;
                 stats[i].add(points, points > 0., weight);
             }

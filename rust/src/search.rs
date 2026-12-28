@@ -195,9 +195,18 @@ impl Evidence<'_> {
                 self.swap,
                 rng,
             )?;
-            let weight = self
-                .belief
-                .map_or(1., |b| scale.relative(b.weight(&sample, pos.next)));
+            #[cfg(all(test, feature = "rl"))]
+            crate::ordered::trace(|t| t.card_draws += 1);
+            let weight = match self.belief.and_then(Belief::continuation) {
+                Some(b) => scale.relative(b.proposal_weight(
+                    &sample,
+                    pos.next,
+                    false,
+                    &self.played,
+                    self.swap,
+                )?),
+                None => 1.,
+            };
             for (i, candidate) in legal.cards().enumerate() {
                 let won = tree.trial(pos, sample, Some(candidate), true)?;
                 totals[i].record(pos, won, weight)?;
@@ -299,6 +308,8 @@ pub(crate) fn request(
             None,
             rng,
         )?;
+        #[cfg(all(test, feature = "rl"))]
+        crate::ordered::trace(|t| t.exchange_draws += 1);
         let keep = score_for_seat(baseline.contract(sample, spec)?, spec, dealer)?;
         for (p, owner) in sample.iter().enumerate() {
             if spec.independent[p] {

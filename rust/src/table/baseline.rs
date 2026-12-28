@@ -15,11 +15,20 @@ use std::time::Instant;
 pub(super) enum Inference {
     Pairwise,
     FollowCount,
+    #[cfg(test)]
+    Ordered(crate::ordered::Config),
 }
 
 impl Inference {
     pub(super) fn prior(self) -> Belief {
         let mut belief = Belief::default();
+        #[cfg(test)]
+        if let Self::Ordered(config) = self {
+            belief.ordered = Some(crate::ordered::Model {
+                config,
+                history: Default::default(),
+            });
+        }
         if matches!(self, Self::FollowCount) {
             belief.follows = Some(Default::default());
         }
@@ -31,6 +40,8 @@ impl Inference {
 pub(super) struct Work {
     pub inference: Option<Inference>,
     pub uniform: bool,
+    #[cfg(test)]
+    pub fixed_outer: bool,
     pub contract_ranks: bool,
     pub grouped_cards: u64,
     pub estimate: Option<f64>,
@@ -104,12 +115,19 @@ fn auction(
     let mut known = [Hand::default(); 4];
     known[dealer as usize].insert(state.turned)?;
     known[0] = g.hands[actor as usize];
+    #[cfg(test)]
+    if work.fixed_outer {
+        for p in 0..4 {
+            known[rotate(p) as usize] = g.hands[p as usize];
+        }
+        history.clear();
+    }
     let alone = g.phase == Phase::Alone;
     if alone {
         // Only acceptance leads to card play. The actor never weights
         // their own action, other simulated seats can observe it.
         if let Some(b) = &mut work.auction.belief {
-            b.accepted(0, state.turned);
+            b.accepted(0, state);
         }
     }
     let results = auction::evaluate(
@@ -160,7 +178,7 @@ fn auction(
     })
 }
 
-fn play(
+pub(super) fn play(
     g: &Game,
     actor: u8,
     plan: Plan,
@@ -184,13 +202,17 @@ fn play(
             prefix.advance(seat, bid);
         }
         if pos.spec.kind == crate::ContractKind::VraagAlone {
-            b.accepted(pos.spec.declarer.0, prefix.turned);
+            b.accepted(pos.spec.declarer.0, prefix);
         }
         b.plays(pos.spec, &g.records);
     }
     ev.belief = belief.as_ref();
     let mut known = g.public;
     known[actor as usize] = g.hands[actor as usize];
+    #[cfg(test)]
+    if work.fixed_outer {
+        known = g.hands;
+    }
     let sampler = DealSampler::with_exchange(
         known,
         &g.records,
