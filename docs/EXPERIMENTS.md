@@ -1523,3 +1523,33 @@ The 320 exported decisions had SHA-256
 The unmodified extension used for #22 (identical Rust source) matched
 both Order streams at indices 0, 15 and 31 of each phase on actions,
 visits, draws, confirmation counts, root evaluations and eliminations.
+
+## Defer private generator setup on forced replies
+
+**Exact work reduction from c966779.** Reserve the usual parent seed
+for every simulated reply, then construct the child `StdRng` only if
+more than one legal representative remains. This keeps seed assignment
+in play order in both auction continuations and card searches. The
+ordinary position generator still lends its existing stream directly.
+
+Temporary Rust counters in each build tracked parent seeds in order,
+child generator constructions and single-choice exits. Use the first
+24 ordinary bids (excluding the separate alone choice) and 40 ordinary
+card decisions starting at tags 201 and 207 shifted left 56 bits. For
+zero-based case n use `((tag + j) << 56) + n` for j = 1, 2 with 32
+fixed Rust A sweeps and one worker. All 128 choices, value and positive
+probability bits, work counts and parent seed sequence checksums matched.
+
+| Searches | Initializations before | After | Saved | Unchanged tree visits |
+| --- | ---: | ---: | ---: | ---: |
+| 48 bids | 342,536 | 291,504 | 51,032 (14.9%) | 172,202,328 |
+| 80 cards | 298,780 | 217,124 | 81,656 (27.3%) | 78,069,904 |
+
+The two uninstrumented extensions also produced identical observations
+and every non-time result field on those searches and 48 additional
+16-sweep checks. The latter used the first stream at indices 0, 3, 11
+and 17 of each phase with review, contract ranks, inference, follow
+count, uniform and stratified modes. Local extension SHA-256 prefixes
+were `7be6eebec7fd` (same Rust source as c966779) and `9d5249751605`.
+These counts establish fewer generator constructions. Throughput and
+the number of sweeps under a deadline remain unmeasured.

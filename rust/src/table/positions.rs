@@ -136,7 +136,7 @@ fn choose(g: &Game, grouped: bool, rng: &mut StdRng) -> Result<usize, String> {
         Phase::Play => {
             let visible = g.public.iter().fold(0, |mask, h| mask | h.0);
             let mut tree = Tree::new(grouped, visible);
-            let card = evidence(g).choose(g.position(), hand, &mut tree, rng)?;
+            let card = evidence(g).choose(g.position(), hand, &mut tree, || rng)?;
             Ok(card.index() as usize)
         }
         Phase::Done => Err("cannot play a settled deal".into()),
