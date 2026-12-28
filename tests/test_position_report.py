@@ -263,3 +263,78 @@ def test_stratified_comparisons_keep_grouping_constant(tmp_path):
     for name in ("Bidding", "Unjoined Vraag", "Card play", "Forced moves", "Exchange"):
         assert name in html
     assert 'aria-label="Decision type"' in html
+
+
+def test_deep_review_summary_and_boards_are_scoped_and_sorted(tmp_path):
+    bids = [52, 53, 56, 57, 78]
+    write(
+        tmp_path / "cases.jsonl",
+        [
+            case(7, legal=bids, scenario="</script><script>"),
+            case(3, legal=[52, 53]),
+            case(5, phase="play", contract="Piccolo", played=8, legal=[0, 51]),
+            case(1, phase="alone", legal=[80, 81]),
+            case(4, legal=bids),  # awaiting review
+            case(6, legal=bids, source="constructed"),
+        ],
+    )
+    write(
+        tmp_path / "reviews.jsonl",
+        [
+            dict(
+                review(7, 57),
+                actions=[[57, 2.3, 10], [52, -1.3, 10], [56, 2.4, 10]],
+                positive_actions=[0.6, 0.1, 0.7],
+            ),
+            dict(review(3, 52), actions=[]),
+            dict(review(5, 51), actions=[[0, 0.3, 20], [51, 2.0, 20]]),
+            dict(review(1, 80), actions=[]),
+            dict(review(6, 53), actions=[]),
+        ],
+    )
+    write(tmp_path / "confirmations.jsonl", [review(3, 53)])
+    html = render(tmp_path)
+    panel = html.split('<section data-topic="Deep review" hidden>')[1].split(
+        "</section>"
+    )[0]
+    assert "Across 2 reviewed bidding decisions" in panel
+    assert "Abondance 9</td><td>1</td><td>50.0%</td><td>1</td><td>100.0%" in panel
+    assert "Vraag</td><td>0</td><td>0.0%</td><td>2</td><td>0.0%" in panel
+    assert "Meegaan</td><td>0</td><td>0.0%</td><td>0</td><td>—" in panel
+    assert "</script><script>" not in panel
+    data = json.loads(panel.split('type="application/json">')[1].split("</script>")[0])
+    assert [r["id"] for r in data["Bid"]] == [3, 7]
+    board = data["Bid"][1]
+    assert board["choice"] == "Abondance 9 ♣"
+    assert board["options"] == [
+        ["Abondance 9 ♥", 2.4, 0.7, 10],
+        ["Abondance 9 ♣", 2.3, 0.6, 10],
+        ["Pass", -1.3, 0.1, 10],
+        ["Vraag", None, None, None],
+        ["Solo without trump", None, None, None],
+    ]
+    assert data["Card"][0]["context"] == "Piccolo · trick 3"
+    assert data["Card"][0]["choice"] == "♠A"
+    assert data["Unjoined Vraag"][0]["choice"] == "Play alone"
+
+
+def test_deep_review_diagnostics_show_choices_without_inventing_scores(tmp_path):
+    write(
+        tmp_path / "cases.jsonl",
+        [
+            case(0, phase="exchange", legal=[0, 82]),
+            case(1, phase="play", legal=[25]),
+        ],
+    )
+    write(
+        tmp_path / "reviews.jsonl",
+        [
+            dict(review(0, 0), actions=[]),
+            dict(review(1, 25), actions=[]),
+        ],
+    )
+    html = render(tmp_path)
+    data = json.loads(html.split('type="application/json">')[1].split("</script>")[0])
+    assert data["Exchange"][0]["choice"] == "Request ♥2"
+    assert data["Exchange"][0]["options"][1] == ["Keep", None, None, None]
+    assert data["Forced card"][0]["options"] == [["♣A", None, None, None]]

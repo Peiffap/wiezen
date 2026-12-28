@@ -725,6 +725,20 @@ shows counts. Missing estimates are omitted. Selections survive automatic
 refresh. Opening an explanation pauses the page until you click
 **Resume updates**. Searches continue while the page is paused.
 
+**Deep review** summarizes every reviewed auction decision in the selected
+position set. Share of bids divides by all those decisions, including
+passes. Chosen when legal divides by opportunities for that bid, counting
+multiple suits only once. An action can be overcalled. Compulsory Troel
+and Troela are outside this count.
+
+Below the summary, the board table follows the selected decision type.
+Search by the original zero-based board index within this selection.
+The highlighted move is the recorded choice. Each legal option shows
+the acting seat's estimated points and P+ in descending order of expected
+points. Graphs scale each board independently. Forced moves and exchanges
+have no per-option estimates. Searching or scrolling inside the table
+pauses refresh so the board stays in view. Confirmation draws stay separate.
+
 Visits count inner card positions, including repeated states and work
 interrupted at the deadline. Draws count completed outer samples, shared
 across actions. Evaluations count completed action searches. Search

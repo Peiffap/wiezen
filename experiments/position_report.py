@@ -318,32 +318,134 @@ def _estimates(ids, run, reviews):
     )
 
 
+# Action IDs from rust/src/rl/game.rs, in auction order.
+BIDS = {
+    "Pass": {52},
+    "Vraag": {53},
+    "Join": {54},
+    "Abondance 9": set(range(56, 60)),
+    "Piccolo": {55},
+    "Abondance 10": set(range(60, 64)),
+    "Miserie": {72},
+    "Abondance 11": set(range(64, 68)),
+    "Abondance 12": set(range(68, 72)),
+    "Open": {73},
+    "Solo": set(range(74, 79)),
+    "Solo slim": {79},
+}
+BID_LABELS = {"Join": "Meegaan", "Open": "Miserie op tafel"}
+
+
+def _bid_counts(choices, offered):
+    for name, actions in BIDS.items():
+        # Several legal suits at one level count as one opportunity.
+        yield (
+            name,
+            sum(c in actions for c in choices),
+            sum(not actions.isdisjoint(options) for options in offered),
+        )
+
+
+def _action_name(action, phase):
+    suits = "♥♣♦♠"
+    if action < 52:
+        rank = (*range(2, 11), "J", "Q", "K", "A")[action % 13]
+        return (
+            "Request " if phase == "Exchange" else ""
+        ) + f"{suits[action // 13]}{rank}"
+    if action >= 80:
+        return {80: "Play alone", 81: "Decline", 82: "Keep"}[action]
+    name = next(name for name, ids in BIDS.items() if action in ids)
+    if 56 <= action < 72:
+        return f"{name} {suits[(action - 56) % 4]}"
+    if 74 <= action <= 78:
+        return "Solo " + (suits[action - 74] if action < 78 else "without trump")
+    return BID_LABELS.get(name, name)
+
+
+def _review_board(case, row, phase):
+    # Attach probabilities in native action order before ranking by EV.
+    probabilities = row.get("positive_actions") or []
+    scores = {
+        action: (ev, probabilities[i] if i < len(probabilities) else None, draws)
+        for i, (action, ev, draws) in enumerate(row.get("actions", []))
+    }
+    options = [
+        (_action_name(action, phase), *scores.get(action, (None, None, None)))
+        for action in case["legal"]
+    ]
+    options.sort(key=lambda item: (item[1] is None, -(item[1] or 0)))
+    context = case.get("contract", "")
+    if phase == "Bid":
+        context = case.get("scenario", "Auction").replace("_", " ").capitalize()
+    elif "card" in phase.lower() and "played" in case:
+        context += f" · trick {case['played'] // 4 + 1}"
+    return dict(
+        id=case["id"],
+        context=context,
+        choice=_action_name(row["choice"], phase),
+        options=options,
+    )
+
+
+def _review_panel(phases, reviews):
+    bids = [c for c in phases.get("Bid", []) if c["id"] in reviews]
+    summary = ""
+    if bids:
+        counts = _bid_counts(
+            [reviews[c["id"]]["choice"] for c in bids], [c["legal"] for c in bids]
+        )
+        summary = (
+            f"<p>Across {len(bids):,} reviewed bidding decisions in this set. "
+            "These are actions during the auction. The final contract can change. "
+            "Unjoined Vraag is a separate decision. Troel and Troela are compulsory.</p>"
+            "<h3>Deep review · bidding choices</h3>"
+            + _table(
+                ["Bid", "Chosen", "Share of bids", "Offered", "Chosen when legal"],
+                [
+                    (
+                        BID_LABELS.get(name, name),
+                        n,
+                        f"{n / len(bids):.1%}",
+                        offered,
+                        f"{n / offered:.1%}" if offered else "—",
+                    )
+                    for name, n, offered in counts
+                ],
+            )
+        )
+    elif "Bid" in phases:
+        summary = "<p>No bids reviewed yet for this position set.</p>"
+    boards = {
+        phase: [
+            _review_board(c, reviews[c["id"]], phase)
+            for c in sorted(group, key=lambda c: c["id"])
+            if c["id"] in reviews
+        ]
+        for phase, group in phases.items()
+    }
+    # Keep the report offline. Only public context and review estimates belong here.
+    data = json.dumps(
+        boards, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
+    return (
+        '<section data-topic="Deep review" hidden>'
+        + summary
+        + '<script type="application/json">'
+        + data.replace("<", r"\u003c")
+        + "</script>"
+        + "</section>"
+    )
+
+
 def _behavior(phase, rows, offered):
-    # Stable action IDs from rust/src/rl/game.rs, 13 ranks per suit from deuce.
     choices = [row["choice"] for row in rows]
     if phase == "Bid":
-        bids = {
-            "Pass": {52},
-            "Vraag": {53},
-            "Join": {54},
-            "Piccolo": {55},
-            **{
-                f"Abondance {9 + i}": set(range(56 + i * 4, 60 + i * 4))
-                for i in range(4)
-            },
-            "Miserie": {72},
-            "Open": {73},
-            "Solo": set(range(74, 79)),
-            "Solo slim": {79},
-        }
-        counts = []
-        for name, actions in bids.items():
-            # Multiple available suits still represent one opportunity to bid.
-            n = sum(not actions.isdisjoint(options) for options in offered)
-            if n:
-                taken = sum(choice in actions for choice in choices)
-                counts.append(f"{name} {_ratio(taken, n)}")
-        return " · ".join(counts)
+        return " · ".join(
+            f"{name} {_ratio(taken, n)}"
+            for name, taken, n in _bid_counts(choices, offered)
+            if n
+        )
     if phase == "Card":
         return f"Mean rank {fmean(c % 13 + 2 for c in choices):.2f} · ace high (14)"
     if phase == "Unjoined Vraag":
@@ -533,6 +635,7 @@ def _section(cases, reviews, confirmations, runs, engines):
         "Only selected positions receive a second review.",
         [("Coverage", "Decision|Cases|Reviewed|Confirmed", status)],
     )
+    page.append(_review_panel(phases, reviews))
     return "".join(page)
 
 

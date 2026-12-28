@@ -93,6 +93,21 @@ a{color:#155d4a}
  .plotrow b{font-size:12px}
  .toolbar{gap:6px}
 }
+[data-topic="Deep review"] h3{margin:0}
+[data-topic="Deep review"] .scroll th{position:sticky;top:0;z-index:2}
+.boards .scroll{max-height:75vh}
+.boards th,.boards td{text-align:left;vertical-align:top;white-space:normal}
+.boards td:first-child,.boards td:nth-child(2){width:14%;min-width:110px}
+.boards td:nth-child(3){min-width:250px}
+.boards td:nth-child(2) b{color:#095941}
+.boards small{display:block}
+.boards input{font:inherit;width:128px;border:1px solid #becfc6;border-radius:7px;padding:5px 8px;margin-left:auto}
+.options{display:flex;flex-wrap:wrap;gap:5px}
+.options span{display:inline-flex;gap:7px;align-items:baseline;background:#f0f3f1;border-radius:5px;padding:4px 8px;white-space:nowrap;font-size:13px}
+.options .picked{color:#074c38;background:#d9f3e7;box-shadow:inset 0 0 0 1px #74af9e}
+.boards .plotrow{grid-template-columns:minmax(125px,25%) 1fr 60px;padding:3px 0}
+.boards .plotrow b{grid-row:1;grid-column:3}
+.boards .track{grid-row:1;grid-column:2;height:13px}
 </style>
 </head>
 <body>
@@ -191,7 +206,7 @@ function plot(root, rows, heads, column, phase) {
     if (value) values.push({...value, label, group});
   }
   for (const cells of rows) {
-    const label = cells.slice(0,heads.indexOf('Decision')).join(' vs ') || phaseNames[phase];
+    const label = heads.includes('Decision') ? cells.slice(0,heads.indexOf('Decision')).join(' vs ') || phaseNames[phase] : cells[0];
     if (column === 'coverage') {
       heads.slice(1).forEach((key,i)=>add(key,cells[i+1]));
     } else if (column === 'choices') {
@@ -239,10 +254,119 @@ function plot(root, rows, heads, column, phase) {
     row.append(element('span',v.label),track,element('b',v.text));
     root.append(row);
   }
+  if (root.tagName === 'TD') return;
   const legend = ratio ? 'Vertical line = equal performance (1×).' :
     values.some(v => v.bounds[1] > v.bounds[0]) ? 'The thin lines show approximate 95% intervals. The vertical line marks zero.' :
     pct ? 'Scale from 0% to 100%.' : 'Bars start at zero.';
   root.append(element('small',legend+' Missing estimates are omitted.'));
+}
+
+function viewSwitch(toolbar, title, display, metric) {
+  const key = 'wiezen/' + location.pathname + '/' + title;
+  const buttons = element('div',undefined,'buttons');
+  buttons.setAttribute('role','group');
+  buttons.setAttribute('aria-label',title + ' view');
+  toolbar.append(buttons);
+  function set(graph) {
+    buttons.children[0].setAttribute('aria-pressed',String(!graph));
+    buttons.children[1].setAttribute('aria-pressed',String(graph));
+    display(graph);
+    try { sessionStorage.setItem(key, (graph?'graph':'table') + '/' + (metric?.value || '')); } catch {}
+  }
+  buttons.append(toggle('Table',true,()=>set(false)),toggle('Graph',false,()=>set(true)));
+  if (metric) metric.onchange = () => set(true);
+  function restore() {
+    let saved;
+    try { saved = sessionStorage.getItem(key); } catch {}
+    const [mode,field] = (saved || 'table').split('/');
+    if (metric && Array.from(metric.options).some(o=>o.value===field)) metric.value = field;
+    set(mode==='graph');
+  }
+  return restore;
+}
+
+// Build the long table only when this tab is open. Keep the saved action order
+// within ties, and highlight the actual choice even when rounded EVs coincide.
+function showBoards(panel, phase) {
+  const boards = JSON.parse(panel.querySelector('script').textContent)[phase] || [];
+  const root = element('div', undefined, 'boards');
+  panel.querySelector('.boards')?.remove();
+  panel.append(root);
+  const title = phaseNames[phase] + ' · ' + boards.length.toLocaleString() + ' reviewed boards';
+  const toolbar = element('div',undefined,'bar toolbar');
+  toolbar.append(element('h3',title));
+  root.append(toolbar);
+  if (!boards.length) {
+    root.append(element('p','No completed reviews for this decision and position set yet.'));
+    return;
+  }
+  const measured = boards.some(b=>b.options.some(o=>o[1] !== null));
+  root.append(element('p',measured ?
+    'Options are ranked by expected points for the acting seat. P+ is the chance of gaining points. The highlighted move was chosen. Each graph uses its own point scale.' :
+    'The reviewer records its choice here without scoring the individual options.'));
+  const find = element('input');
+  find.type = 'search';
+  find.placeholder = 'Board #';
+  find.setAttribute('aria-label','Find board by index');
+  toolbar.append(find);
+  const scroll = element('div',undefined,'scroll');
+  const table = element('table');
+  const header = table.createTHead().insertRow();
+  for (const name of ['Board','Chosen','Legal options']) header.append(element('th',name));
+  const body = table.createTBody();
+  scroll.append(table);
+  root.append(scroll);
+  const missing = element('p','No reviewed board with that index in this selection.');
+  root.append(missing);
+  function filter() {
+    const query = find.value.trim().replace(/^#/,'');
+    let count = 0;
+    for (const row of body.rows) {
+      row.hidden = !!query && row.dataset.id !== query;
+      if (!row.hidden) count++;
+    }
+    missing.hidden = count > 0;
+    scroll.hidden = !count;
+  }
+  find.oninput = filter;
+  const stop = () => { if (timer) pause.click(); };
+  find.onfocus = stop;
+  scroll.addEventListener('scroll',stop);
+  const ev = n => n == null ? '—' : (n > 0 ? '+' : '') + n.toFixed(2);
+  const probability = n => n == null ? '—' : (100*n).toFixed(1)+'%';
+  function draw(graph) {
+    body.replaceChildren();
+    for (const board of boards) {
+      const row = body.insertRow();
+      row.dataset.id = board.id;
+      row.insertCell().append(element('b','#'+board.id),element('small',board.context));
+      const chosen = row.insertCell();
+      chosen.append(element('b',board.choice));
+      const best = board.options.find(o=>o[0]===board.choice);
+      if (best && best[1] != null) {
+        chosen.append(element('small',ev(best[1])+' pts'),element('small',probability(best[2])+' P+'),
+          element('small',best[3].toLocaleString()+' draws'));
+      }
+      const cell = row.insertCell();
+      if (graph) {
+        const entries = board.options.map(([name,value])=>[(name===board.choice?'✓ ':'')+name, ev(value)]);
+        plot(cell,entries,['Action','EV'],1,phase);
+      } else {
+        const options = element('div',undefined,'options');
+        for (const [name,value,p] of board.options) {
+          const item = element('span',name, name===board.choice?'picked':'');
+          if (measured) item.append(element('b',ev(value)),element('small',probability(p)));
+          options.append(item);
+        }
+        cell.append(options);
+      }
+    }
+    filter();
+  }
+  if (measured) {
+    const restore = viewSwitch(toolbar,'Board estimates',draw);
+    restore();
+  } else draw(false);
 }
 
 function prepare(table) {
@@ -253,10 +377,10 @@ function prepare(table) {
   const heading = scroll.previousElementSibling;
   const title = heading.textContent;
   const topic = table.closest('[data-topic]').dataset.topic;
-  const buttons = element('div',undefined,'buttons');
+  const summary = heads[0] === 'Bid';
   const toolbar = element('div',undefined,'bar toolbar');
   heading.before(toolbar);
-  toolbar.append(heading,buttons);
+  toolbar.append(heading);
   const graph = element('div',undefined,'graph');
   const chart = element('div');
   const metric = element('select');
@@ -264,44 +388,32 @@ function prepare(table) {
   if (topic === 'Choices') metric.add(new Option('Choice patterns','choices'));
   else if (topic === 'Coverage') metric.add(new Option('Position counts','coverage'));
   else heads.forEach((head,i) => {
-    if (i > index && head !== 'Budget') metric.add(new Option(head,i));
+    if (i > Math.max(0,index) && head !== 'Budget') metric.add(new Option(head,i));
   });
   const initial = heads.indexOf(initialMetric[title] || initialMetric[topic]);
-  if (initial > index && topic !== 'Coverage') metric.value = initial;
+  if (initial >= 0 && initial > index && topic !== 'Coverage') metric.value = initial;
   metric.disabled = metric.options.length === 1;
   graph.append(metric,chart);
   scroll.after(graph);
   let shown = [];
-  const key = 'wiezen/' + location.pathname + '/' + title;
-  const saved = () => { try { return sessionStorage.getItem(key); } catch { return null; } };
-  function display(mode) {
-    const graphOn = mode === 'graph';
+  const restore = viewSwitch(toolbar,title,graphOn=>{
     graph.hidden = !graphOn;
     scroll.hidden = graphOn;
-    for (const button of buttons.children)
-      button.setAttribute('aria-pressed', String(button.textContent.toLowerCase() === mode));
-    if (graphOn) plot(chart, shown, heads, metric.value, shown[0][index]);
-    try { sessionStorage.setItem(key, mode + '/' + metric.value); } catch {}
-  }
-  buttons.append(toggle('Table',true,()=>display('table')),toggle('Graph',false,()=>display('graph')));
-  buttons.setAttribute('role','group');
-  buttons.setAttribute('aria-label',title + ' view');
-  metric.onchange = () => display('graph');
-  table.tHead.rows[0].cells[index].hidden = true;
+    if (graphOn) plot(chart, shown, heads, metric.value, summary ? 'Bid' : shown[0][index]);
+  },metric);
+  if (!summary) table.tHead.rows[0].cells[index].hidden = true;
   return {
-    decisions: rows.map(row=>row.cells[index].textContent),
+    decisions: summary ? [] : rows.map(row=>row.cells[index].textContent),
     filter(phase) {
       shown = [];
       for (const row of rows) {
-        row.cells[index].hidden = true;
-        row.hidden = row.cells[index].textContent !== phase;
+        if (!summary) row.cells[index].hidden = true;
+        row.hidden = !summary && row.cells[index].textContent !== phase;
         if (!row.hidden) shown.push(Array.from(row.cells,c=>c.textContent));
       }
       toolbar.hidden = scroll.hidden = graph.hidden = !shown.length;
       if (!shown.length) return false;
-      const [mode,field] = (saved() || 'table').split('/');
-      if (Array.from(metric.options).some(o=>o.value===field)) metric.value = field;
-      display(mode);
+      restore();
       return true;
     }
   };
@@ -330,10 +442,11 @@ function show(report, nextPhase, nextTopic) {
   const active = report.panels.filter(p=>{
     const visible = p.tables.map(t=>t.filter(phase)).some(Boolean);
     p.node.hidden = true;
-    return visible;
+    return visible || p.node.dataset.topic === 'Deep review';
   });
   const current = active.find(p=>encodeURIComponent(p.node.dataset.topic)===nextTopic) || active[0];
   if (!current) return;
+  if (current.node.dataset.topic === 'Deep review') showBoards(current.node,phase);
   current.node.hidden = false;
   topic = encodeURIComponent(current.node.dataset.topic);
   nav.replaceChildren();
