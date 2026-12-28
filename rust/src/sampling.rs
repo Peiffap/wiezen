@@ -1,5 +1,6 @@
 use super::{Card, Hand, PlayerId, Rank, Suit};
-use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use crate::seeded;
+use rand::{rngs::StdRng, SeedableRng};
 use std::collections::HashMap;
 
 // Exact constrained deal sampling.  For each suit, enumerate how many cards go
@@ -154,7 +155,7 @@ fn sample_exact_assignment(
         if sum == 0 {
             return Ok(false);
         }
-        let mut draw = ticket.unwrap_or_else(|| rng.gen_range(0..sum));
+        let mut draw = ticket.unwrap_or_else(|| seeded::ticket128(rng, sum));
         let mut chosen = None;
         for (alloc, weight) in weighted {
             if draw < weight {
@@ -171,7 +172,7 @@ fn sample_exact_assignment(
             unrank(assigned, &by_suit[suit], alloc, ways, draw % ways)?;
             *rank = draw / ways;
         } else {
-            by_suit[suit].shuffle(rng);
+            seeded::shuffle(&mut by_suit[suit], rng);
             let mut offset = 0usize;
             for player in 0..4 {
                 for card in by_suit[suit]
@@ -265,7 +266,7 @@ fn declaration_branches(
     // Before the opening, every other player can own the identifying
     // card. Count these disjoint cases instead of choosing a partner
     // uniformly, which would bias partially known hands.
-    for p in (0..4).filter(|p| *p != d && partner.map_or(true, |seat| seat == *p)) {
+    for p in (0..4).filter(|p| *p != d && partner.is_none_or(|seat| seat == *p)) {
         for index in 0..candidates {
             let forced = if kind == "Troel" {
                 aces[index as usize]
@@ -497,7 +498,7 @@ impl DealSampler {
     }
 
     pub(super) fn draw(&self, rng: &mut StdRng) -> Result<[Hand; 4], String> {
-        let draw = rng.gen_range(0..self.total);
+        let draw = seeded::ticket128(rng, self.total);
         self.assign(draw, false, rng)
     }
 
@@ -520,7 +521,7 @@ impl DealSampler {
         shift: u8,
         rng: &mut StdRng,
     ) -> Result<[Hand; 4], String> {
-        let rank = stratified_ticket(self.total, index, shift, rng.gen_range(0..self.total));
+        let rank = stratified_ticket(self.total, index, shift, seeded::ticket128(rng, self.total));
         self.assign(rank, true, rng)
     }
 
@@ -540,7 +541,7 @@ impl DealSampler {
                     return Ok(hands);
                 }
                 let mut deck = b.unseen.clone();
-                deck.shuffle(rng);
+                seeded::shuffle(&mut deck, rng);
                 let mut cards = deck.into_iter();
                 for (hand, count) in hands.iter_mut().zip(b.needs) {
                     for card in cards.by_ref().take(count as usize) {
@@ -589,7 +590,7 @@ fn subset(mut cards: u64, mut k: usize, rng: &mut StdRng) -> u64 {
     if k == 0 || k == n {
         return if k == 0 { 0 } else { cards };
     }
-    let mut ticket = rng.gen_range(0..choose(n, k));
+    let mut ticket = seeded::ticket64(rng, choose(n, k));
     let mut result = 0;
     while k > 0 && n > k {
         n -= 1;
@@ -597,11 +598,7 @@ fn subset(mut cards: u64, mut k: usize, rng: &mut StdRng) -> u64 {
         // A random ticket makes this branch hard to predict. Select both
         // updates from the same comparison, preserving the exact ticket order.
         let take = ticket < ways;
-        result |= if take {
-            cards & cards.wrapping_neg()
-        } else {
-            0
-        };
+        result |= if take { cards.isolate_lowest_one() } else { 0 };
         ticket -= if take { 0 } else { ways };
         k -= usize::from(take);
         cards &= cards - 1;
@@ -684,7 +681,7 @@ impl PrivateChoice {
                     continue;
                 }
                 self.total += ways;
-                if self.total == ways || rng.gen_range(0..self.total) < ways {
+                if self.total == ways || seeded::ticket64(rng, self.total) < ways {
                     self.fixed = fixed;
                     self.groups = groups;
                     self.counts = [x, y, z, more];

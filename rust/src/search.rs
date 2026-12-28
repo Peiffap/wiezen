@@ -52,7 +52,7 @@ impl Position {
         let lead = *self.lead.get_or_insert(card.suit);
         if self
             .winning
-            .map_or(true, |w| beats(card, w.card, lead, self.spec.trump))
+            .is_none_or(|w| beats(card, w.card, lead, self.spec.trump))
         {
             self.winning = Some(PlayedCard {
                 player: PlayerId(self.next),
@@ -213,7 +213,7 @@ impl Evidence<'_> {
             let card = match forced.take() {
                 Some(card) => card,
                 None => {
-                    let mut stream = StdRng::seed_from_u64(rng.gen());
+                    let mut stream = StdRng::seed_from_u64(rng.random());
                     let view = Evidence {
                         belief: online.as_ref().or(self.belief),
                         ..self
@@ -309,7 +309,7 @@ pub(super) fn play_contract(
             turned,
             spec,
             contract_ranks,
-            &mut StdRng::seed_from_u64(rng.gen()),
+            &mut StdRng::seed_from_u64(rng.random()),
         )? {
             (_, swap) = transitions::request(
                 &mut hands,

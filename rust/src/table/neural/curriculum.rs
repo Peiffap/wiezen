@@ -4,9 +4,10 @@ use super::{
     network::{Net, Weights},
     play_episode, Example, Exploration, Game,
 };
+use crate::seeded;
 use crate::{Card, Hand};
 use pyo3::{exceptions::PyValueError, prelude::*};
-use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use rand::{rngs::StdRng, SeedableRng};
 use rayon::prelude::*;
 
 const ACTIONS: [usize; 9] = [56, 60, 64, 68, 74, 79, 55, 72, 73];
@@ -14,8 +15,8 @@ const ACTIONS: [usize; 9] = [56, 60, 64, 68, 74, 79, 55, 72, 73];
 fn start(id: u64) -> (Game, usize) {
     // All features are seat-relative. The opener is left of the dealer.
     let mut rng = StdRng::seed_from_u64(id);
-    let kind = *ACTIONS.choose(&mut rng).unwrap();
-    let suit = rng.gen_range(0..4);
+    let kind = *seeded::pick(&ACTIONS, &mut rng).unwrap();
+    let suit = seeded::length(&mut rng, 0..4);
     let action = if matches!(kind, 56 | 60 | 64 | 68 | 74) {
         kind + suit
     } else {
@@ -23,7 +24,7 @@ fn start(id: u64) -> (Game, usize) {
     };
     let mut deck = std::array::from_fn::<_, 52, _>(|i| Card::from_index(i as u8));
     loop {
-        deck.shuffle(&mut rng);
+        seeded::shuffle(&mut deck, &mut rng);
         // Keep a random subset of a strong holding. The rest of the hand
         // is random, so play must distinguish winners from near misses.
         let mut anchors = match kind {
@@ -45,8 +46,8 @@ fn start(id: u64) -> (Game, usize) {
                 (13 - n..13).map(|r| 13 * suit + r).collect()
             }
         };
-        anchors.shuffle(&mut rng);
-        let replace = *[0, 0, 1, 2, 3, 5, 8].choose(&mut rng).unwrap();
+        seeded::shuffle(&mut anchors, &mut rng);
+        let replace = *seeded::pick(&[0, 0, 1, 2, 3, 5, 8], &mut rng).unwrap();
         anchors.truncate(anchors.len() - replace);
         // Keep the dealer's last card out of the opener's hand.
         let mut hands = [Hand::default(); 4];
@@ -63,7 +64,7 @@ fn start(id: u64) -> (Game, usize) {
             .cards()
             .filter(|c| kind != 79 || c.suit as usize == suit)
             .collect();
-        possible.shuffle(&mut rng);
+        seeded::shuffle(&mut possible, &mut rng);
         if let Some(&turn) = possible.first() {
             let game = Game::start(hands, 3, turn);
             if game.declaration.is_none() {
@@ -109,22 +110,25 @@ pub(super) fn rl_practice(
     } else {
         Exploration::Standard
     };
-    py.allow_threads(|| {
+    py.detach(|| {
         let results = starts
             .into_par_iter()
             .enumerate()
             .map(|(i, (id, revisit))| {
-                let mut rng = StdRng::seed_from_u64(seed.wrapping_add(i as u64));
                 let (game, action) = start(id);
-                let opening = game.sample(&mut rng)?;
-                let simulate = |mut play: Game, bid| -> Result<Practice, String> {
+                let simulate = |bid| -> Result<Practice, String> {
+                    // Replay the same draw for paired trumps. Both episodes
+                    // then start with the same hand and random stream.
+                    let mut rng = StdRng::seed_from_u64(seed.wrapping_add(i as u64));
+                    let opening = game.sample(&mut rng)?;
+                    let mut play = opening.clone();
                     enter_contract(&mut play, bid)?;
                     let target = play.contract();
-                    let g = if revisit { opening.clone() } else { play };
+                    let g = if revisit { opening } else { play };
                     let ((actual, examples), _, _) = play_episode(
                         &net,
                         g,
-                        &mut rng.clone(),
+                        &mut rng,
                         simulations,
                         exploration,
                         bid_temperature,
@@ -133,7 +137,7 @@ pub(super) fn rl_practice(
                     let reward = examples.first().ok_or("missing opener decision")?.3;
                     Ok((target, actual, reward * super::SCALE, examples))
                 };
-                let original = simulate(opening.clone(), action)?;
+                let original = simulate(action)?;
                 // Change only trump on the same sampled deal. The simulator
                 // supplies both settlements. Never force a free auction.
                 let contrast = if paired_trumps && !revisit && matches!(action, 56..=71 | 74..=77) {
@@ -143,10 +147,7 @@ pub(super) fn rl_practice(
                         action - action % 4
                     };
                     let offset = 1 + (id % 3) as usize;
-                    Some(simulate(
-                        opening.clone(),
-                        base + (action - base + offset) % 4,
-                    )?)
+                    Some(simulate(base + (action - base + offset) % 4)?)
                 } else {
                     None
                 };

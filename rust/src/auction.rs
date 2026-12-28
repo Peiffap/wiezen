@@ -97,7 +97,7 @@ impl Bidder {
         let mut worlds = Vec::with_capacity(count);
         for _ in 0..count {
             search::check_time()?;
-            let mut rng = StdRng::seed_from_u64(seeds.gen());
+            let mut rng = StdRng::seed_from_u64(seeds.random());
             let hands = sampling::private_draw(
                 public,
                 [Hand::default(); 4],
@@ -111,7 +111,7 @@ impl Bidder {
             worlds.push(World {
                 weight: 1.,
                 hands,
-                seeds: seeds.gen(),
+                seeds: seeds.random(),
             });
         }
         Ok(Self {
@@ -276,7 +276,7 @@ fn evidence_weight(
     let mut rng = StdRng::seed_from_u64(seed ^ 0x3f122b82);
     let mut log_weight = 0.;
     for &(prefix, p, bid) in history {
-        let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, rng.gen(), 4)?;
+        let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, rng.random(), 4)?;
         let (_, regret) = actor.rank(prefix, Some(bid))?;
         log_weight -= (regret / 2.).min(4.);
     }
@@ -318,7 +318,7 @@ impl<'a> Replies<'a> {
     fn new(declaration: Declaration<'a>, rng: &mut StdRng) -> Self {
         Self {
             declaration,
-            seeds: rng.gen(),
+            seeds: rng.random(),
             belief: None,
             bidders: std::array::from_fn(|_| None),
         }
@@ -506,7 +506,7 @@ pub(super) fn evaluate(
                 };
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
                 let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
-                let play_seed = streams.gen();
+                let play_seed = streams.random();
 
                 for &i in &active {
                     search::check_time()?;

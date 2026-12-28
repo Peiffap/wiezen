@@ -17,6 +17,7 @@ mod profile;
 mod sampling;
 mod scoring;
 mod search;
+mod seeded;
 #[cfg(feature = "rl")]
 mod table;
 mod transitions;
@@ -26,7 +27,7 @@ use belief::Belief;
 #[cfg(test)]
 use bidding::troel_forced_card;
 use bidding::{AuctionState, Bid, BidAction};
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 use sampling::DealSampler;
 use scoring::{contract_utility_value, score_for_seat};
 use std::collections::{HashMap, HashSet};

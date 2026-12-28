@@ -256,3 +256,38 @@ def test_profile_preserves_fixed_work_and_accounts_for_individual_actions(scenar
         )
     with pytest.raises(ValueError, match="new profile"):
         native.position_search(*args, profile=profile)
+
+
+@compiled
+@pytest.mark.parametrize(
+    "i,offset,scenario,prefix,fingerprint,choice,value,visits",
+    [
+        (
+            0,
+            1,
+            "ordinary_play",
+            [55, 52, 52, 52, 17, 25, 20, 22, 1, 0, 3, 2],
+            "da174c99d2afacf3",
+            9,
+            4.375,
+            1_264_912,
+        ),
+        (11, 19, "opening", [], "74d7541d4bed4ae9", 53, 2.75, 2_410_112),
+    ],
+)
+def test_archived_deals_and_fixed_draws(
+    i, offset, scenario, prefix, fingerprint, choice, value, visits
+):
+    """Cases from library bec929d7473b, before the rand upgrade at 785ea8c."""
+    seed = (1 << 60) + offset
+    view = native.position_view(seed, prefix)
+    assert view[-1] == fingerprint
+    assert native.position_case(seed, scenario) == view
+    result = native.position_search(
+        seed, prefix, fingerprint, "rust_a", 15000, (43 << 56) + i, 16
+    )
+    assert (result["choice"], result["value"], result["visits"]) == (
+        choice,
+        value,
+        visits,
+    )

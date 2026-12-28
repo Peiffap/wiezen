@@ -179,7 +179,7 @@ fn bids(
         }
     }
     let results = py
-        .allow_threads(|| {
+        .detach(|| {
             auction::evaluate(
                 state,
                 known,
@@ -471,7 +471,7 @@ fn cards(
             .map(|card| decision::CardResult::exact(card, points))
             .collect()
     } else {
-        py.allow_threads(|| {
+        py.detach(|| {
             decision::cards(
                 position,
                 evidence,

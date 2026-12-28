@@ -6,7 +6,7 @@ use super::{
     player::{valid_clock, Clock, Player, Policy},
 };
 use pyo3::{exceptions::PyValueError, prelude::*};
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::time::{Duration, Instant};
 
 type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);
@@ -61,7 +61,7 @@ fn play_match(seed: u64, players: [&Player; 4], logging: bool) -> Result<Recorde
             (*only, 0, Duration::ZERO)
         } else {
             let start = Instant::now();
-            let (action, count) = players[p].choose(&game, &legal, streams.gen(), w)?;
+            let (action, count) = players[p].choose(&game, &legal, streams.random(), w)?;
             (action, count, start.elapsed())
         };
         visits[p] += count;
@@ -109,7 +109,7 @@ pub(super) fn four_clock_match(
     clocks: Vec<Clock>,
 ) -> PyResult<RecordedMatch> {
     let players = clock_players(clocks).map_err(PyValueError::new_err)?;
-    py.allow_threads(|| play_match(seed, std::array::from_fn(|p| &players[p]), true))
+    py.detach(|| play_match(seed, std::array::from_fn(|p| &players[p]), true))
         .map_err(PyValueError::new_err)
 }
 
@@ -175,7 +175,7 @@ pub(super) fn rl_duel(
     });
     let logging = trace.is_some();
     let (result, work, history) = py
-        .allow_threads(|| play_match(seed, players, logging))
+        .detach(|| play_match(seed, players, logging))
         .map_err(PyValueError::new_err)?;
     if let Some(log) = trace {
         for decision in history {

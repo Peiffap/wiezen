@@ -40,7 +40,7 @@ pub(super) fn position_search<'py>(
     let mut visits = 0;
     let mut details = baseline::Review::default();
     let (choice, elapsed) = py
-        .allow_threads(|| -> Result<_, String> {
+        .detach(|| -> Result<_, String> {
             let start = Instant::now();
             let choice = if legal.len() == 1 {
                 legal[0]
