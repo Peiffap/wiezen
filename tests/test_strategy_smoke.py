@@ -167,13 +167,14 @@ def test_troel_overcalls_include_no_trump_solo_and_turned_solo_slim():
 
 
 @native
-def test_posthoc_analysis_reconstructs_all_user_moves_and_hindsight():
+def test_posthoc_analysis_reconstructs_all_user_moves_and_hindsight(review_report):
     rng = random.Random(44)
     deck = strategy.DECK[:]
     rng.shuffle(deck)
     hands = {p: set(deck[p * 13 : (p + 1) * 13]) for p in range(4)}
     original_user_hand = sorted(hands[0])
     records = []
+    totals = [0] * 4
     leader = 1
     trump = "H"
     for _ in range(13):
@@ -185,6 +186,7 @@ def test_posthoc_analysis_reconstructs_all_user_moves_and_hindsight():
             trick.append((player, card))
             records.append((player, card))
         leader = strategy.trick_winner(trick, trump)
+        totals[leader] += 1
     game = {
         "hand": original_user_hand,
         "played_records": records,
@@ -196,7 +198,13 @@ def test_posthoc_analysis_reconstructs_all_user_moves_and_hindsight():
         "opening_leader": 1,
         "bids": [],
     }
-    analysis = strategy.analyse_recorded_game(game, time_budget_per_move=0.1)
+    game.update(
+        dealer=0,
+        score_changes=strategy.score_game("Vraag + meegaan", 8, totals, 0, 2)[
+            "score_changes"
+        ],
+    )
+    analysis = review_report(game)["posthoc_analysis"]
     assert len(analysis) == 13
     assert all(item["hindsight_ranking"] for item in analysis)
     assert all(

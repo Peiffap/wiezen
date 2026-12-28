@@ -294,3 +294,27 @@ def test_native_focus_keeps_played_bid_and_unjoined_choice_in_both_views():
             assert played["confirmation_samples"] is not None
             if turn is alone:
                 assert {o["name"] for o in options} == {"Redeal", "Vraag alleen"}
+
+
+def test_saved_progress_counts_each_completed_perspective(queue, monkeypatch):
+    from test_auto_review import solo
+
+    path, _, _ = queue
+    record = solo()
+    del record["bids"]
+    review.request_review(path, "solo", 3, 1, view=review.manual_view(record))
+    done = []
+
+    def evaluate(turn, seed, seconds):
+        snapshot = review.selected(path, "solo")
+        (run,) = snapshot["runs"]
+        done.append(run["done"])
+        assert run["total"] == 26 and not snapshot["results"]
+        return [dict(card=turn.chosen, expected_score=75, samples=1)]
+
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    review._worker(path)
+    assert done == list(range(26))
+    result = review.selected(path, "solo")
+    assert result["runs"][0]["done"] == 26
+    assert len(result["raw"]) == 13

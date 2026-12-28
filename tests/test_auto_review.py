@@ -366,7 +366,9 @@ def test_worker_start_failure_preserves_deal(tmp_path, monkeypatch):
     assert review.history(path)["practice"][0]["contract"] == "Miserie"
 
 
-def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(monkeypatch):
+def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(
+    monkeypatch, review_report
+):
     record = solo()
     hands = [list(strategy.DECK[p * 13 : p * 13 + 13]) for p in range(4)]
     hands[0][1], hands[1][0] = hands[1][0], hands[0][1]
@@ -412,7 +414,8 @@ def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(monkeypatch
 
     monkeypatch.setattr(strategy, "require_native", lambda: None)
     monkeypatch.setattr(strategy, "recommend", observe)
-    strategy.analyse_recorded_game(record)
+    monkeypatch.setattr(strategy, "auction_tree_advice", lambda **kw: [])
+    review_report(record)
     assert len(calls) == 4
     for turn, private, fixed in zip(
         [turn for turn in review.decisions(game) if turn.card],
@@ -478,7 +481,7 @@ def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
 
 
 @pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
-def test_completed_six_shares_five_and_seven_in_both_replay_views():
+def test_completed_six_shares_five_and_seven_in_both_replay_views(review_report):
     # Solo fails on trick two. The defender can follow with either heart.
     plays = "H10 H3 H6 H4 H2 H7 H8 H9".split()
     hand = "H3 H5 H7 C2 C3 C4 C5 C6 C7 C8 C9 C10 CJ".split()
@@ -505,7 +508,7 @@ def test_completed_six_shares_five_and_seven_in_both_replay_views():
         assert review.compare(options, "H7")["best"] == "H7"
         assert review.compare(options, "H7")["gap"] == 0
 
-    _, result = strategy.analyse_recorded_game(record, time_budget_per_move=0.15)
+    _, result = review_report(record, seconds=0.15)["posthoc_analysis"]
     assert result["best_card"] == "H7"
     assert result["score_gap"] == result["hindsight_gap"] == 0
     for rows in (result["recommendations"], result["hindsight_ranking"]):

@@ -259,30 +259,9 @@ def test_scoring_explanation(contract, partner, expected):
     )
 
 
-def _native_report(record):
-    view = practice_review.manual_view(record)
-    raw = []
-    for i, turn in enumerate(practice_review.decisions(view)):
-        seconds = 0.1 if turn.card else 1
-        entry = dict(rows=practice_review._evaluate(turn, i, seconds), seed=i)
-        if practice_review.fixed_available(view):
-            fixed = practice_review._fixed_turn(view, turn)
-            entry.update(
-                fixed=practice_review._evaluate(fixed, i, seconds), fixed_seed=i
-            )
-        raw.append(entry)
-    settings = dict(
-        fixed_deal=practice_review.fixed_available(view),
-        completed_utc="today",
-        bid_seconds=1,
-        move_seconds=0.1,
-    )
-    return dict(record, **game_review.personal_report(view, settings, raw))
-
-
 @pytest.mark.skipif(strategy._rust_core is None, reason="Native extension required")
-def test_native_review_full_deal():
-    record = _native_report(game())
+def test_native_review_full_deal(review_report):
+    record = review_report(game())
     assert len(record["posthoc_auction"]) == 2
     assert len(record["posthoc_analysis"]) == 13
     assert record["review_settings"]["fixed_deal"]
@@ -351,7 +330,7 @@ def test_native_guard_preserves_reading_and_export(monkeypatch):
 
 
 @pytest.mark.skipif(strategy._rust_core is None, reason="Native extension required")
-def test_short_deep_review_uses_only_recorded_turns():
+def test_short_deep_review_uses_only_recorded_turns(review_report):
     data = game()
     data.update(
         contract="Miserie",
@@ -362,7 +341,7 @@ def test_short_deep_review_uses_only_recorded_turns():
         tricks_won=[1, 0, 0, 0],
         score_changes=[-21, 7, 7, 7],
     )
-    result = _native_report(data)
+    result = review_report(data)
     assert len(result["posthoc_analysis"]) == 1
     assert not result["posthoc_analysis"][0]["hindsight_ranking"]
     assert not result["review_settings"]["fixed_deal"]
@@ -474,3 +453,17 @@ def test_adaptive_report_preserves_the_comparison_on_shared_deals():
         ]
     )
     assert "Unpaired" in report and "| Revisit |" not in report
+
+
+def test_sparse_log_validation_preserves_input_and_rejects_bad_totals():
+    record = game()
+    del record["bids"], record["turned_card"]
+    before = json.dumps(record)
+    assert game_review.replay_view(record) == practice_review.manual_view(record)
+    assert json.dumps(record) == before
+    with pytest.raises(ValueError, match="trick totals"):
+        game_review.replay_view(dict(record, tricks_won=[12, 1, 0, 0]))
+    with pytest.raises(ValueError, match="clockwise"):
+        game_review.replay_view(dict(record, opening_leader=1))
+    with pytest.raises(ValueError, match="anonymous"):
+        game_review.replay_view(dict(record, declaration=["Troel", 1, 2]))
