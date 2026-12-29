@@ -8,6 +8,7 @@ thread_local! {
     static OUT: RefCell<Option<BufWriter<std::fs::File>>> = const { RefCell::new(None) };
     static CASE: Cell<usize> = const { Cell::new(0) };
     static CALL: Cell<usize> = const { Cell::new(0) };
+    static EVENT_KEY: Cell<Option<(usize, u64)>> = const { Cell::new(None) };
     static OBS: Cell<u8> = const { Cell::new(0) };
     static STATUS: Cell<&'static str> = const { Cell::new("include") };
     static COST: Cell<Tally> = const { Cell::new(Tally([0; 12])) };
@@ -66,6 +67,7 @@ pub fn add(i: usize, n: u64) {
     COST.set(t)
 }
 pub fn proposal(p: Proposal, i: usize, e: Event) {
+    EVENT_KEY.set(None);
     let status = if p.fixed_outer {
         "fixed"
     } else if p.observer == e.actor {
@@ -77,6 +79,12 @@ pub fn proposal(p: Proposal, i: usize, e: Event) {
     if status != "include" {
         emit(i, e, 0, None, Tally::default());
     }
+}
+pub fn record_key(index: usize, seed: u64) {
+    EVENT_KEY.set(Some((index, seed)));
+}
+pub fn take_key() -> Option<(usize, u64)> {
+    EVENT_KEY.take()
 }
 pub fn set_actor() {
     STATUS.set("actor");
