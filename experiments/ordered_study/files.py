@@ -52,7 +52,7 @@ def init(root, probe, source, native):
     )
 
 
-def run(root, folder, kind, inputs, *, meter=None, cap=None):
+def run(root, folder, kind, inputs, *, meter=None):
     """Run one ignored test on a fresh output. A failed stage cannot be appended."""
     check(not (root / "pause").exists(), "Study paused")
     target = root / "probe"
@@ -88,21 +88,6 @@ def run(root, folder, kind, inputs, *, meter=None, cap=None):
         "--nocapture",
         "--test-threads=1",
     ]
-    if cap is not None:
-        check(cap > 0, "Visit cap exhausted")
-        env["WIEZEN_VISIT_CAP"] = str(cap)
-        test = {
-            "teacher": "ordered_fixtures::ordered_teacher",
-            "bank": "ordered_probe::ordered_bank",
-        }[kind]
-        cmd = [
-            str(target),
-            "--exact",
-            "table::" + test,
-            "--ignored",
-            "--test-threads=1",
-            "--show-output",
-        ]
     put(
         folder / (kind + ".manifest"),
         dict(
@@ -112,7 +97,6 @@ def run(root, folder, kind, inputs, *, meter=None, cap=None):
             start=stamp(),
             cmd=cmd,
             meter=meter,
-            **({"cap": cap} if cap is not None else {}),
         ),
     )
     log = folder / (kind + ".log")

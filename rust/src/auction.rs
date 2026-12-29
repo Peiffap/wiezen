@@ -828,8 +828,6 @@ pub(super) fn evaluate(
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
                 let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
                 let play_seed = streams.random();
-                #[cfg(all(test, feature = "rl"))]
-                let mut offer = None;
 
                 for &i in &active {
                     search::check_time()?;
@@ -861,10 +859,6 @@ pub(super) fn evaluate(
                         });
                     }
                     if let Some(spec) = spec {
-                        #[cfg(all(test, feature = "rl"))]
-                        if roots[i].action == BidAction::Meegaan {
-                            offer = Some((roots[i], spec, stands));
-                        }
                         let won = if let Some((_, won)) = outcomes
                             .iter()
                             .find(|(contract, _)| *contract == spec && continuation.is_none())
@@ -895,23 +889,6 @@ pub(super) fn evaluate(
                     } else {
                         rows.push((i, 0.0, false));
                     }
-                }
-                #[cfg(all(test, feature = "rl"))]
-                if let Some((bid, spec, stands)) = offer {
-                    // Finish the ordinary sweep before pricing the intervention.
-                    crate::table::continuation::observe(
-                        crate::table::continuation::Draw {
-                            hands: *deal,
-                            sweep_seed,
-                            play_seed,
-                            spec,
-                            stands,
-                        },
-                        state,
-                        bid,
-                        declaration,
-                        &outcomes,
-                    )?;
                 }
                 Ok((rows, weight))
             },

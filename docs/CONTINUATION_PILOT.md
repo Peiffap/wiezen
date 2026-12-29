@@ -1,126 +1,182 @@
-# How much work would a continuing-auction comparison require?
+# Do later overcalls explain who joins Vraag?
 
-This pilot measures coverage, parity and visits only. The
-[study design](VOLUNTEER_POOLS.md#continuing-auction-design) owns the
-hypothesis and stream allocation. Use the paired Rust driver and
-[preflight](VOLUNTEER_POOLS.md#preflight-before-freezing-the-study)
-from #158. Keep the results out of assessment, tuning and promotion.
+**Keep Rust A and the existing opt-in historical bidder.** Rust A already
+continues the real and simulated auction. When estimating the likelihood
+of an earlier bid, the cheaper historical model prices Meegaan as a
+standing partnership. Allowing later bids raised the simulated value
+of joining and pushed the forecast further above the observed join rate.
+We found no reliable reduction in forecast loss.
 
-## Freeze without running the probe
+## Matched comparison
 
-Use a clean checkout and a fresh absolute ROOT outside Git. Set PROBE
-to the preflighted test executable, SOURCE to its full commit, SHA to
-its independently verified SHA-256 and LIBRARY to positions-001. In Bash,
-set PRIOR to an array of synthetic inputs from earlier studies and smoke
-checks. Include every archived benchmark input, each league games.jsonl
-and local engine fixture file. Exclude private game histories.
+On each of 144 fresh synthetic deals, a Rust A teacher made decisions
+at 192 sweeps with initial private effort four. Of 89 opening Vraag hands
+we kept the first 64 and all 165 offers, including passes and overcalls.
+The exact decision replay verified the original label and work. Three
+independent teacher repeats per view provided a separate check.
 
-```bash
-uv run --no-sync python -m experiments.mechanism.continuation freeze \
-    "$ROOT" "$PROBE" "$SOURCE" "$SHA" "$LIBRARY/cases.jsonl" "${PRIOR[@]}"
-```
+Each of three forecast streams priced every legal action on 16 sampled
+deals from the volunteer's pre-action information. After the ordinary
+search finished on a deal, the test also resolved Meegaan immediately.
+The two branches shared the actor, other action values, hidden deal,
+play seed and public information. Every private responder saw only its
+own hand and public observations. Weights came from Rust A's existing
+auction evidence. The unit-weight control used the same outcomes.
 
-Check the file counts and hashes against the archive inventory. The
-scan examines league and library deal seeds and large decimal or
-hexadecimal keys from the other inputs. It rejects both direct and XOR
-companion collisions in dcc0–dcdf. It cannot cover omitted files.
-The printed PIN identifies the probe, Rust tree, harness, exclusions,
-16 ordered teacher requests and cap. Independently verify the freeze
-before granting a serial slot. No labels enter the freeze.
+| Equal weight per opening hand | Original choices | Fresh choices |
+|---|---:|---:|
+| Observed joins | 12 / 165 | 38 / 495 |
+| Observed join rate | 8.85% | 8.77% |
+| Predicted with immediate partnership | 10.94% | 10.94% |
+| Predicted with later bids allowed | 11.87% | 11.87% |
+| Change in join Brier loss | +0.00007 [−0.00478, +0.00401] | +0.00087 [−0.00172, +0.00341] |
+| Change in binary log loss | +0.0052 [−0.0069, +0.0159] | +0.0063 [−0.0013, +0.0146] |
+| Change in full-menu log loss | +0.0057 [−0.0065, +0.0166] | +0.0069 [−0.0007, +0.0153] |
 
-## Run once after clearance
+Changes are continuing minus immediate. Lower loss is better. The primary
+comparison used the original choices. Average each stream's losses within
+offer, then offers within opener. For fresh choices use all nine pairings
+within offer. Pointwise 95% intervals resample 64 whole opening hands
+10,000 times. Removing one opener at a time gave Brier changes from
+−0.000641 to +0.001575 originally and +0.000178 to +0.001572 on repeats.
+With unit weights the corresponding mean changes were −0.0005 and −0.0003,
+both with intervals spanning zero. Few positive labels limit precision.
 
-```bash
-nice -n 15 uv run --no-sync python -m experiments.mechanism.continuation run "$ROOT" "$PIN"
-uv run --no-sync python -m experiments.mechanism.continuation audit "$ROOT" "$PIN"
-```
+The full A search improved full-menu log loss against the historical
+proxy by 0.2645 [0.0588, 0.5029] originally. On fresh choices the
+improvement was 0.1190 [−0.0062, 0.2531]. That contrast also changes
+sampling and private play. Only the matched intervention isolates the
+impact of later bids.
 
-All 16 ordinary auctions run through exchange or redeal. Retain all
-offers on the first eight opening Vraag hands, including nonjoins. Keep
-shortfalls and zero support. Check the original actor, observation,
-menu, choice, draws and visits before three independent Rust A repeats.
-Price each offer once with the historical 16×2 model and one matched
-continuation stream. The meter records unpruned proxy work. Per offer
-the ledger adds the A, unit and shadow searches. Extra partnership
-play is already charged within the shadow search.
+## Why the values moved
 
-Each process receives the unspent part of four billion visits. Require
-one Rust charge and match the actual stage records before proceeding.
-The last native call can overshoot. Preserve failed logs and any excess
-in incomplete.json. A pause file stops the next stage. Never restart
-a partial run or grant a fresh balance to a failed panel.
+The predicted join probability was identical in 281 of 495 paired
+forecast calls. Of 7,920 simulated offers, later bids displaced 394 partnerships.
+The prospective joiner gained on 300 draws, lost on 91 and broke even
+on three. The weighted displacement rate was 5.93% [4.96%, 6.98%].
+Including unchanged draws at zero, the mean change in simulated return
+for Meegaan was +0.312 seat points [0.224, 0.409]. These values describe
+one hypothetical bid. They do not measure a gain in playing strength.
 
-Only use complete.json after the read-only audit verifies all stages,
-file hashes, work totals and the remaining balance. Raw outputs include
-simulation outcomes. Report only support and resource use. Review those
-figures before freezing a separate assessment on dcd0–dcdf.
+Three examples selected after scoring illustrate the range of outcomes.
+Deal and turn indices start at zero.
 
-## Independent assessment after the cost pilot
+- On deal 82, turn 2 the actor joined originally and in two repeats.
+  Continuing lowered join Brier loss by 0.1601 originally and 0.0862
+  on repeats.
+- On deal 9, turn 1 the actor passed in all four searches. Continuing
+  raised join loss by 0.0743 in both comparisons.
+- On deal 14, turn 1 the actor passed originally and joined once on
+  repeat. The original loss rose by 0.1134, the largest increase.
 
-The [archived pilot harness](https://github.com/Peiffap/wiezen/tree/2180a73)
-completed all seven stages at 3,083,923,964 visits. It covered 22 offers
-on eight opening hands. No losses entered the size decision.
+## Work and limits
 
-Freeze **144 consecutive deals** in dcd0, retaining every offer on the
-first **64** initial Vraag hands or a shortfall. Three independent actor
-labels and three paired forecasts per view supplement the original
-response and its exact replay. The 176-offer projection from the ledger
-is 28,005,128,724 visits. This uses nine times the teacher cost, eight
-times the replay and repeat cost, and 24 times the two forecasting costs.
-The single **36 billion** ceiling spans all 11 stages. Cost tails could
-exceed it. No refill, partial comparison, selective restart or extension.
+The assessment used 25,614,528,824 of 36 billion visits. All 11 stages
+reconciled. The A, unit and intervention searches used 955,989,840,
+883,073,592 and 963,272,936 visits respectively. The last figure already
+includes 7,283,096 visits for additional partnership play. The ordinary
+A search used about 137 times the 6,997,024 visits of the 16×2 proxy.
+This ratio includes other search differences. The study measured neither
+wall time nor downstream settlement at a shared decision clock.
 
-Set PILOT to the archived pilot directory and ROOT to a fresh directory
-that does not yet exist. Use the same PRIOR inventory plus any intervening
-inputs. The harness verifies the original freeze, ledger and executable.
-It adds all seven pilot inputs automatically and rejects any missing
-prior file digest, direct overlap with dcd0–dcdf or XOR companion overlap.
-It reads no pilot labels for scoring.
+## Archived reproduction
 
-```bash
-uv run --no-sync python -m experiments.mechanism.continuation freeze-assessment \
-    "$ROOT" "$PILOT" "$LIBRARY/cases.jsonl" "${PRIOR[@]}"
-```
+Use independent clean checkouts and fresh synthetic outputs outside Git.
+The test-only intervention, its cap, runners, reader and temporary
+fixtures were retired together. The original executable SHA-256 was
+`817e77bea01fb124e176609f39ed25f91714c0e6f1415b8f59d1f13d0c620648`.
+Use new manifests for a different build. Keep all earlier inputs, sealed
+outputs and pins separate.
 
-Obtain independent review of the printed PIN, 144 requests, exclusions,
-probe and harness before the separate run permission. Then use the run
-and audit commands above. Share ROOT/index.html, which updates after
-whole stages. Keep the approved analysis checkout clean. The new
-assessment uses the same Rust driver ca7c848 at all stages. Preserve
-the pilot at its own pin.
+1. At [ca7c848](https://github.com/Peiffap/wiezen/blob/ca7c848/docs/VOLUNTEER_POOLS.md#test-only-paired-driver),
+   build the release Rust test probe and run the four synthetic controls.
+   The [original design](https://github.com/Peiffap/wiezen/blob/2592eef/docs/VOLUNTEER_POOLS.md#continuing-auction-design)
+   specifies stream offsets, hand selection and the primary contrast.
+2. Follow the [cost pilot](https://github.com/Peiffap/wiezen/blob/2180a73/docs/CONTINUATION_PILOT.md)
+   at 2180a73 on dcc0–dccf. The seven stages used 3,083,923,964
+   visits on 16 deals, eight retained hands and 22 offers. No losses
+   entered the size decision.
+3. At [8b1d9d1](https://github.com/Peiffap/wiezen/blob/8b1d9d1/docs/CONTINUATION_PILOT.md#independent-assessment-after-the-cost-pilot),
+   freeze, generate and audit dcd0–dcdf. All 337 earlier inputs plus
+   seven pilot inputs and the 3,048 positions-001 seeds gave 27,828
+   distinct keys, with no direct or companion-domain collisions.
+4. Use the clean [84088af reader](https://github.com/Peiffap/wiezen/blob/84088af/docs/CONTINUATION_PILOT.md#score-only-the-completed-independent-assessment)
+   with the generation checkout and verified seal. The reader rechecks
+   the original stage files and digests before scoring.
 
-The [primary contrast](VOLUNTEER_POOLS.md#cost-pilot-and-independent-assessment)
-uses each stream's join Brier loss, averaged over streams within offer,
-then offers within opening hand. Compare A continuing minus A immediate
-against the original response. Repeat separately with the three new
-choices, averaging losses across the nine forecast and label combinations.
-Do not score averaged probabilities for this contrast. Use pointwise 95%
-whole-hand intervals and leave-one-hand ranges. Preserve unchanged offers,
-losses in both directions and the full legal menu. Unit weights and the
-historical proxy are secondary comparisons. Report signed displacement
-effects separately from action prediction errors. No result here establishes
-better play or authorizes a policy switch.
+| Artifact | Recorded SHA-256 |
+|---|---|
+| Pilot freeze | `0413826efd6f749f1520271ac4ab827129edae6866b3924ba5ee75df0d1d9e5a` |
+| Pilot ledger | `7621d76cb6e5507a53571819a2eef15a1b3fc3e062f016fe65bc830008fe1d9e` |
+| Assessment freeze | `bfc147f03d81a2f330f72c7deeaf5e91348c7dc821db38ced57e8d5740cc94bc` |
+| Assessment ledger | `a8ac156ec23cccf365ac4851355a3148afdcdc734280b8a735f8290a6d0df709` |
+| Completion seal | `82a45c42ed4d73e3b463e87453e68768c27e075bde57b9665028daa5585747b0` |
+| Scored report | `cc481a9e007f27ae101bc54a9e21dae79ba34770ebe3de892d6073a6ef388674` |
 
-## Score only the completed independent assessment
+## Next test of private replies
 
-After an independent check of the complete ledger, set SEAL to the
-approved SHA-256 of complete.json. HARNESS is the original pinned clean
-generation checkout. Run this command from the clean reader checkout.
-Use a fresh REPORT path outside both checkouts. The command invokes
-the pinned audit, rechecks hashes and reads recorded outputs only.
+**Proposal only.** An auction search simulates future responders with
+`Bidder::choose`. The previous experiment changed the value assigned
+to one bid. It left those responders' beliefs unchanged. Test whether
+hearing the earlier Vraag helps a responder estimate the asker's strength,
+then whether that information improves the simulated choice.
 
-```bash
-uv run --no-sync python -m experiments.mechanism.continuation_report \
-    "$HARNESS" "$ROOT" "$PIN" "$SEAL" "$REPORT"
-```
+1. Freeze fresh ordinary auctions under an independent Rust A teacher.
+   Keep every voluntary response to an opening Vraag, including nonjoins,
+   displacement and redeals. Replay each strict prefix with only the
+   responder's hand and public observations. Obtain the original choice
+   and three independent 192-sweep teacher repeats on that view. Use
+   Rust A's four initial and eight confirmation draws. Retain all four
+   seats and first, middle and last responders separately. No prior
+   study hands or fitted labels.
+2. Draw one ordered bank of legal private worlds per responder and seed.
+   On the same hands compare the existing unweighted reply and a reply
+   conditioned once on the observed auction via `Bidder::condition`.
+   Use four private worlds at screening effort and repeat separately at
+   eight for confirmation. Use the existing four-world, width-two ordered
+   scorer. Match candidate order, tie rules, nested invitation policy
+   and play streams. Keep earlier self-actions in the prefix but omit
+   their likelihood. Leave deeper replies unchanged.
+   Include a unit-weight replay that must recover the original choice
+   and prices exactly. Never loop the new policy into its own labels.
+3. Before revealing truth, record weighted distributions of the asker's
+   original turned-suit length and high-card points using the existing
+   [mechanism definitions](ORDERED_MECHANISM.md). Compare ranked
+   probability scores against sealed synthetic holdings. Fixed-world
+   weights and effective sample size distinguish weak evidence from loss
+   of sampling support. For the negative control draw a second independent
+   bank under identical constraints, holding the responder fixed. Evaluate
+   each bid likelihood on the corresponding second-bank hands with the
+   same scoring streams. Apply those weights to the original worlds for
+   both strength forecasts and reply pricing. This breaks the link between
+   the weight and the evaluated hand while preserving the prefix, menu
+   and scorer effort. No true hidden holding enters either bank.
+4. For the primary comparison measure the change in disagreement on
+   joining against the original teacher, conditioned minus unweighted,
+   at screening effort. Lower is better. Average over paired streams,
+   then responses, then opening hands. Separately report the three
+   independent labels, pairwise teacher disagreements and the same two
+   contrasts against the independent-hand control for choices and
+   strength. Keep zero effects.
+   Report full-action disagreement, false joins and missed joins,
+   teacher repeat disagreement, paired uncertainty by opener and adverse
+   cases. Within identical prefixes and menus, compare the native join
+   margins for actual joiners and nonjoiners. Avoid turning a single
+   simulated choice into a confident probability.
+5. If strength scores improve but reply agreement does not, examine
+   the responder's valuation and private effort before another round
+   of inference. If strength scores fail, investigate the evidence
+   model first. Require benefit beyond independent-hand weighting.
+   Freeze banks, independent streams, costs and stopping criteria with
+   benchmarking before collecting data.
 
-The report preserves the three individual probability vectors and actor
-repeats for every offer. The rates in the main table and the losses use
-equal weight per opener. For descriptive ranking only, compare the mean
-forecast probability between different hands at the same prefix and
-ordered menu. Bootstrap opening hands together across streams and labels.
-Treat log losses as natural logarithms. A positive change in Brier or log
-loss is worse. Summary JSON retains the per-hand differences, all offers
-sorted by downside, and all pointwise intervals. Simulated displacement
-effects include unchanged draws at zero and use the exact recorded
-weights within each stream.
+For a later decision check keep both root policies on identical
+information. Vary only the simulated respondent. Use disjoint cost-only
+streams to match all visits including evidence and redraws. Retain actual
+ratios and sensitivity within 5% and 10%. Rotate through all four seats,
+pair the private deals and play streams for independent continuations,
+and report personal settlement by seat and responder order with paired
+intervals by deal. Keep redeals and unchanged outcomes. Apply the
+[separate downside checks](ORDERED_MECHANISM.md) before considering
+a reference change. No full-game or clock conclusion follows from the
+response test.

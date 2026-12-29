@@ -55,21 +55,25 @@ The [matched price study](VOLUNTEER_POOLS.md) found no clear gain from
 averaging probabilities. Single-call Brier improved with 16 worlds at
 about four times the pricing visits. Retain the current four worlds.
 
-1. **Isolate overcalls after a join.** Price Meegaan with and without
-   further bidding on the [same hidden deals](VOLUNTEER_POOLS.md#continuing-auction-design).
-   This costs another play continuation only where one cannot be reused.
-2. **Check whether private replies need earlier evidence.** Compare
-   actor-aware and unweighted replies on the same prefixes before
-   attempting further generations. Include later overcalls, passes
-   and stronger and weaker hands with the same menu. The
-   [first frozen generations](AWARE_NATURAL.md) were expensive. Check
-   reuse within each sweep and charge all inner work.
-3. **Test one voluntary opening lead as evidence.** After bidding, price
+In the [continuing auction study](CONTINUATION_PILOT.md), later bids
+raised a volunteer's simulated return without reliably improving action
+forecasts. Keep the standing approximation for historical pricing.
+
+1. **Separate strength inference from reply quality.** The
+   [next proposed comparison](CONTINUATION_PILOT.md#next-test-of-private-replies)
+   checks the asker's hidden strength and the responder's actual choice
+   on the same prefix before spending more work on [frozen generations](AWARE_NATURAL.md).
+   It needs one private bidder per view and stream, plus evidence pricing.
+2. **Test one voluntary opening lead as evidence.** After bidding, price
    the lead from the leader's pre-action view. Account for the probability
    of the physical card within its group. Skip forced or single-group
    choices and the observer's own lead. Compare subsequent owner forecasts
    and seat points with bids alone. This adds a private card search and
    requires a separate budget check.
+3. **Check opponent rank groups.** Audit simulated replies before
+   extending contraction to equally exposed hands. This needs exact
+   [symmetry checks](#deferred-symmetry-checks-after-bidding-awareness)
+   and a count of the opportunities left after public restrictions.
 
 ## Controlled comparison for each change
 

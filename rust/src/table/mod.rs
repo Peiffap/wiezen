@@ -4,8 +4,6 @@
 pub(crate) mod aware;
 mod baseline;
 mod benchmark;
-#[cfg(test)]
-pub(crate) mod continuation;
 mod game;
 #[cfg(test)]
 mod mechanism;
