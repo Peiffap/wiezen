@@ -18,6 +18,12 @@ def test_simulation_never_falls_back_to_python(monkeypatch, core):
         practice_review.request_review(practice_review.HISTORY, "deal", 1, 1)
 
 
+def test_old_bid_payload_requires_a_rebuild(monkeypatch):
+    monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=15))
+    with pytest.raises(RuntimeError, match=r"API 15.*API 16.*uv sync"):
+        strategy.require_native()
+
+
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
         API_VERSION = strategy._NATIVE_API_VERSION
@@ -42,7 +48,14 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
 
         def evaluate(self, *args):
             self.args = args
-            return [dict(card=12, expected_score=3.75, positive_probability=0.75)]
+            return [
+                dict(
+                    card=12,
+                    expected_score=3.75,
+                    expected_value=1.25,
+                    positive_probability=0.75,
+                )
+            ]
 
     fake = FakeRust()
     monkeypatch.setattr(strategy.require_native(), "evaluate", fake.evaluate)
@@ -161,7 +174,14 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
 
     def evaluate(*args):
         calls.append(args)
-        return [dict(card=12, expected_score=14.0, positive_probability=0.75)]
+        return [
+            dict(
+                card=12,
+                expected_score=14.0,
+                expected_value=14.0,
+                positive_probability=0.75,
+            )
+        ]
 
     monkeypatch.setattr(strategy.require_native(), "evaluate", evaluate)
     rows = strategy.recommend(
@@ -220,7 +240,12 @@ def test_deep_review_supplies_only_public_history_to_future_actors(
                 }
         seen.append((observation, config.fixed_hands is not None))
         return [
-            dict(card=card, expected_score=75.0, positive_probability=1.0)
+            dict(
+                card=card,
+                expected_score=75.0,
+                expected_value=25.0,
+                positive_probability=1.0,
+            )
             for card in range(52)
             if observation.hand & (1 << card)
         ]

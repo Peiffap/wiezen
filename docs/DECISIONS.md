@@ -13,6 +13,15 @@ End live games and duplicate games after the first complete trick that
 fixes every seat's payout. Preserve the observed prefix. A partial record
 supports public-information review. Require the complete deal for hindsight.
 
+## Unjoined Vraag and card export units
+
+Rust ranks acceptance against an exact zero Redeal, including in private
+auction simulations. Accept only with positive expected seat points.
+Show both options in advice and review. Use paired acceptance draws for
+the difference. Rust also supplies the per-opponent card value alongside
+the actual seat estimate. API 16 requires a matching engine and callers.
+Existing review data and exports need no migration.
+
 ## Auction and public information
 
 A pass applies only to the current bid. This is a table decision about
@@ -213,10 +222,18 @@ pass is visible even if the player beats the initial weights.
 
 ## Shared Rust game logic
 
-Keep Streamlit. Python handles input, display, storage and orchestration.
-Use a single Rust implementation for each game computation, including
-card handling, replay, legal actions, simulation and settlement. Keep
-domain code independent of Python so other Rust callers can reuse it.
+A position must receive the same treatment in a benchmark and at the
+table. Even a small Python adjustment to a score or tie can make the
+benchmark evaluate a different player. Apply the [Rust merge rule](../AGENTS.md#rust-engine-merge-rule)
+to experiments as soon as they influence a decision. For example, Rust
+must rank playing alone against a redeal. Streamlit can format those
+ranked rows. A report can independently check their recorded values
+without feeding an adjustment back into play.
+
+The supported code consumers are the ones in this repository. Migrate
+them together instead of keeping parallel APIs. Commit reusable experiment
+code and its invocation. Preserve historical runs by pinning the code and
+data versions. This policy does not change stored games or exports.
 
 ## Native card representation
 

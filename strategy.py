@@ -15,7 +15,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 15
+_NATIVE_API_VERSION = 16
 REVIEW_CARD_SECONDS = 30
 
 _native_error = None
@@ -433,11 +433,6 @@ def _public_owners(contract, players, dealer, turned_card, exchange, refused):
     return owners
 
 
-def _actor_multiplier(seat, declarer, partner, multi):
-    # A sole declarer collects the unit once from each of three opponents.
-    return 3 if not multi and partner is None and seat == declarer else 1
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PlayState:
     """Public contract and ordered plays. Rust derives the trick, leader and totals."""
@@ -647,13 +642,10 @@ def recommend(
         focus=codec.card_id(focus) if focus is not None else None,
         ordered_auction=ordered_auction,
     )
-    # Compatibility with single-game exports that used per-opponent values.
-    multiplier = _actor_multiplier(seat, declarer, partner, multi)
     for row in rows:
         row["card"] = DECK[row["card"]]
         if "representative" in row:
             row["representative"] = DECK[row["representative"]]
-        row["expected_value"] = row["expected_score"] / multiplier
     _check_cancel(cancel)
     return rows
 
@@ -990,39 +982,5 @@ def auction_tree_advice(
         ordered_auction=ordered_auction,
         focus=focus,
     )
-    if phase == "ask_alone":
-        # Decline has zero standalone cost and shares every acceptance draw.
-        paired = results[0].pop("decline_comparison", {})
-        results.insert(
-            0,
-            dict(
-                action="Redeal",
-                trump=None,
-                expected_score=0,
-                success_probability=0,
-                positive_probability=0,
-                exact=True,
-                standard_error=0,
-                effective_samples=0,
-                evaluated_samples=0,
-                tree_visits=0,
-                elapsed_ms=0,
-                initial_score=None,
-                initial_samples=0,
-                confirmed=None,
-                samples=0,
-                elapsed_seconds=0,
-                stands_probability=None,
-                contract_probability=None,
-                contract_expected_score=None,
-                contract_samples=0,
-                confirmation_samples=0,
-                **paired,
-            ),
-        )
-        # Native bidding already returns the policy ranking. Only this
-        # deterministic option is added here. Decline wins a zero tie.
-        if results[1]["expected_score"] > 0:
-            results.reverse()
     _check_cancel(cancel)
     return results

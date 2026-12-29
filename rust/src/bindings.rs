@@ -99,7 +99,8 @@ pub(super) fn evaluate(
             adaptive_auction,
             focus.map(|x| x.extract()).transpose()?,
             belief,
-        ),
+        )
+        .map(|rows| (rows, None)),
         ("auction" | "ask_alone", None) => bids(
             py,
             observation,
@@ -114,13 +115,43 @@ pub(super) fn evaluate(
     // A worker may have finished, timed out or stopped mid-sweep. Once
     // cancelled, no result (including a forced move) can cross the boundary.
     check_cancel()?;
-    let rows = rows?;
+    let (mut rows, redeal) = rows?;
     let elapsed = started.elapsed().as_secs_f64();
     let visits = budget::last_tree_visits();
     for row in &rows {
         row.bind(py).set_item("elapsed_seconds", elapsed)?;
         row.bind(py).set_item("elapsed_ms", elapsed * 1000.)?;
         row.bind(py).set_item("tree_visits", visits)?;
+    }
+    if let Some(redeal) = redeal {
+        // This exact outside option shares every paired observation but
+        // incurs no additional simulation, visits or elapsed time.
+        let row = estimate(py, 0., 0., 0, 0., Some(0.))?;
+        row.set_item("action", "Redeal")?;
+        row.set_item("success_probability", 0.)?;
+        for key in [
+            "trump",
+            "stands_probability",
+            "contract_probability",
+            "contract_expected_score",
+            "initial_score",
+            "confirmed",
+        ] {
+            row.set_item(key, py.None())?;
+        }
+        for key in [
+            "evaluated_samples",
+            "initial_samples",
+            "confirmation_samples",
+            "contract_samples",
+            "tree_visits",
+            "elapsed_seconds",
+            "elapsed_ms",
+        ] {
+            row.set_item(key, 0)?;
+        }
+        comparison(&row, redeal.gap)?;
+        rows.insert(usize::from(!redeal.first), row.unbind());
     }
     Ok(rows)
 }
@@ -159,7 +190,7 @@ fn bids(
     adaptive_auction: bool,
     focus: Option<&str>,
     mut belief: Option<Belief>,
-) -> PyResult<Rows> {
+) -> PyResult<(Rows, Option<auction::Redeal>)> {
     let Observation {
         hand,
         dealer,
@@ -260,7 +291,8 @@ fn bids(
         })
         .map_err(PyValueError::new_err)?;
 
-    results
+    let redeal = results.first().and_then(|r| r.redeal);
+    let rows = results
         .into_iter()
         .map(|r| {
             let st = r.stats;
@@ -304,14 +336,10 @@ fn bids(
             row.set_item("confirmation_samples", r.confirmed_count)?;
             row.set_item("evaluated_samples", r.initial_count + r.confirmed_count)?;
             comparison(&row, r.gap)?;
-            if let Some(gap) = r.decline {
-                let decline = PyDict::new(py);
-                comparison(&decline, gap)?;
-                row.set_item("decline_comparison", decline)?;
-            }
             Ok(row.unbind())
         })
-        .collect()
+        .collect::<PyResult<_>>()?;
+    Ok((rows, redeal))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -547,6 +575,7 @@ fn cards(
                 r.standard_error,
             )?;
             row.set_item("card", r.card.index())?;
+            row.set_item("expected_value", spec.export_value(seat, r.points))?;
             comparison(&row, r.gap)?;
             row.set_item(
                 "success_probability",
