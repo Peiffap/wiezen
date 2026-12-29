@@ -229,8 +229,16 @@ def _settings(bid_seconds, move_seconds, model="rust_a"):
     )
 
 
+@dataclass(init=False)
 class DecisionIndex:
     """Join recorded phase offsets to immutable per-seat review slots."""
+
+    bids: list[tuple[int, int]]
+    response: tuple[int, int] | None
+    cards: list[tuple[int, int]]
+    plays: set[tuple[int, int]]
+    total: int
+    personal: int
 
     def __init__(self, game):
         bids = [p for p, *_ in game.get("bids", ())]
