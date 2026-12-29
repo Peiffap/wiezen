@@ -77,6 +77,9 @@ def require_native():
     if (
         loaded is None
         or not hasattr(_rust_core, "cards")
+        or not callable(
+            getattr(getattr(_rust_core, "PublicCursor", None), "coordinates", None)
+        )
         or any(not callable(getattr(_rust_core, name, None)) for name in required)
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)

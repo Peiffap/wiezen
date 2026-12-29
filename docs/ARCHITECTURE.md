@@ -362,6 +362,14 @@ After an early manual finish, recover a single unknown hand by exact
 elimination if the other three are known. Otherwise omit actual-deal
 analysis when ownership is incomplete.
 
+Rust `PublicCursor.coordinates` assigns a seat and a zero-based turn to
+each recorded bid, the separate unjoined Vraag response and each card.
+Exchanges, declarations and alternate names for equivalent moves add no
+slots. Replay, at-play estimates, review provenance and the effective
+clock for each checkpoint share this index. Without the extension,
+read-only display pairs saved rows in their original seat order. Opening
+a game does not run search or change the archive.
+
 An immediate SQLite transaction serializes enqueue, worker claims and
 the final empty-queue check. One subprocess uses one Rayon thread. It
 checkpoints each estimate and resumes incomplete jobs after interruption.
