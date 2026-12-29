@@ -15,14 +15,14 @@ from rl.measurement import digest
 
 
 def test_frozen_design():
-    jobs = cost.teacher_jobs()
+    jobs = [r["text"] for r in panel.designs(panel.PILOT)]
     assert len(jobs) == 48
     assert (
         hashlib.sha256(("\n".join(jobs) + "\n").encode()).hexdigest()
         == "79e7e2cec651eeab7151aa1b9336481f532dd23cd190f3d6f36e1e4ce6fab42f"
     )
     assert [s.split("@")[1] for s in jobs[::3]] == ["5", "6", "4", "7"] * 4
-    assert history.record(panel.reservation(), set()) == dict(
+    assert history.record(panel.reservation(panel.PILOT), set()) == dict(
         count=325296,
         sha256="e7a08eb3646d3218deecfae8bb6826afab2f2f4a9cf4558495da0a3d0e1ef6aa",
     )
@@ -69,14 +69,18 @@ def teacher_rows():
 def test_support_including_missing_stages_and_shared_prefix():
     wire = "\n".join(teacher_rows())
     games, views, coverage = panel.trajectories(wire)
-    assert len(games) == 48 and len(views) == 12
+    assert len(games) == 576 and len(views) == 144
     assert all(
         c["stages"] == ["first", "void"] and c["events"] == [(0, 52)] for c in views
     )
-    assert coverage["strong-2"]["overlap"] == 4
-    assert coverage["public-3"]["redeals"] == 4 and coverage["public-3"]["void"] == 0
+    assert coverage["hands"]["strong-2"]["first"] == [0, 0, 24]
+    assert coverage["hands"]["common-3"]["first"] == [24, 0, 0]
+    assert coverage["hands"]["common-2"]["first"] == [0, 0, 24]
+    coverage = coverage["trajectories"]
+    assert coverage["strong-2"]["overlap"] == 48
+    assert coverage["public-3"]["redeals"] == 48 and coverage["public-3"]["void"] == 0
     inputs = list(panel.requests(views, 0))
-    assert len(inputs) == 24 and len(list(panel.requests(views, 2))) == 6
+    assert len(inputs) == 288 and len(list(panel.requests(views, 2))) == 72
     assert inputs[0].split()[:-1] == inputs[1].split()[:-1]
     assert [line.split()[-1] for line in inputs[:2]] == ["0.5", "1"]
     for corrupted in (
@@ -91,6 +95,7 @@ def test_support_including_missing_stages_and_shared_prefix():
 def fixture(m=2):
     return dict(
         observation="a",
+        world=0,
         actor=0,
         phase="bid",
         prefix=[52] * (m + 1),
@@ -234,7 +239,8 @@ def test_synthetic_ledger_no_native_process(tmp_path, monkeypatch):
     root.mkdir()
     probe = root / "probe"
     probe.write_text("test-only stub")
-    info = dict(harness="abc", sha=digest(probe))
+    monkeypatch.setattr(history, "PROBE", digest(probe))
+    info = dict(harness="abc", sha=digest(probe), revision=history.SOURCE)
     files.put(root / "probe.json", info)
     files.put(root / "inventory.json", {})
     files.put(
@@ -242,6 +248,7 @@ def test_synthetic_ledger_no_native_process(tmp_path, monkeypatch):
         dict(
             probe=info,
             inputs=cost.teacher_jobs(),
+            design=panel.STUDY._asdict(),
             cap=cost.LIMIT,
             inventory=digest(root / "inventory.json"),
         ),
@@ -354,3 +361,120 @@ def test_empty_reference_history_neutral_in_both_banks(column, value):
 
     with pytest.raises(ValueError, match="Reference work"):
         audit(m=0, change=edit)
+
+
+def test_assessment_frames_distinct_redraws_and_independent_offsets():
+    jobs = cost.teacher_jobs()
+    assert len(jobs) == 576 and cost.LIMIT == 36_000_000_000
+    assert (
+        hashlib.sha256(("\n".join(jobs) + "\n").encode()).hexdigest()
+        == "389d8ca6fe2f66ef9f0a7645cd5f05b50ba51797725509d0140c23c08d6d2236"
+    )
+    for i in range(96):
+        for w in range(2):
+            f = 2 * i + w
+            rows = jobs[3 * f : 3 * f + 3]
+            token = f"{(0xDD50 << 48) + i}@{(5, 6, 4, 7)[i % 4]}@{(0xDD51 << 48) + f}"
+            assert rows == [
+                f"{token} {(0xDD52 << 48) + 256 * f} {n} 4 {a} 12 256 {(0xDD53 << 48) + 256 * f}"
+                for n, a in ((192, "A"), (12, "A"), (12, "UniformLegal"))
+            ]
+            c = dict(fixture(), cluster=i, world=w)
+            assert panel.slot(c) == 12 * f
+            assert panel.seeds(panel.slot(c), 0) == (
+                (0xDD54 << 48) + 12 * f,
+                (0xDD56 << 48) + 12 * f,
+            )
+            assert len(panel.repetitions(i)) == (5 if i % 16 < 4 else 2)
+
+
+def test_assessment_reservation_digest():
+    h = hashlib.sha256()
+    for count, seed in enumerate(panel.reservation(), start=1):
+        h.update(seed.to_bytes(8, "big"))
+    assert count == 3903456
+    assert (
+        h.hexdigest()
+        == "1afbc7dcc89bdc11b1da7598c3330d7dcdc314b425eb360c61bce367a8d9f577"
+    )
+
+
+def test_frame_identity_observer_across_redraws_and_all_actors_within_redraw():
+    wire = "\n".join(teacher_rows())
+    for i in (1, 3, 7):
+        broken = wire.replace(f"step {i} 0 Auction a ", f"step {i} 0 Auction altered ")
+        with pytest.raises(ValueError, match="shared prefix"):
+            panel.trajectories(broken)
+    # New hidden hands can change another actor's view across redraws.
+    changed = wire
+    for i in (9, 10, 11):
+        changed = changed.replace(
+            f"step {i} 0 Auction a ", f"step {i} 0 Auction other "
+        )
+    panel.trajectories(changed)
+
+
+def test_empty_single_double_and_common_count_on_same_redraw():
+    games = [dict(r, stages=[]) for r in panel.designs()]
+    for g in games:
+        if g["cluster"] == 0 and g["world"] == (g["generator"] == "strong"):
+            g["stages"] = ["first"]
+        if g["cluster"] == 4:
+            g["stages"] = ["first"]
+        if g["cluster"] == 8 and g["world"] == 1:
+            g["stages"] = ["first"]
+    out = panel.support(games)
+    assert out["strong-1"]["first"] == [21, 2, 1]
+    assert out["common-1"]["first"] == [22, 1, 1]
+    assert out["common-4"]["first"] == [24, 0, 0]
+
+
+def test_frame_identity_catches_changed_actor_at_shared_prefix():
+    wire = "\n".join(teacher_rows())
+    with pytest.raises(ValueError, match="shared prefix"):
+        panel.trajectories(wire.replace("step 7 1 Play b 1", "step 7 1 Play b 2"))
+
+
+def test_pilot_requests_are_all_mandatory_without_reading_predictions(
+    tmp_path, monkeypatch
+):
+    earlier = tmp_path / "old.in"
+    earlier.write_text("prior case")
+    requests = []
+    entries = []
+    for n in range(6):
+        name = str(n)
+        path = tmp_path / name / "bank.in"
+        path.parent.mkdir()
+        path.write_text(str(n))
+        requests.append(path)
+        entries.append(dict(kind="bank", name=name, hashes={"bank.in": digest(path)}))
+    files.lines(tmp_path / "ledger.jsonl", entries)
+    files.put(
+        tmp_path / "inventory.json",
+        dict(files=[digest(earlier)], reserved=history.PILOT_KEYS),
+    )
+    files.put(
+        tmp_path / "freeze.json",
+        dict(
+            probe=dict(sha=history.PROBE, revision=history.SOURCE),
+            inputs=[r["text"] for r in panel.designs(panel.PILOT)],
+        ),
+    )
+    files.put(
+        tmp_path / "complete.json",
+        dict(
+            ledger=digest(tmp_path / "ledger.jsonl"),
+            freeze=digest(tmp_path / "freeze.json"),
+        ),
+    )
+    for name in ("inventory", "freeze", "complete"):
+        monkeypatch.setattr(
+            history, "PILOT_" + name.upper(), digest(tmp_path / f"{name}.json")
+        )
+    assert history.pilot_inputs(tmp_path, [earlier]) == requests
+    with pytest.raises(ValueError, match="exclusions"):
+        history.pilot_inputs(tmp_path, [])
+    requests[-1].write_text("changed")
+    with pytest.raises(ValueError, match="Changed pilot input"):
+        history.pilot_inputs(tmp_path, [earlier])
