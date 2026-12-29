@@ -207,7 +207,7 @@ def replay(game, results, *, read_only=None):
                 event.update(context=turn.context, forced=turn.forced)
                 if required and any(review.missing_estimates(turn, saved, available)):
                     complete = False
-            if seat and not required:
+            if game.get("source") != "manual":
                 event["position"] = dict(
                     turn=i,
                     missing=turn is not None
@@ -256,27 +256,31 @@ _poll = st.components.v2.component(
 )
 
 
+MODELS = {"rust_a": "Rust A", "ordered_outer_v2": "Ordered bids v2 · experimental"}
+SCOPES = {"all": "Original", "personal": "My moves", "everyone": "All moves"}
+
+
 def _run_label(run):
-    scope = "Mine" if run["scope"] == "personal" else "Original"
-    # Match the saved deal's local clock and leave room for the time on phones.
     date = datetime.fromisoformat(run["completed_utc"]).astimezone()
-    return f"{scope} · {run['bid_seconds']}s bid · {run['move_seconds']}s play · {date:%Y-%m-%d %H:%M:%S}"
+    model = MODELS.get(run.get("model"), "Earlier model")
+    return (
+        f"{SCOPES[run['scope']]} · {model} · {run['bid_seconds']}s bid · "
+        f"{run['move_seconds']}s play · {date:%Y-%m-%d %H:%M:%S}"
+    )
 
 
 def _saved_reviews(key, snapshot, choices):
-    """Offer the original and completed personal results without changing the replay cursor."""
+    """Selecting a saved version never requests analysis."""
     runs = {run["run"]: run for run in snapshot["runs"]}
     original = next((i for i, run in runs.items() if run["scope"] == "all"), 0)
-    labels = {original: "Original review"}
+    labels = {original: "Original review" if original else "Recorded deal"}
     for i, run in runs.items():
         if run["state"] == "done":
             labels[i] = _run_label(run)
     selected = snapshot["selected"]
-    # Keep the displayed report until a new request has finished. An explicit
-    # selection during the search takes precedence over following that request.
     requested = st.session_state.setdefault("requested_reviews", {})
     target = requested.get(key)
-    if target in labels and runs[target]["state"] == "done":
+    if target in runs and runs[target]["state"] == "done":
         choices[key] = requested.pop(key)
         if selected != target:
             st.rerun()
@@ -300,70 +304,150 @@ def _saved_reviews(key, snapshot, choices):
     return runs.get(selected), runs.get(snapshot["active"])
 
 
-def _personal_controls(key, snapshot, payload, choices, *, busy=False):
-    bids = sum(e["kind"] == "bid" and e["seat"] == 0 for e in payload["events"])
-    cards = sum(e["kind"] == "card" and e["seat"] == 0 for e in payload["events"])
-    bots = any("position" in e for e in payload["events"])
-    if not bots and not bids + cards:
-        return
-    with st.expander(
-        "Review clocks and personal analysis" if bots else "Recalculate my decisions"
+def _request(key, scope, bid, play, model):
+    run = review.request_review(
+        review.HISTORY, key, bid, play, scope=scope, model=model
+    )
+    st.session_state.setdefault("requested_reviews", {})[key] = run
+
+
+def after_play(key, match):
+    """A completed Play deal is saved even if the player skips analysis."""
+    if match.get("requested"):
+        st.caption(
+            f"Review requested · {SCOPES[match['requested']]}. Open Review to follow progress."
+        )
+    else:
+        st.caption(
+            "Saved. Next deal starts without requesting a review. Choose Rust A here or open Review for more settings."
+        )
+    with st.container(horizontal=True):
+        if not match.get("requested"):
+            for scope, label in (
+                ("personal", "Review my moves"),
+                ("everyone", "Review all moves"),
+            ):
+                if st.button(
+                    label,
+                    key=f"{key}_{scope}",
+                    help=(
+                        f"Rust A · up to {review.BID_SECONDS}s per bid and {review.CARD_SECONDS}s per play, per view. "
+                        + (
+                            "Includes the three bots."
+                            if scope == "everyone"
+                            else "Your decisions only."
+                        )
+                    ),
+                ):
+                    try:
+                        _request(
+                            key,
+                            scope,
+                            review.BID_SECONDS,
+                            review.CARD_SECONDS,
+                            "rust_a",
+                        )
+                    except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
+                        st.error(f"Could not start review. {exc}")
+                    else:
+                        match["requested"] = scope
+                        st.rerun()
+        st.button(
+            "Review this deal", key=f"open_{key}", on_click=open_deal, args=(key,)
+        )
+
+
+def _settings(key, snapshot, payload, selected, choices, busy):
+    state = st.session_state
+    models = ["rust_a"]
+    if (
+        getattr(strategy.require_native(), "ORDERED_AUCTION", None)
+        == "ordered_outer_v2"
     ):
-        left, right = st.columns(2)
-        bid = left.slider(
-            "Seconds per bid",
-            1,
-            120,
-            review.BID_SECONDS,
-            disabled=not bids and not bots,
-            key="review_bid_seconds",
+        models.append("ordered_outer_v2")
+    identity = key, snapshot["selected"]
+    if (
+        state.get("review_settings_for") != identity
+        or "review_bid_seconds" not in state
+    ):
+        state.review_settings_for = identity
+        saved = selected or {}
+        state.review_bid_seconds = saved.get("bid_seconds", review.BID_SECONDS)
+        state.review_play_seconds = saved.get("move_seconds", review.CARD_SECONDS)
+        state.review_model = (
+            saved.get("model") if saved.get("model") in models else "rust_a"
         )
-        play = right.slider(
-            "Seconds per play",
-            1,
-            30,
-            review.CARD_SECONDS,
-            disabled=not cards and not bots,
-            key="review_play_seconds",
+    practice = snapshot["game"]["source"] != "manual"
+    with st.expander(
+        "Review settings",
+        expanded=practice and not snapshot["runs"] and not snapshot["positions"],
+    ):
+        model = st.selectbox(
+            "Model", models, format_func=MODELS.get, key="review_model"
         )
-        if bots:
+        if model == "ordered_outer_v2":
             st.caption(
-                "These clocks also apply to individual bot requests, once per view."
+                "Experimental. Uses earlier bids as evidence about unknown hands. Actual-deal hindsight already fixes all four hands."
             )
-        if busy or not bids + cards:
-            return
-        cost = (bid * bids + play * cards) * (2 if payload["available"] else 1)
-        minutes, seconds = divmod(cost, 60)
-        scope = (
+        left, right = st.columns(2)
+        bid = left.slider("Seconds per bid", 1, 120, key="review_bid_seconds")
+        play = right.slider("Seconds per play", 1, 30, key="review_play_seconds")
+        views = (
             "Player view and actual deal"
             if payload["available"]
-            else "Player view only"
+            else "Player view only · Other hands unavailable"
         )
         st.caption(
-            f"{scope} · About {minutes} min {seconds} s before rechecks. "
-            "Your previous reviews stay available. This leaves other seats unchanged."
+            f"{views}. Clocks apply per move, per view. Matching estimates are reused. Other versions remain available."
         )
-        match = review.matching_run(snapshot, bid, play)
-        if match is not None and any(
-            r["run"] == match and r["state"] == "done" for r in snapshot["runs"]
-        ):
-            if match == snapshot["selected"]:
-                st.caption(
-                    "Already showing this review. Change a time to calculate another."
+        if busy:
+            return
+        with st.container(horizontal=True):
+            for scope, label in (
+                ("personal", "Review my moves"),
+                ("everyone", "Review all moves"),
+            ):
+                if scope == "everyone" and not payload["available"]:
+                    continue
+                if scope == "personal" and not any(
+                    e["seat"] == 0 and e.get("context") for e in payload["events"]
+                ):
+                    continue
+                match = review.matching_run(
+                    snapshot, bid, play, scope=scope, model=model
                 )
-            elif st.button("Show saved review"):
-                st.session_state.requested_reviews.pop(key, None)
-                choices[key] = match
-                st.rerun()
-        elif st.button("Start personal review", type="primary"):
-            requested = review.request_review(review.HISTORY, key, bid, play)
-            st.session_state.setdefault("requested_reviews", {})[key] = requested
-            st.rerun()
+                completed = any(
+                    r["run"] == match and r["state"] == "done" for r in snapshot["runs"]
+                )
+                if completed:
+                    if match == snapshot["selected"]:
+                        st.caption(f"{SCOPES[scope]} · Showing saved results")
+                    elif st.button(
+                        "Show saved review"
+                        if scope == "personal"
+                        else "Show saved all moves",
+                        key=f"show_{key}_{scope}_{match}",
+                    ):
+                        state.requested_reviews.pop(key, None)
+                        choices[key] = match
+                        st.rerun()
+                elif st.button(label, key=f"run_{key}_{scope}_{model}_{bid}_{play}"):
+                    _request(key, scope, bid, play, model)
+                    st.rerun()
 
 
 def _controls(key, snapshot, game, payload, choices):
     status = snapshot["status"]
     selected, job = _saved_reviews(key, snapshot, choices)
+    manual = game["source"] == "manual"
+    if (
+        not manual
+        and not status
+        and not snapshot["positions"]
+        and not snapshot["runs"]
+        and not any(e.get("analysis") for e in payload["events"])
+    ):
+        st.caption("No review requested")
     if payload["read_only"]:
         return selected
     busy = status in ("queued", "running")
@@ -387,14 +471,14 @@ def _controls(key, snapshot, game, payload, choices):
             f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
         )
     try:
-        if interrupted or (not status and not payload["complete"]):
+        if interrupted or (manual and not status and not payload["complete"]):
             resume = interrupted or snapshot["results"]
             if st.button("Resume review" if resume else "Analyze this deal"):
                 review.resume(review.HISTORY, [key])
-                if job and job["scope"] == "personal":
+                if job and job["scope"] != "all":
                     st.session_state.requested_reviews[key] = job["run"]
                 st.rerun()
-        _personal_controls(key, snapshot, payload, choices, busy=busy)
+        _settings(key, snapshot, payload, selected, choices, busy)
     except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
         st.error(f"Could not start review. {exc}")
     return selected
@@ -410,26 +494,70 @@ def _viewer(key, snapshot, payload):
         viewer(data=payload, key="deal_replay")
         return False
 
-    bid, play = state.review_bid_seconds, state.review_play_seconds
-    identity = key, payload["revision"], snapshot["selected"], bid, play
+    bid, play, model = (
+        state.review_bid_seconds,
+        state.review_play_seconds,
+        state.review_model,
+    )
+    overlay = f"show_positions_{key}"
+    identity = (
+        key,
+        payload["revision"],
+        snapshot["selected"],
+        bid,
+        play,
+        model,
+        state.get(overlay, True),
+    )
     if state.get("position_ticket", (None,))[0] != identity:
         state.position_ticket = identity, secrets.token_hex(12)
     payload["token"] = state.position_ticket[1]
+    build = review.engine_build()
+    matches = review.matching_positions(snapshot, bid, play, model=model)
+    selected = next(
+        (r for r in snapshot["runs"] if r["run"] == snapshot["selected"]), None
+    )
     for event in events:
         if "position" not in event:
             continue
         p = event["position"]
-        job = snapshot["positions"].get((event["seat"], p["turn"]), {})
+        pair = event["seat"], p["turn"]
+        job = snapshot["positions"].get(pair, {})
         clock = "bid_seconds" if event["kind"] == "bid" else "move_seconds"
         status = job.get("state", "")
         active = status in ("queued", "running")
         pending |= active
+        seconds = bid if clock == "bid_seconds" else play
+        saved = job.get("published")
+        if (
+            not saved
+            and selected
+            and (event["seat"] == 0 or selected["scope"] == "everyone")
+            and not p["missing"]
+        ):
+            saved = selected
+        compatible = pair in matches
+        shown = (
+            compatible
+            and saved
+            and saved.get("model") == model
+            and saved[clock] == seconds
+            and saved["build"] == build
+        )
         p.update(
             state=status,
             done=job.get("done", 0),
-            seconds=job[clock] if active else bid if clock == "bid_seconds" else play,
-            saved=(job.get("published") or {}).get(clock),
-            requestable=p["missing"] and not active,
+            total=2 if payload["available"] else 1,
+            seconds=job[clock] if active else seconds,
+            model=MODELS.get(job.get("model") if active else model, "Earlier model"),
+            saved=saved[clock] if saved else None,
+            saved_model=MODELS.get(saved.get("model"), "Earlier model")
+            if saved
+            else None,
+            reuse=compatible,
+            requestable=not shown
+            and not active
+            and snapshot["status"] not in ("queued", "running"),
         )
         if status.startswith(("paused", "error")):
             p["error"] = status.partition(":")[2].strip() or "Try again."
@@ -451,7 +579,9 @@ def _viewer(key, snapshot, payload):
                         event["position"]["turn"],
                         bid_seconds=bid,
                         move_seconds=play,
+                        model=model,
                     )
+                    state.reveal_position = key
                 except (
                     KeyError,
                     ValueError,
@@ -553,25 +683,56 @@ def render():
             st.caption(
                 f"Read-only review. Dashes mark unavailable trick counts and winners. {issue}"
             )
-        snapshot = review.selected(review.HISTORY, key, choices.get(key))
+        overlay = f"show_positions_{key}"
+        if state.pop("reveal_position", None) == key:
+            state[overlay] = True
+        include = state.get(overlay, True)
+        snapshot = review.selected(
+            review.HISTORY,
+            key,
+            choices.get(key),
+            **({} if include else {"include_positions": False}),
+        )
         game, results = snapshot["game"], snapshot["results"]
+        if any(p.get("saved") for p in snapshot["positions"].values()) and any(
+            r["state"] == "done" for r in snapshot["runs"]
+        ):
+            st.toggle(
+                "Include individual reviews",
+                key=overlay,
+                value=True,
+                help="Show the latest requested single moves over the saved version. Turn off to see the version on its own.",
+            )
+        overlays = [
+            dict(
+                seat=seat,
+                turn=turn,
+                **{
+                    k: p["published"][k]
+                    for k in ("model", "build", "bid_seconds", "move_seconds", "run")
+                },
+            )
+            for (seat, turn), p in snapshot["positions"].items()
+            if p.get("published")
+        ]
+        if overlays:
+            game["individual_reviews"] = overlays
         payload = replay(game, results, read_only=bool(issue))
         if issue and game.get("tricks_won"):
             payload["events"][-1]["won"] = game["tricks_won"]
         run = _controls(key, snapshot, game, payload, choices)
         personal = (
             run
-            if run and run["scope"] == "personal" and run["state"] == "done"
+            if run
+            and run["scope"] in ("personal", "everyone")
+            and run["state"] == "done"
             else None
         )
         payload.update(
             key=sha256(key.encode()).hexdigest()[:20],
             revision=state.get("review_revision", 0),
         )
-        if game.get("source") != "manual" and payload["available"]:
-            st.caption(
-                "Automatic review covers your decisions. Select a bot bid or card for individual analysis."
-            )
+
         pending_position = _viewer(key, snapshot, payload)
         if game.get("opponents"):
             with st.expander("Practice opponents"):

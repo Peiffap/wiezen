@@ -154,15 +154,17 @@ export default function ({ parentElement, data, setTriggerValue }) {
   function positionControl(e, i) {
     const p = e.position;
     if (!p) return "";
-    const saved = p.saved ? `<small>Saved analysis · ${p.saved}s per view</small>` : "";
+    const saved = p.saved ? `<small>Saved analysis · ${p.saved}s per view${p.saved_model ? " · " + esc(p.saved_model) : ""}</small>` : "";
+    const model = p.model ? " · " + esc(p.model) : "";
     if (data.read_only) return saved;
     if (p.state === "queued" || p.state === "running")
-      return saved + `<p role="status">${p.state === "queued" ? "Queued" : "Analyzing"} · ${p.done}/2 views · ${p.seconds}s per view</p>`;
+      return saved + `<p role="status">${p.state === "queued" ? "Queued" : "Analyzing"} · ${p.done}/${p.total ?? 2} views · ${p.seconds}s per view${model}</p>`;
     if (!p.requestable) return saved;
     const retry = p.error ? `<p>Analysis paused. ${esc(p.error)}</p>` : "";
     const waiting = root.request?.index === i;
-    return saved + retry + `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · Player view and actual deal · up to <b>${p.seconds}s per view</b></p>
-      <button data-position="${i}" data-token="${data.token}" ${root.request ? "disabled" : ""}>${waiting ? "Requesting…" : "Analyze this position"}</button>`;
+    const views = p.total === 1 ? "Player view only" : "Player view and actual deal";
+    return saved + retry + `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · ${views}${model} · up to <b>${p.seconds}s per view</b></p>
+      <button data-position="${i}" data-token="${data.token}" ${root.request ? "disabled" : ""}>${waiting ? "Requesting…" : p.reuse ? "Show saved position" : "Analyze this position"}</button>`;
   }
 
   function coaching(e, i, groups, top) {
@@ -188,7 +190,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const equivalent = match && top.actions.length > 1;
     const contender = (o) => o.contender && o.paired !== false;
     const challengers = groups.filter((g) => !g.top && contender(g.row));
-    let status = data.read_only ? "Read-only" : e.position ? "Bot decision" : "Pending";
+    let status = data.read_only ? "Read-only" : e.position ? e.position.requestable ? "Not reviewed" : "Pending" : "Pending";
     if (e.forced) status = "Forced";
     else if (groups.length) {
       if (state.fixed) status = "Hindsight";

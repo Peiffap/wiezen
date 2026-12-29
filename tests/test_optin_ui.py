@@ -1,0 +1,114 @@
+"""Explicit Play requests, saved versions and compatible position reuse."""
+
+import os
+from types import SimpleNamespace
+
+import pytest
+from streamlit.testing.v1 import AppTest
+from test_app import APP, click
+from test_position_ui import replay
+from test_review_storage import redeal
+
+import practice
+import practice_review as review
+import review_store
+
+
+@pytest.mark.parametrize("scope", [None, "personal", "everyone"])
+def test_finish_play_requests_only_the_chosen_scope(scope):
+    table = SimpleNamespace(
+        view=lambda: dict(
+            redeal(),
+            version=4,
+            actor=None,
+            won=[0] * 4,
+            menu=[],
+        ),
+        completed_hands=lambda: redeal()["remaining"],
+    )
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["mode"] = "practice"
+    app.session_state["practice_match"] = dict(
+        table=table,
+        number=1,
+        key="test",
+        totals=[0] * 4,
+        picks=[(practice.RUST_PLAYER, 250, 2000)] * 3,
+    )
+    app.run().run()
+    assert not app.exception and not review.pending(review.HISTORY)
+    if scope:
+        click(app, "Review my moves" if scope == "personal" else "Review all moves")
+        assert not app.error
+    click(app, "Review this deal")
+    assert not app.error
+    if not scope:
+        assert any("No review requested" in c.value for c in app.caption)
+    app.segmented_control[0].select("Play").run()
+    app.segmented_control[0].select("Review").run()
+    snapshot = review.selected(review.HISTORY, "test-4")
+    assert [r["scope"] for r in snapshot["runs"]] == ([scope] if scope else [])
+    assert bool(review.pending(review.HISTORY)) == bool(scope)
+
+
+def test_expand_and_switch_model_without_duplicate_work(monkeypatch, component_click):
+    calls = []
+
+    def evaluate(turn, seed, seconds):
+        calls.append((turn.actor, seconds, turn.inputs.get("ordered_auction", False)))
+        return [dict(action=turn.chosen, expected_score=seconds, samples=8)]
+
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    path = review.HISTORY
+    review.save(path, "game", redeal())
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["mode"] = "review"
+    app.run()
+
+    def finish():
+        with review_store.write(path) as db:
+            review._claim(db, review._next(db), os.getpid())
+        review._worker(path)
+        app.run()
+        assert not app.error and not app.exception
+
+    def position(index):
+        data = replay(app)
+        assert data["events"][index]["position"]["requestable"]
+        component_click(
+            app, "wiezen_review", "position", dict(index=index, token=data["token"])
+        )
+        assert not app.error
+
+    app.slider(key="review_bid_seconds").set_value(5).run()
+    assert not calls and not review.pending(path)
+    position(0)
+    finish()
+    assert calls == [(0, 5, False)] * 2
+    assert not replay(app)["events"][0]["position"]["requestable"]
+    click(app, "Review my moves")
+    if review.pending(path):
+        finish()
+    assert len(calls) == 2
+    mine = review.selected(path, "game")["selected"]
+    position(1)
+    finish()
+    assert len(calls) == 4
+    click(app, "Review all moves")
+    finish()
+    assert [c[0] for c in calls] == [0, 0, 1, 1, 2, 2, 3, 3]
+    everyone = review.selected(path, "game")["selected"]
+    assert everyone != mine
+    assert all(not e["position"]["requestable"] for e in replay(app)["events"][:-1])
+    app.selectbox(key="review_model").select("ordered_outer_v2").run()
+    assert not review.pending(path)
+    position(2)
+    finish()
+    assert calls[-2:] == [(2, 5, True)] * 2
+    assert "Ordered" in replay(app)["events"][2]["position"]["saved_model"]
+    app.toggle(key="show_positions_game").set_value(False).run()
+    assert replay(app)["events"][2]["position"]["saved_model"] == "Rust A"
+    app.selectbox(key="saved_review_game").select(mine).run()
+    assert replay(app)["events"][1]["position"]["reuse"]
+    assert not review.pending(path)
+    assert len(calls) == 10

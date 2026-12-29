@@ -9,7 +9,8 @@ function gameCard(g, selected) {
   const stamp = typeof g.date === "string" ? g.date.slice(0, 16).replace("T", " ") : "";
   const number = g.game_no ?? g.number;
   const title = g.game_no != null ? "Game " + number : "Deal #" + number;
-  const seat = g.all_seats ? "All seats" : "Your decisions";
+  const untouched = !manual && g.scope == null && !g.total && !g.status;
+  const seat = g.scope === "position" ? "Individual moves" : g.all_seats ? "All seats" : "Your decisions";
   const views = g.fixed_available ? "player view and actual deal" : "player view";
   const score = pts(g.score, 0);
   const suit = Object.hasOwn(suits, g.trump) ? g.trump : null;
@@ -20,10 +21,10 @@ function gameCard(g, selected) {
   const sameBots = !manual && seats.length === 4 && new Set(seats.slice(1)).size === 1;
   const roster = sameBots ? `${seats[0]} · 3 × ${seats[1]}` : players;
   const status = g.status.split(":")[0];
-  const label = { queued: "Queued", running: "Running", paused: "Paused", error: "Error" }[status] ??
+  const label = untouched ? "No review requested" : { queued: "Queued", running: "Running", paused: "Paused", error: "Error" }[status] ??
     (g.done === g.total ? "Complete" : "Incomplete");
-  const coverage =
-    `${seat} · ${g.done} of ${g.total} automatic decisions saved with ${views}. Individual requests and personal recalculations are excluded.`;
+  const coverage = untouched ? "Open this deal to review a move, your decisions or everyone." :
+    `${seat} · ${g.done} of ${g.total} decisions saved with ${views}.`;
   const tip = [players, coverage].filter(Boolean).join("\n");
   const current = g.key === selected;
   const details = [session, stamp, g.number && g.game_no != null ? "#" + g.number : ""].filter(Boolean).join(" · ");
@@ -46,10 +47,11 @@ function gameCard(g, selected) {
       <span class="contract">${esc(g.contract)}${suit ? ` <span data-suit="${suit}">${glyph[suit]} ${suits[suit]}</span>` : ""}</span>
       <span class="people">${esc(roster || (manual ? "Manual table" : "You · Three bots"))}</span>
       <span class="stamp">${esc(details)}</span>
-      <span class="line progress ${label === "Error" || label === "Paused" ? "attention" : ""}">
+      ${untouched ? '<span class="line progress">No review requested</span><span class="scope">Open to choose moves</span>' :
+      `<span class="line progress ${label === "Error" || label === "Paused" ? "attention" : ""}">
         <span>${label}</span><span class="track"><span style="width:${g.total ? 100*g.done/g.total : 0}%"></span></span><span>${g.done}/${g.total}</span>
       </span>
-      <span class="scope">${esc(seat) + (g.fixed_available ? " · Both views" : " · Player view")}</span>
+      <span class="scope">${esc(seat) + (g.fixed_available ? " · Both views" : " · Player view")}</span>`}
     </button>` };
 }
 

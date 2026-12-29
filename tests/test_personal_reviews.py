@@ -58,7 +58,13 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
 
     monkeypatch.setattr(review, "_evaluate", evaluate)
     monkeypatch.setattr(game_review, "downloads", lambda *a, **kw: downloads.append(kw))
-    monkeypatch.setattr(practice_coach, "viewer", lambda data, key: views.append(data))
+    from types import SimpleNamespace
+
+    def viewer(data, **kwargs):
+        views.append(data)
+        return SimpleNamespace(position=None)
+
+    monkeypatch.setattr(practice_coach, "viewer", viewer)
     review.enqueue(review.HISTORY, "old", game)
     finish()
     first = review.selected(review.HISTORY, "old")["selected"]
@@ -77,6 +83,7 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     app.selectbox(key="saved_review_old").select(first).run()
     assert downloads[-1]["run"] is None
     app.selectbox(key="saved_review_old").select(second).run()
+    app.slider(key="review_bid_seconds").set_value(60).run()
     action(app, "Show saved review")
     assert app.selectbox(key="saved_review_old").value == first and calls == [
         60,
@@ -84,9 +91,9 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
         10,
     ]
     app.slider(key="review_bid_seconds").set_value(29).run()
-    app.slider(key="review_play_seconds").set_value(7).run()
-    action(app, "Start personal review")
-    assert not any(b.label == "Start personal review" for b in app.button)
+    app.slider(key="review_play_seconds").set_value(28).run()
+    action(app, "Review my moves")
+    assert not any(b.label == "Review my moves" for b in app.button)
     assert any("0 of 2" in c.value for c in app.caption)
     assert downloads[-1]["run"] is None
     fail = True
@@ -110,4 +117,4 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     assert downloads[-1]["raw"] == selected["raw"]
     assert views[-1]["events"][0]["analysis"]["actual"] == 29
     assert len({(v["key"], v["revision"]) for v in views}) == 1
-    assert calls == [60, 30, 10, 29, 7]
+    assert calls == [60, 30, 10, 29, 28]

@@ -208,19 +208,17 @@ def _reported_gap(result):
 
 def automatic_report(events, run=None):
     sections = [
-        "## Selected review" if run else "## Automatic review",
+        "## Selected review" if run else "## Saved analysis",
         "Expected points belong to the acting seat. Only completed estimates are included. Revisit flags use player view alone.",
     ]
     if run:
         sections[1] += (
-            f" Your decisions were reviewed {run['completed_utc']} with "
+            f" {run.get('model', 'Earlier model')} · {run.get('scope', 'personal')} · {run['completed_utc']} with "
             f"{run['bid_seconds']} seconds per bid and {run['move_seconds']} seconds per play. "
-            "Personal recalculation leaves other seats unchanged."
         )
     if any("position" in event for event in events):
         sections[1] += (
-            " In Play, automatic review covers your decisions. "
-            "Bot estimates come from individual requests or earlier reviews."
+            " Play estimates may include individual requests or earlier reviews."
         )
     for field, heading in (
         ("analysis", "Player view"),
@@ -307,7 +305,30 @@ def downloads(stem, game, results, payload, *, run=None, raw=()):
     """Build both downloads from the same selected deal and saved results."""
 
     def markdown():
-        return archive_report(payload) + "\n" + automatic_report(payload["events"], run)
+        text = archive_report(payload) + "\n" + automatic_report(payload["events"], run)
+        if positions := game.get("individual_reviews"):
+            text += "\n\n## Individual reviews\n" + _table(
+                [
+                    "Seat",
+                    "Seat decision",
+                    "Model",
+                    "Bid seconds",
+                    "Play seconds",
+                    "Build",
+                ],
+                [
+                    [
+                        p["seat"],
+                        p["turn"] + 1,
+                        p["model"],
+                        p["bid_seconds"],
+                        p["move_seconds"],
+                        p["build"],
+                    ]
+                    for p in positions
+                ],
+            )
+        return text
 
     def data():
         snapshot = dict(game, results=results)

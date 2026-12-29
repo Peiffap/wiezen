@@ -368,10 +368,7 @@ def render(native):
     # whole hint immediately so the last private suggestion never lingers.
     hint = st.empty()
     if saved:
-        st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
-        st.caption(
-            "Saved to Review. Your decisions are analyzed automatically. Select a bot move in Review to analyze it."
-        )
+        practice_coach.after_play(token, match)
     move = result.move
     if st.session_state.practice_help and not move and view["actor"] == 0:
         with hint.container():

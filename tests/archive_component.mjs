@@ -159,3 +159,16 @@ test("filter sessions separately from game numbers, including earlier unassigned
   assert.match(list.innerHTML, /aria-current/);
   assert.deepEqual(clicks, []);
 });
+
+test("untouched practice deals have no invented progress and single moves have their own scope", () => {
+  const {data, search, list, paint} = fixture(3);
+  Object.assign(data.games[0], {scope:null, total:0, done:0, status:""});
+  Object.assign(data.games[2], {scope:"position", total:2, done:1, status:"running"});
+  paint();
+  assert.match(list.innerHTML, /No review requested/);
+  assert.doesNotMatch(list.innerHTML, /0\/0/);
+  assert.match(list.innerHTML, /Individual moves/);
+  search("no review requested");
+  assert.match(list.innerHTML, /Game 1/);
+  assert.doesNotMatch(list.innerHTML, /Game 3|Complete/);
+});
