@@ -2032,9 +2032,10 @@ the saving automatically.
 
 Use the native `position_search` call with the original synthetic
 observation, distinct search seed, `fixed=N` and `trace_bids=True`.
-Compare `fixed_shortlist` and `rust_a` on builds marked `paired_screen_v2`
-(or `rust_a` and `adaptive_auction` in the candidate PR), then use independent `review`
-streams for all-action repricing. Use a new `SearchProfile` for each
+Compare `fixed_shortlist` and `rust_a` on builds marked `paired_screen_v2`,
+then use independent `review` streams for all-action repricing. The former
+candidate name `adaptive_auction` belongs to the [archived comparison](PAIRED_ALLOCATION_AUDIT.md)
+at 991366e (uncapped) and a01cf8b (capped). Use a new `SearchProfile` for each
 instrumented call. Frames retain the entire legal order. Time and visits
 can include an interrupted sweep. Only completed samples affect estimates.
 An equal number of sweeps does not imply equal work. Match actual visits
@@ -2087,8 +2088,8 @@ on fresh development positions, including competitive rare contracts.
 Early and final estimates can differ due to both random samples and
 continuation depth. A small paired error cannot correct policy bias.
 
-Rust A (also named `adaptive_auction` for direct comparisons) now uses
-paired card pruning as well. The card leader and all active challengers share draws.
+Rust A now uses paired card pruning as well. The card leader and all active
+challengers share draws.
 Compare against the current leader after complete batches with the same
 effective count and margin as bidding. Replace 180 with the maximum actor
 payout swing for the standing contract, derived from settlement including

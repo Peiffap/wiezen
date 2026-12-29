@@ -32,7 +32,7 @@ impl Policy {
 
     pub(super) fn named(engine: &str) -> Result<Self, String> {
         match engine {
-            "rust_a" | "adaptive_auction" => Ok(Self::RustA),
+            "rust_a" => Ok(Self::RustA),
             "fixed_shortlist" => Ok(Self::FixedShortlist),
             "contract_ranks" => Ok(Self::ContractRanks),
             "inference" => Ok(Self::Inference(baseline::Inference::Pairwise)),
@@ -171,10 +171,10 @@ fn neural_execution_samples_the_selected_class_without_extra_search_or_stale_his
 
 #[test]
 fn rust_a_uses_the_same_auction_policy_by_name_and_duel_mode() {
+    assert!(Policy::named("adaptive_auction").is_err());
     for policy in [
         Policy::named("rust_a").unwrap(),
         Policy::duel(0, None).unwrap(),
-        Policy::named("adaptive_auction").unwrap(),
     ] {
         assert!(policy.work().auction.adaptive);
     }
