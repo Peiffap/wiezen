@@ -4,6 +4,10 @@ use pyo3::exceptions::PyValueError;
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_position, m)?)?;
+    m.add_function(wrap_pyfunction!(turned_cards, m)?)?;
+    m.add_function(wrap_pyfunction!(declarations, m)?)?;
+    m.add_function(wrap_pyfunction!(manual_request, m)?)?;
+    m.add_function(wrap_pyfunction!(possible_cards, m)?)?;
     m.add_function(wrap_pyfunction!(declaration, m)?)?;
     m.add_function(wrap_pyfunction!(partner_lead, m)?)?;
     m.add_function(wrap_pyfunction!(forced_opening, m)?)?;
@@ -148,6 +152,26 @@ fn forced_opening(hands: HashMap<PlayerId, Hand>, label: &str, caller: u8) -> Py
         .ok_or_else(|| PyValueError::new_err("No matching Troel/Troela partner"))
 }
 
+type Swap = (PlayerId, Card, Card, PlayerId);
+type Declared<'a> = (&'a str, u8, Option<u8>);
+
+fn known_cards(owners: Vec<(PlayerId, Card)>, records: &[(u8, Card)]) -> PyResult<[Hand; 4]> {
+    let mut known = [Hand::default(); 4];
+    for (owner, card) in owners {
+        evidence::record_owner(&mut known, records, owner, card).map_err(PyValueError::new_err)?;
+    }
+    Ok(known)
+}
+
+fn swap((dealer, turned, requested, owner): Swap) -> sampling::Exchange {
+    sampling::Exchange {
+        dealer,
+        turned,
+        requested,
+        owner,
+    }
+}
+
 /// Prove that at least one complete deal exists. Construction counts
 /// legal allocations deterministically and never draws a hidden hand.
 #[pyfunction]
@@ -155,26 +179,82 @@ fn forced_opening(hands: HashMap<PlayerId, Hand>, label: &str, caller: u8) -> Py
 fn validate_position(
     owners: Vec<(PlayerId, Card)>,
     plays: Vec<(PlayerId, Card)>,
-    declared: Option<(&str, u8, Option<u8>)>,
+    declared: Option<Declared<'_>>,
     opening: Option<Card>,
-    exchange: Option<(u8, Card, Card, u8)>,
+    exchange: Option<Swap>,
 ) -> PyResult<()> {
     let records = parse_records(plays)?;
-    let mut known = [Hand::default(); 4];
-    for (owner, card) in owners {
-        evidence::record_owner(&mut known, &records, owner, card).map_err(PyValueError::new_err)?;
-    }
-    let swap = if let Some((dealer, turned, requested, owner)) = exchange {
-        Some(sampling::Exchange {
-            dealer: PlayerId::try_from(dealer).map_err(PyValueError::new_err)?,
-            owner: PlayerId::try_from(owner).map_err(PyValueError::new_err)?,
-            turned,
-            requested,
-        })
-    } else {
-        None
-    };
-    DealSampler::with_exchange(known, &records, [0; 4], declared, opening, true, swap)
-        .map_err(|why| PyValueError::new_err(format!("Cannot form a legal deal: {why}")))?;
+    let known = known_cards(owners, &records)?;
+    DealSampler::with_exchange(
+        known,
+        &records,
+        [0; 4],
+        declared,
+        opening,
+        true,
+        exchange.map(swap),
+    )
+    .map_err(|why| PyValueError::new_err(format!("Cannot form a legal deal: {why}")))?;
     Ok(())
+}
+
+#[pyfunction]
+#[pyo3(signature=(owners, plays, declared, opening, exchange, actor, forced))]
+fn possible_cards(
+    owners: Vec<(PlayerId, Card)>,
+    plays: Vec<(PlayerId, Card)>,
+    declared: Option<Declared<'_>>,
+    opening: Option<Card>,
+    exchange: Option<Swap>,
+    actor: PlayerId,
+    forced: bool,
+) -> PyResult<u64> {
+    let records = parse_records(plays)?;
+    let known = known_cards(owners, &records)?;
+    Ok(evidence::possible_cards(
+        known,
+        records,
+        declared,
+        opening,
+        exchange.map(swap),
+        actor,
+        forced,
+    )
+    .0)
+}
+
+#[pyfunction]
+#[pyo3(signature=(hand,dealer,card=None))]
+fn turned_cards(hand: Hand, dealer: PlayerId, card: Option<Card>) -> PyResult<u64> {
+    if let Some(card) = card {
+        manual::check_turn(hand, dealer, card).map_err(PyValueError::new_err)?;
+    }
+    Ok(manual::turns(hand, dealer).0)
+}
+
+#[pyfunction]
+#[pyo3(signature=(hand,answers,dealer,turned))]
+fn declarations(
+    hand: Hand,
+    answers: Vec<(PlayerId, Option<String>)>,
+    dealer: Option<PlayerId>,
+    turned: Option<Card>,
+) -> PyResult<Option<(&'static str, u8)>> {
+    manual::declarations(hand, answers, dealer, turned).map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature=(hand,dealer,turned,owner,refused,refusing,choice))]
+fn manual_request(
+    hand: Hand,
+    dealer: PlayerId,
+    turned: Card,
+    owner: PlayerId,
+    refused: Vec<(PlayerId, Card)>,
+    refusing: Option<Vec<PlayerId>>,
+    choice: Option<(Card, Card)>,
+) -> PyResult<u64> {
+    manual::request(hand, dealer, turned, owner, refused, refusing, choice)
+        .map(|h| h.0)
+        .map_err(PyValueError::new_err)
 }

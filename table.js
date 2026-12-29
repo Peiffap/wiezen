@@ -11,6 +11,14 @@ const suits = { H: "Hearts", C: "Clubs", D: "Diamonds", S: "Spades" };
 const ranks = "23456789TJQKA";
 const order = (c) => Object.keys(suits).indexOf(c[0]) * 13 + ranks.indexOf(c.slice(1).replace("10", "T"));
 
+function modeTag(manual, session, game) {
+  const title = [manual ? "Assist" : "Play"];
+  if (session === null) title.push("Unassigned");
+  if (Number.isInteger(session)) title.push("Session " + session);
+  if (Number.isInteger(game)) title.push("Game " + game);
+  return `<span class="wiezen-mode" data-wiezen="${manual ? "manual" : "practice"}">${title.join(" · ")}</span>`;
+}
+
 function card(c, style = "", id) {
   const rank = esc(c.slice(1)),
     s = c[0];

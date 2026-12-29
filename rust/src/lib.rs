@@ -14,6 +14,7 @@ mod card_api;
 mod decision;
 mod evidence;
 mod likelihoods;
+mod manual;
 mod ordered;
 mod profile;
 mod public_auction;

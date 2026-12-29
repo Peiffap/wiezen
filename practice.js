@@ -162,7 +162,7 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
   }
 
   root.innerHTML = `<header><div><h1>${esc(title)} <span>Deal ${g.number}</span></h1>${dealInfo(g, bidding || g.phase === "Alone", g.trump_card)}</div>
-    <span class="badge">${g.manual ? "Assist" : "Practice"}</span></header>
+    ${modeTag(g.manual, g.session_id ?? undefined)}</header>
     <p class="note">${playing && trick.length ? "Led by " + names[trick[0][0]] + " · " + suits[trick[0][1][0]] : done ? "Final settlement" : g.actor === 0 ? "Your turn" : names[g.actor] + " to act"}</p>
     <div class="workspace"><main>${surface()}</main><aside>${panel()}</aside></div>`;
   let sent = false;
