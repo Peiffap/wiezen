@@ -293,12 +293,21 @@ def hints(view):
                 rows = practice_review.search(
                     turn, bid_seconds=seconds, card_seconds=seconds
                 )
-            st.session_state.practice_advice = key, rows
+            st.session_state.practice_advice = (
+                key,
+                dict(
+                    actor=0,
+                    phase="play" if card else turn.inputs["phase"],
+                    index=len(view["records"] if card else view["bids"]),
+                    options=rows,
+                    **live_advice.provenance(seconds),
+                ),
+            )
         except (RuntimeError, ValueError) as exc:
             st.error(f"Could not analyse this turn. {exc}")
     saved = st.session_state.get("practice_advice")
     if saved and saved[0] == key:
-        rows = saved[1]
+        rows = saved[1]["options"]
         if card:
             live_advice.show_cards(rows, practice=True)
             return
@@ -346,6 +355,7 @@ def render(native):
                         view,
                         game_no=match["number"],
                         remaining=table.completed_hands(),
+                        at_play=match.get("at_play", []),
                         players=match.get("names", SEATS),
                     ),
                     st.session_state.play_board,
@@ -383,6 +393,9 @@ def render(native):
                 st.session_state.pop("practice_match")
             else:
                 table.act(version, int(move["action"]))
+                hint = st.session_state.get("practice_advice")
+                if hint and hint[0][0] == token:
+                    match.setdefault("at_play", []).append(hint[1])
                 match["started"] = True
             st.session_state.pop("practice_advice", None)
             st.rerun()

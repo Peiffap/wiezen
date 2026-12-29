@@ -4,10 +4,12 @@ import secrets
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from time import monotonic
 
 import streamlit as st
 
+import practice_review
 import strategy
 
 SUIT_NAMES = {"H": "Hearts", "C": "Clubs", "D": "Diamonds", "S": "Spades"}
@@ -62,18 +64,31 @@ class _Job:
     automatic: bool
     token: object
     future: Future
+    displayed: bool = False
 
     def cancel(self):
         if not self.future.done():
             self.token.cancel()
 
-    def rows(self):
+    def result(self):
         if not self.future.done() or self.token.cancelled():
-            return []
+            return None
         try:
             return self.future.result()
         except CancelledError:
-            return []
+            return None
+
+
+def provenance(seconds, *, automatic=False, displayed=True):
+    """Time the completed answer, independently of any later panel refresh."""
+    generated = datetime.now(UTC).isoformat(timespec="seconds")
+    settings = dict(seconds=seconds, automatic=automatic, displayed=displayed)
+    try:
+        settings["build"] = practice_review.engine_build()
+    except OSError:
+        # A missing on-disk binary should not discard a completed answer.
+        pass
+    return dict(model="rust_a", settings=settings, generated_utc=generated)
 
 
 # Streamlit releases the session resource on browser disconnect, even if
@@ -81,13 +96,20 @@ class _Job:
 @st.cache_resource(
     scope="session", max_entries=1, on_release=_Job.cancel, show_spinner=False
 )
-def _start(request_id, _position, _automatic, _search, _args, _kwargs):
+def _start(request_id, _position, _automatic, _search, _args, _kwargs, _refresh):
     strategy.require_native()
     token = strategy.search_cancel_token()
     args, kwargs = deepcopy((_args, _kwargs))
+
+    def run():
+        rows = _search(*args, **kwargs, cancel=token)
+        return rows, provenance(
+            _position[-1], automatic=_automatic and not _refresh, displayed=False
+        )
+
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="assist")
     try:
-        future = pool.submit(_search, *args, **kwargs, cancel=token)
+        future = pool.submit(run)
     finally:
         pool.shutdown(wait=False)
     return _Job(_position, _automatic, token, future)
@@ -132,15 +154,20 @@ def finish(state):
     """Take a completed answer even if the move beat the next panel tick."""
     job = state.pop("advice_job", None)
     if not job:
-        return []
+        return None
     if job.position != _position(state) or not job.future.done():
         job.cancel()
-        return []
+        return None
     try:
-        return job.rows()
+        answer = job.result()
+        if not answer or not answer[0]:
+            return None
+        rows, metadata = answer
+        metadata["settings"]["displayed"] = job.displayed
+        return rows, metadata
     except Exception:
         # The panel reports analysis failures. Never block a legal move.
-        return []
+        return None
 
 
 @st.fragment
@@ -153,15 +180,17 @@ def panel(job):
         _tick(data=monotonic(), key="advice_tick", on_tick_change=lambda: None)
         return
     try:
-        rows = job.rows()
+        answer = job.result()
     except Exception as exc:
         st.error(f"Could not analyse this decision. {exc}")
         return
-    if rows:
+    if answer and answer[0]:
+        rows = answer[0]
         if state.phase == "play":
             show_cards(rows)
         else:
             _show_bids(rows)
+        job.displayed = True
 
 
 def _advise(state, label, automatic, search, *args, **kwargs):
@@ -181,6 +210,7 @@ def _advise(state, label, automatic, search, *args, **kwargs):
                 search,
                 args,
                 kwargs,
+                refresh,
             )
         except (ValueError, RuntimeError) as exc:
             st.error(f"Could not analyse this decision. {exc}")
@@ -302,9 +332,15 @@ def _show_bids(rows):
 
 
 def log_bid(state):
-    if rows := finish(state):
+    if answer := finish(state):
+        rows, metadata = answer
         state.auction_log.append(
-            {"bid_index": len(state.bids), "phase": state.phase, "advice": rows}
+            {
+                "bid_index": len(state.bids),
+                "phase": state.phase,
+                "advice": rows,
+                **metadata,
+            }
         )
 
 

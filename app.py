@@ -510,6 +510,7 @@ def assist():
             state.phase = "resolve"
             st.rerun()
         if decline or clicked == "Pass & redeal":
+            live_advice.log_bid(state)
             start_new_deal(rotate=True)
             st.rerun()
 
@@ -673,11 +674,14 @@ def assist():
                 settled = len(records) % 4 == 0 and strategy.payouts_fixed(
                     contract, state.target, won, state.declarer, state.miserie_players
                 )
-                recommendations = live_advice.finish(state)
+                answer = live_advice.finish(state)
                 practice.remember_play(state, expected, card)
-                if expected == 0 and recommendations:
+                if expected == 0 and answer:
+                    recommendations, metadata = answer
                     state.decision_log.append(
                         {
+                            **metadata,
+                            "play_index": len(state.played_records),
                             "trick_number": sum(state.tricks_won) + 1,
                             "hand": list(remaining),
                             "trick": list(state.trick),
