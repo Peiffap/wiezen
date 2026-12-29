@@ -1,6 +1,7 @@
 """Validate complete native sampling logs. All game decisions stay in Rust."""
 
 import math
+import re
 import struct
 from pathlib import Path
 
@@ -10,6 +11,7 @@ MODES = {
     "picker": {"validate": (0,)},
     "private": {"private": (1, 32)},
 }
+MODES["buffer"] = MODES["private"]
 COUNT = "plans draws attempts splits tickets ticket_hash deals deal_hash steps path_hash capacity".split()
 HEAP = "peak net requested allocations reallocations held marks".split()
 METRICS = {
@@ -282,3 +284,93 @@ def compare(before, after, reference=None):
                 require(a["result"][4] == ref["result"][4], "Picker drift")
     if reference is not None:
         require(len(before) == len(reference), "Wrong reference size")
+
+
+def buffer_parity(kind, before, after):
+    """Reuse can change final capacity on a reply, never its partition or stream."""
+    for a, b in zip(before, after, strict=True):
+        x, y = a["data"], b["data"]
+        standalone = a["mode"] == "private"
+        if kind == "counted":
+            require(set(x) == set(y) == set(COUNT), "Missing storage counters")
+            require(
+                all(x[k] == y[k] for k in COUNT if k != "capacity"),
+                "Changed buffer work",
+            )
+            require(x["draws"] == x["deals"], "Missing private draws")
+            if standalone:
+                require(
+                    x == y
+                    and x["plans"] == a["n"]
+                    and x["deal_hash"] == int(a["result"][3]),
+                    "Changed standalone plan",
+                )
+        elif kind == "heap":
+            # First search can leave the same thread-local tree spare on both sides.
+            allowed = (0, 19456) if not standalone and a["view"]["id"] == 0 else (0,)
+            require(x["net"] == y["net"] and x["net"] in allowed, "Residual allocation")
+            if standalone:
+                require(x == y and x["marks"] == a["n"], "Changed standalone heap")
+            else:
+                require(
+                    x["marks"] == y["marks"] == x["held"] == y["held"] == 0,
+                    "Unexpected search marks",
+                )
+        else:
+            raise ValueError("Unexpected buffer mode")
+
+
+def profile(text):
+    """Compare all native dc30 profile records except the changed storage counters."""
+    rows = [
+        r
+        for r in text.splitlines()
+        if r.startswith(
+            (
+                "case ",
+                "plan ",
+                "digest ",
+                "decision ",
+                "work ",
+                "cost ",
+                "vraag ",
+                "paired ",
+                "gap ",
+            )
+        )
+    ]
+    scenarios = (
+        "opening",
+        "declaration",
+        "troel",
+        "troela",
+        "alone",
+        "swapped",
+        "refused",
+        "open",
+        "void",
+        "ordinary_play",
+    )
+    labels = [f"{s}_{a}" for s in scenarios for a in "AB"]
+    require(
+        [r.split()[1] for r in rows if r.startswith("case ")] == labels,
+        "Incomplete profile cases",
+    )
+    digests = [r.split() for r in rows if r.startswith("digest ")]
+    expected = [
+        (label, name) for label in labels for name in ("tickets", "deals", "path")
+    ]
+    require(
+        [(r[1], r[2]) for r in digests] == expected
+        and all(
+            len(r) == 5 and int(r[3]) >= 0 and re.fullmatch("[0-9a-f]{16}", r[4])
+            for r in digests
+        ),
+        "Missing profile digests",
+    )
+    for tag in ("decision ", "work "):
+        require(
+            sum(r.startswith(tag) for r in rows) == len(labels),
+            "Missing profile decisions",
+        )
+    return rows

@@ -142,14 +142,61 @@ def load_pair(folder, meta, views, suite, kind, ref=None):
         for side in build.SIDES
     ]
     audit.compare(*rows, ref)
-    parity(meta["pair"], kind, *rows)
+    if meta["pair"] == "buffer":
+        audit.buffer_parity(kind, *rows)
+    else:
+        parity(meta["pair"], kind, *rows)
     return rows
+
+
+def allocation_effects(rows, memory):
+    """Report each decision once, distinct from overlapping diagnostic strata."""
+    effects = []
+    for x, y, a, b in zip(*rows, *memory, strict=True):
+        view = x["view"]
+        effects.append(
+            dict(
+                id=view["id"],
+                phase=view["phase"],
+                group=view["group"],
+                draws=x["draws"],
+                capacity=[x["data"]["capacity"], y["data"]["capacity"]],
+                **{k: [a["data"][k], b["data"][k]] for k in audit.HEAP},
+            )
+        )
+
+    def totals(selected):
+        metrics = {}
+        for k in ("allocations", "requested", "peak", "net"):
+            pairs = [row[k] for row in selected]
+            metrics[k] = dict(
+                lower=sum(x > y for x, y in pairs),
+                higher=sum(x < y for x, y in pairs),
+                unchanged=sum(x == y for x, y in pairs),
+                maximum=list(map(max, zip(*pairs, strict=True))),
+            )
+            if k in ("allocations", "requested"):
+                metrics[k]["total"] = list(map(sum, zip(*pairs, strict=True)))
+        return dict(n=len(selected), **metrics)
+
+    phases = sorted({row["phase"] for row in effects})
+    return dict(
+        per_view=effects,
+        overall=totals(effects),
+        phases={
+            phase: totals([r for r in effects if r["phase"] == phase])
+            for phase in phases
+        },
+    )
 
 
 def report(counted, seal, suite, heap=None, blocks=None):
     meta = run.sealed(counted, seal)
     pair = meta["pair"]
     require(meta["stage"] == "counted", "Smoke or partial input")
+    if pair == "buffer":
+        require(not blocks, "No buffer timing")
+        run.check_views(counted, "counted")
     views, support = audit.panel(counted / "before.views", pair)
     require(
         support == meta["support"]
@@ -179,6 +226,9 @@ def report(counted, seal, suite, heap=None, blocks=None):
         )
         memory = load_pair(path, stage, views, suite, "heap", rows[0])
         result["memory"] = pin
+        if pair == "buffer":
+            result["allocation_effects"] = allocation_effects(rows, memory)
+            result["memory_builds"] = stage["pins"]
     if blocks:
         require(len(blocks) == run.BLOCKS, "Need all eight blocks")
         clocks = []

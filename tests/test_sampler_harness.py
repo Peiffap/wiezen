@@ -229,3 +229,119 @@ def test_heap_marks_only_on_reusable_private_plan(tmp_path):
     b[0]["data"]["marks"] = 0
     with pytest.raises(ValueError):
         parity("private", "heap", a, b)
+
+
+def test_buffer_uses_same_adapter_on_both_sources():
+    for kind in ("counted", "heap"):
+        assert (
+            build.files("buffer", "before", kind)
+            == build.files("buffer", "after", kind)
+            == build.files("private", "after", kind)
+        )
+        assert build.flags("before", kind, "buffer") == build.flags(
+            "after", kind, "buffer"
+        )
+        assert "sampler_candidate" in build.flags("before", kind, "buffer")
+    with pytest.raises(ValueError, match="only"):
+        build.files("buffer", "before", "plain")
+
+
+def test_buffer_rejects_work_changes_but_allows_reused_space(tmp_path):
+    a = sample(tmp_path, "buffer", "counted", "search")
+    b = copy.deepcopy(a)
+    b[0]["data"]["capacity"] += 64
+    audit.buffer_parity("counted", a, b)
+    for k in set(audit.COUNT) - {"capacity"}:
+        bad = copy.deepcopy(b)
+        bad[0]["data"][k] += 1
+        with pytest.raises(ValueError, match="buffer work"):
+            audit.buffer_parity("counted", a, bad)
+    del b[0]["data"]["capacity"]
+    with pytest.raises(ValueError, match="Missing storage"):
+        audit.buffer_parity("counted", a, b)
+
+
+def test_buffer_heap_changes_and_residuals(tmp_path):
+    from experiments.sampling.report import allocation_effects
+
+    a = sample(tmp_path, "buffer", "heap", "search")
+    b = copy.deepcopy(a)
+    x = sample(tmp_path, "buffer", "counted", "search")
+    y = copy.deepcopy(x)
+    for row in (a, b, x, y):
+        row[0]["view"].update(id=128, phase="Play")
+    for row in (a, b):
+        row[0]["data"].update(held=0, marks=0)
+    a[0]["data"].update(requested=800, allocations=12)
+    b[0]["data"].update(requested=700, allocations=9, peak=32)
+    y[0]["data"]["capacity"] = 1600
+    audit.buffer_parity("heap", a, b)
+    effects = allocation_effects([x, y], [a, b])
+    assert effects["per_view"][0]["id"] == 128
+    assert effects["per_view"][0]["capacity"] == [0, 1600]
+    assert effects["phases"]["Play"]["peak"]["higher"] == 1
+    assert effects["overall"]["requested"]["total"] == [800, 700]
+    b[0]["data"]["net"] = 1
+    with pytest.raises(ValueError, match="Residual"):
+        audit.buffer_parity("heap", a, b)
+
+
+def test_buffer_fixture_seals(tmp_path, monkeypatch):
+    x = fixtures(tmp_path, "buffer")
+    for side in build.SIDES:
+        (tmp_path / (side + ".views")).write_bytes(x.read_bytes())
+    monkeypatch.setitem(run.BUFFER_VIEWS, "smoke", digest(x))
+    run.check_views(tmp_path, "smoke")
+    (tmp_path / "after.views").write_bytes(b"")
+    with pytest.raises(ValueError, match="Changed private fixtures"):
+        run.check_views(tmp_path, "smoke")
+
+
+def test_private_profile_checks_each_stream():
+    rows = []
+    for s in (
+        "opening",
+        "declaration",
+        "troel",
+        "troela",
+        "alone",
+        "swapped",
+        "refused",
+        "open",
+        "void",
+        "ordinary_play",
+    ):
+        for arm in "AB":
+            tag = f"{s}_{arm}"
+            rows.append(f"case {tag} 1 [] abc")
+            rows.append(f"capacity {tag} 0 0 0 0")
+            rows += [
+                f"digest {tag} {k} 5 0000000000000001"
+                for k in ("tickets", "deals", "path")
+            ]
+            rows.extend([f"decision {arm}", "work 1"])
+    log = "\n".join(rows)
+    assert audit.profile(log) == audit.profile(log.replace("0 0 0 0", "0 1 4 4"))
+    assert audit.profile(log) != audit.profile(
+        log.replace("0000000000000001", "0000000000000002", 1)
+    )
+    with pytest.raises(ValueError, match="digests"):
+        audit.profile(log.replace("digest opening_A path", "digest opening_A tickets"))
+
+
+def test_buffer_isolated_heap_rejects_growth(tmp_path):
+    a = sample(tmp_path, "buffer", "heap", "micro")
+    b = copy.deepcopy(a)
+    audit.buffer_parity("heap", a, b)
+    b[0]["data"]["requested"] += 1
+    with pytest.raises(ValueError, match="standalone heap"):
+        audit.buffer_parity("heap", a, b)
+
+
+def test_buffer_first_tree_spare_only(tmp_path):
+    a = sample(tmp_path, "buffer", "heap", "search")
+    a[0]["data"].update(held=0, marks=0, net=19456, peak=19456, requested=20000)
+    audit.buffer_parity("heap", a, a)
+    a[0]["view"]["id"] = 2
+    with pytest.raises(ValueError, match="Residual"):
+        audit.buffer_parity("heap", a, a)

@@ -11,11 +11,11 @@ diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
 -                #[cfg(all(test, feature = "rl"))]
 +                #[cfg(all(test, feature = "rl", sampler_counted))]
                  private_audit::note(|m| m.splits += 1);
-@@ -779,3 +779,3 @@ impl PrivateDraws {
-     ) -> Result<Self, String> {
+@@ -780,3 +780,3 @@ impl PrivateDraws {
 -        #[cfg(all(test, feature = "rl"))]
 +        #[cfg(all(test, feature = "rl", sampler_counted))]
          private_audit::start(declaration, opening, voids);
+         let known = (0..4)
 @@ -804,3 +804,3 @@ impl PrivateDraws {
          }
 -        #[cfg(all(test, feature = "rl"))]

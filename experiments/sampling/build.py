@@ -24,6 +24,10 @@ PINS = {
         "c279af17df5b176dc5fc116325d135d6566e5e291ab045261e8a8bbeb61ba4f6",
         "01119aa056559d6340fffa2556a35a096363f3113a2bd6325550b5e6fe1cefdc",
     ),
+    "buffer": (
+        "dec28cdf7830dda61171783ec059dbd0277937214de0c0541d9bcf5ada37cce1",
+        "336764d1f54b3936b7dab89765bd74bfa33cf242ca41ea0b03ce83a20dafa0f2",
+    ),
     "picker": (
         "2b6cd0ae5558aef1384b45eb5591b6072c6e19afca13ec344cb70bd0bb77759a",
         "8cb2302036e3685323ef28b4b93d127d96bc75c61cbcb8e779f876dffb30e14c",
@@ -48,12 +52,17 @@ def flags(side, kind, pair):
         result.extend(("--cfg", "sampler_picker"))
     if kind != "plain":
         result.extend(("--cfg", "sampler_" + kind))
-    if side == "after":
+    if side == "after" or pair == "buffer":
         result.extend(("--cfg", "sampler_candidate"))
     return result
 
 
 def files(pair, side, kind):
+    if pair == "buffer":
+        if kind == "plain":
+            raise ValueError("Buffer comparison is counted and heap only")
+        # Both endpoints already have PrivateDraws. Use identical adapters.
+        pair, side = "private", "after"
     modules = {
         "sampler_adapter.rs": HERE / f"{pair}.rs",
         "sampler_bench.rs": HERE / "driver.rs",
@@ -212,6 +221,12 @@ def verify(root, pair, kind, pins, revision):
             or (builds and builds[0]["settings"] != row["settings"])
         ):
             raise ValueError("Mismatched build or settings")
+        if (
+            pair == "buffer"
+            and builds
+            and any(row[k] != builds[0][k] for k in ("inputs", "flags"))
+        ):
+            raise ValueError("Mismatched buffer overlay")
         builds.append(row)
     return builds
 

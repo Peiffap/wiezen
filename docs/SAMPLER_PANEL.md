@@ -206,3 +206,52 @@ keeping the original request streams together. Report the slowest view
 and number of slower views even if the total improves. Single-deal
 strata have no deal interval. No statistical claim follows from a
 fixed panel of rare constructed positions about ordinary play frequency.
+
+## Private overflow storage on the current sampler
+
+The separate buffer comparison checks whether carrying an empty split
+vector across replies in one rollout reduces allocation work. Use
+`dec28cd` and `336764d` as recorded in build.PINS. Both already have
+the reusable plan. Use the same candidate flag, private adapter, search
+overlay and private counter patches on each side. The updated context
+in private-after.patch also applies to 01119aa without changing its
+staged source. Keep all existing historical studies on fc0c354.
+
+Use a fresh ROOT and set ORIGINAL to the archived private sampler root.
+The original counted seal is
+`48a6f491ad469cb5ef785c23d6f5a4909e589b66f34d6956d6460665cddabab8`.
+The original smoke and full before.views hashes are pinned separately.
+The new driver copies those files, replays the exact prefixes, asserts
+all native view fields, and skips discovery. It never uses historical
+decisions as reference labels. Reuse the common build and verification
+commands above with PAIR=buffer, KIND=counted. After the corresponding
+clearances, supply the two verified manifest pins in LEFT and RIGHT.
+
+```bash
+uv run --no-sync python -m experiments.sampling.run "$ROOT" buffer controls "$LEFT" "$RIGHT" "$ROOT/controls"
+uv run --no-sync python -m experiments.sampling.run "$ROOT" buffer smoke "$LEFT" "$RIGHT" "$ROOT/smoke" --views "$ORIGINAL/smoke/before.views"
+uv run --no-sync python -m experiments.sampling.run "$ROOT" buffer counted "$LEFT" "$RIGHT" "$ROOT/counts" --views "$ORIGINAL/counts/before.views"
+```
+
+The controls stage compares ten dc30 private profile cases under both A
+and B, retaining ticket, deal and path digests and the full decisions.
+Both builds must replay the same 300 views, 600 one-draw and 32-draw
+batches, and 242 fixed searches. Require the exact plan and positive
+split counts, attempts, draws, sampled hand and path digests, visits,
+choices and ordered estimate bits. Summed final overflow capacity may
+differ on search rows because it includes previously allocated space.
+The isolated micro path never reuses a vector across plans. Its counters
+and heap measurements must agree in full.
+
+Build both heap versions after counted validation. Use the existing
+calibration, heap and report commands above with PAIR=buffer, the fresh
+counted reference seal, and both new heap pins. The report's
+`allocation_effects` lists each row, including view 128, and summaries
+by phase without counting overlapping strata twice. Compare request
+counts and gross requested bytes overall, in play and on view 128.
+Require reductions in both measures in all three comparisons. Inspect
+each increase in peak memory and each regression. The first fixed search
+can leave 19,456 bytes in the historical worker's tree storage. Both
+arms must have the same residual and subsequent searches must have zero
+change. Report capacity separately from requests and peak. No clock
+stages are supported for this pair.
