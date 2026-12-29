@@ -228,7 +228,9 @@ def assist():
 
     # Persistent table setup
     if state.phase == "players":
-        st.title("Wiezen Assistant")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.title("Wiezen Assistant", width="content")
+            session_ui.mode_label("manual")
         st.caption("Players → hand → turned card → declarations → bidding → play")
         st.subheader("1. Players")
         st.write(
@@ -703,7 +705,9 @@ def assist():
 
     # Automatic scoring and next game
     if state.phase == "score":
-        st.subheader("Review settlement")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.subheader("Review settlement", width="content")
+            session_ui.mode_label("manual", state.assist_board.session_id)
         st.write(
             "Last trick · "
             + " → ".join(

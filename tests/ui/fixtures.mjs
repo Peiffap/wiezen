@@ -3,6 +3,9 @@ const out = process.argv[2];
 if (!out) throw Error("Provide an empty output directory");
 
 const base = {
+  session_id: 4,
+  source: "practice",
+  game_no: 3,
   names: ["You", "Noor", "Alex", "Sam"],
   dealer: 2,
   turned: "H5",
@@ -177,7 +180,7 @@ function checkReturn(render, parentElement, data) {
 }
 
 function markup(name, id, data) {
-  const src = (ext) => ["table", name].map((stem) => read(stem + "." + ext, "utf8")).join("\n");
+  const src = (ext) => (ext === "css" ? ["mode", "table", name] : ["table", name]).map((stem) => read(stem + "." + ext, "utf8")).join("\n");
   return `<section></section><script>(()=>{const parentElement=document.scripts[document.scripts.length-1].previousElementSibling.attachShadow({mode:'open'});
 parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div id='" + id + "'></div>")};
 ${src("js").replace("export default function", "function render")}
@@ -191,7 +194,37 @@ if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");
 return [root.id,index,audit(parentElement,mode)];});
 })()</script>`;
 }
+// Mirror the segmented control's public states and the specificity of the
+// selected/hover styles in the pinned Streamlit app, without mounting a server.
+function navigation() {
+  const names = ["Play", "Review", "Assist"];
+  const rows = names.map((selected) => names.map((name) =>
+    `<button data-variant="segmented_control"${selected === name ? " data-selected data-hovered" : ""}>${name}</button>`
+  ).join(""));
+  return `<section class="st-key-practice_page"><style>
+    ${read("mode.css", "utf8")}
+    .st-key-practice_page div {display:flex;margin:14px}
+    button {display:inline-flex;align-items:center;font:15px system-ui;padding:9px 16px;
+      color:var(--st-text-color);background:var(--st-background-color);border:1px solid grey}
+    button:first-child {border-radius:8px 0 0 8px} button:last-child {border-radius:0 8px 8px 0}
+    [data-variant][data-selected]:is([data-hovered],[data-focus-visible]):not([data-disabled]) {
+      background:light-dark(#ffe8e8, #431f23);color:light-dark(#9c2134, #ffb6bc);
+    }
+  </style>${rows.map((row) => "<div>" + row + "</div>").join("")}
+  <script>checks.push(() => {
+    for (const row of document.querySelectorAll("section div")) {
+      for (const button of [row.firstElementChild, row.lastElementChild]) {
+        const style = getComputedStyle(button);
+        if (["rgb(156, 33, 52)", "rgb(255, 182, 188)"].includes(style.color) || getComputedStyle(button, "::before").maskImage === "none")
+          throw Error("Missing mode color or icon");
+      }
+    }
+    return "navigation";
+  });</script></section>`;
+}
+
 const fixture = {
+  navigation: navigation(),
   play: markup("practice", "table", base),
   assist: markup("entry", "entry", entry),
   bids: markup("practice", "table", bids),
@@ -199,6 +232,7 @@ const fixture = {
   review: markup("review", "review", review),
 };
 for (const [file, views] of Object.entries({
+  navigation: ["navigation"],
   play: ["play"],
   assist: ["assist"],
   bids: ["bids"],
@@ -208,7 +242,7 @@ for (const [file, views] of Object.entries({
 })) {
   write(
     out + "/" + file + ".html",
-    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline'">
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline';style-src 'unsafe-inline'">
  <style>body{margin:0;padding:12px;background:var(--st-background-color);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;--st-background-color:#fff;--st-text-color:#31333f;color-scheme:light}body.dark{color-scheme:dark;--st-background-color:#0e1117;--st-text-color:#fafafa}</style><body><script>${audit.toString()}
 const checks=[];
 function check(mode) {

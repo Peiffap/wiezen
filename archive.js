@@ -41,8 +41,8 @@ function gameCard(g, selected) {
     return search.includes(term);
   };
   return { key: g.key, session: String(g.session_id ?? "old"), source, matches, html: () =>
-    `<button type="button" class="deal" data-key="${esc(g.key)}" ${current ? 'aria-current="true"' : ""} aria-description="${esc(tip)}">
-      <span class="line"><span>${source} · ${esc(title)}</span><strong>${score} pts</strong></span>
+    `<button type="button" class="deal" data-wiezen="${manual ? "manual" : "practice"}" data-key="${esc(g.key)}" ${current ? 'aria-current="true"' : ""} aria-description="${esc(tip)}">
+      <span class="line"><span>${modeTag(manual)} · ${esc(title)}</span><strong>${score} pts</strong></span>
       <span class="contract">${esc(g.contract)}${suit ? ` <span data-suit="${suit}">${glyph[suit]} ${suits[suit]}</span>` : ""}</span>
       <span class="stamp">${esc(session)}${stamp ? " · " + esc(stamp.slice(0, 10)) : ""}</span>
       ${untouched ? '<span class="line progress">No review requested</span>' :

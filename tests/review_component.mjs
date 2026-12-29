@@ -424,3 +424,13 @@ test("my unreviewed choice can be requested without fixed hands or automatically
   click({position:"0", token:"K"});
   assert.deepEqual(requests, [["position", {token:"K", index:0}]]);
 });
+
+test("replay keeps the mode, session and game on the result and earlier moves", () => {
+  const {root, click} = fixture({source:"manual", session_id:5, game_no:2});
+  for (const to of [5, 0]) {
+    click({to});
+    assert.match(root.innerHTML, /data-wiezen="manual">Assist · Session 5 · Game 2</);
+  }
+  const old = fixture({source:"practice", session_id:null});
+  assert.match(old.root.innerHTML, /data-wiezen="practice">Play · Unassigned</);
+});
