@@ -74,7 +74,7 @@ def test_candidate_evaluation_simulates_the_entire_hand():
         partner=2,
         contract="Vraag + meegaan",
         target=8,
-        fixed_hands={p: sorted(h) for p, h in hands.items()},
+        fixed_hands=strategy._hands(hands),
         time_budget_seconds=0.1,
         exhaust_candidates=True,
         seed=2026,
@@ -93,7 +93,7 @@ def test_candidate_evaluation_simulates_the_entire_hand():
             **dict(
                 args,
                 fixed_hands=dict(args["fixed_hands"])
-                | {leader: [*hands[leader], first]},
+                | {leader: strategy.codec.mask([*hands[leader], first])},
             )
         )
 

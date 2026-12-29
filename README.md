@@ -133,6 +133,17 @@ for that move alone. Requests reuse estimates from the same model, engine
 build and applicable clock. Browsing, changing settings and switching views
 start no searches. **Resume review** retries interrupted work.
 
+Hover, focus or tap **?** for help with the estimates, views, graph and move
+list. Escape closes the explanation. Play and Assist also offer **Reading
+estimates** under the live comparisons.
+
+**Try again** hides the answer to your current decision. Pick a card or
+bid to compare it with the saved player-view estimates. **Try next
+decision** opens another eligible turn without showing its answer first.
+Escape returns to the replay. Only your decisions with multiple saved
+options are available. Retry stays in the browser, leaves the recorded
+game unchanged and starts no analysis.
+
 **Review history** opens a completed game review on its own. **Individual
 moves** can add the latest saved moves, one specific earlier run or none.
 Switching versions keeps the replay on the same move. The history picker

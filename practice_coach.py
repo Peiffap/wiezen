@@ -93,8 +93,9 @@ def open_deal(key):
     state.review_revision = state.get("review_revision", 0) + 1
 
 
-def _events(game, *, read_only=False):
+def _events(game, *, index=None, read_only=False):
     """Keep declarations and exchanges in order alongside the rated moves."""
+    index = index or review.DecisionIndex(game)
     declaration = game.get("declaration")
     if declaration:
         name, seat = declaration
@@ -107,16 +108,17 @@ def _events(game, *, read_only=False):
         yield dict(
             kind="bid",
             seat=bid["seat"],
+            turn=index.bids[i - 1][1],
             action=review.bid_label(bid),
             label=f"Bid {i}",
             round=f"Bidding {number}" if number else "Bidding",
         )
     dealer = game["dealer"]
-    asker = review.unjoined_asker(game)
-    if asker is not None:
+    if index.response is not None:
         yield dict(
             kind="bid",
-            seat=asker,
+            seat=index.response[0],
+            turn=index.response[1],
             action=game["contract"],
             label="Unjoined Vraag",
         )
@@ -164,6 +166,7 @@ def _events(game, *, read_only=False):
             kind="card",
             seat=seat,
             action=card,
+            turn=index.cards[i][1],
             label=f"Trick {i // 4 + 1}",
             winner=winner,
             won=won.copy(),
@@ -171,7 +174,7 @@ def _events(game, *, read_only=False):
     yield dict(kind="end", seat=None, action=game["contract"], label="Result", won=won)
 
 
-def replay(game, results, *, read_only=None):
+def replay(game, results, *, index=None, read_only=None):
     """Prepare a finished deal for local navigation, including partial reviews."""
     # Saved hands contain cards left over when settlement ended play early.
     remaining = {int(p): cards for p, cards in (game.get("remaining") or {}).items()}
@@ -182,21 +185,20 @@ def replay(game, results, *, read_only=None):
         hands[seat].append(card)
     if read_only is None:
         read_only = bool(game_review.engine_issue())
-    events = list(_events(game, read_only=read_only))
+    events = list(_events(game, index=index, read_only=read_only))
     names = list(game.get("players") or SEATS)
     names[0] = "You"
     available = review.fixed_available(game)
     complete = True
     for seat in range(4 if available else 1):
         estimates = game.get("others", {}).get(seat, []) if seat else results
-        moves = [
-            e for e in events if e["seat"] == seat and e["kind"] in ("bid", "card")
-        ]
+        moves = [e for e in events if e["seat"] == seat and "turn" in e]
         required = seat in review.automatic_seats(game)
         if required and len(estimates) != len(moves):
             complete = False
         turns = [None] * len(moves) if read_only else review.decisions(game, seat)
-        for i, (event, turn) in enumerate(zip(moves, turns, strict=True)):
+        for event, turn in zip(moves, turns, strict=True):
+            i = event["turn"]
             saved = estimates[i] if i < len(estimates) else {}
             if turn is None:
                 event.update(
@@ -314,14 +316,12 @@ def _origin(record, settings):
 
 def _sources(payload, snapshot):
     """Match the stored estimate origin to the exact seat, turn and perspective."""
-    turns = [0] * 4
     positions = {}
     for event in payload["events"]:
-        if event["kind"] not in ("bid", "card"):
+        if "turn" not in event:
             continue
         seat = event["seat"]
-        pair = seat, turns[seat]
-        turns[seat] += 1
+        pair = seat, event["turn"]
         for fixed, field in enumerate(("analysis", "fixed")):
             if event.get(field):
                 origin = snapshot["provenance"].get((*pair, fixed)) or {}
@@ -330,7 +330,7 @@ def _sources(payload, snapshot):
         if live:
             event["live"] = dict(live, origin=_origin(live, live["settings"]))
         for row in snapshot["positions"].get(pair, {}).get("saved", []):
-            clock = "move_seconds" if event["kind"] == "card" else "bid_seconds"
+            clock = snapshot["index"].clock(*pair)
             label = (
                 f"#{row['run']} · {payload['names'][seat]} · {event['label']} · "
                 f"{_model(row.get('model'))} · {row[clock]}s · {_when(row.get('completed_utc'))}"
@@ -845,7 +845,7 @@ def render():
         ]
         if overlays:
             game["individual_reviews"] = overlays
-        payload = replay(game, results, read_only=bool(issue))
+        payload = replay(game, results, index=snapshot["index"], read_only=bool(issue))
         if issue and game.get("tricks_won"):
             payload["events"][-1]["won"] = game["tricks_won"]
         run = _controls(key, snapshot, game, payload, choices)
@@ -868,11 +868,6 @@ def render():
                     st.write(
                         f"{SEATS[seat]} · {name} · {bid / 1000:g} s per bid · {card / 1000:g} s per card"
                     )
-        st.caption(
-            "Revisit marks personal choices with the same better alternative on two searches. "
-            "Gaps are estimates for overlapping decisions and cannot be added."
-        )
-
         game_review.downloads(
             f"wiezen-deal-{number}",
             game,

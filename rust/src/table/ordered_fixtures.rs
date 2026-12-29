@@ -3,10 +3,12 @@
 use super::{
     baseline,
     game::{bid_id, Game, Phase},
+    mechanism::{self, Fixture},
     player::Policy,
     positions,
 };
 use crate::{budget, Card, DealSampler, Hand};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::{env, fs, io::Write};
 
 fn seat(id: Option<u8>) -> String {
@@ -107,15 +109,40 @@ fn ordered_labels() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             ids.split(',').map(str::parse).collect::<Result<_, _>>()?
         };
-        labels(&mut out, i, &positions::replay(deal.parse()?, &prefix)?)?;
+        if let Some(fixture) = Fixture::parse(deal)? {
+            let g = fixture.replay(&prefix)?;
+            labels(&mut out, i, &g)?;
+            writeln!(
+                out,
+                "view {} {:?} {} {} {}",
+                fixture.observer,
+                g.phase,
+                g.contract().replace(' ', "_"),
+                g.records.len(),
+                mechanism::groups(&g, g.legal().len())
+            )?;
+            for (p, (t, h)) in mechanism::facts(&g, &g.hands)?.into_iter().enumerate() {
+                writeln!(out, "facts {p} {t} {h}")?;
+            }
+        } else {
+            labels(&mut out, i, &positions::replay(deal.parse()?, &prefix)?)?;
+        }
     }
     Ok(())
+}
+
+struct Matched {
+    fixture: Fixture,
+    uniform: bool,
+    play_seed: u64,
+    effort: usize,
 }
 
 fn teach(
     out: &mut impl Write,
     i: usize,
     params: [u64; 5],
+    matched: Option<Matched>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let [deal, stream, bids, cards, limit] = params;
     if !(1..=4096).contains(&bids)
@@ -126,7 +153,38 @@ fn teach(
     {
         return Err("invalid teacher settings or reused seed".into());
     }
-    let mut game = Game::deal(deal);
+    let mut game = if let Some(m) = &matched {
+        if limit > 256
+            || cards == 0
+            || !(1..=budget::MAX_EFFORT).contains(&m.effort)
+            || m.play_seed.checked_add(52).is_none()
+        {
+            return Err("invalid matched budget or stream".into());
+        }
+        let auction = stream..stream + limit;
+        if auction.clone().any(|seed| m.fixture.uses(seed))
+            || (m.play_seed..=m.play_seed + 52)
+                .any(|seed| auction.contains(&seed) || m.fixture.uses(seed))
+        {
+            return Err("overlapping teacher streams".into());
+        }
+        let g = m.fixture.teacher()?;
+        let (name, caller) = g
+            .declaration
+            .map_or(("-", None), |(name, p, _)| (name, Some(p)));
+        writeln!(
+            out,
+            "observer {i} {} {} {} {} {}",
+            m.fixture.observer,
+            g.auction.dealer,
+            g.auction.turned.index(),
+            name.replace(' ', "_"),
+            seat(caller)
+        )?;
+        g
+    } else {
+        Game::deal(deal)
+    };
     let policy = Policy::RustA;
     for turn in 0..limit {
         let Some(actor) = game.actor() else {
@@ -136,23 +194,31 @@ fn teach(
             break;
         }
         let legal = game.legal();
-        let groups = if game.phase == Phase::Play {
-            baseline::card_choices(&game, false).kept.len() as usize
-        } else {
-            legal.len()
-        };
+        let groups = mechanism::groups(&game, legal.len());
         let mut work = policy.work();
         let mut seed = "-".to_owned();
         budget::reset_visits();
         let action = if let [only] = legal.as_slice() {
             *only
         } else {
-            let key = stream + turn;
+            let key = match (&matched, game.phase) {
+                (Some(m), Phase::Play) => m.play_seed + game.records.len() as u64,
+                (Some(m), Phase::Exchange) => m.play_seed + 52,
+                _ => stream + turn,
+            };
             seed = key.to_string();
-            let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, key);
-            plan.fixed = if game.bidding() { bids } else { cards } as usize;
-            let chosen = baseline::select(&game, plan, &mut work, None)?;
-            policy.execute(&game, &legal, chosen, key)
+            if game.bidding() && matched.as_ref().is_some_and(|m| m.uniform) {
+                legal[StdRng::seed_from_u64(key).random_range(0..legal.len())]
+            } else {
+                let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, key);
+                plan.fixed = if game.bidding() { bids } else { cards } as usize;
+                let mut search = || baseline::select(&game, plan, &mut work, None);
+                let chosen = match &matched {
+                    Some(m) => crate::ordered::collect(m.effort, search).0?,
+                    None => search()?,
+                };
+                policy.execute(&game, &legal, chosen, key)
+            }
         };
         let draws = work.draws + work.auction.draws + work.auction.confirmations;
         let menu = legal
@@ -160,7 +226,7 @@ fn teach(
             .map(usize::to_string)
             .collect::<Vec<_>>()
             .join(",");
-        writeln!(
+        write!(
             out,
             "step {i} {turn} {:?} {} {actor} {} {seed} {action} {} {draws} {} {} {menu} {groups}",
             game.phase,
@@ -170,9 +236,23 @@ fn teach(
             game.records.len(),
             game.contract().replace(' ', "_")
         )?;
+        if matched.is_some() {
+            let [a, b, c, d] = game.voids;
+            write!(out, " {a} {b} {c} {d}")?;
+        }
+        writeln!(out)?;
         game.step(action)?;
     }
-    writeln!(out, "end {i} {:?}", game.phase)?;
+    if matched.is_some() {
+        writeln!(
+            out,
+            "end {i} {:?} {}",
+            game.phase,
+            game.contract().replace(' ', "_")
+        )?;
+    } else {
+        writeln!(out, "end {i} {:?}", game.phase)?;
+    }
     Ok(())
 }
 
@@ -192,6 +272,7 @@ fn ordered_teacher() -> Result<(), Box<dyn std::error::Error>> {
             fields
                 .try_into()
                 .map_err(|_| "expected five teacher fields")?,
+            None,
         )?;
     }
     Ok(())
@@ -200,7 +281,7 @@ fn ordered_teacher() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn ordered_labels_only_cover_remaining_unknowns_and_teacher_steps_replay() {
     let mut log = Vec::new();
-    teach(&mut log, 0, [0, 810, 1, 1, 64]).unwrap();
+    teach(&mut log, 0, [0, 810, 1, 1, 64], None).unwrap();
     let mut g = Game::deal(0);
     for line in std::str::from_utf8(&log)
         .unwrap()
@@ -262,4 +343,81 @@ fn ordered_support_survives_voids_disclosures_and_swaps() {
         };
         assert_eq!(metadata(rows), metadata(other));
     }
+}
+
+#[test]
+#[ignore = "matched synthetic evidence generators"]
+fn mechanism_teacher() -> Result<(), Box<dyn std::error::Error>> {
+    let cases = fs::read_to_string(env::var("WIEZEN_MECHANISM_INPUT")?)?;
+    let mut out = fs::File::create_new(env::var("WIEZEN_MECHANISM_OUTPUT")?)?;
+    for (i, line) in cases.lines().enumerate() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        let [token, stream, bids, effort, policy, cards, limit, play] = fields.as_slice() else {
+            return Err("expected eight teacher fields".into());
+        };
+        let fixture = Fixture::parse(token)?.ok_or("missing observer")?;
+        let uniform = match *policy {
+            "A" => false,
+            "UniformLegal" => true,
+            _ => return Err("unknown teacher".into()),
+        };
+        teach(
+            &mut out,
+            i,
+            [
+                fixture.base,
+                stream.parse()?,
+                bids.parse()?,
+                cards.parse()?,
+                limit.parse()?,
+            ],
+            Some(Matched {
+                fixture,
+                uniform,
+                play_seed: play.parse()?,
+                effort: effort.parse()?,
+            }),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn matched_uniform_uses_only_public_bidding_menus() {
+    let trajectory = |token| {
+        let fixture = Fixture::parse(token).unwrap().unwrap();
+        let mut data = Vec::new();
+        teach(
+            &mut data,
+            0,
+            [fixture.base, 800, 2, 1, 128],
+            Some(Matched {
+                fixture,
+                uniform: true,
+                effort: 2,
+                play_seed: 2000,
+            }),
+        )
+        .unwrap();
+        let mut g = fixture.start().unwrap();
+        let mut bids = Vec::new();
+        for line in std::str::from_utf8(&data)
+            .unwrap()
+            .lines()
+            .filter(|l| l.starts_with("step "))
+        {
+            let cells: Vec<_> = line.split_whitespace().collect();
+            let action = cells[8].parse::<usize>().unwrap();
+            assert_eq!(cells[4], positions::fingerprint(&g));
+            assert_eq!(cells[15..], g.voids.map(|v| v.to_string()));
+            if g.bidding() {
+                assert_eq!(&cells[9..11], &["0", "0"]);
+                bids.push(action);
+            }
+            g.step(action).unwrap();
+        }
+        assert_eq!(g.phase, Phase::Done);
+        bids
+    };
+    assert_eq!(trajectory("0@4@171"), trajectory("0@4@172"));
 }

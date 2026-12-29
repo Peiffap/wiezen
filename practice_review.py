@@ -10,6 +10,7 @@ import threading
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import cache
+from itertools import count as row_numbers
 from pathlib import Path
 
 import data_paths
@@ -228,9 +229,40 @@ def _settings(bid_seconds, move_seconds, model="rust_a"):
     )
 
 
-def _clock(game, seat, turn):
-    count = sum(p == seat for p, *_ in game["bids"]) + (unjoined_asker(game) == seat)
-    return "bid_seconds" if turn < count else "move_seconds"
+@dataclass(init=False)
+class DecisionIndex:
+    """Join recorded phase offsets to immutable per-seat review slots."""
+
+    bids: list[tuple[int, int]]
+    response: tuple[int, int] | None
+    cards: list[tuple[int, int]]
+    plays: set[tuple[int, int]]
+    total: int
+    personal: int
+
+    def __init__(self, game):
+        bids = [p for p, *_ in game.get("bids", ())]
+        plays = [p for p, _ in game.get("records", ())]
+        alone = unjoined_asker(game) if bids else None
+        try:
+            cursor = strategy.require_native().PublicCursor
+        except RuntimeError:
+            # Read-only archives have only ordered rows per seat. Zip them to
+            # the saved labels without resolving an auction or replaying cards.
+            rows = [row_numbers() for _ in range(4)]
+            self.bids = [(p, next(rows[p])) for p in bids]
+            self.response = None if alone is None else (alone, next(rows[alone]))
+            self.cards = [(p, next(rows[p])) for p in plays]
+        else:
+            self.bids, self.response, self.cards = cursor.coordinates(
+                bids, alone, plays
+            )
+        self.plays = set(self.cards)
+        self.total = len(bids) + len(plays) + (alone is not None)
+        self.personal = bids.count(0) + plays.count(0) + (alone == 0)
+
+    def clock(self, seat, turn):
+        return "move_seconds" if (seat, turn) in self.plays else "bid_seconds"
 
 
 def matching_positions(snapshot, bid_seconds, move_seconds, *, model="rust_a"):
@@ -238,9 +270,10 @@ def matching_positions(snapshot, bid_seconds, move_seconds, *, model="rust_a"):
     game = snapshot["game"]
     needed = {0, 1} if fixed_available(game) else {0}
     matched = {}
+    clock = snapshot["index"].clock
     for old in snapshot["coverage"].values():
         for seat, turn, fixed in old["views"]:
-            if review_store.compatible(old, settings, _clock(game, seat, turn), seat):
+            if review_store.compatible(old, settings, clock(seat, turn), seat):
                 matched.setdefault((seat, turn), set()).add(fixed)
     return {pair for pair, views in matched.items() if views >= needed}
 
@@ -402,6 +435,9 @@ class Turn:
     forced: bool = False
     actor: int = 0
     budget: int | None = None
+    # Native card / representative IDs and visible holdings before this turn.
+    groups: tuple[tuple[int, int], ...] = ()
+    public: tuple[int, ...] = ()
 
     @property
     def card(self):
@@ -578,21 +614,20 @@ def decisions(game, seat=0):
         exchange=exchange,
         refused=game["refused"],
     )
-    for i, card, inputs in turns:
-        hand, trick = inputs["hand"], inputs["trick"]
-        forced = (partner is not None and i == 0) or len(
-            strategy.legal_cards(hand, trick, trump)
-        ) == 1
-        task = (
-            "Leading"
-            if not trick
-            else "Following suit"
-            if any(c[0] == trick[0][1][0] for c in hand)
-            else "Void in lead suit"
-        )
+    for i, card, frame, inputs in turns:
+        task = {None: "Leading", True: "Following suit", False: "Void in lead suit"}[
+            frame["follows"]
+        ]
         role = "declaring" if 0 in game["side"] else "defending"
+        groups = tuple(frame["groups"])
         yield Turn(
-            f"Trick {i // 4 + 1}", card, f"{contract} · {task} · {role}", inputs, forced
+            f"Trick {i // 4 + 1}",
+            card,
+            f"{contract} · {task} · {role}",
+            inputs,
+            len(groups) == 1,
+            groups=groups,
+            public=tuple(frame["public"]),
         )
 
 
@@ -843,7 +878,7 @@ def review_deal(path, key):
         key,
         updates,
         original_settings=lambda: _settings(BID_SECONDS, CARD_SECONDS),
-        clock_for=_clock,
+        clock_for=lambda game: DecisionIndex(game).clock,
     )
     return paused or conflict
 
@@ -970,27 +1005,26 @@ def _provenance(snapshot):
     return result
 
 
-def _at_play(game):
+def _at_play(game, coordinates):
     """Join captured public advice to recorded decisions without replay or inference."""
     if not any(
         game.get(k) for k in ("auction_log", "decision_log", "at_play", "bot_decisions")
     ):
         return {}
     events = {}
-    turns = [0] * 4
-
-    def event(phase, index, actor, chosen):
-        events[phase, index] = actor, turns[actor], chosen
-        turns[actor] += 1
-
-    for i, (actor, name, trump) in enumerate(game["bids"]):
-        event("auction", i, actor, bid_label(dict(action=name, trump=trump)))
-    asker = unjoined_asker(game)
-    if asker is not None:
-        event("ask_alone", len(game["bids"]), asker, game["contract"])
+    for i, (_, name, trump) in enumerate(game["bids"]):
+        events["auction", i] = (
+            *coordinates.bids[i],
+            bid_label(dict(action=name, trump=trump)),
+        )
+    if coordinates.response is not None:
+        events["ask_alone", len(game["bids"])] = (
+            *coordinates.response,
+            game["contract"],
+        )
     human_cards = {}
     for i, (actor, card) in enumerate(game["records"]):
-        event("play", i, actor, card)
+        events["play", i] = (*coordinates.cards[i], card)
         if actor == 0:
             human_cards[card] = i
 
@@ -1097,7 +1131,8 @@ def selected(path, key, run=None, *, include_positions=True, position_runs=None)
     )
     game, human = snapshot["game"], snapshot["results"]
     snapshot["raw"] = _project(game, human)
-    snapshot["at_play"] = _at_play(game)
+    index = snapshot["index"] = DecisionIndex(game)
+    snapshot["at_play"] = _at_play(game, index)
     snapshot["provenance"] = _provenance(snapshot)
     if not snapshot["positions"] and not snapshot["runs"]:
         return snapshot
@@ -1107,7 +1142,6 @@ def selected(path, key, run=None, *, include_positions=True, position_runs=None)
             position["total"] = 1
             for saved in position["saved"]:
                 saved["total"] = 1
-    asker = unjoined_asker(game)
     for r in snapshot["runs"]:
         r["fixed_deal"] = available
         all_seats = r["all_seats"] = (
@@ -1115,9 +1149,7 @@ def selected(path, key, run=None, *, include_positions=True, position_runs=None)
             or len(automatic_seats(game)) == 4
             and r["scope"] == "all"
         )
-        count = sum(all_seats or p == 0 for p, *_ in (*game["bids"], *game["records"]))
-        if asker is not None and (all_seats or asker == 0):
-            count += 1
+        count = index.total if all_seats else index.personal
         r["total"] = count * (2 if available else 1)
     return snapshot
 

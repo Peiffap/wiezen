@@ -1,13 +1,17 @@
 //! Practice, tournaments and benchmark positions share one four-seat table.
 //! The existing `rl` build feature enables these Python bindings together.
+#[cfg(test)]
+pub(crate) mod aware;
 mod baseline;
 mod benchmark;
 mod game;
+#[cfg(test)]
+mod mechanism;
 mod neural;
 #[cfg(test)]
 mod ordered_fixtures;
 #[cfg(test)]
-mod ordered_probe;
+pub(crate) mod ordered_probe;
 mod player;
 mod positions;
 mod practice;

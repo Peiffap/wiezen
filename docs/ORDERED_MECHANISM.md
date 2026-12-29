@@ -8,6 +8,13 @@ the exact Rust tree, harness, executable digests and launch parameters.
 Keep the historical absolute-seat candidate, sixteen-world experiment,
 private response pilot and alternative generators in separate reports.
 
+This document governs eligibility, analysis and the reference decision.
+Use the [matched Rust probe](EVIDENCE_MECHANISM.md) for the frozen draw
+counts, stream conventions, synthetic examples and field definitions.
+Its T and H forecasts reconstruct original bidding hands. During play,
+report them separately from any remaining-trump metric. The turned suit
+can differ from the final trump suit.
+
 ## Questions in order
 
 1. **Signal.** Does a stronger independent bidder reveal more about the

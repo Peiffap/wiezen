@@ -570,7 +570,7 @@ def checkpoint(path, key, updates, *, original_settings=None, clock_for=None):
             run, encoded, scope = current
             settings = dict(**json.loads(encoded), scope=scope)
             if clock_for and not prior and "model" in settings:
-                reuse(db, game_id, run, lambda seat, i: clock_for(game, seat, i))
+                reuse(db, game_id, run, clock_for(game))
             human = []
             game.pop("others", None)
             if prior:

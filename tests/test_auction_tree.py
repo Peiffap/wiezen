@@ -300,7 +300,7 @@ def test_overcalled_bid_excludes_the_dealers_rebid_from_standing_results():
         dealer=0,
         turned_card="H2",
         bids=[{"seat": seat, "action": "Pass"} for seat in (1, 2, 3)],
-        fixed_hands=hands,
+        fixed_hands=strategy._hands(hands),
         time_budget=0.25,
     )
     bid = next(r for r in rows if r["action"] == "Abondance 9" and r["trump"] == "H")
@@ -357,7 +357,7 @@ def test_native_redeal_first_matches_fixed_review_without_second_search(monkeypa
         phase="ask_alone",
         bids=bids,
         focus="Vraag alleen",
-        fixed_hands=hands,
+        fixed_hands=strategy._hands(hands),
         time_budget=0.15,
     )
     assert native_rows == rows

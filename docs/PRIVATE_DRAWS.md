@@ -47,3 +47,38 @@ splits, total final capacity bytes and the largest single final capacity
 for extra splits. These figures exclude inline fields, allocator overhead,
 reallocation traffic and stack usage. Compare complete reports after
 excluding plan and capacity lines and test runner boilerplate.
+
+## First paired results
+
+The release test executables used Rust 1.101.0, feature rl, revisions
+`c279af1` and `01119aa`. Their SHA-256 digests were
+`f6bf5430c5cab518bd3ad51a907c824d9b3adc2c8e8c525310761ccb0c70ae07`
+and `15ff74e51572a38d6fc7e131bc078595c1b6bce4efa3c643cfba59b124bf0cd5`.
+Compare the two profile files with this filter, retaining the whole
+decision report and all stream digests.
+
+```sh
+for report in "$CONTROL/profile" "$CANDIDATE/profile"; do
+    grep -v -E '^(capacity |plan |test result: )' "$report" | shasum -a 256
+done
+```
+
+All 20 comparisons matched, including 31,296 private draws, 127,965
+ticket words and 2,710,108 private tree steps. Both filtered reports
+hashed to `1070ee061c1f2baa753b77d82603e082f4c744f45e68cb6d47cf32892391cfde`.
+
+| Actor view | Draws | Plans before | Plans after | Splits before | Splits after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary without voids | 16,480 | 16,480 | 5,618 | 0 | 0 |
+| Ordinary with voids | 10,712 | 10,712 | 2,678 | 22,302 | 5,036 |
+| Pinned declaration | 2,880 | 2,880 | 720 | 6,120 | 1,530 |
+| Anonymous Troel | 1,176 | 1,176 | 294 | 4,144 | 1,036 |
+| Anonymous Troela | 48 | 48 | 12 | 352 | 88 |
+
+Total preparations fell to 9,322. Ordinary attempts remained 31,022.
+The candidate used additional split storage on 1,300 plans, 538,880
+bytes of final capacities in aggregate, at most 5,120 bytes in one
+plan. These are small fixed cases. Extra allocation can offset fewer
+preparations. Check elapsed time and memory separately before claiming
+a speedup. The later integration with the pricing and awareness test
+hooks is a separate build.

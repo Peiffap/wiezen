@@ -130,7 +130,7 @@ test("opponents show their own estimates and cards but never drive the personal 
   Object.assign(data.events[1], { context: "Bidding", analysis: result });
   paint();
   click({ to: 1 });
-  assert.match(root.innerHTML, /Expected points and gain chances are for <b>Left/);
+  assert.match(root.innerHTML, /Estimates for <b>Left/);
   assert.match(root.innerHTML, /17\.0%/);
   assert.match(hand(), /3 of Spades/);
   assert.doesNotMatch(hand(), /5 of Hearts/);
@@ -340,7 +340,7 @@ test("adaptive replay keeps standalone values, shared comparisons and challenger
   assert.match(aside(), /excludes model bias/);
   Object.assign(r, { paired: false, unresolved: true, gap: 9 });
   paint();
-  assert.match(aside(), /Unpaired.*unresolved/s);
+  assert.match(aside(), /Unresolved.*Unpaired/s);
   assert.doesNotMatch(root.innerHTML, /9\.00 pts|Revisit !|aria-label="Revisit"/);
   Object.assign(r, { best: "Miserie", paired: true, gap: 0, flag: false, unresolved: false });
   paint();
@@ -476,4 +476,185 @@ test("bot policy values stay labelled with their build and rounded effort", () =
   assert.match(root.innerHTML, /At play · Bot[\s\S]*Rust A · 0.25s[\s\S]*0.50 pts expected/);
   assert.match(root.innerHTML, /paired_screen_v2[\s\S]*Build abcdef/);
   assert.match(root.innerHTML, /212 ms elapsed/);
+});
+
+test("replay help leaves estimates and statuses visible without repeating definitions", () => {
+  const {root, requests, key} = fixture();
+  const help = [...root.innerHTML.matchAll(/aria-label="([^"]+)" aria-describedby="help-(\w+)" aria-expanded="false">\?<\/button><span id="help-\2" role="tooltip" hidden>/g)];
+  assert.deepEqual(help.map(m => m[2]), ["view", "estimates", "chart", "moves"]);
+  const visible = root.innerHTML.replaceAll(/<span id="help-[^>]+>.*?<\/span>/g, "");
+  assert.doesNotMatch(visible, /model bias|dot to jump|cannot be added/);
+  assert.match(visible, /Top estimate[\s\S]*-5.00 pts expected/);
+  key("Escape");
+  assert.equal(root.view.i, 0);
+  assert.deepEqual(requests, []);
+});
+
+test("bid retry shows the pre-exchange hand and saved bids without rankings, future events or callbacks", () => {
+  const {root, data, paint, click, hand, requests, key} = fixture();
+  const turn = data.events[0];
+  Object.assign(turn.analysis, {options:[{name:"Miserie",ev:2},{name:"Abondance 9 S",ev:-5},{name:"Pass",ev:0}]});
+  turn.live = {origin:{model:"LiveSecret"},settings:{},options:[]};
+  data.contract = "FinalSecret";
+  data.target = 9;
+  data.exposed = [2];
+  turn.position = {requestable:true, seconds:3};
+  data.token = "valid";
+  data.events[1].action = "NextSecret";
+  turn.note = "HintSecret";
+  paint();
+  click({mode:"fixed"});
+  assert.match(root.innerHTML, /class="others"/);
+  assert.doesNotMatch(root.innerHTML, /data-try/);
+  click({mode:"personal"});
+  click({try:0});
+  assert.match(hand(), /5 of Hearts/);
+  assert.doesNotMatch(hand(), /3 of Spades/);
+  const prompt = root.innerHTML;
+  assert.match(prompt, /Choose a bid/);
+  assert.match(prompt, /data-id="0">Abondance 9 ♠.*data-id="1">Miserie.*data-id="2">Pass/s);
+  assert.doesNotMatch(prompt, /Secret|graph|moveset|result|estimate|expected|Revisit|At play|data-mode|data-position|\+21|Top|Chosen/);
+  assert.doesNotMatch(prompt, /Declarer|Defense|Declaring team|data-team="[^"]+"|Swap|class="others"|A of Hearts|Hindsight/);
+  assert.match(prompt, /Default trump.*Hearts/);
+  key("ArrowRight");
+  key("End");
+  click({to:5});
+  click({position:0});
+  click({id:42});
+  assert.equal(root.innerHTML, prompt);
+  data.events[1].action = "Different future";
+  data.hands[3] = ["HA"];
+  turn.analysis.options.reverse();
+  turn.analysis.best = "Pass";
+  turn.analysis.flag = true;
+  data.scores[0] = 123;
+  data.trump = "S";
+  data.side = [2,3];
+  // Same original holding without the later swap or an exposed hand.
+  data.exchange = null;
+  data.hands[0] = ["H5","D7"];
+  data.hands[1] = ["S3","C2"];
+  data.exposed = [];
+  data.target = 13;
+  data.events[2].action = "Keep turned card";
+  paint();
+  assert.equal(root.innerHTML, prompt);
+  click({id:0});
+  assert.match(root.innerHTML, /Your retry · Abondance 9 ♠.*No paired comparison saved/s);
+  assert.match(root.innerHTML, /FinalSecret/);
+  assert.equal(root.view.i,0);
+  assert.deepEqual(requests, []);
+});
+
+test("card retry uses the public prefix, preserves equivalent choices and hides the trick outcome", () => {
+  const {root,data,paint,click,requests,key} = fixture();
+  data.exchange = null;
+  data.hands = [["S2","S3","S4","H7"],["SJ","H9"],["SQ","D9"],["SK","C9"]];
+  const prior = [1,2,3].map((seat,i) => ({
+    kind:"card",seat,action:["SJ","SQ","SK"][i],won:[1,0,0,0],label:"Trick 2",
+  }));
+  const rows = [
+    {name:"S2",representative:"S2",ev:4,positive:0.6},
+    {name:"S3",representative:"S2",ev:4,positive:0.6},
+    {name:"S4",ev:3,paired:true,paired_gap:0.7,paired_se:0.1,paired_samples:14},
+  ];
+  const turn = {kind:"card",seat:0,action:"S4",label:"Trick 2",winner:3,won:[1,0,0,1],context:"Follow suit",
+    analysis:{actual:3,preferred:4,best:"S2",options:rows,paired:true,gap:0.7,flag:true,
+      paired_samples:14,repeat:{paired:true,best:"S2",paired_samples:12,gap:0.6}}};
+  data.events = [...prior,turn,data.events.at(-1)];
+  data.revision++;
+  paint();
+  click({try:3});
+  const question = root.innerHTML;
+  assert.equal((question.match(/class="played/g) ?? []).length,3);
+  assert.equal((question.match(/data-id=/g) ?? []).length,3);
+  assert.match(question,/7 of Hearts/);
+  assert.doesNotMatch(question,/9 of |winner|takes|class="others"|class="card (best|current)|% gain|feedback|class="graph"/);
+  turn.won = [2,0,0,0];
+  turn.winner = 0;
+  data.hands[2] = ["SQ","C8"];
+  turn.action = "S3";
+  paint();
+  assert.equal(root.innerHTML,question);
+  click({id:1});
+  assert.match(root.innerHTML,/Your retry.*3 of Spades.*Equivalent top choice/s);
+  assert.equal(root.view.i,3);
+  click({try:3});
+  click({id:0});
+  assert.match(root.innerHTML,/Equivalent to the card played/);
+  assert.doesNotMatch(root.innerHTML,/Same as played/);
+  turn.action = "S4";
+  paint();
+  click({try:3});
+  click({id:2});
+  assert.match(root.innerHTML,/Better alternative confirmed.*Same as played.*0.70 pts paired gap · SE 0.10 · 14 shared deals/s);
+  turn.analysis.flag = false;
+  rows[2].unresolved = true;
+  paint();
+  assert.match(root.innerHTML,/Your retry.*Unresolved/s);
+  assert.doesNotMatch(root.innerHTML,/Better alternative confirmed/);
+  click({try:3});
+  key("Escape");
+  assert.doesNotMatch(root.innerHTML,/Your retry/);
+  assert.equal(root.view.i,3);
+  assert.deepEqual(requests,[]);
+});
+
+test("only personal non-forced public reviews can be retried, including unjoined Vraag", () => {
+  const {root, data, paint, click, requests} = fixture();
+  const first = data.events[0];
+  const options = [{name:"Vraag alleen",ev:2},{name:"Redeal",ev:0}];
+  first.fixed.options = options;
+  data.events[1].analysis = {...first.analysis, options};
+  paint();
+  assert.doesNotMatch(root.innerHTML,/data-try/);
+  Object.assign(first,{forced:true,action:"Redeal",label:"Unjoined Vraag",analysis:{best:"Vraag alleen",options}});
+  paint();
+  assert.doesNotMatch(root.innerHTML,/data-try/);
+  first.forced = false;
+  paint();
+  click({mode:"fixed"});
+  assert.doesNotMatch(root.innerHTML,/data-try/);
+  click({mode:"personal"});
+  click({to:1});
+  assert.match(root.innerHTML,/Try next decision/);
+  click({try:0});
+  assert.match(root.innerHTML,/Unjoined Vraag.*Redeal.*Vraag alleen/s);
+  click({exit:""});
+  assert.equal(root.view.i,1);
+  click({try:0});
+  click({id:1});
+  assert.match(root.innerHTML,/Your retry · Vraag alleen.*Top estimate/s);
+  assert.equal(root.view.i,0);
+  assert.deepEqual(requests,[]);
+});
+
+test("try next keeps open hands public and compares a new move without borrowing a flag or a gap", () => {
+  const {root, data, click, paint, requests} = fixture({read_only:true,exposed:[2]});
+  const first = data.events[0];
+  first.analysis.options.push({name:"Pass",ev:2});
+  const turn = data.events[4];
+  data.hands[0].push("S2");
+  turn.analysis = {
+    best:"S2", actual:0, preferred:2, flag:true, paired:true, gap:2, paired_samples:70,
+    repeat:{best:"S2",paired:true,paired_samples:90,gap:3},
+    options:[{name:"S2",ev:2},{name:"S3",ev:0},{name:"D7",ev:1,paired:true,paired_gap:0.14,
+      paired_se:0.3,paired_samples:10,contender:true}],
+  };
+  paint();
+  click({to:0});
+  click({try:0});
+  assert.doesNotMatch(root.innerHTML,/A of Hearts|class="others"/);
+  click({id:0});
+  assert.match(root.innerHTML,/data-try="4">Try next decision/);
+  click({try:4});
+  assert.match(root.innerHTML,/class="others".*A of Hearts/s);
+  assert.doesNotMatch(root.innerHTML,/6 of Clubs|Revisit|contender|data-position/);
+  click({id:0});
+  const answer = root.innerHTML.split('class="feedback"')[1].split("</aside>")[0];
+  assert.match(answer,/7 of Diamonds.*Unresolved.*0.14 pts paired gap · SE 0.30 · 10 shared deals/s);
+  assert.doesNotMatch(answer,/Better alternative confirmed/);
+  click({mode:"fixed"});
+  assert.doesNotMatch(root.innerHTML,/Your retry|data-try/);
+  assert.deepEqual(requests,[]);
 });

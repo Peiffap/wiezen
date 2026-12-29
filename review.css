@@ -339,3 +339,84 @@ header h1 span {
 .at-play td:first-child {
   white-space: normal;
 }
+
+#review header {
+  margin-bottom: 10px;
+}
+.legend {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.help {
+  display: inline-block;
+  position: relative;
+  vertical-align: middle;
+}
+.help button {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+}
+.help [role="tooltip"] {
+  position: absolute;
+  z-index: 8;
+  top: 100%;
+  width: min(295px, 88cqw);
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 13px/1.45 system-ui;
+  text-align: left;
+  box-shadow: 0 4px 15px #0002;
+}
+.help [role="tooltip"].above {
+  bottom: 100%;
+  top: auto;
+}
+#review {
+  scroll-margin-top: 68px;
+}
+.retry-bids,
+.prior {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.feedback {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  line-height: 1.65;
+}
+.feedback button {
+  display: block;
+  margin-top: 7px;
+}
+button[data-try] {
+  background: var(--highlight);
+  color: var(--jade);
+  border-color: currentColor;
+}
+.prior-log {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 12px;
+}
+.prior {
+  font-size: 13px;
+  gap: 8px 14px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.prior > small {
+  width: 100%;
+}

@@ -279,10 +279,28 @@ def precision(row, top):
     return fields
 
 
-PRECISION_NOTE = (
-    "SE estimates sampling error in points and excludes model bias. "
-    "Paired gaps compare only deals evaluated for both options."
-)
+def estimate_help(area=st, *, bids=False):
+    with area.popover(
+        "Reading estimates",
+        icon=":material/info:",
+        type="tertiary",
+        help="Expected points, gain chances, samples and uncertainty",
+    ):
+        st.write(
+            "Rust ranks options by expected points for your seat, including when defending. "
+            "Gain is the chance of scoring above zero. Simulated players use their own hands and public information."
+        )
+        if bids:
+            st.write(
+                "Search draws show work at each stage. The sample count belongs to the displayed estimate. "
+                "Effective deals account for unequal weights from earlier bids. "
+                "Overall estimates include overcalls and passes. ‘If played’ only counts deals where the original bid stood. "
+                "A Vraag can stand alone or with a partner."
+            )
+        st.write(
+            "SE estimates sampling error in points and excludes model bias. "
+            "Paired gaps compare only deals evaluated for both options. A dash means unavailable."
+        )
 
 
 def _show_bids(rows):
@@ -321,14 +339,7 @@ def _show_bids(rows):
         ],
         hide_index=True,
     )
-    st.caption(
-        "Search draws show the work at each stage. The sample count belongs to the displayed estimate. "
-        "Estimates include overcalls and passes. Effective deals account for unequal weights from earlier bids. "
-        "‘If played’ estimates only count deals where your original bid stood. "
-        "A Vraag can stand alone or with a partner. A dash means no estimate applies. "
-        "Simulated players run smaller searches using their own hand and public facts. "
-        + PRECISION_NOTE
-    )
+    estimate_help(bids=True)
 
 
 def log_bid(state):
@@ -441,7 +452,4 @@ def show_cards(rows, *, practice=False):
         options.append(option)
     area = st.expander("Compare legal options") if practice else st
     area.dataframe(options, hide_index=True)
-    area.caption(
-        "These estimates use your hand and public information. Higher expected points "
-        "are better, including when defending. " + PRECISION_NOTE
-    )
+    estimate_help(area)
