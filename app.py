@@ -9,6 +9,7 @@ import manual_entry
 import practice
 import practice_coach
 import practice_review
+import release_guard
 import rules
 import session_ui
 import strategy
@@ -882,4 +883,5 @@ def main():
         reference()
 
 
-main()
+if not release_guard.render(state, main):
+    st.info("A UI update is starting. Reconnect in a moment.")
