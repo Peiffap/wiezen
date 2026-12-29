@@ -12,6 +12,7 @@ MODES = {
     "private": {"private": (1, 32)},
 }
 MODES["buffer"] = MODES["private"]
+MODES["compact"] = MODES["outer"]
 COUNT = "plans draws attempts splits tickets ticket_hash deals deal_hash steps path_hash capacity".split()
 HEAP = "peak net requested allocations reallocations held marks".split()
 METRICS = {
@@ -286,6 +287,21 @@ def compare(before, after, reference=None):
         require(len(before) == len(reference), "Wrong reference size")
 
 
+def replay_heap(a, b):
+    # The first search may retain one thread-local tree spare.
+    x, y = a["data"], b["data"]
+    search = a["mode"] == "search"
+    allowed = (0, 19456) if search and a["view"]["id"] == 0 else (0,)
+    require(x["net"] == y["net"] and x["net"] in allowed, "Residual allocation")
+    if search:
+        require(
+            x["marks"] == y["marks"] == x["held"] == y["held"] == 0,
+            "Unexpected search marks",
+        )
+    else:
+        require(x["marks"] == y["marks"] == a["n"], "Missing root marks")
+
+
 def buffer_parity(kind, before, after):
     """Reuse can change final capacity on a reply, never its partition or stream."""
     for a, b in zip(before, after, strict=True):
@@ -306,16 +322,9 @@ def buffer_parity(kind, before, after):
                     "Changed standalone plan",
                 )
         elif kind == "heap":
-            # First search can leave the same thread-local tree spare on both sides.
-            allowed = (0, 19456) if not standalone and a["view"]["id"] == 0 else (0,)
-            require(x["net"] == y["net"] and x["net"] in allowed, "Residual allocation")
+            replay_heap(a, b)
             if standalone:
-                require(x == y and x["marks"] == a["n"], "Changed standalone heap")
-            else:
-                require(
-                    x["marks"] == y["marks"] == x["held"] == y["held"] == 0,
-                    "Unexpected search marks",
-                )
+                require(x == y, "Changed standalone heap")
         else:
             raise ValueError("Unexpected buffer mode")
 
@@ -386,3 +395,74 @@ def profile(text):
             "Missing profile decisions",
         )
     return rows
+
+
+def compact_parity(kind, before, after):
+    """Only bytes per positive split may change on the matched search path."""
+    for a, b in zip(before, after, strict=True):
+        x, y = a["data"], b["data"]
+        if kind == "heap":
+            replay_heap(a, b)
+            continue
+        require(
+            kind == "counted" and set(x) == set(y) == set(COUNT),
+            "Incomplete compact counters",
+        )
+        require(
+            all(x[k] == y[k] for k in COUNT if k != "capacity"),
+            "Changed split workload",
+        )
+        require(
+            x["capacity"] == 32 * x["splits"] and y["capacity"] == 24 * x["splits"],
+            "Wrong split payload",
+        )
+        require(x["deals"] == x["draws"], "Incomplete exact draw")
+        if a["mode"] == "search":
+            require(
+                x["plans"] >= 1 and x["draws"] == 96 + x["plans"] - 1,
+                "Wrong exact fallback count",
+            )
+        else:
+            require(
+                x["plans"] == a["n"] and x["splits"] % a["n"] == 0,
+                "Wrong component plans",
+            )
+
+
+def root_splits(micro):
+    roots = {
+        r["view"]["id"]: r["data"]["splits"] // r["n"]
+        for r in micro
+        if r["mode"] == "regular" and r["draws"] == 0
+    }
+    for r in micro:
+        require(
+            r["data"]["splits"] == r["n"] * roots.get(r["view"]["id"], -1),
+            "Inconsistent per-plan splits",
+        )
+    return roots
+
+
+def split_work(roots, searches):
+    """Separate one root from the cumulative private fallback plans."""
+    work = []
+    for row in searches:
+        view, data = row["view"], row["data"]
+        require(view["id"] in roots, "Missing regular construction")
+        root = roots[view["id"]]
+        fallback = data["plans"] - 1
+        extra = data["splits"] - root
+        require(
+            extra >= 0 and (fallback > 0 or extra == 0), "Unexplained fallback splits"
+        )
+        work.append(
+            dict(
+                id=view["id"],
+                root_splits=root,
+                fallback_plans=fallback,
+                fallback_splits=extra,
+                root_bytes=[32 * root, 24 * root],
+                fallback_bytes=[32 * extra, 24 * extra],
+            )
+        )
+    return work

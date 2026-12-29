@@ -18,14 +18,24 @@ from rl.measurement import digest
 
 BLOCKS = 8
 PROFILE = "table::ordered_probe::private_profile"
-BUFFER_VIEWS = {
+REPLAY_VIEWS = {
     "smoke": "d864ac2d82c5c915f65a4574648430f23ac2148002d6cebb2656021765b027ea",
     "counted": "c93fd3fc2b5788b17bc7e0fad7dae6eb51ae8ccdc7f4c08cb41e9a3e41ce4734",
 }
 
 
 def native(
-    root, kind, side, folder, label, test, *, suite=None, views=None, expected=1
+    root,
+    kind,
+    side,
+    folder,
+    label,
+    test,
+    *,
+    suite=None,
+    views=None,
+    expected=1,
+    source=None,
 ):
     cmd = ["nice", "-n", "15", root / kind / side / "probe", test, "--test-threads=1"]
     env = {
@@ -55,7 +65,12 @@ def native(
         "Missing native check",
     )
 
-    if test.endswith("constrained_sampling_streams") and side == "before":
+    # Only 73afc04 prints hashes. Later revisions assert the same twelve
+    # constants in Rust and emit construction metrics on success.
+    if (
+        test.endswith("constrained_sampling_streams")
+        and source == build.PINS["outer"][0]
+    ):
         check = build.capture(
             "git", "show", build.PINS["outer"][1] + ":rust/src/sampling.rs"
         )
@@ -74,7 +89,7 @@ def checks(root, kind, side, out, pair):
         tests = ["table::sampler_bench::heap::count_known_allocations"]
     if kind == "counted":
         tests = ["table::sampler_adapter::fixtures"]
-        if pair == "outer":
+        if pair in ("outer", "compact"):
             tests.extend(
                 "sampling::tests::" + name
                 for name in (
@@ -82,6 +97,13 @@ def checks(root, kind, side, out, pair):
                     "indexed_sampling_covers_each_exact_deal_once",
                     "stratification_keeps_rare_deals_at_their_exact_mass",
                 )
+            )
+        if pair == "compact" and side == "after":
+            tests.extend(
+                [
+                    "sampling::tests::suit_split_preserves_endpoints_and_all_suit_counts",
+                    "sampling::tests::private_ace_fallback_keeps_the_exact_deal_and_rng_position",
+                ]
             )
     for i, test in enumerate(tests):
         native(
@@ -91,6 +113,7 @@ def checks(root, kind, side, out, pair):
             out,
             f"{side}-check-{i}",
             test,
+            source=build.PINS[pair][build.SIDES.index(side)],
             expected=2
             if pair not in ("private", "buffer") and test.endswith("::fixtures")
             else 1,
@@ -127,7 +150,7 @@ def reference(folder, pin, pair, suite, revision):
         (meta["pair"], meta["stage"], meta["harness"]) == (pair, "counted", revision),
         "Expected counted run",
     )
-    if pair == "buffer":
+    if pair in build.REPLAY:
         check_views(folder, "counted")
     views, support = audit.panel(folder / "before.views", pair)
     require(meta["support"] == support, "Changed support")
@@ -201,8 +224,8 @@ def display(out, start, state):
 def check_views(folder, stage):
     for side in build.SIDES:
         require(
-            digest(folder / (side + ".views")) == BUFFER_VIEWS[stage],
-            "Changed private fixtures",
+            digest(folder / (side + ".views")) == REPLAY_VIEWS[stage],
+            "Changed replay fixtures",
         )
 
 
@@ -211,12 +234,12 @@ def stage(a):
     root = a.root.resolve()
     revision = build.harness()
     kind = "counted" if a.stage in ("smoke", "controls") else a.stage
-    if a.pair == "buffer":
-        require(kind != "plain", "No buffer clock panel")
-        if a.stage in BUFFER_VIEWS:
+    if a.pair in build.REPLAY:
+        require(kind != "plain", "No replay clock panel")
+        if a.stage in REPLAY_VIEWS:
             require(
-                a.views and digest(a.views) == BUFFER_VIEWS[a.stage],
-                "Supply pinned private views",
+                a.views and digest(a.views) == REPLAY_VIEWS[a.stage],
+                "Supply pinned replay views",
             )
     require(not out.is_relative_to(Path.cwd()), "Save evidence outside Git")
     builds = build.verify(root, a.pair, kind, a.pins, revision)
@@ -267,7 +290,7 @@ def stage(a):
     else:
         for side in build.SIDES:
             checks(root, kind, side, out, a.pair)
-            if kind == "counted" and a.pair == "buffer":
+            if kind == "counted" and a.pair in build.REPLAY:
                 shutil.copyfile(a.views, out / (side + ".views"))
             elif kind == "counted":
                 native(
@@ -280,7 +303,7 @@ def stage(a):
                     suite="smoke" if a.stage == "smoke" else "discover",
                 )
         if kind == "counted":
-            if a.pair == "buffer":
+            if a.pair in build.REPLAY:
                 check_views(out, a.stage)
             path = out / "before.views"
             require(
@@ -293,6 +316,7 @@ def stage(a):
             path = folder / "before.views"
             views = refs["micro"][0]
         counters = {}
+        roots = {}
         for suite in suites:
             rows = []
             for side in build.SIDES:
@@ -305,6 +329,13 @@ def stage(a):
             audit.compare(*rows, refs[suite][1] if kind == "heap" else None)
             if a.pair == "buffer":
                 audit.buffer_parity(kind, *rows)
+            if a.pair == "compact":
+                audit.compact_parity(kind, *rows)
+                if kind == "counted":
+                    if suite == "micro":
+                        roots = audit.root_splits(rows[0])
+                    else:
+                        audit.split_work(roots, rows[0])
         meta["metrics"] = counters
     if kind in ("heap", "plain"):
         sealed(folder, a.seal)

@@ -144,18 +144,26 @@ def load_pair(folder, meta, views, suite, kind, ref=None):
     audit.compare(*rows, ref)
     if meta["pair"] == "buffer":
         audit.buffer_parity(kind, *rows)
+    elif meta["pair"] == "compact":
+        audit.compact_parity(kind, *rows)
     else:
         parity(meta["pair"], kind, *rows)
     return rows
 
 
-def allocation_effects(rows, memory):
+def allocation_effects(rows, memory, *, compact=False):
     """Report each decision once, distinct from overlapping diagnostic strata."""
     effects = []
     for x, y, a, b in zip(*rows, *memory, strict=True):
         view = x["view"]
+        detail = (
+            dict(mode=x["mode"], counted_batches=x["n"], heap_batches=a["n"])
+            if compact
+            else {}
+        )
         effects.append(
             dict(
+                **detail,
                 id=view["id"],
                 phase=view["phase"],
                 group=view["group"],
@@ -194,8 +202,8 @@ def report(counted, seal, suite, heap=None, blocks=None):
     meta = run.sealed(counted, seal)
     pair = meta["pair"]
     require(meta["stage"] == "counted", "Smoke or partial input")
-    if pair == "buffer":
-        require(not blocks, "No buffer timing")
+    if pair in build.REPLAY:
+        require(not blocks, "No replay timing")
         run.check_views(counted, "counted")
     views, support = audit.panel(counted / "before.views", pair)
     require(
@@ -214,6 +222,17 @@ def report(counted, seal, suite, heap=None, blocks=None):
         rows=len(rows[0]),
         strata=[],
     )
+    if pair == "compact":
+        micro = (
+            rows
+            if suite == "micro"
+            else load_pair(counted, meta, views, "micro", "counted")
+        )
+        roots = audit.root_splits(micro[0])
+        if suite == "search":
+            result["split_work"] = audit.split_work(roots, rows[0])
+        else:
+            result["root_splits"] = roots
     if heap:
         path, pin = heap
         stage = run.sealed(path, pin)
@@ -226,8 +245,10 @@ def report(counted, seal, suite, heap=None, blocks=None):
         )
         memory = load_pair(path, stage, views, suite, "heap", rows[0])
         result["memory"] = pin
-        if pair == "buffer":
-            result["allocation_effects"] = allocation_effects(rows, memory)
+        if pair in build.REPLAY:
+            result["allocation_effects"] = allocation_effects(
+                rows, memory, compact=pair == "compact"
+            )
             result["memory_builds"] = stage["pins"]
     if blocks:
         require(len(blocks) == run.BLOCKS, "Need all eight blocks")

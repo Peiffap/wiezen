@@ -16,6 +16,10 @@ from rl.measurement import digest
 
 HERE = Path(__file__).resolve().parent
 PINS = {
+    "compact": (
+        "703bf6f8d3d1be019e4b94c1484ed6714b594860e8e66405e6558ea0bc5891cd",
+        "00fb779674c2dac231cf3ddfc2aa8e1395bba0363c1111b06a8b16e98863e8fb",
+    ),
     "outer": (
         "73afc0435379dc543d2225ee67cc0339a3d9d724bfdf8ffce91b6cda917fd5ab",
         "d1ddc8629d32a5e4525f2cb49d683b01147af9c2bd07413337baae2de58986b7",
@@ -33,6 +37,7 @@ PINS = {
         "8cb2302036e3685323ef28b4b93d127d96bc75c61cbcb8e779f876dffb30e14c",
     ),
 }
+REPLAY = ("buffer", "compact")
 SIDES = ("before", "after")
 KINDS = ("counted", "heap", "plain")
 TEST = "table::sampler_bench::panel"
@@ -52,7 +57,7 @@ def flags(side, kind, pair):
         result.extend(("--cfg", "sampler_picker"))
     if kind != "plain":
         result.extend(("--cfg", "sampler_" + kind))
-    if side == "after" or pair == "buffer":
+    if side == "after" or pair in REPLAY:
         result.extend(("--cfg", "sampler_candidate"))
     return result
 
@@ -60,13 +65,14 @@ def flags(side, kind, pair):
 def files(pair, side, kind):
     # Sweep::run checks every auction and play sample in the dc30 controls.
     trace = pair == "buffer" and kind == "counted"
+    if pair in REPLAY and kind == "plain":
+        raise ValueError("Replay comparisons are counted and heap only")
     if pair == "buffer":
-        if kind == "plain":
-            raise ValueError("Buffer comparison is counted and heap only")
         # Both endpoints already have PrivateDraws. Use identical adapters.
         pair, side = "private", "after"
     modules = {
-        "sampler_adapter.rs": HERE / f"{pair}.rs",
+        "sampler_adapter.rs": HERE
+        / ("outer.rs" if pair == "compact" else f"{pair}.rs"),
         "sampler_bench.rs": HERE / "driver.rs",
         "sampler_fixtures.rs": HERE / "fixtures.rs",
         "sampler_groups.txt": HERE / "groups.txt",
@@ -76,6 +82,12 @@ def files(pair, side, kind):
     if kind == "counted" and pair != "private":
         modules["counted.rs"] = HERE / "counted.rs"
     patches = [] if pair == "picker" or trace else [HERE / "search.patch"]
+    if pair == "compact":
+        if kind == "counted":
+            patches.append(HERE / "compact-counted.patch")
+        else:
+            patches.extend([HERE / "private.patch", HERE / "private-after.patch"])
+        return modules, patches
     names = [pair, f"{pair}-{side}"]
     if kind == "counted":
         names += [n + "-counted" for n in names]
@@ -101,6 +113,32 @@ def check_profile_trace(src):
         raise ValueError("Missing complete sweep assertion")
 
 
+def check_compact(src, kind):
+    driver = (src / "table/sampler_bench.rs").read_text()
+    sampler = (src / "sampling.rs").read_text()
+    checks = [
+        "assert_eq!(c.plans, 1 + c.fallbacks)",
+        "assert_eq!(c.draws, 96 + c.fallbacks)",
+    ]
+    if any((check in driver) != (kind == "counted") for check in checks) or (
+        "sampler.record_plan(true)" in sampler
+    ) != (kind == "counted"):
+        raise ValueError("Wrong compact instrumentation")
+    if kind == "heap":
+        for path, expected in (("seeded.rs", 1), ("tree.rs", 1), ("sampling.rs", 6)):
+            lines = (src / path).read_text().splitlines()
+            guards = [
+                lines[i - 1].strip()
+                for i, line in enumerate(lines)
+                if "private_audit::" in line
+            ]
+            if (
+                guards
+                != ['#[cfg(all(test, feature = "rl", sampler_counted))]'] * expected
+            ):
+                raise ValueError(f"Unguarded heap hooks in {path}")
+
+
 def stage(destination, pair, side, kind):
     source = PINS[pair][SIDES.index(side)]
     modules, patches = files(pair, side, kind)
@@ -111,15 +149,21 @@ def stage(destination, pair, side, kind):
     destination.mkdir()
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         archive.extractall(destination, filter="data")
-    for patch in patches:
-        subprocess.run(
-            ["git", "apply", "--whitespace=error", patch], cwd=destination, check=True
-        )
+    # The compact instrumentation also patches the copied test modules.
     table = destination / "rust/src/table"
-    if pair == "buffer" and kind == "counted":
-        check_profile_trace(table.parent)
     for target, path in modules.items():
         shutil.copyfile(path, table / target)
+    for patch in patches:
+        cmd = ["git", "apply", "--whitespace=error"]
+        if pair == "compact" and patch.name == "private.patch":
+            # Only gate the two runtime hooks. The newer lead fixture still
+            # imports private_audit::root_tickets even in a heap test binary.
+            cmd.extend(["--include=rust/src/seeded.rs", "--include=rust/src/tree.rs"])
+        subprocess.run([*cmd, patch], cwd=destination, check=True)
+    if pair == "compact":
+        check_compact(table.parent, kind)
+    if pair == "buffer" and kind == "counted":
+        check_profile_trace(table.parent)
     with (table / "mod.rs").open("a") as out:
         for name in ("sampler_adapter", "sampler_fixtures", "sampler_bench"):
             print(f"\n#[cfg(test)]\npub(crate) mod {name};", file=out)
@@ -237,11 +281,11 @@ def verify(root, pair, kind, pins, revision):
         ):
             raise ValueError("Mismatched build or settings")
         if (
-            pair == "buffer"
+            pair in REPLAY
             and builds
             and any(row[k] != builds[0][k] for k in ("inputs", "flags"))
         ):
-            raise ValueError("Mismatched buffer overlay")
+            raise ValueError("Mismatched replay overlay")
         builds.append(row)
     return builds
 
