@@ -1173,3 +1173,57 @@ fn ordered_public_reveal_does_not_change_earlier_likelihoods() {
         assert_eq!(before(&prefix), revealed[..n]);
     }
 }
+
+#[test]
+fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
+    // Relabel the same physical proposal, including its original observer.
+    // Redrawing opponents after relabeling would test the outer sampler too.
+    for (declared, actions) in [
+        (false, &[52, 53][..]),
+        (false, &[53, 54, 55]),
+        (false, &[52, 53, 52, 52, 54]),
+        (false, &[52, 53, 52, 52, 52, ACCEPT]),
+        (false, &[72, 64, 52, 52, 52]),
+        (true, &[52, 52, 52, 52]),
+        (true, &[73, 52, 52, 52]),
+    ] {
+        let start = (0..4096)
+            .map(|s| Game::deal_at(s, Some(3)))
+            .find(|g| g.declaration.is_some() == declared)
+            .unwrap();
+        let inspect = |rotation: usize| {
+            let mut hands = start.hands;
+            hands.rotate_right(rotation);
+            let mut g = Game::start(
+                hands,
+                (start.auction.dealer + rotation as u8) % 4,
+                start.auction.turned,
+            );
+            for &a in actions {
+                g.step(a).unwrap();
+            }
+            let mut events = Vec::new();
+            let before = budget::last_tree_visits();
+            let weight = history(&g)
+                .unwrap()
+                .log_weight(
+                    proposal(&g, g.actor().unwrap()),
+                    ordered::Config::candidate(1731, false).outer,
+                    |_, event, _, menu, log| {
+                        events.push((event.observed, menu.to_vec(), log.to_bits()));
+                    },
+                )
+                .unwrap();
+            (
+                events,
+                weight.to_bits(),
+                budget::last_tree_visits() - before,
+            )
+        };
+        let expected = inspect(0);
+        assert!(expected.2 > 0);
+        for rotation in 1..4 {
+            assert_eq!(inspect(rotation), expected);
+        }
+    }
+}

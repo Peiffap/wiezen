@@ -239,6 +239,17 @@ pub(super) struct AuctionState {
 }
 
 impl AuctionState {
+    /// Relabel only seats. The remaining turns, standing bid, cards and
+    /// public rank exceptions stay exactly as they were before the bid.
+    pub(super) fn relative_to(mut self, actor: u8) -> Self {
+        let local = |p: u8| (p + 4 - actor) % 4;
+        self.dealer = local(self.dealer);
+        self.cursor = local(self.cursor);
+        self.primary = self.primary.map(local);
+        self.standing.rotate_left(actor as usize);
+        self
+    }
+
     pub(super) fn new(
         dealer: PlayerId,
         turned: Card,
