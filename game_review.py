@@ -1,14 +1,10 @@
-"""Saved manual estimates and portable exports for a selected replay."""
+"""Markdown and JSON downloads for the selected SQLite review."""
 
-import hashlib
 import json
 import re
-from dataclasses import dataclass
 
 import streamlit as st
 
-import game_history
-import live_advice
 import practice_review
 import rules
 import strategy
@@ -78,17 +74,6 @@ When a record ends early, keep unobserved cards unknown. Use a complete
 deal only in a separate hindsight section."""
 
 
-def _declaration(game):
-    if game.get("declaration"):
-        return game["declaration"][:2]
-    for seat, name in (game.get("declarations") or {}).items():
-        if name.startswith("Troel"):
-            return name.split()[0], int(seat)
-    if game.get("contract") in ("Troel", "Troela"):
-        return game["contract"], game["declarer"]
-    return None, None
-
-
 def _text(value):
     if value is None:
         return "—"
@@ -100,13 +85,6 @@ def _table(headers, rows):
         return "| " + " | ".join(map(_text, values)) + " |"
 
     return "\n".join([line(headers), line(["---"] * len(headers)), *map(line, rows)])
-
-
-def _bid(item):
-    action = item.get("action") or item.get("contract", "—")
-    if action.startswith("Abondance") or action == "Solo":
-        return f"{action} ({item.get('trump') or 'no trump'})"
-    return action
 
 
 def engine_issue():
@@ -157,401 +135,8 @@ def scoring_guide(game):
     )
 
 
-def _summary(game):
-    names = game_history.player_names(game)
-    declarers = game.get("miserie_players") or [game["declarer"]]
-    side = ", ".join(_text(names[p]) for p in declarers)
-    if game.get("partner") is not None:
-        side += " + " + _text(names[game["partner"]])
-    target = game.get("target", rules.TARGETS.get(game["contract"]))
-    tricks = game.get("tricks_won") or [None] * 4
-    changes = [None] * 4
-    if game.get("score_changes") or game.get("tricks_won"):
-        try:
-            changes = strategy.cumulative_scores([game])
-        except RuntimeError:
-            pass  # The log has no recorded deltas and Rust cannot reconstruct them.
-    return (
-        f"**{_text(game['contract'])}** · {side} · Target {_text(target)} · "
-        f"Trump {_text(game.get('trump') or 'none')}\n\n"
-        + (
-            f"All payouts were fixed after {sum(tricks)} trick{'s' if sum(tricks) != 1 else ''}. "
-            + (
-                "The unplayed cards can be reconstructed for hindsight.\n\n"
-                if game.get("review_settings", {}).get("fixed_deal")
-                else "Full-deal hindsight is unavailable.\n\n"
-            )
-            if game.get("ended_early")
-            else ""
-        )
-        + _table(
-            ["Seat", "Player", "Tricks", "Points"],
-            [[p, names[p], tricks[p], _points(changes[p], 0)] for p in range(4)],
-        )
-    )
-
-
-def _deal(game):
-    lines = [
-        f"Dealer seat {_text(game.get('dealer'))} · Turned card {_text(game.get('turned_card'))} · Opening seat {_text(game.get('opening_leader'))}",
-        "**Your bidding hand**  "
-        + " ".join(game.get("pre_exchange_hand") or game.get("hand") or []),
-    ]
-    declaration, caller = _declaration(game)
-    if declaration:
-        lines.append(
-            f"{declaration} announced by seat {caller}. The partner was anonymous during bidding."
-        )
-    elif game.get("declarations"):
-        lines.append("All four players denied Troel.")
-    bids = game.get("bids") or []
-    if bids:
-        lines.append(
-            _table(
-                ["Bid", "Seat", "Action"],
-                [[i, bid["seat"], _bid(bid)] for i, bid in enumerate(bids, 1)],
-            )
-        )
-    if game.get("contract") == "Vraag alleen":
-        lines.append(f"Seat {game['declarer']} accepted the unjoined Vraag.")
-    for seat, hand in (game.get("open_hands") or {}).items():
-        lines.append(f"Exposed before play by seat {seat} · " + " ".join(hand))
-    for card, seat in game.get("refused") or []:
-        lines.append(f"Seat {seat} refused the request for {card}.")
-    if game.get("dealer_withdrew"):
-        lines.append("The dealer withdrew from closed Miserie.")
-    if game.get("exchange"):
-        turned, card, seat = game["exchange"]
-        lines.append(f"The dealer gave {turned} to seat {seat} for {card}.")
-        lines.append("**Your playing hand**  " + " ".join(game["hand"]))
-    records = game.get("played_records") or []
-    if records:
-        rows = []
-        can_resolve = not engine_issue()
-        for i in range(0, len(records), 4):
-            trick = records[i : i + 4]
-            winner = (
-                strategy.trick_winner(trick, game.get("trump"))
-                if can_resolve and len(trick) == 4
-                else None
-            )
-            rows.append(
-                [i // 4 + 1, " → ".join(f"{p} {card}" for p, card in trick), winner]
-            )
-        lines.append(_table(["Trick", "Plays by seat", "Winner"], rows))
-    return "\n\n".join(lines)
-
-
 def _points(value, digits=2):
     return f"{value:+.{digits}f}" if value is not None else None
-
-
-def _pct(value):
-    return f"{value:.1%}" if value is not None else None
-
-
-@dataclass
-class Comparison:
-    title: str
-    chosen: str | None
-    top: str
-    gap: float | None
-    points: bool
-    table: str
-    explanation: str
-
-    def summary(self):
-        gap = f"{self.gap:.2f}" if self.gap is not None else None
-        return [
-            self.title,
-            self.chosen,
-            self.top,
-            gap,
-            "points" if self.points else "units",
-        ]
-
-
-def _compare(title, chosen, rows, kind, multi=False):
-    bid = kind == "bid"
-    # Older exports recorded one simulated outcome with tricks by seat.
-    legacy_hindsight = kind == "hindsight" and "expected_score" not in rows[0]
-    score = "score" if legacy_hindsight else "expected_score"
-    personal = all(row.get(score) is not None for row in rows)
-    if not personal:
-        score = "utility" if legacy_hindsight else "expected_value"
-    adaptive = any("paired_gap" in r or "confirmation_samples" in r for r in rows)
-    options = (
-        rows
-        if adaptive
-        else sorted(
-            rows,
-            key=lambda row: (row.get("confirmed") is not False, row.get(score) or 0),
-            reverse=True,
-        )
-    )
-    values = {(_bid(r) if bid else r["card"]): r.get(score) for r in options}
-    top = next(iter(values))
-    if not bid and options[0].get("representative"):
-        if any(
-            r["card"] == chosen
-            and r.get("representative") == options[0]["representative"]
-            for r in options
-        ):
-            top = chosen
-    gap = None
-    explanation = "The record lacks an estimate for your choice."
-    if adaptive and chosen in values:
-        # Keep the engine order and the same comparison as interactive replay.
-        normalized = practice_review._options(options)
-        index = list(values).index(chosen)
-        result = practice_review.compare(normalized, normalized[index]["name"])
-        if result["best"] == normalized[index]["name"]:
-            gap = 0
-            explanation = "Your choice shared the top estimate."
-            if any(
-                row["paired"] and row["contender"] and row["unresolved"]
-                for row in normalized
-            ):
-                explanation += " Other choices remain in contention."
-        elif not result["paired"]:
-            explanation = (
-                "Unpaired estimates. There is no shared comparison for this choice."
-            )
-        else:
-            explanation = f"Gap to {_text(top)} in points · {_reported_gap(result)}."
-            if not result["unresolved"]:
-                gap = result["gap"]
-    elif bid and any(
-        r.get("confirmed") is False and _bid(r) == chosen for r in options
-    ):
-        explanation = "Your bid was evaluated only in the first round. Its estimate cannot be compared directly with the rechecked bids."
-    elif values.get(chosen) is not None and values[top] is not None:
-        gap = values[top] - values[chosen]
-        if len(values) == 1:
-            explanation = "Only one option was evaluated."
-        elif gap < 0.005:
-            explanation = "Your choice matched the top estimate to within 0.005."
-        else:
-            explanation = (
-                f"The model favoured {_text(top)} over {_text(chosen)} by "
-                f"{gap:.2f} {'points' if personal else 'units'}."
-            )
-            if not legacy_hindsight and personal:
-                field = (
-                    "success_probability"
-                    if bid and "positive_probability" not in options[0]
-                    else "positive_probability"
-                )
-                chosen_row = next(
-                    r for r in options if (_bid(r) if bid else r["card"]) == chosen
-                )
-                if (
-                    options[0].get(field) is not None
-                    and chosen_row.get(field) is not None
-                ):
-                    explanation += (
-                        f" The estimated chance of gaining points was {_pct(options[0][field])} "
-                        f"versus {_pct(chosen_row[field])} for your choice."
-                    )
-                    if options[0][field] < chosen_row[field]:
-                        explanation += " The higher average reflects the size of the wins or losses."
-    headers = ["Bid" if bid else "Card", "Points" if personal else "Units"]
-    if bid:
-        headers.extend(
-            [
-                "Positive",
-                "Stands",
-                "Success if standing",
-                "Points if standing",
-                "Your tricks",
-                "Search draws",
-                "Trials",
-                "Trials standing",
-            ]
-        )
-    elif legacy_hindsight:
-        headers.append("Tricks by seat")
-    else:
-        headers.extend(
-            [
-                "Positive",
-                "Contract success",
-                "Trials",
-                "Effective",
-                "Pruned",
-                "Representative",
-            ]
-        )
-    diagnostics = any("standard_error" in r or "tree_visits" in r for r in options)
-    if diagnostics:
-        headers.extend(["SE (points)", "Elapsed (ms)", "Tree visits"])
-    if adaptive:
-        headers.extend(["Paired gap", "Paired SE", "Shared deals"])
-    data = []
-    for r in options:
-        option = _bid(r) if bid else r["card"]
-        row = [option, _points(r.get(score))]
-        success = _pct(r.get("success_probability"))
-        if bid:
-            row.extend(
-                [
-                    _pct(r.get("positive_probability", r.get("success_probability")))
-                    if personal
-                    else None,
-                    _pct(r.get("stands_probability")),
-                    _pct(r.get("contract_probability")),
-                    _points(r.get("contract_expected_score")),
-                    round(r["expected_tricks"], 2)
-                    if r.get("expected_tricks") is not None
-                    else None,
-                    live_advice.bid_stage(r),
-                    r.get("samples"),
-                    r.get("contract_samples"),
-                ]
-            )
-        elif legacy_hindsight:
-            row.append(" / ".join(map(str, r.get("tricks_won") or [])))
-        else:
-            row.extend(
-                [
-                    _pct(r.get("positive_probability")) or (success if multi else None),
-                    None if multi else success,
-                    r.get("samples"),
-                    r.get("effective_samples"),
-                    r.get("pruned_early"),
-                    r.get("representative"),
-                ]
-            )
-        if diagnostics:
-            error = r.get("standard_error")
-            elapsed = r.get("elapsed_ms")
-            row.extend(
-                [
-                    f"{error:.3f}" if error is not None else None,
-                    round(elapsed, 1) if elapsed is not None else None,
-                    r.get("tree_visits"),
-                ]
-            )
-        if adaptive:
-            pair = live_advice.precision(r, options[0])
-            error = pair.get("Paired SE")
-            row.extend(
-                [
-                    pair.get("Paired gap"),
-                    f"{error:.3f}" if error is not None else None,
-                    pair.get("Shared deals"),
-                ]
-            )
-        data.append(row)
-    return Comparison(
-        title, chosen, top, gap, personal, _table(headers, data), explanation
-    )
-
-
-def _reviews(game):
-    bids = game.get("bids") or []
-    groups = {"Deep review": [], "Live estimates": [], "Full-deal hindsight": []}
-    for heading, auction_key, plays_key in (
-        ("Deep review", "posthoc_auction", "posthoc_analysis"),
-        ("Live estimates", "auction_log", "decision_log"),
-    ):
-        group = groups[heading]
-        for item in game.get(auction_key) or []:
-            if not item.get("advice"):
-                continue
-            i = item["bid_index"]
-            if item.get("phase") == "ask_alone":
-                title, chosen = "Unjoined Vraag", game["contract"]
-            else:
-                title = f"Bid {i + 1}"
-                chosen = _bid(bids[i]) if i < len(bids) else None
-            group.append(_compare(title, chosen, item["advice"], "bid"))
-            if item.get("hindsight_ranking"):
-                groups["Full-deal hindsight"].append(
-                    _compare(title, chosen, item["hindsight_ranking"], "bid")
-                )
-        if heading == "Live estimates":
-            for key, title in (("bid_advice", "Bid"), ("join_advice", "Join")):
-                if game.get(key):
-                    group.append(_compare(title, None, game[key], "bid"))
-        for play in game.get(plays_key) or []:
-            title = f"Trick {play['trick_number']}"
-            chosen = play["chosen_card"]
-            if play.get("recommendations"):
-                group.append(
-                    _compare(
-                        title,
-                        chosen,
-                        play["recommendations"],
-                        "play",
-                        bool(game.get("miserie_players")),
-                    )
-                )
-            if play.get("hindsight_ranking"):
-                groups["Full-deal hindsight"].append(
-                    _compare(
-                        title,
-                        chosen,
-                        play["hindsight_ranking"],
-                        "hindsight",
-                        bool(game.get("miserie_players")),
-                    )
-                )
-    return {heading: rows for heading, rows in groups.items() if rows}
-
-
-def _overview(group):
-    overview = _table(
-        ["Decision", "Your choice", "Top estimate", "Gap", "Scale"],
-        [d.summary() for d in group],
-    )
-    largest = max(
-        (d for d in group if d.points and d.gap is not None and d.gap >= 0.005),
-        key=lambda d: d.gap,
-        default=None,
-    )
-    if largest:
-        return f"**Largest estimated gap · {largest.title}**  \n{largest.explanation}\n\n{overview}"
-    return overview
-
-
-def _note(heading, game):
-    settings = game.get("review_settings")
-    if heading == "Full-deal hindsight":
-        model = (
-            "The search repeats continuations on the same deal."
-            if settings and settings.get("fixed_deal")
-            else "Each alternative shows one possible continuation."
-        )
-        return f"These estimates use everyone's actual cards, including cards hidden at the time. Each simulated player searches from their own hand and public evidence. {model}"
-    if heading == "Deep review" and settings:
-        return (
-            f"Reviewed {settings['completed_utc']} with {settings['bid_seconds']} seconds per bid "
-            f"and {settings['move_seconds']} seconds per play. Each estimate uses your hand and public information available at that turn."
-        )
-    return "Recorded estimates from the model available at the time."
-
-
-def export_markdown(game):
-    sections = [
-        f"# Wiezen · Game {_text(game.get('game_no'))}",
-        _summary(game),
-        scoring_guide(game),
-        "## Table rules",
-        TABLE_RULES,
-        "## Deal, auction and play",
-        _deal(game),
-        "## Reading the estimates",
-        GUIDE,
-    ]
-    for heading, group in _reviews(game).items():
-        sections.extend([f"## {heading}", _note(heading, game), _overview(group)])
-        for d in group:
-            sections.extend(
-                [f"### {d.title} · You chose {_text(d.chosen)}", d.explanation, d.table]
-            )
-    sections.extend(["## Suggested follow-up prompt", PROMPT])
-    return "\n\n".join(sections) + "\n"
 
 
 def export_json(game):
@@ -567,79 +152,6 @@ def export_json(game):
         indent=2,
         allow_nan=False,
     )
-
-
-def replay_view(record):
-    """Recover earlier declaration fields without changing the historical import ID."""
-    if not record.get("declaration"):
-        declaration = _declaration(record)
-        if declaration[0]:
-            record = dict(record, declaration=declaration)
-    if record.get("contract") != "Redeal":
-        strategy.validate_recorded_game(record)
-    return practice_review.manual_view(record)
-
-
-def manual_entries(history):
-    """Match the original manual import IDs, including log position for repeated games."""
-    for index in reversed(range(len(history))):
-        game = history[index]
-        if game_history.is_scoreboard_start(game):
-            continue
-        names = game_history.player_names(game)
-        if (
-            not names
-            or not game.get("contract")
-            or type(game.get("declarer")) is not int
-            or game["declarer"] not in range(4)
-        ):
-            st.warning(f"Log entry {index + 1} is incomplete or invalid.")
-            continue
-        key = game.get("review_key")
-        if not isinstance(key, str):
-            key = None
-        if not key and game.get("bids") and game.get("turned_card"):
-            try:
-                view = practice_review.manual_view(game)
-                key = (
-                    "import-"
-                    + hashlib.sha256(
-                        json.dumps([index, view], sort_keys=True).encode()
-                    ).hexdigest()
-                )
-            except (KeyError, TypeError, IndexError, ValueError, AttributeError):
-                pass  # Older logs can still have live advice and an export.
-        yield key or f"log-{index}", index
-
-
-def saved_estimates(game):
-    groups = _reviews(game)
-    if not groups:
-        return
-    with st.expander("Original manual estimates"):
-        st.caption(
-            "Saved at the table or in an earlier manual review. Selecting a replay leaves these estimates unchanged."
-        )
-        for heading, group in groups.items():
-            st.subheader(heading)
-            st.caption(_note(heading, game))
-            st.markdown(_overview(group))
-            for d in group:
-                with st.expander(
-                    f"{d.title} · You chose {_text(d.chosen)} · Top estimate {_text(d.top)}"
-                ):
-                    st.markdown(d.explanation)
-                    st.markdown(d.table)
-        st.markdown(GUIDE)
-
-
-def legacy(stem, record):
-    try:
-        st.markdown(_summary(record))
-        st.markdown(_deal(record))
-        downloads(stem, record)
-    except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
-        st.warning(f"Incomplete manual entry. {exc}")
 
 
 def archive_report(payload):
@@ -759,7 +271,7 @@ def automatic_report(events, run=None):
 
 
 def personal_report(game, run, raw):
-    """Project the selected personal run onto the existing manual export fields."""
+    """Export saved personal search rows for either table without rerunning the engine."""
     auction, plays = [], []
     # Saved rows follow recorded actions. Reconstructing legal choices here
     # would make an existing report depend on the currently installed engine.
@@ -788,29 +300,17 @@ def personal_report(game, run, raw):
     )
 
 
-def downloads(stem, record, game=None, results=None, payload=None, *, run=None, raw=()):
-    """Build the selected snapshot on demand, outside the polling loop."""
-
-    def selected_record():
-        if not run:
-            return record
-        return {**(record or {}), **personal_report(game, run, raw)}
+def downloads(stem, game, results, payload, *, run=None, raw=()):
+    """Build both downloads from the same selected deal and saved results."""
 
     def markdown():
-        report = (
-            export_markdown(selected_record()) if record else archive_report(payload)
-        )
-        if payload:
-            report += "\n" + automatic_report(payload["events"], run)
-        return report
+        return archive_report(payload) + "\n" + automatic_report(payload["events"], run)
 
     def data():
-        if not game:
-            return export_json(record)
         snapshot = dict(game, results=results)
-        if record:
-            return export_json(dict(selected_record(), automatic_review=snapshot))
-        return export_json({**snapshot, **(selected_record() or {})})
+        if run:
+            snapshot.update(personal_report(game, run, raw))
+        return export_json(snapshot)
 
     st.caption(
         "Exports include names, cards and saved estimates. Check before sharing."

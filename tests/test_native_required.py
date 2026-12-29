@@ -7,8 +7,6 @@ from types import SimpleNamespace
 import pytest
 from streamlit.testing.v1 import AppTest
 
-import game_history
-import game_review
 import practice_review
 import strategy
 
@@ -45,22 +43,8 @@ def test_missing_stale_or_partial_engine_blocks_settlement(monkeypatch, core):
     ]
 
 
-def test_both_tables_blocked_but_saved_log_downloads_available(monkeypatch):
+def test_missing_engine_blocks_tables_but_allows_empty_archive(monkeypatch):
     monkeypatch.setattr(strategy, "_rust_core", None)
-    game = dict(
-        players=["Me", "B", "C", "D"],
-        game_no=1,
-        dealer=3,
-        hand=strategy.DECK[:13],
-        turned_card="S2",
-        played_records=list(enumerate(["H2", "C2", "D2", "S2"])),
-        contract="Miserie",
-        declarer=0,
-        trump=None,
-        tricks_won=[1, 0, 0, 0],
-        score_changes=[-21, 7, 7, 7],
-    )
-    original = game_history.save_history([], [game])
     app = AppTest.from_file(str(APP), default_timeout=15).run()
     for page in ("Assist", "Play"):
         app.segmented_control[0].select(page).run()
@@ -72,17 +56,8 @@ def test_both_tables_blocked_but_saved_log_downloads_available(monkeypatch):
         assert not app.button and not app.slider
     app.segmented_control[0].select("Review").run()
     assert not app.exception and not app.error
-    assert len(app.get("download_button")) == 2
-    assert (
-        json.loads(game_review.export_json(game))["score_changes"]
-        == game["score_changes"]
-    )
-    assert "-21" in game_review.export_markdown(game)
-    assert (
-        game_history.load_history() == original and not practice_review.HISTORY.exists()
-    )
-    del game["score_changes"]
-    assert "Me | 1 | —" in game_review.export_markdown(game)
+    assert app.info and not app.get("download_button")
+    assert not practice_review.HISTORY.exists()
 
 
 def test_broken_binary_blocks_scoring_and_surfaces_loader_error(tmp_path):
@@ -123,7 +98,6 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
 
     path = practice_review.HISTORY
     record = dict(
-        review_key="saved",
         players=["You", "B", "C", "D"],
         game_no=1,
         dealer=3,
@@ -138,8 +112,6 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
         score_changes=[-9, 3, 3, 3],
         decision_log=[dict(trick_number=1, chosen_card="H2")],
     )
-    if source == "manual":
-        game_history.save_history([], [record])
     view = dict(practice_review.manual_view(record), source=source)
     practice_review.save(path, "saved", view)
 
@@ -200,15 +172,13 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
     assert events[4]["label"] == "Unjoined Vraag"
     assert events[5]["analysis"]["options"][0]["ev"] == 2
     assert events[-2]["winner"] is None
-    assert events[-1]["won"] == (
-        record["tricks_won"] if source == "manual" else [None] * 4
-    )
+    assert events[-1]["won"] == view.get("tricks_won", [None] * 4)
     data = json.loads(files["application/json"]())
     assert data["posthoc_auction"][1]["phase"] == "ask_alone"
     assert data["posthoc_analysis"][0]["chosen_card"] == "H2"
     assert data["posthoc_analysis"][0]["seed"] == 12
-    if source == "manual":
-        assert data["decision_log"] == record["decision_log"]
+    assert data["source"] == source and data["scores"] == record["score_changes"]
+    assert "automatic_review" not in data
     markdown = files["text/markdown"]()
     assert "Unjoined Vraag" in markdown and "H2" in markdown and "-9" in markdown
     app.selectbox(key="saved_review_saved").select(0).run()

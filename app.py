@@ -51,7 +51,6 @@ def start_new_deal(*, rotate=False, scored=False):
                 exchange=None,
             )
         )
-    state.pop("pending_manual", None)
     state.pop("previous_turned", None)
     if rotate or scored:
         state.dealer = next_seat(state.dealer)
@@ -813,12 +812,6 @@ def assist():
             "scoring_version": 4,
             "advice_perspective": "actor",
         }
-        state.pending_manual = record
-        st.button(
-            "Review this deal",
-            on_click=practice_coach.open_deal,
-            args=(state.manual_key,),
-        )
         st.caption(
             "Check the last trick before applying the score. You can still undo cards. Applying saves the deal and starts review."
         )
@@ -882,16 +875,6 @@ def main():
             practice.render(native)
         return
 
-    if "game_history" not in state:
-        try:
-            state.game_history = game_history.load_history()
-        except (OSError, ValueError) as exc:
-            st.error(
-                f"Could not read the game log. Check the file before playing. {exc}"
-            )
-            if page == "Assist":
-                return
-
     if page == "Review":
         try:
             with archive:
@@ -899,6 +882,15 @@ def main():
         except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
             st.error(f"Could not open reviews. {exc}")
         return
+
+    if "game_history" not in state:
+        try:
+            state.game_history = game_history.load_history()
+        except (OSError, ValueError) as exc:
+            st.error(
+                f"Could not read the game log. Check the file before playing. {exc}"
+            )
+            return
 
     with table:
         job = assist()

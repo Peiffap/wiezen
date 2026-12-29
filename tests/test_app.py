@@ -348,43 +348,24 @@ def test_open_miserie_replaces_closed_and_exposes_every_declarer():
     }
 
 
-def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(archive):
-    game = dict(
-        game_no=1,
-        dealer=3,
-        players=["A", "B", "C", "D"],
-        contract="Vraag alleen",
-        declarer=0,
-        score_changes=[6, -2, -2, -2],
-        hand=rules.HEARTS,
-        played_records=[(i % 4, card) for i, card in enumerate(sorted(rules.DECK))],
-    )
-    stats = dict(success_probability=0.25, expected_tricks=4)
-    legacy = dict(game, bid_advice=[dict(stats, contract="Solo", expected_value=-20)])
-    current = dict(
-        game,
-        auction_log=[
-            dict(bid_index=3, advice=[dict(stats, action="Pass", expected_score=2.5)])
-        ],
-    )
-    game_history.save_history([], [legacy, current, None])
-    app = AppTest.from_file(str(APP), default_timeout=15).run()
-    assert not app.exception
-    app.segmented_control(key="practice_page").select("Review").run()
-    assert any("+2.50" in row.value for row in app.markdown)
-    assert len(app.warning) == 1
+def test_review_only_lists_sqlite_games(archive):
+    from test_game_review import game
+
+    view = practice_review.manual_view(game())
+    for key in ("first", "second"):
+        practice_review.save(practice_review.HISTORY, key, view)
+    app = AppTest.from_file(str(APP), default_timeout=15)
+    app.query_params["mode"] = "review"
+    app.session_state["game_history"] = [game(), game(), game()]
+    app.session_state["review_key"] = "log-0"
+    app.run()
+    assert not app.exception and not app.error
+    result = archive(app)
+    assert [g["key"] for g in result["games"]] == ["second", "first"]
+    assert result["selected"] == "second"
+    assert archive(app, "first")["selected"] == "first"
     assert len(app.get("download_button")) == 2
-    archive(app, "log-0")
-    assert any("-20.00" in row.value for row in app.markdown)
-    first, second, _ = game_history.load_history()
-    assert "posthoc_analysis" not in first
-    assert "posthoc_analysis" not in second
-    assert game_history.leaderboard([legacy, current], ["D", "a", "B", "C"]) == [
-        -4,
-        12,
-        -4,
-        -4,
-    ]
+    assert not practice_review.status(practice_review.HISTORY)
 
 
 def test_unreadable_or_stale_log_is_never_overwritten():
@@ -567,10 +548,10 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert app.button(key="undo_card").proto.shortcut == "left"
     assert not any(b.key == "redo_card" for b in app.button)
     assert not practice_review.history(practice_review.HISTORY)
-    click(app, "Review this deal")
+    assert not any(b.label == "Review this deal" for b in app.button)
+    app.segmented_control[0].select("Review").run()
+    assert app.info and not app.get("download_button")
     assert not any(b.proto.shortcut in ("left", "right") for b in app.button)
-    assert archive(app)["selected"] == key
-    assert not any(b.label == "Analyze this deal" for b in app.button)
     app.segmented_control(key="practice_page").select("Assist").run()
     assert app.session_state["phase"] == "score"
     app.button(key="undo_card").click().run()
@@ -579,7 +560,6 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert app.button(key="redo_card").proto.shortcut == "right"
     assert app.session_state["trick"] == [(1, "C2"), (2, "D2"), (3, "S2")]
     assert app.session_state["tricks_won"] == [0] * 4
-    assert "pending_manual" not in app.session_state
     assert not practice_review.history(practice_review.HISTORY)
     app.segmented_control[0].select("Review").run()
     assert app.info
@@ -603,9 +583,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert app.selectbox(key="draft_dealer").value == 1
     click(app, "Review last deal")
     assert archive(app)["selected"] == key
-    assert len(archive(app)["games"]) == 1 and not any(
-        b.label == "Run deep review" for b in app.button
-    )
+    assert len(archive(app)["games"]) == 1
     assert len(app.get("download_button")) == 2
 
 
