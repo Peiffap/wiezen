@@ -1,5 +1,6 @@
 """Saved deals and interactive move replay."""
 
+import secrets
 import sqlite3
 from datetime import datetime
 from hashlib import sha256
@@ -206,6 +207,12 @@ def replay(game, results, *, read_only=None):
                 event.update(context=turn.context, forced=turn.forced)
                 if required and any(review.missing_estimates(turn, saved, available)):
                     complete = False
+            if seat and not required:
+                event["position"] = dict(
+                    turn=i,
+                    missing=turn is not None
+                    and any(review.missing_estimates(turn, saved, available)),
+                )
             if saved:
                 personal = saved.copy()
                 event["fixed"] = personal.pop("fixed", None)
@@ -293,19 +300,22 @@ def _saved_reviews(key, snapshot, choices):
     return runs.get(selected), runs.get(snapshot["active"])
 
 
-def _personal_controls(key, snapshot, game, payload, choices):
+def _personal_controls(key, snapshot, game, payload, choices, *, busy=False):
     bids = sum(e["kind"] == "bid" and e["seat"] == 0 for e in payload["events"])
     cards = sum(e["kind"] == "card" and e["seat"] == 0 for e in payload["events"])
-    if not bids + cards:
+    bots = any("position" in e for e in payload["events"])
+    if not bots and not bids + cards:
         return
-    with st.expander("Recalculate my decisions"):
+    with st.expander(
+        "Review clocks and personal analysis" if bots else "Recalculate my decisions"
+    ):
         left, right = st.columns(2)
         bid = left.slider(
             "Seconds per bid",
             1,
             120,
             review.BID_SECONDS,
-            disabled=not bids,
+            disabled=not bids and not bots,
             key="review_bid_seconds",
         )
         play = right.slider(
@@ -313,9 +323,15 @@ def _personal_controls(key, snapshot, game, payload, choices):
             1,
             30,
             review.CARD_SECONDS,
-            disabled=not cards,
+            disabled=not cards and not bots,
             key="review_play_seconds",
         )
+        if bots:
+            st.caption(
+                "These clocks also apply to individual bot requests, once per view."
+            )
+        if busy or not bids + cards:
+            return
         cost = (bid * bids + play * cards) * (2 if payload["available"] else 1)
         minutes, seconds = divmod(cost, 60)
         scope = (
@@ -325,7 +341,7 @@ def _personal_controls(key, snapshot, game, payload, choices):
         )
         st.caption(
             f"{scope} · About {minutes} min {seconds} s before rechecks. "
-            "Your previous reviews stay available. Other seats keep their original estimates."
+            "Your previous reviews stay available. This leaves other seats unchanged."
         )
         match = review.matching_run(snapshot, bid, play) if snapshot else None
         if match is not None and any(
@@ -352,19 +368,21 @@ def _controls(key, snapshot, game, payload, choices):
     selected, job = _saved_reviews(key, snapshot, choices) if snapshot else (None, None)
     if payload["read_only"]:
         return selected
-    if status in ("queued", "running"):
+    busy = status in ("queued", "running")
+    if busy:
         label = "In queue" if status == "queued" else "Reviewing"
         if job:
             count = f"{job['done']} of {job['total']} estimates"
-            if job["scope"] == "personal":
-                label += " · My decisions"
+            label += " · All seats" if job["all_seats"] else " · My decisions"
         else:
-            done = sum("analysis" in e for e in payload["events"])
-            count = f"{done} of {payload['turns']} seat estimates"
-            if payload["available"]:
-                count += f" · {sum(bool(e.get('fixed')) for e in payload['events'])} using the actual deal"
+            moves = [
+                e
+                for e in payload["events"]
+                if e.get("context") and e["seat"] in review.automatic_seats(game)
+            ]
+            done = sum(bool(e.get("analysis")) + bool(e.get("fixed")) for e in moves)
+            count = f"{done} of {len(moves) * (1 + payload['available'])} estimates"
         st.caption(f"{label} · {count} · You can keep playing")
-        return selected
     interrupted = status.startswith(("error", "paused"))
     if interrupted:
         st.warning(
@@ -381,10 +399,76 @@ def _controls(key, snapshot, game, payload, choices):
                 if job and job["scope"] == "personal":
                     st.session_state.requested_reviews[key] = job["run"]
                 st.rerun()
-        _personal_controls(key, snapshot, game, payload, choices)
+        _personal_controls(key, snapshot, game, payload, choices, busy=busy)
     except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
         st.error(f"Could not start review. {exc}")
     return selected
+
+
+def _viewer(key, snapshot, payload):
+    """Navigation stays local. Resolve clicks only against this saved replay."""
+    state = st.session_state
+    events = payload["events"]
+    pending = False
+    if not snapshot or payload["read_only"] or not any("position" in e for e in events):
+        state.pop("position_ticket", None)
+        viewer(data=payload, key="deal_replay")
+        return False
+
+    bid, play = state.review_bid_seconds, state.review_play_seconds
+    identity = key, payload["revision"], snapshot["selected"], bid, play
+    if state.get("position_ticket", (None,))[0] != identity:
+        state.position_ticket = identity, secrets.token_hex(12)
+    payload["token"] = state.position_ticket[1]
+    for event in events:
+        if "position" not in event:
+            continue
+        p = event["position"]
+        job = snapshot["positions"].get((event["seat"], p["turn"]), {})
+        clock = "bid_seconds" if event["kind"] == "bid" else "move_seconds"
+        status = job.get("state", "")
+        active = status in ("queued", "running")
+        pending |= active
+        p.update(
+            state=status,
+            done=job.get("done", 0),
+            seconds=job[clock] if active else bid if clock == "bid_seconds" else play,
+            saved=(job.get("published") or {}).get(clock),
+            requestable=p["missing"] and not active,
+        )
+        if status.startswith(("paused", "error")):
+            p["error"] = status.partition(":")[2].strip() or "Try again."
+
+    click = viewer(
+        data=payload, key="deal_replay", on_position_change=lambda: None
+    ).position
+    if isinstance(click, dict) and click.get("token") == payload["token"]:
+        index = click.get("index")
+        if type(index) is int and 0 <= index < len(events):
+            event = events[index]
+            if event.get("position", {}).get("requestable"):
+                state.pop("position_ticket")
+                try:
+                    review.request_position(
+                        review.HISTORY,
+                        key,
+                        event["seat"],
+                        event["position"]["turn"],
+                        bid_seconds=bid,
+                        move_seconds=play,
+                    )
+                except (
+                    KeyError,
+                    ValueError,
+                    RuntimeError,
+                    OSError,
+                    sqlite3.Error,
+                ) as exc:
+                    state.position_error = str(exc)
+                st.rerun()
+    if "position_error" in state:
+        st.error(f"Could not start position analysis. {state.pop('position_error')}")
+    return pending
 
 
 def render():
@@ -491,7 +575,11 @@ def render():
             key=sha256(key.encode()).hexdigest()[:20],
             revision=state.get("review_revision", 0),
         )
-        viewer(data=payload, key="deal_replay")
+        if not preview and game.get("source") != "manual" and payload["available"]:
+            st.caption(
+                "Automatic review covers your decisions. Select a bot bid or card for individual analysis."
+            )
+        pending_position = _viewer(key, snapshot, payload)
         if game.get("opponents"):
             with st.expander("Practice opponents"):
                 for seat, (name, card, bid) in enumerate(game["opponents"], 1):
@@ -512,7 +600,11 @@ def render():
             run=personal,
             raw=snapshot["raw"] if personal else (),
         )
-        if not issue and snapshot and snapshot["status"] in ("queued", "running"):
+        if (
+            not issue
+            and snapshot
+            and (pending_position or snapshot["status"] in ("queued", "running"))
+        ):
             _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
     library()

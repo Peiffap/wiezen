@@ -370,19 +370,18 @@ analysis when ownership is incomplete.
 An immediate SQLite transaction serializes enqueue, worker claims and
 the final empty-queue check. One subprocess uses one Rayon thread. It
 checkpoints each estimate and resumes incomplete jobs after interruption.
-The worker takes manual games first, then practice, oldest queue entry
-first within each group. Only the stored snapshot's `source="manual"`
-gets priority. Resumes and retries keep their original queue positions.
-Before the next missing practice estimate, the worker checks for queued
-manual games. It commits the current estimate before yielding and requeues
-the practice game in the same transaction that claims the next job.
-A running manual review finishes uninterrupted by other arrivals.
+The worker takes manual games first, then explicit bot positions, then
+practice jobs, oldest within each group. Only the stored snapshot's
+`source="manual"` gets manual priority. A higher-priority arrival takes
+over after the current estimate commits. A running manual review finishes
+uninterrupted. Resume and retry keep the original queue position.
 
 `review_runs` identifies work by stable deal ID and effective settings.
 These include the human and opponent clocks, confirmation threshold,
 review policy and SHA-256 digest of the loaded extension. An automatic
-run covers the human and, when possible, opponents. A request for the
-same human analysis reuses that run. Other clocks create a personal
+practice run covers the human only, even when resuming older all-seat
+jobs. Manual reviews also cover opponents when all hands are known.
+A request for the same human analysis reuses that run. Other clocks create a personal
 run. A changed build or policy pauses incompatible work. Resume with
 the original build or request a new run. Earlier unversioned checkpoints
 remain under their original keys, without an inferred build identity.
@@ -396,6 +395,14 @@ completed estimates and can finish publication without another search.
 `selected` reads one transaction for the chosen results, original opponents,
 raw human rows, progress and settings. Pass `run=0` for the original
 review, including an empty original for an imported manual record.
+
+A bot position has a separate `position_jobs` claim under the same worker
+lock. Its run identifies the deal, actor, zero-based decision, relevant
+clock, policy and build. A compatible prior opponent estimate supplies
+its own view without copying. A newer pair becomes visible together
+after both views finish. Earlier pairs remain available during work and
+after failures. The human review selection stays independent. Releases
+without position support cannot see these claims.
 
 Back up both `wiezen_game_history.json` and `practice_history.sqlite3`.
 Stop writers and allow workers to finish before copying the files or

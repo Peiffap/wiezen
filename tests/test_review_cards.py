@@ -1,0 +1,133 @@
+"""Automatic review progress is independent of the selected replay."""
+
+import json
+import sqlite3
+from contextlib import closing
+
+from test_auto_review import exchanged
+from test_review_runs import queue as queue
+from test_review_storage import redeal
+
+import practice_review as review
+import review_store
+
+
+def test_card_progress_counts_complete_original_turns_only(queue, monkeypatch):
+    path, _, _ = queue
+    view = dict(exchanged(), players=["You", "A", "B", "C"], game_no=4)
+    review.enqueue(path, "first", view)
+    review.enqueue(path, "second", dict(view, source="manual"))
+    cards = review.cards(path)
+    assert list(cards) == ["second", "first"]
+    assert cards["first"] == dict(
+        date=cards["first"]["date"],
+        source="practice",
+        players=view["players"],
+        game_no=4,
+        contract="Miserie",
+        target=0,
+        trump=None,
+        score=7,
+        fixed_available=True,
+        all_seats=False,
+        done=0,
+        total=3,
+        status="running",
+    )
+    assert cards["second"]["total"] == 11 and cards["second"]["all_seats"]
+    assert cards["second"]["status"] == "queued"
+    review._worker(path)
+    review.request_position(path, "first", 1, 2)
+    review.request_review(path, "first", 6, 2)
+    review._worker(path)
+    with review_store.write(path) as db:
+        db.execute("""DELETE FROM review_estimates WHERE run IN (
+         SELECT run FROM review_runs WHERE id='first' AND scope='all')
+         AND turn=1 AND fixed=1""")
+        db.execute(
+            "UPDATE review_runs SET completed_utc=NULL,current=(scope='all') WHERE id='first' AND scope!='position'"
+        )
+        db.execute("UPDATE jobs SET state='error: timeout' WHERE id='first'")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("card query loaded a replay or used the engine")
+
+    monkeypatch.setattr(review, "decisions", forbidden)
+    monkeypatch.setattr(review.strategy, "require_native", forbidden)
+    monkeypatch.setattr(review_store, "_read", forbidden)
+    original = json.loads
+
+    def compact(data):
+        assert "expected_score" not in data and "remaining" not in data
+        return original(data)
+
+    monkeypatch.setattr(review_store.json, "loads", compact)
+    cards = review.cards(path)
+    assert cards["first"]["done"] == 2
+    assert cards["first"]["status"] == "error: timeout"
+    assert cards["second"]["done"] == cards["second"]["total"] == 11
+
+
+def test_personal_and_position_only_have_no_automatic_progress(queue):
+    path, _, _ = queue
+    review.request_review(path, "first", 5, 3, view=redeal())
+    review.request_position(path, "first", 1, 0)
+    for _ in range(2):
+        card = review.cards(path)["first"]
+        assert card["status"] == "" and card["done"] == 0 and card["total"] == 1
+        review._worker(path)
+
+
+def test_inline_legacy_sparse_and_forced_without_an_engine(tmp_path):
+    path = tmp_path / "old.db"
+    assert review.cards(path) == {} and not path.exists()
+    view = redeal()
+    view["bids"][0] = (0, "Vraag", None)
+    view["others"] = {1: [dict(options=[], fixed={})]}
+    sparse = dict(
+        view, source="manual", remaining=None, contract="Vraag alleen", trump="S"
+    )
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE deals(id TEXT PRIMARY KEY, game TEXT, results TEXT)")
+        db.executemany(
+            "INSERT INTO deals VALUES(?,?,?)",
+            [
+                ("broken", "{", "[]"),
+                (
+                    "legacy",
+                    json.dumps(view),
+                    json.dumps([dict(options=[], fixed={}), dict(forced=True)]),
+                ),
+                (
+                    "manual",
+                    json.dumps(dict(view, source="manual")),
+                    json.dumps([{}, dict(forced=True, options=None, fixed=None)]),
+                ),
+                ("sparse", json.dumps(sparse), json.dumps([dict(options=[])])),
+            ],
+        )
+    before = path.read_bytes()
+    cards = review.cards(path)
+    assert path.read_bytes() == before
+    assert list(cards) == ["sparse", "manual", "legacy"]
+    assert [(c["done"], c["total"]) for c in cards.values()] == [(1, 2), (2, 5), (1, 2)]
+    assert cards["sparse"]["target"] == 5 and cards["sparse"]["trump"] == "S"
+    assert not cards["sparse"]["fixed_available"] and not cards["sparse"]["all_seats"]
+    assert cards["legacy"]["players"] == [] and cards["legacy"]["game_no"] is None
+    with review_store.write(path) as db:
+        db.executemany(
+            "INSERT INTO estimates VALUES ('legacy',0,1,?, '{}')", [(0,), (1,)]
+        )
+    assert review.cards(path)["legacy"]["done"] == 2
+
+
+def test_bot_names_and_malformed_neighbors(queue):
+    path, _, _ = queue
+    picks = [("A", 200, 100), ("B", 250, 120), ("C", 300, 140)]
+    review.save(path, "ok", redeal(), picks)
+    review.save(path, "bids", dict(redeal(), bids=[[1, "Pass"]]))
+    review.save(path, "plays", dict(redeal(), records=["bogus"]))
+    review.save(path, "invalid", dict(redeal(), bids={"oops": 0}))
+    cards = review.cards(path)
+    assert list(cards) == ["ok"]
+    assert cards["ok"]["players"] == ["You", "A", "B", "C"]

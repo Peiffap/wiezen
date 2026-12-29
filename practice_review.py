@@ -1,6 +1,7 @@
 """Review completed deals in a separate process, checkpointing each estimate."""
 
 import hashlib
+import json
 import os
 import secrets
 import subprocess
@@ -14,6 +15,7 @@ import data_paths
 import review_store
 import rules
 import strategy
+from review_store import pending as pending
 from review_store import save as save
 from review_store import status as status
 from review_store import summaries as summaries
@@ -74,7 +76,7 @@ def archive_manual(key, view):
         enqueue(HISTORY, key, view)
 
 
-def _next(db, *, manual_only=False):
+def _next(db, *, urgent=False, manual_only=False):
     # Keep the original queue position across retries, interruptions and yields.
     job = db.execute(
         """SELECT jobs.id, CASE WHEN json_valid(deals.game)
@@ -82,23 +84,48 @@ def _next(db, *, manual_only=False):
            FROM jobs LEFT JOIN deals USING(id) WHERE jobs.state='queued'
            ORDER BY manual DESC, jobs.rowid LIMIT 1"""
     ).fetchone()
-    if job and (job[1] or not manual_only):
+    if job and job[1]:
         return job[0]
+    if not manual_only:
+        position = db.execute(
+            "SELECT run FROM position_jobs WHERE state='queued' ORDER BY run LIMIT 1"
+        ).fetchone()
+        if position:
+            return position[0]
+        if job and not urgent:
+            return job[0]
     return None
 
 
+def _set_job(db, key, state, pid=None):
+    # Deal keys are strings. An individual request is identified by its run ID.
+    if isinstance(key, int):
+        db.execute(
+            "UPDATE position_jobs SET state=?,pid=? WHERE run=?", (state, pid, key)
+        )
+    else:
+        db.execute("UPDATE jobs SET state=?,pid=? WHERE id=?", (state, pid, key))
+
+
 def _claim(db, key, pid):
-    db.execute("UPDATE jobs SET state='running', pid=? WHERE id=?", (pid, key))
+    _set_job(db, key, "running", pid)
+
+
+def _running(db):
+    return db.execute(
+        """SELECT id, pid FROM jobs WHERE state='running'
+           UNION ALL SELECT run, pid FROM position_jobs WHERE state='running'"""
+    ).fetchone()
 
 
 def _start(db, path):
-    running = db.execute("SELECT id, pid FROM jobs WHERE state='running'").fetchone()
+    running = _running(db)
     if running:
         key, pid = running
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
-            db.execute("UPDATE jobs SET state='queued', pid=NULL WHERE id=?", (key,))
+            _set_job(db, key, "queued")
         else:
             return
     key = _next(db)
@@ -111,7 +138,7 @@ def _start(db, path):
             )
         except OSError as exc:
             # Preserve the just-archived deal even if Python cannot be started.
-            db.execute("UPDATE jobs SET state=? WHERE id=?", (f"error: {exc}", key))
+            _set_job(db, key, f"error: {exc}")
             return
         _claim(db, key, proc.pid)
         # Reap the child without tying the request or the worker to a UI session.
@@ -178,6 +205,36 @@ def request_review(path, key, bid_seconds, move_seconds, *, view=None):
         return run
 
 
+def request_position(
+    path, key, seat, turn, *, bid_seconds=BID_SECONDS, move_seconds=CARD_SECONDS
+):
+    """Queue both views of exactly one saved practice bot decision."""
+    if (
+        type(seat) is not int
+        or seat not in (1, 2, 3)
+        or type(turn) is not int
+        or turn < 0
+    ):
+        raise ValueError("Select a bot seat and a recorded turn")
+    settings = dict(_settings(bid_seconds, move_seconds), seat=seat, turn=turn)
+    with review_store.write(path) as db:
+        row = db.execute("SELECT game FROM deals WHERE id=?", (key,)).fetchone()
+        if not row:
+            raise KeyError(key)
+        game = json.loads(row[0])
+        if game.get("source") == "manual" or not fixed_available(game):
+            raise ValueError("Select a complete practice deal")
+        decision = next(
+            (t for i, t in enumerate(decisions(game, seat)) if i == turn), None
+        )
+        if decision is None or decision.chosen is None:
+            raise ValueError("No such recorded turn")
+        clock = "move_seconds" if decision.card else "bid_seconds"
+        run = review_store.request_position(db, key, settings, clock)
+        _start(db, path)
+        return run
+
+
 def enqueue(path, key, view, picks=()):
     """Insert once. Repeated UI renders never rerun a completed or failed job."""
     game = review_store.snapshot(view, picks)
@@ -225,8 +282,8 @@ def _worker(path):
     pid = os.getpid()
     # The parent commits the PID under a write lock after spawning us.
     with review_store.write(path) as db:
-        job = db.execute("SELECT id FROM jobs WHERE pid=?", (pid,)).fetchone()
-    key = job[0] if job else None
+        job = _running(db)
+    key = job[0] if job and job[1] == pid else None
     while key is not None:
         try:
             paused = review_deal(path, key)
@@ -238,7 +295,7 @@ def _worker(path):
         with review_store.write(path) as db:
             if state == "done":
                 state = review_store.publish(db, key)
-            db.execute("UPDATE jobs SET state=?,pid=NULL WHERE id=?", (state, key))
+            _set_job(db, key, state)
             key = _next(db)
             if key is not None:
                 _claim(db, key, pid)
@@ -592,21 +649,29 @@ def _fixed_turn(game, turn):
 
 def missing_estimates(turn, saved, available):
     """Which views still need work? Old forced moves may be placeholders."""
-    player = not saved or (
-        turn.forced and "options" not in saved and "rows" not in saved
+    player = (
+        not saved
+        or saved.keys() == {"fixed"}
+        or (turn.forced and "options" not in saved and "rows" not in saved)
     )
     return player, available and "fixed" not in saved
 
 
-def _updates(game, seat, results):
+def _updates(game, seat, results, only=None):
     available = fixed_available(game)
     for i, turn in enumerate(decisions(game, seat)):
+        if only is not None and i != only:
+            continue
         prior = results[i] if i < len(results) else {}
         player, fixed = missing_estimates(turn, prior, available)
         if player:
             yield i, False, turn
         if fixed:
             yield i, True, _fixed_turn(game, turn)
+        if only is not None:
+            return
+    if only is not None:
+        raise ValueError("No such recorded turn")
 
 
 def _check_build(settings):
@@ -623,36 +688,40 @@ def _check_build(settings):
 
 
 def review_deal(path, key):
-    """Return whether a practice review paused for a queued manual deal."""
+    """Yield between durable views to manual deals, then explicit positions."""
     paused = False
 
     def updates(game, human, db, settings):
         nonlocal paused
-        checked = False
-        seats = (
-            automatic_seats(game)
-            if not settings or settings["scope"] == "all"
-            else (0,)
-        )
+        position = settings and settings["scope"] == "position"
+        if position:
+            seats = (settings["seat"],)
+        elif settings and settings["scope"] == "personal":
+            seats = (0,)
+        else:
+            seats = automatic_seats(game)
         for seat in seats:
             prior = game.get("others", {}).get(seat, []) if seat else human
-            for index, fixed, turn in _updates(game, seat, prior):
+            for index, fixed, turn in _updates(
+                game, seat, prior, settings["turn"] if position else None
+            ):
                 # The previous estimate is committed before the iterator advances.
                 if (
-                    game["source"] != "manual"
-                    and _next(db, manual_only=True) is not None
+                    game.get("source") != "manual"
+                    and _next(db, urgent=True, manual_only=position) is not None
                 ):
                     paused = True
                     return
                 if settings:
                     # An interrupted all-seat practice run can already be
                     # complete. Check the build only when new work is needed.
-                    if not checked:
-                        _check_build(settings)
-                        checked = True
+                    _check_build(settings)
                     clock = "move_seconds" if turn.card else "bid_seconds"
                     turn = replace(
-                        turn, budget=settings["opponent_" + clock if seat else clock]
+                        turn,
+                        budget=settings[
+                            "opponent_" + clock if seat and not position else clock
+                        ],
                     )
                 result = review(turn)
                 if "rows" in result:
@@ -707,6 +776,66 @@ def automatic_turns(game):
     seats = automatic_seats(game)
     total = sum(p in seats for p, *_ in (*game["bids"], *game["records"]))
     return total + int(unjoined_asker(game) in seats)
+
+
+def cards(path):
+    """Newest first. Count a decision once, after all required views land."""
+    games = {}
+    for key, game in review_store.card_data(path).items():
+        actors = game.pop("actors")
+        bids = game["bids"] if game["bids"] is not None else []
+        if (
+            not isinstance(game["contract"], str)
+            or not isinstance(bids, list)
+            or any(
+                not isinstance(b, list)
+                or len(b) != 3
+                or type(b[0]) is not int
+                or b[0] not in range(4)
+                or not isinstance(b[1], str)
+                for b in bids
+            )
+            or any(type(p) is not int or p not in range(4) for p in actors)
+        ):
+            continue
+        game["bids"] = bids
+        game["source"] = game.get("source") or "practice"
+        players = game["players"]
+        bots = game.pop("opponents")
+        if not isinstance(players, list) or not all(
+            isinstance(p, str) for p in players
+        ):
+            players = []
+        if (
+            not players
+            and game["source"] != "manual"
+            and isinstance(bots, list)
+            and len(bots) == 3
+            and all(isinstance(b, list) and b and isinstance(b[0], str) for b in bots)
+        ):
+            players = ["You", *(b[0] for b in bots)]
+        game["players"] = players
+        games[key] = game
+        game["target"] = rules.TARGETS.get(game["contract"])
+        available = game["fixed_available"] = (
+            bool(game.pop("known")) or len(actors) == 52
+        )
+        game["all_seats"] = available and game["source"] == "manual"
+        actors.extend(p for p, *_ in game["bids"])
+        asker = unjoined_asker(game)
+        if asker is not None:
+            actors.append(asker)
+        del game["bids"]
+        views = game.pop("views")
+        game["done"] = game["total"] = 0
+        for seat in range(4 if game["all_seats"] else 1):
+            count = actors.count(seat)
+            game["total"] += count
+            game["done"] += sum(
+                (seat, i, 0) in views and (not available or (seat, i, 1) in views)
+                for i in range(count)
+            )
+    return games
 
 
 def selected(path, key, run=None):

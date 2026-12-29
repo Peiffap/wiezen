@@ -151,8 +151,7 @@ def navigation():
     """Both tables share the archive without touching the other table's state."""
     if "checked_review_jobs" not in st.session_state:
         try:
-            jobs = practice_review.status(practice_review.HISTORY)
-            if any(state in ("queued", "running") for state in jobs.values()):
+            if practice_review.pending(practice_review.HISTORY):
                 strategy.require_native()
                 practice_review.resume(practice_review.HISTORY, [])
         except (OSError, sqlite3.Error, RuntimeError) as exc:
@@ -298,7 +297,9 @@ def render(native):
     hint = st.empty()
     if saved:
         st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
-        st.caption("Saved to Review. Analysis runs in the background while you play.")
+        st.caption(
+            "Saved to Review. Your decisions are analyzed automatically. Select a bot move in Review to analyze it."
+        )
     move = result.move
     if assist and not move and view["actor"] == 0:
         with hint.container():

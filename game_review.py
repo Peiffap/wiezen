@@ -701,7 +701,12 @@ def automatic_report(events, run=None):
         sections[1] += (
             f" Your decisions were reviewed {run['completed_utc']} with "
             f"{run['bid_seconds']} seconds per bid and {run['move_seconds']} seconds per play. "
-            "Other seats retain their original estimates."
+            "Personal recalculation leaves other seats unchanged."
+        )
+    if any("position" in event for event in events):
+        sections[1] += (
+            " In Play, automatic review covers your decisions. "
+            "Bot estimates come from individual requests or earlier reviews."
         )
     for field, heading in (
         ("analysis", "Player view"),
@@ -710,7 +715,7 @@ def automatic_report(events, run=None):
         rows = []
         for event in events:
             estimate = event.get(field)
-            if estimate:
+            if estimate and estimate.get("actual") is not None:
                 rows.append(
                     [
                         event["label"],
@@ -725,6 +730,7 @@ def automatic_report(events, run=None):
                         else _reported_gap(estimate),
                         "Revisit"
                         if field == "analysis"
+                        and event["seat"] == 0
                         and estimate.get("flag")
                         and not estimate.get("unresolved")
                         and estimate.get("paired") is not False
