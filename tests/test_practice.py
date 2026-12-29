@@ -1,6 +1,8 @@
 """Private table boundary, engine selection and manual-session isolation."""
 
 import json
+from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -198,12 +200,25 @@ def test_final_view_separates_the_unjoined_decision_from_auction_passes(tmp_path
         (1, "ask_alone", 5, "Redeal", 81),
     ]
     assert v["bot_decisions"][-1]["expected_score"] == 0
+    practice_review.archive_play(
+        "alone", v, scoreboard.Board("practice"), [("Neural", 50, 50)] * 3
+    )
+    saved = practice_review.selected(practice_review.HISTORY, "alone")["at_play"]
+    assert {pair: row["chosen"] for pair, row in saved.items()} == {
+        (1, 0): "Vraag",
+        (1, 1): "Redeal",
+        (2, 0): "Pass",
+        (3, 0): "Pass",
+    }
+    assert saved[1, 1]["expected_score"] == 0 and not saved[1, 1]["options"]
 
 
 @requires_table
 def test_deal_play_score_and_rotation(tmp_path):
+    network = checkpoint(tmp_path)
+    digest = sha256(network.read_bytes()).hexdigest()
     seats = [
-        ("neural", 100, 500, practice.weights(checkpoint(tmp_path))),
+        ("neural", 100, 500, practice.weights(network)),
         ("rust_a", 100, 500, None),
         ("rust_a", 100, 500, None),
     ]
@@ -268,7 +283,37 @@ def test_deal_play_score_and_rotation(tmp_path):
             assert choice["representative"] == options[0]["representative"]
             assert choice["tree_visits"] == r["tree_visits"]
             assert len(options) > 1
+    board = scoreboard.Board("practice", setup={"checkpoints": [digest, None, None]})
+    practice_review.archive_play(
+        "mixed",
+        dict(v, remaining=t.completed_hands()),
+        board,
+        [player[:3] for player in seats],
+    )
     t.next_deal(v["version"])
+    snapshot = practice_review.selected(practice_review.HISTORY, "mixed")
+    assert not snapshot["runs"] and not practice_review.pending(practice_review.HISTORY)
+    saved = snapshot["at_play"]
+    assert len(saved) == len(estimates)
+    for record in estimates:
+        seat, index = record["seat"], record["index"]
+        turn = sum(p == seat for p, *_ in v["bids"] + v["records"][:index])
+        row = saved[seat, turn]
+        settings = row["settings"]
+        assert row["chosen"] == record["chosen"] and row["model"] == record["policy"]
+        assert row["expected_score"] == record["expected_score"]
+        assert (
+            datetime.fromisoformat(row["generated_utc"]).timestamp()
+            == record["generated_ms"] / 1000
+        )
+        assert (
+            settings["seconds"] == 0.1
+            and settings["build"] == practice_review.engine_build()
+        )
+        assert settings["checkpoint"] == (digest if seat == 1 else None)
+        assert [o["name"] for o in row["options"]] == [
+            r["card"] for r in record.get("rows", [])
+        ]
     assert "bot_decisions" not in t.view()
     assert t.view()["dealer"] == 0 and len(t.view()["hand"]) == 13
     with pytest.raises(ValueError):
