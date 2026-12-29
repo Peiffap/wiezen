@@ -173,3 +173,13 @@ holdings and generator seeds. The case ID joins back to the original
 synthetic records. Prices are offline diagnostics only.
 
 For the interface regression, run `node --test tests/mechanism_dashboard.mjs`.
+
+To check the exported cases against the complete saved page, run
+
+```sh
+WIEZEN_DECISIONS_HTML="$study/decisions.html" node --test tests/mechanism_dashboard.mjs
+```
+
+This replays every stage and generator filter, checks both repetitions
+of each selection and review, reconciles overlapping views by case ID
+and compares each exported row with the embedded source record.

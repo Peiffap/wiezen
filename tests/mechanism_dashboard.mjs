@@ -41,3 +41,47 @@ test("search, estimates, selection detail and download follow stage and generato
   elements.stage.onchange();
   assert.match(elements.headline.innerHTML,/No eligible/);
 });
+
+test("every complete study export preserves the original two streams", {
+  skip: !process.env.WIEZEN_DECISIONS_HTML,
+}, async () => {
+  const page=readFileSync(process.env.WIEZEN_DECISIONS_HTML,"utf8");
+  const script=page.split("<script>")[1].split("</script>")[0];
+  const raw=JSON.parse(script.split("const data=")[1].split(";\nconst $=")[0]);
+  assert.equal(raw.summary.inputs.length,4);
+  const elements={gen:{value:"strong"},subset:{value:"all"}};
+  const document={
+    getElementById: id => (elements[id] ??= {value:"",setAttribute(){},scrollIntoView(){}}),
+    createElement:()=>({click(){}}),
+  };
+  let file;
+  runInNewContext(script,{document,URL:{createObjectURL(blob){file=blob;}},Blob,setTimeout(){}});
+  const all=new Set();
+  for(const g of ["strong","shallow","public"]){
+    for(const stage of ["later","alone","first","void"]){
+      elements.gen.value=g;
+      elements.stage.value=stage;
+      elements.stage.onchange();
+      elements.save.onclick();
+      const shown=JSON.parse(await file.text());
+      const expected=raw.summary.stages[stage][g];
+      assert.equal(shown.length,expected?.views??0);
+      if(!shown.length)continue;
+      elements.cases.onclick({target:{closest:()=>({dataset:{index:0}})}});
+      assert.ok(elements.detail.innerHTML.includes(shown[0].id));
+      for(const row of shown){
+        assert.ok(row.stages.includes(stage)&&row.generator===g);
+        assert.equal(row.choices.length,4);
+        assert.equal(new Set(row.choices.map(c=>c.arm+c.rep)).size,4);
+        assert.ok(!("token" in row || "facts" in row || "context" in row));
+        for(const a of row.alternatives){
+          assert.equal(a.reviews.length,2);
+          assert.ok(a.reviews.every(Number.isFinite));
+        }
+        assert.deepEqual(row,raw.rows.find(x=>x.id===row.id));
+        all.add(row.id);
+      }
+    }
+  }
+  assert.equal(all.size,raw.rows.length);
+});
