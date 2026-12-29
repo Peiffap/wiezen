@@ -20,7 +20,6 @@ import strategy
 from review_store import pending as pending
 from review_store import save as save
 from review_store import status as status
-from review_store import summaries as summaries
 
 BID_SECONDS = 60
 CARD_SECONDS = strategy.REVIEW_CARD_SECONDS
@@ -880,12 +879,6 @@ def unjoined_asker(game):
     return None
 
 
-def automatic_turns(game):
-    seats = automatic_seats(game)
-    total = sum(p in seats for p, *_ in (*game["bids"], *game["records"]))
-    return total + int(unjoined_asker(game) in seats)
-
-
 def cards(path):
     """Newest first. Count a decision once, after all required views land."""
     games = {}
@@ -1106,14 +1099,14 @@ def selected(path, key, run=None, *, include_positions=True, position_runs=None)
     snapshot["raw"] = _project(game, human)
     snapshot["at_play"] = _at_play(game)
     snapshot["provenance"] = _provenance(snapshot)
-    if not fixed_available(game):
+    if not snapshot["positions"] and not snapshot["runs"]:
+        return snapshot
+    available = fixed_available(game)
+    if not available:
         for position in snapshot["positions"].values():
             position["total"] = 1
             for saved in position["saved"]:
                 saved["total"] = 1
-    if not snapshot["runs"]:
-        return snapshot
-    available = fixed_available(game)
     asker = unjoined_asker(game)
     for r in snapshot["runs"]:
         r["fixed_deal"] = available
@@ -1127,18 +1120,6 @@ def selected(path, key, run=None, *, include_positions=True, position_runs=None)
             count += 1
         r["total"] = count * (2 if available else 1)
     return snapshot
-
-
-def load_deal(path, key):
-    snapshot = selected(path, key)
-    return snapshot["game"], snapshot["results"]
-
-
-def history(path):
-    games = review_store.history(path)
-    for game, results in games.values():
-        _project(game, results)
-    return games
 
 
 if __name__ == "__main__":

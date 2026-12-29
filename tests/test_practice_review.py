@@ -254,7 +254,10 @@ def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
     review.save(path, "1", game, [])
     monkeypatch.setattr(review, "review", lambda t: {"chosen": t.chosen})
     review.review_deal(path, "1")
-    assert review.history(path)["1"][1] == [{"first": True}, {"chosen": "Redeal"}]
+    assert review.selected(path, "1")["results"] == [
+        {"first": True},
+        {"chosen": "Redeal"},
+    ]
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
@@ -326,7 +329,8 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(
 
     key = archive(app)["games"][0]["key"]
     archive(app, key)
-    first = practice_coach.replay(*review.history(path)[key])["events"][0]
+    saved = review.selected(path, key)
+    first = practice_coach.replay(saved["game"], saved["results"])["events"][0]
     assert first["analysis"]["flag"]
     app.segmented_control(key="practice_page").select("Play").run()
     assert not app.exception
@@ -356,17 +360,17 @@ def test_finished_table_saves_once_and_links_to_that_deal(
         picks=[("Rust · full rollouts", 200, 500)] * 3,
     )
     app.run().run()
-    assert not app.exception and len(review.history(path)) == 1
+    assert not app.exception and len(review.cards(path)) == 1
     next(b for b in app.button if b.label == "Review this deal").click().run()
     assert not app.exception
     assert review.status(path) == {} and not review.pending(path)
     key = app.session_state["review_key"]
-    assert key in review.history(path)
+    assert key in review.cards(path)
     assert len(app.get("download_button")) == 2
     next(b for b in app.button if b.label == "Back to games").click().run()
     card = archive(app)["games"][0]
     assert card["game_no"] == card["number"] == 1 and card["key"] == key
-    game = next(iter(review.history(path).values()))[0]
+    game = review.selected(path, key)["game"]
     assert review.fixed_available(game)
     assert (
         game["bids"][0][1] == "Solo slim"
@@ -374,7 +378,7 @@ def test_finished_table_saves_once_and_links_to_that_deal(
     )
     app.segmented_control(key="practice_page").select("Play").run()
     assert app.number_input(key="card_1").value == 0.2
-    assert len(review.history(path)) == 1
+    assert len(review.cards(path)) == 1
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")

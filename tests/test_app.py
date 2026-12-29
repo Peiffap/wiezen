@@ -255,7 +255,8 @@ def test_three_miseries_preserve_defender_and_individual_scores(monkeypatch):
     assert len(observed) == 12  # The last card is forced.
     assert all(set(declarers) == {1, 2, 3} for declarers in observed)
     click(app, "Apply calculated score and start next game")
-    ((game, _),) = practice_review.history(practice_review.HISTORY).values()
+    (key,) = practice_review.cards(practice_review.HISTORY)
+    game = practice_review.selected(practice_review.HISTORY, key)["game"]
     assert set(game["side"]) == {1, 2, 3}
     assert game["tricks_won"] == [0, 13, 0, 0]
     assert game["utility_per_opponent"] is None
@@ -276,7 +277,8 @@ def test_complete_deal_restart_and_preserve_turn_on_rejection():
             assert not app.error
     assert app.session_state["phase"] == "score"
     click(app, "Apply calculated score and start next game")
-    ((game, _),) = practice_review.history(practice_review.HISTORY).values()
+    (key,) = practice_review.cards(practice_review.HISTORY)
+    game = practice_review.selected(practice_review.HISTORY, key)["game"]
     assert game["tricks_won"] == [13, 0, 0, 0]
     assert game["turned"] == "H2"
     assert game["scores"] == [20, -20, -20, 20]
@@ -557,7 +559,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     key = app.session_state["manual_key"]
     assert app.button(key="undo_card").proto.shortcut == "left"
     assert not any(b.key == "redo_card" for b in app.button)
-    assert not practice_review.history(practice_review.HISTORY)
+    assert not practice_review.cards(practice_review.HISTORY)
     assert not any(b.label == "Review this deal" for b in app.button)
     app.segmented_control[0].select("Review").run()
     assert app.info and not app.get("download_button")
@@ -570,7 +572,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert app.button(key="redo_card").proto.shortcut == "right"
     assert app.session_state["trick"] == [(1, "C2"), (2, "D2"), (3, "S2")]
     assert app.session_state["tricks_won"] == [0] * 4
-    assert not practice_review.history(practice_review.HISTORY)
+    assert not practice_review.cards(practice_review.HISTORY)
     app.segmented_control[0].select("Review").run()
     assert app.info
     app.segmented_control[0].select("Assist").run().run()
@@ -581,7 +583,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert not any(b.key == "redo_card" for b in app.button)
     click(app, "Apply calculated score and start next game")
     assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
-    view, _ = practice_review.history(practice_review.HISTORY)[key]
+    view = practice_review.selected(practice_review.HISTORY, key)["game"]
     assert view["source"] == "manual" and not practice_review.fixed_available(view)
     assert view["records"][-1] == [0, "H3"]
     game = view
@@ -742,7 +744,7 @@ def test_correct_setup_before_bidding_retains_valid_selections():
     click(app, "Save hand and turn up dealer's card")
     assert app.text_input(key="draft_turned").value == ""
     assert app.session_state["manual_key"] == key
-    assert not practice_review.history(practice_review.HISTORY)
+    assert not practice_review.cards(practice_review.HISTORY)
 
 
 def blocked(*args, cancel, **kwargs):

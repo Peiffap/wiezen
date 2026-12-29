@@ -484,16 +484,6 @@ def review_remaining(record):
     }
 
 
-def review_hands(
-    records, remaining, index, *, actor=0, dealer=None, undo_exchange=None
-):
-    """Reconstruct only the hindsight world. Bidding precedes any exchange."""
-    if remaining is None and len(records) < 52:
-        return None
-    snapshots = review_positions(records, remaining)
-    return fixed_view(snapshots[index], actor, dealer, undo_exchange)
-
-
 def review_positions(records, remaining):
     return require_native().cards.timeline(
         codec.records([tuple(row) for row in records]),
