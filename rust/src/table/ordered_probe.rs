@@ -1,5 +1,6 @@
 //! Offline paired proposal banks for docs/ORDERED_AUCTION_VALIDATION.md.
 //! Only the replay driver sees the deal seed. The scorer sees proposals.
+pub(crate) mod vraag;
 use super::{
     baseline,
     game::{bid_id, Game, Phase, ACCEPT, DECLINE},
@@ -123,6 +124,33 @@ fn bank(
     settings: Settings,
     matched: bool,
 ) -> Result<String, String> {
+    bank_work(g, scope, count, bank_seed, settings, matched, None)
+}
+
+fn a_history(history: &History, observer: u8, origin: u8) -> Vec<(AuctionState, u8, crate::Bid)> {
+    history
+        .0
+        .iter()
+        .filter_map(|e| match e.observed {
+            Action::Bid(bid) if e.actor != observer => Some((
+                e.prefix.relative_to(origin),
+                (e.actor + 4 - origin) % 4,
+                bid,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bank_work(
+    g: &Game,
+    scope: Scope,
+    count: usize,
+    bank_seed: u64,
+    settings: Settings,
+    matched: bool,
+    mut cost: Option<&mut vraag::Case<'_>>,
+) -> Result<String, String> {
     settings.validate()?;
     if !(1..=4096).contains(&count)
         || (scope == Scope::Fixed && count != 1)
@@ -136,18 +164,10 @@ fn bank(
     // Match the native root rotation for the new matched forecasts.
     // Preserve absolute-seat tickets on the original archived banks.
     let origin = if matched && g.bidding() { observer } else { 0 };
-    let local = |p: u8| (p + 4 - origin) % 4;
-    let declaration = g.declaration.map(|(label, p, _)| (label, local(p), None));
-    let reference: Vec<_> = history
-        .0
-        .iter()
-        .filter_map(|e| match e.observed {
-            Action::Bid(bid) if e.actor != observer => {
-                Some((e.prefix.relative_to(origin), local(e.actor), bid))
-            }
-            _ => None,
-        })
-        .collect();
+    let declaration = g
+        .declaration
+        .map(|(label, p, _)| (label, (p + 4 - origin) % 4, None));
+    let reference = a_history(&history, observer, origin);
     let (known, sampler) = mechanism::proposals(g, observer)?;
     let mut out = String::new();
     let mut deals = Vec::new();
@@ -169,8 +189,10 @@ fn bank(
             observer,
             fixed_outer: scope == Scope::Fixed,
         };
-        let before = (ordered::worlds(), budget::last_tree_visits());
-        let a = if g.bidding() && scope == Scope::Outer {
+        let price_a = || {
+            if !g.bidding() || scope != Scope::Outer {
+                return Ok(0.);
+            }
             let mut relative = hands;
             relative.rotate_left(origin as usize);
             auction::evidence_weight(
@@ -179,11 +201,15 @@ fn bank(
                 declaration,
                 settings.seed ^ offset,
                 false,
-            )?
-            .ln()
-        } else {
-            0.
+            )
+            .map(f64::ln)
         };
+        if let Some(case) = &mut cost {
+            case.row(i, &history, proposal, settings, price_a, &mut out)?;
+            continue;
+        }
+        let before = (ordered::worlds(), budget::last_tree_visits());
+        let a = price_a()?;
         let mid = (ordered::worlds(), budget::last_tree_visits());
         let mut event_work = mid;
         let b = history.log_weight(proposal, settings, |j, event, hand, menu, factor| {
@@ -246,6 +272,9 @@ fn bank(
         deals.push(hands);
         control.push(a);
         candidate.push(b);
+    }
+    if cost.is_some() {
+        return Ok(out);
     }
     writeln!(out, "support {observer} {count} {}", support.len()).unwrap();
     let facts = if matched && scope == Scope::Outer && deals.len() >= 2 {

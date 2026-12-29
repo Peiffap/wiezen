@@ -138,3 +138,85 @@ losses on independent same-deal continuations, especially shallow first
 play and strong after a void. At identical play prefixes A bypasses
 auction weighting, giving an exact no-effect control. Engine owns any
 future Rust-only probe and its removal at decision. No runtime selector.
+
+## Cost-only Rust interface
+
+Only the ignored tests in the Rust `rl` test build consume these files.
+Use a fresh directory, a clean environment without inherited `WIEZEN_*`
+settings and one serial process per stage. Preserve every input, output,
+log and hash. These instructions describe synthetic controls only.
+
+- `table::ordered_fixtures::mechanism_teacher` takes the
+  [matched teacher format](EVIDENCE_MECHANISM.md) through
+  `WIEZEN_MECHANISM_INPUT` and `WIEZEN_MECHANISM_OUTPUT`. Relative
+  seats 5, 6, 4 and 7 mean first through fourth. Debit every search
+  including exchange and play. Single actions and uniform bids cost zero.
+- `table::ordered_probe::vraag::cost` uses `WIEZEN_ORDERED_INPUT` and
+  `WIEZEN_ORDERED_OUTPUT`. Each line is
+  `fixture prefix count bank pricing perm0 iid0`. Use a matched observer
+  token, comma-separated action IDs or `-`, 1–128 proposals and four
+  decimal u64 keys. Add the zero-based block number to each schedule
+  root. Generate the permutation and 16 with-replacement indices before
+  pricing. Use the existing Rust shuffle and 32-bit ticket draw.
+- Set `WIEZEN_VISIT_CAP` to the remaining ledger balance. A capped
+  success prints exactly one `charged used remaining` line after flush.
+  Stop at the first error. Debit completed calls including failures.
+  An overrun reports the excess and has no success marker. A pricing
+  failure identifies case, ordinal, arm and cumulative file debit.
+  Preserve partial files. No trial is authorized by this interface.
+
+The case number i and proposal ordinal q start at zero. Header and event
+rows precede the proposals. The four arm records follow each proposal.
+
+```text
+case i Auction fingerprint observer included target_j target_k
+event j k actor observed status v2_seed legal_id ...
+row i q deal balanced_word iid_word non_ties high actor_views
+arm i q arm flips visits worlds invite_visits accept_visits attempts fallbacks direct nested path menu
+end i count total_visits
+```
+
+- Target indices are both `-` when absent. At absolute index j, `own`
+  has `-` for compact index k and seed. For `include`, k counts preceding
+  non-own events. The v2 seed comes from the actual price call. Preserve
+  every ordered legal ID. Seats in event rows are absolute.
+- Deal, actor_views and the last four arm fields are 16-digit lowercase
+  hexadecimal digests. Actor views cover included pre-action prefixes
+  and hypothetical bidder hands in order. Other numeric fields use
+  decimal. The low bit refers to slot zero. High is the subset of non-ties
+  where the base hand gives the asker more points. Independent I and
+  balanced C flip exactly `(word XOR high) AND non_ties`. A and shared
+  v2 B never flip. No target gives zero masks even with nonzero words.
+- Debit A, I, C, B in order. B uses the v2 defaults, with the supplied
+  pricing key directly. U incurs no search. Visits and private worlds
+  include nested calls. Invitation and acceptance visits are disjoint
+  subsets. Attempts count ace-limit trials, fallbacks count switches
+  to exact sampling. Direct covers historical seeds, four tickets per
+  actor, their 16 child seat seeds, sampler words and original hands.
+  Rust compares these inputs exactly across the three A calls before
+  emitting digests. Nested tracks subsequent stream words, path tracks
+  tree actions and menu tracks priced IDs. A changed orientation can
+  change nested work. No weights, forecasts or labels are emitted.
+
+For an approved preflight run the named tests with
+`--ignored --exact --test-threads=1 --show-output`, once without a cap,
+once at the summed visits and once one visit short. Require identical
+successful output bytes, exact accounting and rejection of the short
+run. Run the non-ignored Vraag controls and
+`sampling::tests::private_ace_fallback_keeps_the_exact_deal_and_rng_position`
+on the same binary. Use these two teacher requests.
+
+```text
+0@6@171 1000 1 4 UniformLegal 1 128 2000
+0@7@171 3000 2 4 A 1 1 4000
+```
+
+Use these three bank requests. For repeat identity checks change only
+pricing, perm0 and iid0 by adding 1000, 2000 or 3000 to all three fields
+in separate files. Charge each call in full.
+
+```text
+0@6@171 53 1 501 601 701 801
+0@4@171 53,52 16 502 602 711 811
+0@5@171 52,53,52,52 1 503 603 721 821
+```
