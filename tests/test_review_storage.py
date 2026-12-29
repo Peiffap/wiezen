@@ -142,7 +142,9 @@ def test_catalog_selection_reuses_only_the_validated_number(archive, component_c
     with (
         patch.object(review_store, "card_data", wraps=review_store.card_data) as cards,
         patch.object(review_store, "selected", wraps=review_store.selected) as selected,
-        patch.object(game_review, "downloads", wraps=game_review.downloads) as downloads,
+        patch.object(
+            game_review, "downloads", wraps=game_review.downloads
+        ) as downloads,
     ):
         app.run()
         catalog = archive(app)

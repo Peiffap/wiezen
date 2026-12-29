@@ -46,7 +46,9 @@ def test_direct_links_resolve_each_archive_number_once():
     app = finished_play().run()
     with (
         patch.object(review_store, "card_data", wraps=review_store.card_data) as cards,
-        patch.object(game_review, "downloads", wraps=game_review.downloads) as downloads,
+        patch.object(
+            game_review, "downloads", wraps=game_review.downloads
+        ) as downloads,
     ):
         click(app, "Review this deal")
         play = replay(app)
