@@ -256,10 +256,12 @@ private tree paths, exchanges and human actions never resample the card.
    It doubles or halves private effort when measured batches cost less
    than half or more than twice the target time. This is a target, not a
    guaranteed sample count.
-4. After 120 completed deals, the table can drop a card when its upper
-   estimate is below another active card's lower estimate. Bounds use the
-   mean plus or minus 3.25 standard errors. Only explicit experiments disable pruning.
-   At expiry rank by mean seat points, keeping estimates for dropped cards.
+4. Rust A can stop sampling a card group after at least 16 effective
+   paired draws if its loss to the active leader exceeds 3.25 paired
+   standard errors plus a margin for unseen payouts. Compare on shared
+   draws only. Retain the estimates for dropped cards and choose from
+   the survivors. The 120-deal rule with separate bounds applies only
+   to the older allocation. The all-action validation oracle skips pruning.
    The UI's Deals column counts completed comparisons per card. Tree visits
    include repeated and interrupted work.
 
