@@ -25,6 +25,8 @@ def snapshot(view, picks):
     if view["phase"] != "Done":
         raise ValueError("Finish the deal before saving it")
     fields = (
+        "session_id",
+        "setup",
         "players",
         "game_no",
         "dealer",
@@ -142,7 +144,7 @@ def card_data(path):
             """SELECT id, json_object(
                    'date', game->'date', 'source', game->'source',
                    'players', game->'players', 'game_no', game->'game_no',
-                   'opponents', game->'opponents',
+                   'opponents', game->'opponents', 'session_id', game->'session_id',
                    'contract', game->'contract', 'trump', game->'trump',
                    'score', game->'$.scores[0]', 'bids', game->'bids',
                    'known', json_type(game,'$.remaining') IN ('object','array')),

@@ -1,9 +1,10 @@
-"""Current Assist standings. Points live only in the settled deal."""
+"""One durable current session per table. Scores live only in saved deals."""
 
 import json
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import review_store
@@ -11,72 +12,144 @@ import review_store
 
 @dataclass
 class Board:
+    source: str = "manual"
+    session_id: int | None = None
     revision: int = 0
+    setup: dict = field(default_factory=dict)
+    started_utc: str = ""
     game_no: int = 1
-    dealer: int = 0
-    players: list[str] = field(
-        default_factory=lambda: ["You", "Left", "Across", "Right"]
-    )
-    totals: dict[str, int] = field(default_factory=dict)
+    games: int = 0
+    totals: dict[str | int, int] = field(default_factory=dict)
+
+    @property
+    def players(self):
+        return self.setup.get("players", ["You", "Left", "Across", "Right"])
+
+    @property
+    def dealer(self):
+        return self.setup.get("dealer", 0 if self.source == "manual" else 3)
+
+    def _keys(self, players):
+        if self.source == "practice":
+            return range(4)
+        return [name.strip().casefold() for name in players]
 
     def scores(self, players):
-        return [self.totals.get(name.strip().casefold(), 0) for name in players]
+        return [self.totals.get(key, 0) for key in self._keys(players)]
 
 
-def load(path):
-    if not Path(path).exists():
-        return Board()
-    with closing(sqlite3.connect(path)) as db:
-        if not review_store._has(db, "assist_board"):
-            return Board()
-        return _read(db)
-
-
-def _read(db):
-    board = Board()
-    for revision, reset, players, dealer, number, scores in db.execute(
-        """SELECT b.revision,b.reset,d.game->'players',d.game->>'dealer',
-                  d.game->>'game_no',d.game->'scores'
-           FROM assist_board b LEFT JOIN deals d ON b.deal=d.id
-           WHERE b.revision >= COALESCE(
-               (SELECT MAX(revision) FROM assist_board WHERE deal IS NULL),0)
-           ORDER BY b.revision"""
-    ):
-        board.revision = revision
-        if reset:
-            board.players, board.dealer = json.loads(reset)
-            continue
-        board.players = json.loads(players)
-        board.dealer = (dealer + 1) % 4
-        board.game_no = number + 1
-        for name, points in zip(board.players, json.loads(scores), strict=True):
-            key = name.strip().casefold()
-            board.totals[key] = board.totals.get(key, 0) + points
-    return board
-
-
-def _append(db, expected, *, deal=None, reset=None):
-    # The caller holds BEGIN IMMEDIATE. No other session can reset or score
-    # between this revision check and the commit of the corresponding deal.
-    db.execute("""CREATE TABLE IF NOT EXISTS assist_board(
-        revision INTEGER PRIMARY KEY,
-        deal TEXT UNIQUE REFERENCES deals(id), reset TEXT,
-        CHECK ((deal IS NULL) != (reset IS NULL)))""")
-    current = db.execute(
-        "SELECT COALESCE(MAX(revision),0) FROM assist_board"
-    ).fetchone()[0]
-    if current != expected:
-        raise ValueError(
-            "The scoreboard changed in another session. Reload before saving."
+def _read(db, source=None):
+    query = "SELECT source,id,revision,setup,started FROM sessions"
+    if source:
+        query += " WHERE source=? ORDER BY id DESC LIMIT 1"
+    else:
+        query += " ORDER BY id DESC"
+    boards = {
+        sid: Board(mode, sid, rev, json.loads(setup), started)
+        for mode, sid, rev, setup, started in db.execute(
+            query, (source,) if source else ()
         )
-    db.execute("INSERT INTO assist_board(deal,reset) VALUES(?,?)", (deal, reset))
-    return _read(db)
+    }
+    if boards:
+        query = """SELECT game->>'session_id', game->'players', game->'scores',
+                          game->>'game_no', game->>'contract'
+                   FROM deals WHERE json_valid(game) AND game->>'session_id' IS NOT NULL"""
+        if source:
+            query += " AND game->>'session_id'=?"
+        for sid, players, scores, number, contract in db.execute(
+            query + " ORDER BY rowid", tuple(boards) if source else ()
+        ):
+            board = boards[sid]
+            board.games += 1
+            if board.source == "manual" and contract == "Redeal":
+                continue
+            board.game_no = number + 1
+            for key, points in zip(
+                board._keys(json.loads(players)), json.loads(scores), strict=True
+            ):
+                board.totals[key] = board.totals.get(key, 0) + points
+    return list(boards.values())
 
 
-def reset(path, expected, players, dealer):
+def sessions(path, source=None):
+    """Newest first. Visiting a table never starts a session."""
+    if not Path(path).exists():
+        return []
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("BEGIN")
+        return _read(db, source) if review_store._has(db, "sessions") else []
+
+
+def load(path, source="manual"):
+    return next(iter(sessions(path, source)), Board(source))
+
+
+def _update(db, board, setup, *, new=False):
+    # All checks and the associated deal / queue write share BEGIN IMMEDIATE.
+    db.execute("""CREATE TABLE IF NOT EXISTS sessions(
+        id INTEGER PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('manual','practice')),
+        revision INTEGER NOT NULL, setup TEXT NOT NULL, started TEXT NOT NULL)""")
+    db.execute("""CREATE INDEX IF NOT EXISTS deals_session ON deals(game->>'session_id')
+                  WHERE json_valid(game) AND game->>'session_id' IS NOT NULL""")
+    current = db.execute(
+        "SELECT id, revision FROM sessions WHERE source=? ORDER BY id DESC LIMIT 1",
+        (board.source,),
+    ).fetchone()
+    if (current or (None, 0)) != (board.session_id, board.revision):
+        raise ValueError("The table changed in another session. Reload before saving.")
+    data = json.dumps(setup)
+    if new or not current:
+        return db.execute(
+            "INSERT INTO sessions(source,revision,setup,started) VALUES(?,1,?,?)",
+            (board.source, data, datetime.now(UTC).isoformat(timespec="seconds")),
+        ).lastrowid
+    db.execute(
+        "UPDATE sessions SET revision=revision+1,setup=? WHERE id=?",
+        (data, board.session_id),
+    )
+    return board.session_id
+
+
+def start(path, board, setup):
     with review_store.write(path) as db:
-        return _append(db, expected, reset=json.dumps([players, dealer]))
+        _update(db, board, setup, new=True)
+        return _read(db, board.source)[0]
 
 
-def scored(db, expected, key):
-    return _append(db, expected, deal=key)
+def configure(path, board, setup):
+    with review_store.write(path) as db:
+        _update(db, board, setup)
+        return _read(db, board.source)[0]
+
+
+def record(db, key, view, board, picks):
+    """Link the immutable setup actually used to this game, including redeals."""
+    if view.get("source", "practice") != board.source:
+        raise ValueError("This deal belongs to a different table.")
+    setup = dict(
+        board.setup, players=view.get("players", board.players), dealer=view["dealer"]
+    )
+    if board.source == "practice":
+        setup["picks"] = picks
+    number = view.get("game_no", board.game_no)
+    snapshot = dict(view, players=setup["players"], game_no=number, setup=setup)
+    saved = db.execute("SELECT game FROM deals WHERE id=?", (key,)).fetchone()
+    if saved:
+        old = json.loads(saved[0])
+        repeated = json.loads(review_store.snapshot(snapshot, picks))
+        if (
+            old.get("session_id") == board.session_id
+            and board.session_id is not None
+            and all(v == old.get(k) for k, v in repeated.items() if k != "date")
+        ):
+            current = _read(db, board.source)[0]
+            if (
+                current.session_id == board.session_id
+                and current.revision == board.revision
+            ):
+                return current, False
+        raise ValueError("This deal has already been saved. Reload before continuing.")
+    next_setup = dict(setup, dealer=(setup["dealer"] + 1) % 4)
+    snapshot["session_id"] = _update(db, board, next_setup)
+    review_store.insert(db, key, review_store.snapshot(snapshot, picks))
+    return _read(db, board.source)[0], True

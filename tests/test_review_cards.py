@@ -23,6 +23,8 @@ def test_card_progress_counts_complete_original_turns_only(queue, monkeypatch):
         date=cards["first"]["date"],
         source="practice",
         players=view["players"],
+        opponents=[],
+        session_id=None,
         game_no=4,
         contract="Miserie",
         target=0,

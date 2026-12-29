@@ -73,17 +73,23 @@ def manual_view(record):
 
 
 def archive_manual(key, view, board):
-    """Commit the deal, score reference and automatic job under one lock."""
     if view.get("source") != "manual":
-        raise ValueError("Only Assist games can change the scoreboard")
-    game = review_store.snapshot(view, ())
+        raise ValueError("Expected an Assist game")
+    return _archive(key, view, board, ())
+
+
+def archive_play(key, view, board, picks):
+    if view.get("source", "practice") != "practice":
+        raise ValueError("Expected a Play game")
+    return _archive(key, view, board, picks)
+
+
+def _archive(key, view, board, picks):
+    """Commit the deal, session progress and automatic job under one lock."""
     with review_store.write(HISTORY) as db:
-        if not review_store.insert(db, key, game):
-            raise ValueError(
-                "This deal has already been saved. Reload before continuing."
-            )
-        if view["contract"] != "Redeal":
-            board = scoreboard.scored(db, board.revision, key)
+        board, inserted = scoreboard.record(db, key, view, board, picks)
+        if not inserted:
+            return board
         try:
             settings = _settings(BID_SECONDS, CARD_SECONDS)
         except (OSError, RuntimeError):
@@ -817,7 +823,7 @@ def cards(path):
         game["bids"] = bids
         game["source"] = game.get("source") or "practice"
         players = game["players"]
-        bots = game.pop("opponents")
+        bots = game["opponents"]
         if not isinstance(players, list) or not all(
             isinstance(p, str) for p in players
         ):

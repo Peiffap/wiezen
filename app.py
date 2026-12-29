@@ -120,8 +120,10 @@ def scoreboard_button():
 
 def reset_scoreboard(names, dealer):
     try:
-        state.assist_board = scoreboard.reset(
-            practice_review.HISTORY, state.assist_board.revision, names, dealer
+        state.assist_board = scoreboard.start(
+            practice_review.HISTORY,
+            state.assist_board,
+            dict(players=names, dealer=dealer),
         )
     except (OSError, sqlite3.Error, ValueError) as exc:
         st.error(f"Could not reset the scoreboard. {exc}")
