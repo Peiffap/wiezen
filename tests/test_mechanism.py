@@ -99,3 +99,16 @@ def test_conditional_cross_prediction_excludes_test_world_and_preserves_no_suppo
     assert hand_signal(cases)["T"]["mean"] == pytest.approx(4 / 9)
     assert conditional(cases[:2])["n"] == 0
     assert hand_signal(cases[::2])["n"] == 0
+
+
+def test_alternate_must_match_every_select_field(tmp_path, monkeypatch):
+    from experiments.mechanism import runner
+
+    path = tmp_path / "bank.out"
+    monkeypatch.setattr(runner, "job", lambda *args: path)
+    rows = [f"case {i} Auction v\ndecision {i // 2} 123" for i in range(4)]
+    path.write_text("\n".join(rows))
+    assert runner.invariance(tmp_path, tmp_path, [dict(stages=["later"])]) == 2
+    path.write_text("\n".join(rows).replace("123", "122", 1))
+    with pytest.raises(ValueError, match="Hidden redraw"):
+        runner.invariance(tmp_path, tmp_path, [dict(stages=["later"])])

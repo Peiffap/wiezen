@@ -35,6 +35,31 @@ def searches(study, root, name, plan):
             yield result
 
 
+def invariance(study, root, cases):
+    first = {}
+    for c in cases:
+        for stage in c["stages"]:
+            first.setdefault(stage, c)
+    plan = [(c, arm, alt) for c in first.values() for arm in "AB" for alt in (None, 0)]
+    path = job(
+        study,
+        root / "invariance",
+        "bank",
+        (panel.search(c, arm, "select", 96, 9, alt) for c, arm, alt in plan),
+    )
+    with path.open() as f:
+        last = None
+        for (_, arm, alt), block in zip(plan, blocks(f), strict=True):
+            if alt is None:
+                last = block
+            else:
+                check(
+                    last[0][2:] == block[0][2:] and last[1:] == block[1:],
+                    f"Hidden redraw affected {arm} selection",
+                )
+    return len(plan) // 2
+
+
 def allocation(study, root, cases):
     plan = [
         (c, a, "select", 96, 8, None)
@@ -132,6 +157,7 @@ def run(study: Path, name, start, count, worlds, *, teacher_only=False):
     check(cases, "No eligible roots")
     if teacher_only:
         return
+    costs["invariance"] = invariance(study, root, cases)
     job(study, root / "forecast", "bank", map(panel.bank_input, cases))
     design = allocation(study, root, cases)
     costs["pilot"] = sum(r["a"] + r["b"] for r in design)
