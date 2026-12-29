@@ -533,10 +533,14 @@ def test_resume_orders_persisted_sources_and_preserves_old_job_positions(
         db.execute(
             "UPDATE deals SET game=json_remove(game,'$.source') WHERE id='legacy'"
         )
-        db.execute("INSERT INTO jobs VALUES ('manual-prefix','running',1234)")
-        db.execute("INSERT INTO jobs VALUES ('first','error: interrupted',NULL)")
-        db.execute("INSERT INTO jobs VALUES ('legacy','queued',NULL)")
-        db.execute("INSERT INTO jobs VALUES ('second','queued',NULL)")
+        db.execute(
+            "INSERT INTO jobs(id,state,pid) VALUES ('manual-prefix','running',1234)"
+        )
+        db.execute(
+            "INSERT INTO jobs(id,state,pid) VALUES ('first','error: interrupted',NULL)"
+        )
+        db.execute("INSERT INTO jobs(id,state,pid) VALUES ('legacy','queued',NULL)")
+        db.execute("INSERT INTO jobs(id,state,pid) VALUES ('second','queued',NULL)")
 
     def check(pid, signal):
         if pid == 1234:
@@ -551,6 +555,13 @@ def test_resume_orders_persisted_sources_and_preserves_old_job_positions(
     review.enqueue(path, "legacy", dict(exchanged(), source="manual"))
     review._worker(path)
     assert launches == ["1"]
+    assert calls == ["first", "second"]
+    assert all(
+        review.status(path)[key].startswith("paused:")
+        for key in ("manual-prefix", "legacy")
+    )
+    review.resume(path, ["legacy", "manual-prefix"])
+    review._worker(path)
     assert calls == ["first", "second", "manual-prefix", "legacy"]
 
 

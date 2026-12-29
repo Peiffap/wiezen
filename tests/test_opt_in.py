@@ -119,6 +119,7 @@ def test_old_practice_queue_pauses_but_explicit_requests_resume(queue, monkeypat
                 db, key, old, "personal" if key == "explicit" else "all"
             )
         db.execute("INSERT INTO review_estimates VALUES(1,0,0,0,'{\"saved\":1}')")
+        db.execute("UPDATE jobs SET requested=0")
         review._claim(db, "auto", 9876)
 
     def dead(pid, sig):

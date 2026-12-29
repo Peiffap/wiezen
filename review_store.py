@@ -63,6 +63,12 @@ def write(path):
                     (id TEXT PRIMARY KEY, game TEXT NOT NULL, results TEXT NOT NULL DEFAULT '[]')""")
         db.execute("""CREATE TABLE IF NOT EXISTS jobs
                     (id TEXT PRIMARY KEY REFERENCES deals(id), state TEXT NOT NULL, pid INTEGER)""")
+        if not any(
+            row[1] == "requested" for row in db.execute("PRAGMA table_info(jobs)")
+        ):
+            db.execute(
+                "ALTER TABLE jobs ADD COLUMN requested INTEGER NOT NULL DEFAULT 0"
+            )
         db.execute("""CREATE TABLE IF NOT EXISTS estimates (
                     id TEXT NOT NULL REFERENCES deals(id),
                     seat INTEGER NOT NULL,
@@ -104,12 +110,25 @@ def _values(db):
     return "review_values" if _has(db, "review_links") else "review_estimates"
 
 
+def _counts(db, condition):
+    # A correlated COUNT over the union view scans every archived estimate.
+    # Count the two indexed key ranges independently, without result payloads.
+    tables = ["review_estimates"]
+    if _has(db, "review_links"):
+        tables.append("review_links")
+    return " + ".join(
+        f"(SELECT count(*) FROM {table} e WHERE {condition})" for table in tables
+    )
+
+
 def compatible(old, settings, clock, seat):
     effective = "opponent_" + clock if seat and old["scope"] == "all" else clock
     return (
         old.get("model", "rust_a") == settings["model"]
-        and old[effective] == settings[clock]
-        and all(old[k] == settings[k] for k in ("build", "policy", "confirmation_gap"))
+        and old.get(effective) == settings[clock]
+        and all(
+            old.get(k) == settings[k] for k in ("build", "policy", "confirmation_gap")
+        )
     )
 
 
@@ -370,8 +389,8 @@ def request(db, key, settings, scope):
     if not found:
         db.execute("DELETE FROM jobs WHERE id=?", (key,))
     db.execute(
-        """INSERT INTO jobs(id,state) VALUES(?, 'queued')
-               ON CONFLICT(id) DO UPDATE SET state='queued', pid=NULL""",
+        """INSERT INTO jobs(id,state,requested) VALUES(?, 'queued',1)
+               ON CONFLICT(id) DO UPDATE SET state='queued', pid=NULL,requested=1""",
         (key,),
     )
     return run
@@ -413,9 +432,9 @@ def _runs(db, key, status, *, manual):
         )
         for run, settings, scope, current, completed, count in db.execute(
             f"""SELECT run,settings,scope,current,completed_utc,
-               (SELECT count(*) FROM {_values(db)} e WHERE e.run=r.run AND (? OR r.scope='everyone' OR seat=0))
+               {_counts(db, "e.run=r.run" if manual else "e.run=r.run AND (r.scope='everyone' OR e.seat=0)")}
                FROM review_runs r WHERE id=? AND scope!='position' ORDER BY completed_utc DESC,run DESC""",
-            (manual, key),
+            (key,),
         )
     ]
 
@@ -668,11 +687,9 @@ def _positions(db, games, key=None, *, include_positions=True):
     where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
     # Read status separately from the estimate bodies. Bulk history has the
     # same projection and query count regardless of archive size.
-    query = f"""SELECT id,run,settings,state,completed_utc,
-                      (SELECT COUNT(*) FROM {_values(db)} e
-                       WHERE e.run IN (r.run,p.prior)
-                       AND e.seat=json_extract(r.settings,'$.seat')
-                       AND e.turn=json_extract(r.settings,'$.turn'))
+    condition = """e.run IN (r.run,p.prior) AND e.seat=json_extract(r.settings,'$.seat')
+                       AND e.turn=json_extract(r.settings,'$.turn')"""
+    query = f"""SELECT id,run,settings,state,completed_utc,{_counts(db, condition)}
                FROM review_runs r JOIN position_jobs p USING(run)"""
     published = {}
     for deal, run, encoded, state, completed, count in db.execute(
