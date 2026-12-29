@@ -60,6 +60,11 @@ def invariance(study, root, cases):
     return len(plan) // 2
 
 
+def effort(a, b):
+    check(min(a, b) >= 0, "Negative work")
+    return max(2, round(96 * a / b)) if a and b else 96
+
+
 def allocation(study, root, cases):
     plan = [
         (c, a, "select", 96, 8, None)
@@ -68,12 +73,13 @@ def allocation(study, root, cases):
     ]
     costs = {}
     for (c, arm, *_), r in zip(plan, searches(study, root, "cost", plan), strict=True):
-        check(r["visits"] > 0, "Empty cost")
         costs[c["id"], arm] = r["visits"]
     result = []
     for c in cases:
         a, b = [costs[c["id"], arm] for arm in "AB"]
-        result.append(dict(id=c["id"], a=a, b=b, n=max(2, round(96 * a / b))))
+        result.append(
+            dict(id=c["id"], a=a, b=b, n=effort(a, b), matchable=min(a, b) > 0)
+        )
     save(root / "allocation.jsonl", result)
     return result
 

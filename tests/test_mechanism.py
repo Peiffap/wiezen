@@ -112,3 +112,63 @@ def test_alternate_must_match_every_select_field(tmp_path, monkeypatch):
     path.write_text("\n".join(rows).replace("123", "122", 1))
     with pytest.raises(ValueError, match="Hidden redraw"):
         runner.invariance(tmp_path, tmp_path, [dict(stages=["later"])])
+
+
+def test_zero_visit_cases_have_no_matching_denominator():
+    from experiments.mechanism.runner import effort
+
+    assert effort(0, 35000) == effort(145, 0) == effort(0, 0) == 96
+    assert effort(75, 100) == 72
+    with pytest.raises(ValueError):
+        effort(-1, 15)
+    choices = [
+        dict(rep=k, arm=a, choice=0, visits=0 if a == "A" else 300, n=96, pricing=1)
+        for k in (0, 1)
+        for a in "AB"
+    ]
+    reviews = [dict(rep=k, values={"0": 3}, reps={"0": 0}) for k in (0, 1)]
+    assert payoff(choices, reviews)["ratio"] is None
+
+
+def test_report_preserves_control_coverage_and_no_ratio():
+    from experiments.mechanism.panel import GENERATORS
+    from experiments.mechanism.report import render, summarize
+
+    games = [
+        dict(generator=a, cluster=256, world=1, contract="C", stages=["later"])
+        for a in GENERATORS
+    ]
+    result = dict(
+        gain=0,
+        worst=0,
+        flips=0,
+        va=0,
+        vb=12,
+        ratio=None,
+        pricing=12,
+        sweeps=96,
+        repeat_A=0,
+        repeat_B=0,
+    )
+    forecast = dict(log=-1, brier=0.5, T=2, H=3, ess=64)
+    rows = [
+        dict(
+            **g,
+            actor=0,
+            observation="one",
+            turn=2,
+            context="same",
+            prefix=[52, 52],
+            facts={0: {"T": 3, "H": 4}},
+            choices=[],
+            scores={"A": forecast, "B": forecast, "U": forecast},
+            sensitivity=dict(changed=0, noise=0, transfer=0, sensitive=False),
+            outcome=result,
+        )
+        for g in games
+    ]
+    out = summarize(games, rows)
+    assert out["stages"]["later"]["strong"]["matched_5"]["n"] == 0
+    assert "1 / 1" in render(out)
+    with pytest.raises(ValueError):
+        summarize(games[:2], rows)

@@ -145,7 +145,7 @@ def payoff(choices, settlements):
         flips=mean(flips),
         va=work["A"],
         vb=work["B"],
-        ratio=work["B"] / work["A"],
+        ratio=work["B"] / work["A"] if min(work.values()) else None,
         gains=gains,
         pricing=sum(c[k, "B"]["pricing"] for k in range(2)),
         sweeps=mean(c[k, "B"]["n"] for k in range(2)),
@@ -169,6 +169,7 @@ def evaluate(root):
         "Output changed",
     )
     cases = read(root / "panel.jsonl")
+    matchable = {v["id"]: v["matchable"] for v in read(root / "allocation.jsonl")}
     tags = grouped(root, "alternatives")
     settlements = grouped(root, "settlement")
     decisions = grouped(root, "committed")
@@ -186,6 +187,8 @@ def evaluate(root):
             scores, public, facts, forecasts = predictions(c, pred, truth)
             outcome = payoff(decisions[i], settlements[i])
             # Use canonical public identifiers only for matched-context checks.
+            if not matchable[i]:
+                outcome["ratio"] = None
             context = json.dumps(
                 [
                     c["cluster"],

@@ -105,3 +105,25 @@ ordered-bid distribution within the stratum. Do not mix held-out labels
 into generation, do not treat mismatched labels as observations of play
 and do not silently exclude sparse strata. Report the number of views
 with distinct prefixes and alternate donors, along with missing support.
+
+### Zero-work amendment before outcome evaluation
+
+In the disjoint pilot cost pass, two of 101 views had zero reference
+tree visits and nonzero v2 pricing visits. Retain all such positions,
+use 96 sweeps for both where either pilot cost is zero, count them
+separately and omit them from ratio-matched subsets. Also omit realized
+zero-denominator positions from the matched subsets. Preserve every
+visit in aggregate work accounting. This amendment preceded any pilot
+choice comparison or settlement evaluation.
+
+Use the assessment reporter only after completing all prespecified
+batches. It rejects the pilot and verifies complete file digests.
+
+```sh
+nice -n 15 uv run --no-sync python -m experiments.mechanism.report "$study" "$study"/assessment-*
+```
+
+A fixed search can visit zero tree nodes when payout is already determined
+by the immediate move. A zero visit count does not mean zero computation.
+A timed shortcut can also bypass the weighting stage entirely. Avoid
+inferring a real-time penalty from those fixed-sweep rows.
