@@ -2,7 +2,10 @@
 // crosses the Streamlit boundary, so typing never reloads a replay.
 const fold = (text) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/ß/g, "ss");
 
-function gameCard(g, selected) {
+function gameCard(g, selected, previous) {
+  const current = g.key === selected;
+  const signature = JSON.stringify([g, current]);
+  if (previous?.signature === signature) return previous;
   const manual = g.source === "manual";
   const source = manual ? "Assist" : "Play";
   const session = g.session_id == null ? "Unassigned" : "Session " + g.session_id;
@@ -26,7 +29,6 @@ function gameCard(g, selected) {
     queued: "Queued", running: "Running", paused: "Paused", error: "Error" }[state];
   const coverage = untouched ? "Open this deal to review a move, your decisions or everyone." :
     `${seat} · ${g.done} of ${g.total} decisions saved with ${views}.`;
-  const current = g.key === selected;
   const details = [session, stamp, g.number && g.game_no != null ? "#" + g.number : ""].filter(Boolean).join(" · ");
   const tip = [players, details, goal, coverage].filter(Boolean).join("\n");
   const search = fold([source, manual ? "manual" : "practice bot", players, g.contract,
@@ -42,15 +44,27 @@ function gameCard(g, selected) {
     if (/^\d+$/.test(term)) return search.split(/\D+/).includes(term);
     return search.includes(term);
   };
-  return { key: g.key, session: String(g.session_id ?? "old"), source, matches, html: () =>
-    `<button type="button" class="deal" data-wiezen="${manual ? "manual" : "practice"}" data-key="${esc(g.key)}" ${current ? 'aria-current="true"' : ""} aria-description="${esc(tip)}">
+  function fill(button) {
+    button.type = "button";
+    button.className = "deal";
+    button.dataset.wiezen = manual ? "manual" : "practice";
+    button.dataset.key = g.key;
+    if (current) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+    button.setAttribute("aria-description", tip);
+    button.innerHTML = `
       <span class="line"><span>${modeTag(manual)} · ${esc(title)}</span><strong>${score} pts</strong></span>
       <span class="contract">${esc(g.contract)}${suit ? ` <span data-suit="${suit}">${glyph[suit]} ${suits[suit]}</span>` : ""}</span>
       <span class="stamp">${esc(session)}${stamp ? " · " + esc(stamp.slice(0, 10)) : ""}</span>
       <span class="line progress" data-review-state="${state}">
         <span>${label}</span>${untouched ? "" : `<span class="track"><span style="width:${g.total ? 100*g.done/g.total : 0}%"></span></span><span>${g.done}/${g.total}</span>`}
-      </span>
-    </button>` };
+      </span>`;
+    return button;
+  }
+  return {
+    key: g.key, session: String(g.session_id ?? "old"), source, signature, matches, fill,
+    button: previous?.button && fill(previous.button),
+  };
 }
 
 export default function ({parentElement, data, setTriggerValue}) {
@@ -71,7 +85,10 @@ export default function ({parentElement, data, setTriggerValue}) {
   const filter = root.querySelector("select");
   const list = root.querySelector(".cards");
   const tip = root.querySelector(".tip");
-  const cards = data.games.map((game) => gameCard(game, place.key));
+  // Keep the search terms and any mounted button for each saved ID. Replacing
+  // the map drops deleted games, including cards detached by the last search.
+  const cards = data.games.map(game => gameCard(game, place.key, list.cards?.get(game.key)));
+  list.cards = new Map(cards.map(c => [c.key, c]));
   const sessions = new Map(cards.map(({session, source}) => [
     session, session === "old" ? "Unassigned" : source + " · Session " + session,
   ]));
@@ -86,10 +103,10 @@ export default function ({parentElement, data, setTriggerValue}) {
 
   // A single tooltip stays outside the scrolling grid so edge cards can show
   // extra detail. The same description is available to screen readers.
-  const hide = () => { tip.hidden = true; };
-  function details(event) {
-    const button = event.target.closest(".deal");
-    if (!button || (event.type === "focusin" && !button.matches(":focus-visible"))) return hide();
+  const hide = () => { tip.hidden = true; tip.anchor = null; };
+  function details(button) {
+    if (!button || !list.contains(button)) return hide();
+    tip.anchor = button;
     tip.textContent = button.getAttribute("aria-description");
     tip.hidden = false;
     const rect = button.getBoundingClientRect();
@@ -99,32 +116,47 @@ export default function ({parentElement, data, setTriggerValue}) {
     tip.style.top = (rect.bottom + tip.offsetHeight > box.bottom
       ? rect.top - tip.offsetHeight : rect.bottom) - box.top + "px";
   }
-  list.onpointerover = (e) => { if (e.pointerType === "mouse") details(e); };
-  list.onfocusin = details;
+  list.onpointerover = (e) => { if (e.pointerType === "mouse") details(e.target.closest(".deal")); };
+  list.onfocusin = e => details(e.target.matches(":focus-visible") && e.target.closest(".deal"));
   list.onfocusout = list.onpointerleave = list.onscroll = hide;
   root.onkeydown = (e) => { if (e.key === "Escape") hide(); };
 
   function paint(reset = false) {
-    hide();
+    if (root.onclick !== select) return;
+    if (reset) hide();
     const terms = fold(input.value).trim().replace(/\b(game|session)\s+#?(\d+)\b/g, "$1=$2").split(/\s+/);
     const matches = cards.filter((c) => (!filter.value || c.session === filter.value) && terms.every(c.matches));
     const focus = root.getRootNode?.().activeElement;
     const key = !reset && (opening ? place.key : focus?.dataset?.key);
     const top = list.scrollTop;
-    list.innerHTML = matches.map((c) => c.html()).join("") || "<p>No matching games. Try another name, contract or date.</p>";
-    root.querySelector('[role="status"]').textContent = String(matches.length);
+    // Detach filtered cards before inserting any new matches. The retained
+    // buttons stay mounted, including the keyboard focus and hover target.
+    const visible = new Set(matches.map(c => c.key));
+    for (const child of [...list.children]) {
+      if (!matches.length && !child.dataset.key) continue; // existing empty message
+      if (!visible.has(child.dataset.key)) child.remove();
+    }
+    matches.forEach((card, i) => {
+      card.button ??= card.fill(list.ownerDocument.createElement("button"));
+      if (card.button !== list.children[i]) list.insertBefore(card.button, list.children[i] ?? null);
+    });
+    if (!matches.length && !list.children.length)
+      list.innerHTML = "<p>No matching games. Try another name, contract or date.</p>";
+    const count = root.querySelector('[role="status"]');
+    if (count.textContent !== String(matches.length)) count.textContent = String(matches.length);
     root.querySelector('[data-do="clear"]').disabled = !input.value && !filter.value;
     list.scrollTop = reset ? 0 : top;
     if (key) {
-      const card = [...list.children].find((c) => c.dataset.key === key);
+      const card = visible.has(key) && list.cards.get(key).button;
       if (card && opening) list.scrollTop = card.offsetTop - (Number(place.offset) || 0);
-      (card || input).focus({preventScroll:true});
+      if (card !== focus) (card || input).focus({preventScroll:true});
     }
+    if (tip.anchor) details(tip.anchor);
   }
   input.oninput = filter.onchange = () => paint(true);
-  root.onclick = (event) => {
+  function select(event) {
     const button = event.target.closest("button");
-    if (!button || button.disabled || root.snapshot !== snapshot) return;
+    if (!button || button.disabled || root.onclick !== select || !root.contains(button)) return;
     if (button.dataset.do === "clear") {
       filter.value = input.value = "";
       paint(true);
@@ -133,7 +165,8 @@ export default function ({parentElement, data, setTriggerValue}) {
       setTriggerValue("select", {token:data.token, key:button.dataset.key, search:input.value,
         session:filter.value, offset:button.offsetTop - list.scrollTop});
     }
-  };
+  }
+  root.onclick = select;
   paint();
   root.snapshot = snapshot;
 }
