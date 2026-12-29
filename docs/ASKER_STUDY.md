@@ -149,3 +149,46 @@ on its paired losses condition on those predictions. Summaries by
 turn follow the same procedure. Counts and point diagnostics include
 all outcomes in their designated group. A forced first turn can also
 contribute a different, later decision to the voluntary sample.
+
+## Observations on the fixed development sample
+
+**Keep Rust A.** The current evidence identified likely volunteers,
+yet it priced a join too often. Improved partner forecasts did not
+translate reliably into improved card choices. Generation used
+363cc9b. The independent reviews used 4332790, with the same pinned
+probe throughout. The separate API 16 scoring extension at 1fecb90
+had SHA-256 `2b0e827f2d4506a7c148555802673bbd57cec740eb70ba16f12fb3bbdaaafc85`.
+
+Of 64 openers, 33 asked. All 32 retained opening hands completed six
+redraws. Across 519 opportunities there were 23 join choices and 22
+standing partnerships on 16 hands. Other exits were 118 redeals,
+seven solo Vraag games, 29 Piccolo, ten Misérie and six Abondance 9.
+Two of the 22 partnerships lost. Equal-hand estimates can differ
+from pooled fractions because support varies across hands.
+
+- The three-repeat probability ranked a join above a nonjoin in .929
+  [.865, .980] of matched cross-hand comparisons, counting ties half.
+  The native margin scored .941 [.882, .986]. Forecast join rate was
+  .123 [.112, .134] against .044 [.027, .063] observed. A single
+  four-world estimate had mean Brier loss .053. Averaging three gave
+  .039 versus .042 for omitted-hand frequencies. Paired difference
+  −.003 [−.014, +.007]. The single-estimate probability standard
+  deviation within view averaged .101.
+- At the same recorded first card, all 22 joined observations were
+  voluntary. Actual asker and volunteer tricks averaged 2.24 and
+  6.90. Volunteer forecast rose from 3.83 to 4.46. Mean absolute
+  error fell by .631 [.546, .708] tricks, while effective samples
+  fell from 96 to 55.6. Estimated success rose from .261 to .389
+  against .958 realized on an equal-hand basis. Brier loss fell from
+  .529 to .369. These are selected synthetic partnerships.
+- On 22 joined decisions the paired change in estimated personal
+  points was −.054 [−.243, +.123]. On the other 52 first plays
+  from 24 hands it was −.344 [−.598, −.098]. Leave-one-hand-out
+  means for those 52 ranged from −.394 to −.278. All 74 comparisons
+  were within 5% of the same total visits. The most adverse single
+  change was −3.281 on `3-0-6`. The best was +2.031 on `33-1-5`.
+  These estimates concern one card and bounded continuations, with
+  no transfer guarantee to humans, other seats or full games.
+
+Treat the discrepancy as a reason to compare price noise with actual
+repeat choices on fresh responder hands. Do not fit these examples.

@@ -51,6 +51,11 @@ def tables(data):
         ("first", "First voluntary decision"),
     ):
         s = data[key]
+        if key == "first" and s and not data["forced"] and s == data["turn"]:
+            parts.append(
+                "All first turns were voluntary. The same observations supply both estimates."
+            )
+            continue
         if not s:
             parts.append(f"**{label}** had no eligible games.")
             continue
