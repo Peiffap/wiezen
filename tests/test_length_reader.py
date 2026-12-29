@@ -155,7 +155,7 @@ def test_stratified_cluster_estimate_emphasizes_each_hand_once():
 def test_empty_rows_and_primary_report(monkeypatch):
     row = bank_record(monkeypatch)
     pair = [dict(row, repeat=i, stages=["first"]) for i in range(5)]
-    extra = copy.deepcopy(pair)
+    extra = [copy.deepcopy(r) for r in pair]
     extra[-1]["values"]["one"]["loss"] += 100
     outputs = []
     for batch in (pair, extra):
