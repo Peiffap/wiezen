@@ -2,8 +2,6 @@
 //! table, truth labels, search RNG, future cards or an actual hidden hand.
 #[cfg(all(test, feature = "rl"))]
 pub(crate) mod meter;
-#[cfg(all(test, feature = "rl"))]
-pub(crate) mod pools;
 use crate::{auction::Bidder, budget, sampling::Exchange, AuctionState, Bid, BidAction, Hand};
 #[cfg(all(test, feature = "rl"))]
 mod measurements;
@@ -115,17 +113,11 @@ impl History {
         hand: Hand,
         settings: Settings,
     ) -> Result<Vec<Price>, String> {
-        let (prefix, mut bidder) = self.bidder(index, hand, settings)?;
-        self.menu(index, hand, settings, prefix, &mut bidder)
-    }
-
-    fn bidder(
-        &self,
-        index: usize,
-        hand: Hand,
-        settings: Settings,
-    ) -> Result<(AuctionState, Bidder), String> {
-        let Event { actor, prefix, .. } = self.0[index];
+        let Event {
+            actor,
+            prefix,
+            observed,
+        } = self.0[index];
         // Deal samplers assign random tickets in seat order. Always give
         // the historical bidder seat zero so an equivalent cyclic labeling
         // draws the same hypothetical hands on the same event stream.
@@ -140,19 +132,7 @@ impl History {
         let seed = settings.seed
             ^ 0xc653_48ef_0125_9b71
             ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
-        Ok((prefix, bidder))
-    }
-
-    fn menu(
-        &self,
-        index: usize,
-        _hand: Hand,
-        settings: Settings,
-        prefix: AuctionState,
-        bidder: &mut Bidder,
-    ) -> Result<Vec<Price>, String> {
-        let observed = self.0[index].observed;
+        let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();
         #[cfg(all(test, feature = "rl"))]
         let mut costs = Vec::new();
@@ -169,13 +149,11 @@ impl History {
                 (bids, meter::Ladder::new())
             };
             for bid in legal {
-                #[cfg(all(test, feature = "rl"))]
-                pools::action(bid);
                 let mut run = || bidder.price(prefix, bid, settings.width);
                 #[cfg(all(test, feature = "rl"))]
                 let points = {
                     let (value, cost) =
-                        ladder.price(_hand, prefix, bid, settings.worlds, &mut run)?;
+                        ladder.price(hand, prefix, bid, settings.worlds, &mut run)?;
                     costs.push(cost);
                     value
                 };

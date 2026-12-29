@@ -120,86 +120,9 @@ arises before converting prices into probabilities. These forecasts
 describe bounded Rust A choices. Human behavior, playing strength
 and time per turn remain unmeasured here.
 
-## Next test on fresh hands
+## Follow-up
 
-**Design only.** Does converting noisy four-world prices to probabilities
-amplify forecast errors? Another possible source is the auction model. A bidder
-in `History::prices` prices standing contracts and models invitations
-and the asker's opt-out. Rust A also evaluates subsequent overcalls and
-reopening on its outer deals. Repeatedly favoring a different action
-from Rust A would justify testing this approximation separately.
-
-### Freeze before generation
-
-Benchmarking owns the seed manifest, serial slot and independent
-scoring. Freeze the test revision, executable digest, input hashes,
-caps and disjoint streams before running. Reuse the sampling *scheme*
-above on 144 new ordinary deals. Take the first 64 actual opening
-Vraag hands or report the shortfall. Retain every response opportunity,
-including passes, raises, nonjoins and hands that end in redeal.
-Use no hands, draws or labels from any prior panel. Require exact replay
-of each Rust A choice at 192 sweeps and initial effort four. Then collect
-three independent actor choices per view. Use three pricing streams independent of
-the actor runs. Give the responder only its own hand and strict public
-prefix. No later actions or actual partner holdings enter pricing.
-
-### One ordered bank per view and pricing stream
-
-Engine owns the test-only Rust comparison. Use `Bidder::sample` once for
-16 worlds with width two for nested replies. Split this bank in order at
-offsets 0, 4, 8 and 12. Preserve each world's sampling ticket, actual
-allocation, weight and four reply seeds. Reuse the native menu loop in
-`History::prices` and `Settings::normalize` with scale two and the 5%
-uniform component throughout. Preserve the ordinary legal order, disable
-experimental shortcuts and use no cache across blocks or views. Do all
-pooling in Rust on unrounded values, keyed by action in legal order.
-
-| Forecast | Input and operation | What it checks |
-|---|---|---|
-| First four | Price block zero with fresh trees | Present cost and prediction |
-| Continuous | One 16-world call with ordinary tree reuse | Deeper pricing |
-| Pooled prices | Fresh trees per block, average four point vectors, normalize once | Effect of resetting search compared with continuous |
-| Pooled probabilities | Normalize each of those same four point vectors, then average the probabilities | Effect of converting noisy prices before averaging |
-
-Require exact replay against the ordinary four- and 16-world calls,
-including every option, ticket, price, probability and visit. Check
-the split against the continuous bank **in order** inside Rust. Verify
-the nested draws by absolute world index, legal action, actor and
-invitation or acceptance path, including every child ticket. Compare
-sampled allocations in memory and emit only counts and digests.
-Exclude tree-dependent decisions from the ticket digest. Stop on any
-unexplained missing path, offset mismatch or partial menu. Never restart
-the sampler with the same seed at each boundary.
-
-The two pooled forecasts share a single set of four price calls, giving
-an exact fixed-work contrast. Count that work once. The first block
-also supplies the baseline. Charge all validation replays separately.
-Report total and per-view visits for continuous and reset trees, splits
-by direct, invitation and acceptance work, sampling calls, tree starts
-and any cancellations. Report ratios and tails including zero-visit
-cases. Equal world counts alone cannot establish equal cost. If the
-visits differ, report the reset contrast at equal worlds only. No
-claim about throughput or a clock budget follows from these counts.
-
-### Interpretation and exit
-
-The primary difference is **join Brier loss of pooled probabilities
-minus pooled prices** against the original response. Negative favors
-averaging probabilities. Use the paired hand analysis above, preserving
-all three streams together. Score the independent actor repeats as a
-separate check. Report continuous minus first four and pooled prices
-minus continuous separately. Include full-menu and binary log losses,
-bias, same-menu rank, variation across streams and hands, leave-one-hand
-ranges and the largest paired losses. For each price vector distinguish
-strict join favorites, ties and lower prices. Count mistaken favorites
-and their persistence across streams without filtering on mistakes.
-
-A gain from averaging probabilities on identical prices isolates the
-conversion effect. A change between continuous and reset prices points
-to tree reuse. Stable errors even at 16 worlds motivate a test of the
-bidder's auction model, but cannot identify its cause by themselves.
-Keep the current policy if gains are uncertain, reverse on fresh labels
-or worsen full-menu loss. Retire the losing test path at its pinned
-revision. Even a useful forecast needs a separate comparison against
-the four-world baseline on downstream seat points at matched total work
-before it could change play.
+The [matched volunteer study](VOLUNTEER_POOLS.md) separated the effect
+of restarting private trees from the effect of normalizing a noisy price
+vector. Its [original design](https://github.com/Peiffap/wiezen/blob/230d31f/docs/VOLUNTEER_SCALE.md#next-test-on-fresh-hands)
+remains pinned with the historical probe.

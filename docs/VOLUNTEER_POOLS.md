@@ -1,100 +1,202 @@
 # Matched volunteer forecasts
 
-This is the independent development check specified in the
-[scale follow-up](VOLUNTEER_SCALE.md#next-test-on-fresh-hands).
-The freeze precedes all searches. Rust owns bidding and forecasting.
-Python sends native requests, verifies fixed exports and scores them.
-No parameter fitting, new player or runtime switch.
+**Keep Rust A and the existing opt-in scale-two model.** Averaging
+probabilities across small searches gave no clear Brier improvement and
+worsened binary log loss. Starting fresh trees every four worlds made
+little consistent difference to forecast error. More worlds helped, but
+cost about four times as much to price. No live policy changed.
 
-## Fixed panel and streams
+## What was held constant
 
-Use 144 consecutive deals starting at hexadecimal dcb0 shifted left
-48 bits. Keep the first 64 actual opening Vraag deals in order or
-report a shortfall. Retain all exits and all voluntary offers, identified
-by the original Rust legal menu. Include responses that pass or overcall.
-Do not filter on errors or enrich for positives.
+The [design](https://github.com/Peiffap/wiezen/blob/230d31f/docs/VOLUNTEER_SCALE.md#next-test-on-fresh-hands)
+used the same 16 sampled worlds in the same order, with two private
+draws per nested reply. Rust verified the hypothetical deals, actors,
+actions, child tickets and root indices in memory. All 528 checks passed,
+including ordinary four- and 16-world replays. The forecasts used only
+the responder's hand and the public auction before that decision.
 
-For deal index i and zero-based turn t, the stream is the domain shifted
-left 48 bits plus 256i plus t. Use dcb1 for Rust A teacher and exact
-replay, dcb2–4 for three independent actor repeats, dcb5–7 for pricing
-requests and dcb8–a for private worlds. The 144 teacher input lines have
-SHA-256 d22573e12cff1fc601920d3c88dcf76106abba6e8fbb20aae144388d271621c7.
-All decisions use the same Rust A bidding setup as the depth and scale
-studies, 192 sweeps at initial effort four. Stop generation before play.
-The shared exchange policy has no draws. No earlier labels, panels,
-held-out scores or later actions enter pricing.
+Of 144 new synthetic deals, 91 opened Vraag. The first 64 such hands
+produced 176 offers, including every pass and overcall. All 176 original
+Rust A choices reproduced at 192 sweeps. There were 14 original joins
+and 36 in 528 independent repeats. Giving each hand equal weight,
+the rates were 10.94% and 8.94%. Keep the original label separate from
+the three independent actor repeats. The exact replay is a control.
 
-Use one clean test-only Rust executable with the agreed pools driver and
-the isolated API 16 bridge from 46a6d38. Independently verify the full
-Rust source revision and executable digest. Set ROOT to a fresh absolute
-path outside Git. Save and communicate the printed freeze digest before
-running. The manifest binds both binaries, harness, design and input.
+| Method | Predicted join | Brier, original | Brier, repeats | Pricing visits | Tree starts |
+|---|---:|---:|---:|---:|---:|
+| First four worlds | 13.41% | 0.0776 | 0.0686 | 1,851,172 | 22,909 |
+| All 16 continuously | 9.88% | 0.0574 | 0.0476 | 7,399,652 | 49,440 |
+| Normalize the mean of four price vectors | 10.46% | 0.0543 | 0.0477 | 7,390,688 | 91,431 |
+| Average four probability vectors | 13.31% | 0.0579 | 0.0527 | Same calls | Same trees |
 
-```sh
-PIN=$(uv run --no-sync python -m experiments.mechanism.pools freeze "$PROBE" "$ROOT" "$SOURCE" "$SHA")
-echo "$PIN"
-# Only after independent pin review and serial clearance
-nice -n 15 uv run --no-sync python -m experiments.mechanism.pools run "$ROOT" "$PIN"
-```
+The last two forecasts used exactly the same four blocks of four worlds.
+The first four also appear inside those blocks. Charge the outer bank
+once, and the two independent control runs separately. Total work,
+including generation, original replays, controls and fresh labels, was
+23,366,605,580 visits. None of these counts measures speed.
 
-Check every original actor, fingerprint, action, visit, draw count,
-prefix and menu. Three streams per view each price one ordered 16-world
-bank, width and scale two. Charge continuous, four fresh blocks and
-two control calls once each. The two probability conversions share
-all block work. Require the exact native verification marker, offset
-order and control agreement. Stop on mismatch or cancellation. Never
-append, peek at labels to select cases, change effort or stop for effect.
+## Effects and limits
 
-## Analysis fixed before generation
+Changes below are first method minus second. Lower loss is better.
+Average losses across streams within offer and offers within hand.
+For repeats use all nine forecast and label combinations per offer.
+Intervals resample 64 whole hands 10,000 times.
 
-The primary change is single-call join Brier loss for pooled probabilities
-minus pooled prices against the original choice. Negative favors pooling
-probabilities. Average three per-stream losses per view, then offers within
-opener, then hands equally. Score three independent labels separately by
-averaging all nine combinations within view. Pair 10,000 whole-hand
-resamples and show leave-one-hand ranges. Keep secondary contrasts
-continuous minus first four and pooled prices minus continuous separate.
-These compare equal worlds only for the latter and unequal effort for
-the former. Report binary and full-menu natural log losses, signed bias,
-variation across streams and hands, largest paired losses, and matched
-cross-hand rank at identical prefixes and legal menus using the average
-probability across three streams. Give ties half credit.
+| Brier contrast | Original [95%] | Repeats [95%] |
+|---|---:|---:|
+| Average probabilities minus normalize mean prices | +0.0036 [−0.0021, +0.0084] | +0.0050 [−0.0001, +0.0092] |
+| Continuous 16 minus first four | −0.0203 [−0.0352, −0.0032] | −0.0210 [−0.0341, −0.0054] |
+| Normalize mean prices minus continuous 16 | −0.0030 [−0.0094, +0.0033] | +0.0001 [−0.0051, +0.0056] |
 
-For each price vector, distinguish join below, tied with and strictly
-above its best rival. Count mistaken favorites and persistence over
-streams separately for the original response and repeat labels.
-Pooled probabilities share the pooled point vector for this diagnostic.
-Report per-view costs, tails and zero denominators. A ratio with zero
-denominator is undefined. Retain Rust A. No change to a live policy
-without fresh downstream evidence on seat points and adverse cases.
+For the primary comparison in the first row, omitting one hand at a
+time gave +0.0027 to +0.0053 originally and +0.0041 to +0.0068 on
+repeats. Binary log loss increased by 0.0208 [0.0044, 0.0344] and
+0.0247 [0.0098, 0.0365]. Full-menu log loss was inconclusive at
+−0.0027 [−0.0811, +0.0646] and +0.0215 [−0.0385, +0.0709].
+Both pooled forecasts ranked joiners well on matched menus, scoring
+0.988 originally and 0.985 on repeats. Few hands supplied joins.
 
-## Score the sealed panel
+For example, on zero-based deal 4, turn 3, all four actor searches joined.
+Averaging probabilities gave 33%, 45% and 40% across three streams,
+against 58%, 49% and 65% after averaging prices. That was the largest
+increase in join Brier loss, +0.1816. Keep it as an inspected example.
 
-After the native checks, repeat batches and seal have completed, keep
-the approved PIN and write to a fresh OUT. This is a read-only replay
-of the inputs, controls and output records. It makes no search calls.
+The first four worlds favored joining outright in 43 calls and tied in
+five. The original actor chose another action in 27 and three of these
+respectively. Continuous pricing favored joining in 21 calls with three
+mistakes and no ties. No original nonjoin was a mistaken strict favorite
+on all three first-block or continuous streams. This points to sampling
+noise, with little support here for a persistent reversal of bid order.
+The test did not measure downstream settlement, human choices or the
+effect of taking time away from the rest of the search.
 
-```sh
-uv run --no-sync python -m experiments.mechanism.pool_report "$ROOT" "$PIN" "$OUT"
-```
+## Reproduce the archived comparison
 
-The cost table charges the shared root sampler once to the continuous
-bank. Each reset block reports only its own nested sampler calls.
-Control four uses one more sampler call than the first block. The
-root tickets in those two records must still match. Inspect within-view
-standard deviations across three forecasts separately from the standard
-deviation of hand means. Identify adverse cases by zero-based deal
-index and pre-action turn.
+Use separate clean checkouts of the revisions below. Keep all generated
+files outside Git. The retired Rust selector, runners and checks are
+available together at [6c12ee9](https://github.com/Peiffap/wiezen/tree/6c12ee9).
+For exact reproduction use the following source pins by stage.
 
-## Preflight on the first and last volunteer
+1. Build the [Rust release test probe](https://github.com/Peiffap/wiezen/blob/99617c4/docs/ORDERED_PROBE.md#matched-volunteer-price-blocks)
+   at `99617c4025821205183a237117a87e7b2ea3a23835876fafb69eb353af81ba4e`.
+   The recorded executable SHA-256 was
+   `d0cd0fde2cce4fb96144759295479583ab65052cfc0a3d38b9f364bda5b801bb`.
+   The isolated API 16 bridge from 46a6d38 had SHA-256
+   `6cdc24c145a1207691f077f4cd7ed1f53d7910eb23fde6ae1b4b1aad38956cb4`.
+2. Run the [two responder checks](https://github.com/Peiffap/wiezen/blob/08662ad/docs/VOLUNTEER_POOLS.md#preflight-on-the-first-and-last-volunteer)
+   with 08662ad. Follow the [freeze and launch instructions](https://github.com/Peiffap/wiezen/blob/16b36a2/docs/VOLUNTEER_POOLS.md#fixed-panel-and-streams)
+   on `16b36a25c41a0e10debaa682e71167197918068507f9abf1f8d69950c5713712`.
+   Reserve dcb0–dcba for this archived study only. The original freeze
+   SHA-256 was `74d7626c3884b14fb79ad4199da11043d2fd3095233cfcaeca256e33681c1d42`.
+3. Use the [sealed reader](https://github.com/Peiffap/wiezen/blob/08662ad/docs/VOLUNTEER_POOLS.md#score-the-sealed-panel)
+   at `08662ada9b5ba5559a565ed467a59bf3659f915f0634a141eb52a2c9a40b948d`
+   for the original report. A different executable needs its own recorded
+   identity and fresh output. Preserve the original eight stages.
 
-Before the panel freeze, use the two synthetic requests from the
-[probe guide](ORDERED_PROBE.md) with the exact proposed binary.
-Set the directory below to the folder containing its `pool.in` and
-`pool.out`. Check the native observer fingerprints and legal menus
-against the pinned API 16 bridge, including controls and nested counts.
-A skip gives no clearance.
+## Continuing auction design
 
-```sh
-WIEZEN_POOL_SMOKE="$out" uv run --no-sync pytest -qs tests/test_pool_forecasts.py::test_native_pool_smoke
-```
+**Frozen protocol. No runs authorized by this design.** A volunteer's
+cheap historical price treats Meegaan as a standing partnership. The
+actual bidder can be displaced or bid again. Does including these
+possibilities improve the forecast of a real response? Displacement
+can help or hurt the volunteer. Count both signs.
+
+### Paired intervention
+
+For each eligible pre-action view, keep the same actor, hand, complete
+public prefix, declaration, dealer, turned card and ordered legal menu.
+Use only the actor's information to generate hypothetical deals. Keep
+each deal fixed across bids and through play. Private responders redraw
+from their own views. Never condition on the actual partner, next bid,
+subsequent play or settlement.
+
+1. In Rust run the ordinary full-menu auction review with 16 shared
+   outer draws, private effort four and no pruning. Continue every bid,
+   including passes, raises, reopening, the asker's opt-out and redeals.
+   Preserve the original root identity even if the actor bids again.
+2. On each identical deal also resolve the partnership immediately
+   after Meegaan. Change only this option's continuation. Use the same
+   contract resolution, public ownership, leader rules, seeded play
+   and actor payout as the ordinary search. Reuse an existing result
+   only for an identical resolved contract and play context. Otherwise
+   replay the same play stream from its start. Never advance the ordinary
+   stream or prime a later candidate with the extra search.
+3. For each menu, aggregate once with Rust A's existing auction evidence
+   and once with unit weights on the **same** outcomes. Check against
+   ordinary A and U all-action controls on the same streams. Require
+   identical proposal order, legal order and unchanged rival returns,
+   including Pass. On unchanged resolutions require identical join
+   outcomes too. With no displacement in the bank, both complete price
+   and probability vectors must match bit for bit within each weighting
+   scheme. If the join price changes, the shared denominator can change
+   every probability. Record displaced joins, final contract changes,
+   reuse and additional play separately.
+4. Normalize each complete vector once in Rust with scale two and the
+   5% uniform component. Also price the ordinary historical 16×2 model
+   at the same actor view. That comparison includes differences in
+   sampling and private play. Only the paired intervention isolates
+   continuing the auction after Meegaan.
+
+### Cost pilot and independent assessment
+
+Before any run, verify disjointness from every earlier panel, fit and
+holdout. Include local engine pilots outside the benchmark archive.
+Record source, binary and harness identities and ordered input digests
+before generation. Stop on any collision outside the intentional pairs.
+
+Use hexadecimal high 16 bits starting at dcc0 for the cost pilot and
+dcd0 for assessment. Deal index i starts at zero. Use i as the low
+48 bits of each deal seed. For decisions use 256i + t with zero-based
+pre-action turn t including forced turns. Require t below 256.
+
+| Offset from start, hex | Use |
+|---|---|
+| 0 | Deal |
+| 1 | Original actor and its exact parity replay |
+| 2–4 | Independent actor labels |
+| 5–7 | Historical price requests |
+| 8–a | Historical likelihood streams |
+| b–d | Full auction continuations including paired controls |
+| e–f | Unused |
+
+Use the first key in each forecast range for the pilot. At assessment
+pair replicate k across the three forecast ranges. Keep Rust's ordinary
+sweep ordinal and stream derivation in `budget::batch`. Use the same
+search seed for A and U. Preserve the actor seeds from `Replies::new`
+and the original play seed for every candidate on that deal. Restart
+that play seed for any additional partnership play. Do not select
+streams by branch, bid ID, observed action or hidden hand. Check the
+derived parity and control keys as well as root domains.
+
+The initial reservation check covered 26,845 distinct large decimal
+keys across 292 archived input paths, plus all 3,048 positions-001
+deal seeds. A separate check covered 361 distinct large keys from 36 local
+engine pilot and fixture files. Neither check found a key in dcc0–dcdf
+directly or after XOR with `0x2fee8749d38d86b4`. This checks the
+recorded root domains and their companion keys. Recheck the actual
+manifests at freeze, including any intervening runs.
+
+Pilot 16 consecutive ordinary deals through bidding and exchange. Keep
+all exits and all voluntary offers from the first eight opening Vraag
+hands, or report a shortfall. Generate Rust A labels at 192 sweeps with
+initial effort four. Require exact replay of each original search. Add
+three independent actor repeats and one forecast stream per offer.
+The ceiling is four billion visits including generation, replay,
+repeats, proposal pricing, both controls and any extra play. Stop at
+the cap and invalidate incomplete work. Inspect only support, work
+and parity. Set the assessment size and repeats from the cost review
+before seeing losses. Exclude all pilot records from the assessment.
+
+**Primary assessment contrast** is join Brier loss with continuing
+bidding minus loss with immediate partnership, using Rust A weights
+against the original response. Negative favors continuation. Average
+forecast losses within offer and offers within opening hand. Use
+10,000 paired hand resamples and leave-one-hand ranges. Score fresh
+actor repeats separately. Keep every nonjoin, tie, unchanged decision
+and adverse case. Report full-menu and binary log loss, signed bias,
+same-menu rank and the largest paired losses. Report unit-weight
+sensitivity, effective sample size, frequency and signed seat-point
+effect of displacement, total visits and visit tails. No forecast
+advantage is persuasive if it reverses on independent labels or harms
+the full menu. A change to advice or play needs separate downstream
+seat-point checks at matched total work.

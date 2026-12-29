@@ -123,9 +123,9 @@ def selection(c, domain):
     return f"{position(c)} paired 192 {s} {s ^ 0x2FEE8749D38D86B4} 4 2 2 0.05 0.5 A select 4 0 0"
 
 
-def proxy(c, k, n, scale=2, start=0xDC90, *, kind="actor"):
+def proxy(c, k, n, scale=2, start=0xDC90):
     i, t = c["cluster"], c["turn"]
-    return f"{position(c)} {kind} 1 {key(start + 5 + k, i, t)} {key(start + 8 + k, i, t)} {n} 2 {scale} 0.05 0.5"
+    return f"{position(c)} actor 1 {key(start + 5 + k, i, t)} {key(start + 8 + k, i, t)} {n} 2 {scale} 0.05 0.5"
 
 
 def validate(offers, output, parity):
@@ -147,29 +147,13 @@ def launch(probe, root, study):
     check(digest(probe) == SHA, "Wrong probe")
     init(root, probe, SOURCE, native)
 
-    start, arms = STUDIES[study]
-
-    def pricing(stage, offers, k):
-        for n, scale in arms.values():
-            label = n if study == "depth" else scale
-            stage(
-                f"prices-{label}-{k}",
-                [proxy(c, k, n, scale, start) for c in offers],
-                meter=0,
-            )
-
-    collect(root, start, pricing)
-
-
-def collect(root, start, pricing):
-    """Use the same full teacher, exact replay and repeat streams for each panel."""
-
     def stage(name, commands, kind="bank", meter=None):
         folder = root / name
         folder.mkdir()
         print(stamp(), name, len(commands), flush=True)
         return run(root, folder, kind, commands, meter=meter)
 
+    start, arms = STUDIES[study]
     jobs = teachers(start)
     games, offers = panel(
         stage("auctions", jobs, "teacher").read_text().splitlines(), jobs
@@ -181,7 +165,13 @@ def collect(root, start, pricing):
         with path.open() as f:
             validate(offers, f, True)
         for k in range(3):
-            pricing(stage, offers, k)
+            for n, scale in arms.values():
+                label = n if study == "depth" else scale
+                stage(
+                    f"prices-{label}-{k}",
+                    [proxy(c, k, n, scale, start) for c in offers],
+                    meter=0,
+                )
             path = stage(f"repeat-{k}", [selection(c, start + 2 + k) for c in offers])
             with path.open() as f:
                 validate(offers, f, False)

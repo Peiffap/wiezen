@@ -51,17 +51,19 @@ Systematic forecast gaps on rare bids remain a separate problem.
 
 ## Next experiments in priority order
 
-1. **Separate price noise from conversion error.** The [fixed-work test](VOLUNTEER_SCALE.md#next-test-on-fresh-hands)
-   reuses the same 16 worlds. Two forecasts share every price call.
-   The comparison costs two summaries of one set of prices. Generating
-   those prices still costs four blocks per view and stream.
-2. **Check the historical bidder against continuing auctions.** If the
-   same wrong favorites persist, compare standing prices and a frozen
-   actor-aware search on identical public prefixes. Include passes,
-   invitations, later overcalls and both strong and weak hands with the
-   same menu. Use independent actual decisions and charge all inner work.
-   The [first frozen generations](AWARE_NATURAL.md) were expensive, so
-   verify reuse within each sweep before scaling up.
+The [matched price study](VOLUNTEER_POOLS.md) found no clear gain from
+averaging probabilities. Single-call Brier improved with 16 worlds at
+about four times the pricing visits. Retain the current four worlds.
+
+1. **Isolate overcalls after a join.** Price Meegaan with and without
+   further bidding on the [same hidden deals](VOLUNTEER_POOLS.md#continuing-auction-design).
+   This costs another play continuation only where one cannot be reused.
+2. **Check whether private replies need earlier evidence.** Compare
+   actor-aware and unweighted replies on the same prefixes before
+   attempting further generations. Include later overcalls, passes
+   and stronger and weaker hands with the same menu. The
+   [first frozen generations](AWARE_NATURAL.md) were expensive. Check
+   reuse within each sweep and charge all inner work.
 3. **Test one voluntary opening lead as evidence.** After bidding, price
    the lead from the leader's pre-action view. Account for the probability
    of the physical card within its group. Skip forced or single-group
