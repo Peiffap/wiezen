@@ -1,7 +1,7 @@
 //! Nested Monte Carlo. The actual trajectory owns one deal. An actor's
 //! search takes only public evidence and that actor's remaining hand.
 use super::*;
-use sampling::{Exchange, PrivateDraws};
+use sampling::{Exchange, PrivateDraws, SplitBuffer};
 
 pub(super) use crate::budget::{check_time, effort};
 pub(super) use crate::tree::{Ranks, Tree};
@@ -255,6 +255,7 @@ impl Evidence<'_> {
         pos: Position,
         hand: Hand,
         tree: &mut Tree,
+        spare: &mut SplitBuffer,
         private_rng: impl FnOnce() -> R,
     ) -> Result<Card, String> {
         let legal = tree.ranks.choices(pos.legal(hand), pos.spent);
@@ -268,7 +269,7 @@ impl Evidence<'_> {
         let mut totals = [CardEstimate::default(); 13];
         let mut scale = belief::LikelihoodScale::default();
         tree.reset();
-        let draws = PrivateDraws::new(
+        let draws = PrivateDraws::prepare(
             known,
             self.played,
             self.voids,
@@ -276,6 +277,7 @@ impl Evidence<'_> {
             self.opening,
             self.complete,
             self.swap,
+            std::mem::take(spare),
         )?;
         for _ in 0..effort() {
             check_time()?;
@@ -297,6 +299,7 @@ impl Evidence<'_> {
                 totals[i].record(pos, won, weight)?;
             }
         }
+        *spare = draws.recycle();
         Ok(legal
             .cards()
             .zip(totals)
@@ -315,6 +318,7 @@ impl Evidence<'_> {
         scores_only: bool,
     ) -> Result<[u8; 4], String> {
         let mut tree = Tree::new(self.ranks());
+        let mut spare = SplitBuffer::default();
         // Each candidate owns its simulated history. Never update the
         // root distribution or another candidate's view of earlier plays.
         let mut online = self.belief.filter(|b| b.follows.is_some()).cloned();
@@ -342,8 +346,9 @@ impl Evidence<'_> {
                         belief: online.as_ref().or(self.belief),
                         ..self
                     };
-                    let chosen =
-                        view.choose(pos, *hand, &mut tree, || StdRng::seed_from_u64(seed))?;
+                    let chosen = view.choose(pos, *hand, &mut tree, &mut spare, || {
+                        StdRng::seed_from_u64(seed)
+                    })?;
                     decision::CardChoices::new(pos.legal(*hand), tree.ranks, pos.spent)
                         .execute(chosen, seed)
                 }
@@ -536,6 +541,43 @@ mod tests {
     }
 
     #[test]
+    fn cancellation_discards_the_in_progress_private_view() {
+        let mut pos = position("Vraag alleen", 5, [0; 4]);
+        pos.next = 2;
+        let hand = Hand((0xfff << 13) | (1 << 26));
+        let info = Evidence {
+            belief: None,
+            contract_ranks: false,
+            public: [Hand::default(); 4],
+            played: [Hand::default(); 4],
+            voids: [0, 4, 0, 0],
+            declaration: None,
+            opening: None,
+            complete: true,
+            swap: None,
+        };
+        let mut spare = SplitBuffer::default();
+        let mut tree = Tree::new(info.ranks());
+        let search = |tree: &mut Tree, spare: &mut SplitBuffer| {
+            info.choose(pos, hand, tree, spare, || StdRng::seed_from_u64(478))
+        };
+        let expected = search(&mut tree, &mut spare).unwrap();
+        let signal = budget::SearchCancelToken::default();
+        let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 298);
+        plan.fixed = 1;
+        plan.cancel = Some(&signal);
+        let result = plan.budget().run(|| {
+            info.choose(pos, hand, &mut tree, &mut spare, || {
+                // After the outer check but before the first private draw.
+                signal.cancel();
+                StdRng::seed_from_u64(478)
+            })
+        });
+        assert_eq!(result.unwrap_err(), "search cancelled");
+        assert_eq!(search(&mut tree, &mut spare).unwrap(), expected);
+    }
+
+    #[test]
     fn forced_replies_reserve_seeds_but_skip_private_generators() {
         let (pos, info, hands) =
             open_endgame([["C4", "SA"], ["C5", "S3"], ["C6", "S4"], ["C2", "S2"]]);
@@ -543,9 +585,13 @@ mod tests {
         let mut next = pos;
         next.play(lead);
         let card = info
-            .choose(next, hands[1], &mut Tree::default(), || -> StdRng {
-                panic!("a forced follow needs no private draws")
-            })
+            .choose(
+                next,
+                hands[1],
+                &mut Tree::default(),
+                &mut SplitBuffer::default(),
+                || -> StdRng { panic!("a forced follow needs no private draws") },
+            )
             .unwrap();
         assert_eq!(card.text(), "C5");
 
@@ -574,9 +620,13 @@ mod tests {
         for flag in [false, true] {
             info.contract_ranks = flag;
             let chosen = info
-                .choose(pos, hands[1], &mut Tree::new(info.ranks()), || {
-                    StdRng::seed_from_u64(7)
-                })
+                .choose(
+                    pos,
+                    hands[1],
+                    &mut Tree::new(info.ranks()),
+                    &mut SplitBuffer::default(),
+                    || StdRng::seed_from_u64(7),
+                )
                 .unwrap();
             assert_eq!(chosen.text(), "C4");
         }
@@ -593,9 +643,13 @@ mod tests {
             info.contract_ranks = flag;
             for seed in 0..16 {
                 let card = info
-                    .choose(pos, hands[3], &mut Tree::new(info.ranks()), || {
-                        StdRng::seed_from_u64(seed)
-                    })
+                    .choose(
+                        pos,
+                        hands[3],
+                        &mut Tree::new(info.ranks()),
+                        &mut SplitBuffer::default(),
+                        || StdRng::seed_from_u64(seed),
+                    )
                     .unwrap();
                 assert_eq!(card.text(), "C2");
             }
@@ -617,9 +671,13 @@ mod tests {
         for seed in 0..16 {
             info.contract_ranks = seed % 2 == 0;
             let choice = info
-                .choose(pos, hands[3], &mut Tree::new(info.ranks()), || {
-                    StdRng::seed_from_u64(seed)
-                })
+                .choose(
+                    pos,
+                    hands[3],
+                    &mut Tree::new(info.ranks()),
+                    &mut SplitBuffer::default(),
+                    || StdRng::seed_from_u64(seed),
+                )
                 .unwrap();
             assert_eq!(choice.text(), "C4");
         }
