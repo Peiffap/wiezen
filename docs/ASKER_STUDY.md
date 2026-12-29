@@ -68,3 +68,47 @@ weight within each supported estimand. Use 10,000 paired whole-hand
 resamples and show counts and leave-one-hand-out sensitivity. Few
 independent askers or joins imply limited precision. No clock,
 promotion, full-game or human-play inference.
+
+## Support result
+
+On the frozen support screen at db08239, 25 of 32 opened Vraag. In 16
+redraws there were 41 offers and five standing joins from three askers.
+Each had a voluntary play. There were four redeals, four unjoined
+games, two Piccolo games and one Misérie. Screening used 576,265,368
+visits and play through settlement used 1,372,255,768 more including
+the repeated opening. Only support and cost informed the next design.
+
+## Assessment freeze
+
+Screen 64 consecutive fresh dc74 deals starting at zero. Use the first
+32 opening Vraag hands in order, or all if fewer. Run six compatible
+redraws apiece, in batches of eight opening hands. No replacement,
+extension, or early stop on results. Stop on invalid input or mismatched
+replays. If interrupted, report incomplete coverage and resume only from
+verified stages. The pilot implies about 19 billion teacher visits plus
+decision and diagnostic work, roughly 14–20 minutes of serial compute
+for scheduling under the observed load.
+
+Keep the dc75 opening stream fixed. Assign fresh worlds dc76, later
+auction dc77 and play dc78 by hand and redraw. Reserve at least
+256 steps per trajectory. At every legal join opportunity use three
+separate price replicates dc79–dc7b with dc7c request seeds. Compare
+individual and averaged probabilities and native margins. Stratify by
+exact previous auction and ordered menu. Pair only opportunities from
+different asker clusters in the same stratum for rank discrimination.
+Keep menus with no counterexamples in log and Brier estimates. Compare
+the proxy with a smoothed leave-one-asker-out stratum frequency
+(one half count per class), flagging prior-only cells.
+
+Use dc80 plus the [original stage codes](ORDERED_SIGNAL.md) for
+independent A and v2 cost, choices and fixed evaluation on **all**
+available first voluntary asker plays. The action selected during
+generation is separate from both. Use dc8b and dc8c for two 96-sweep
+full-menu forecasts per arm of the recorded card on the first asker
+turn of each standing partnership and again at the first voluntary
+turn if different. Retain the raw seeds and visits. For each turn
+average forecasts over both seeds before scoring. Report initial
+forced cases separately. Keep standing and other contracts separate.
+Keep model estimates and the actual hands separate until sealing
+all selections and forecasts. Do not mix these results with the
+original third-bidder panel or the pricing-stream experiment.
