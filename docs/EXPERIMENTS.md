@@ -65,10 +65,10 @@ the responder's draws by earlier bids increased join disagreement by
 visits. Keep Rust A. Recheck strength calibration on fresh hands before
 extending [frozen generations](AWARE_NATURAL.md).
 
-1. **Test one voluntary opening lead as evidence.** After bidding, price
+1. **[Test one voluntary lead](OPENING_LEAD_EVIDENCE.md).** After bidding, price
    the lead from the leader's pre-action view. Account for the probability
-   of the physical card within its group. Skip forced or single-group
-   choices and the observer's own lead. Compare subsequent owner forecasts
+   of the physical card within its group. Skip forced and own leads.
+   Price a single group analytically. Compare subsequent owner forecasts
    and seat points with bids alone. This adds a private card search and
    requires a separate budget check.
 2. **Check opponent rank groups.** Audit simulated replies before
