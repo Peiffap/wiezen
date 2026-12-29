@@ -161,10 +161,18 @@ def bank(rows, case, view, price, count, base):
     check(end == [case, count, visits], "Unbalanced bank")
     # The caller gives each view its own state. The outer deals are common,
     # but every historical call must get a fresh pricing stream per repeat.
-    for b, (permutation, indices) in enumerate(schedules):
-        for kind, words in (("balanced", permutation), ("independent", indices)):
+    for b, (permutation, choices) in enumerate(schedules):
+        # The independent arm prints entries chosen through the permutation.
+        # Recover its index stream only when the entire permutation is known.
+        inverse = {word: i for i, word in enumerate(permutation)}
+        indices = tuple(inverse[word] for word in choices)
+        for kind, words in (
+            ("balanced", permutation),
+            ("independent", choices),
+            ("indices", indices),
+        ):
             previous = base.setdefault((kind, b), set())
-            check(words not in previous, "Replayed schedule block")
+            check(words not in previous, f"Replayed schedule block ({kind})")
             previous.add(words)
     seen = base.setdefault("direct", set())
     check(seen.isdisjoint(direct), "Replayed A pricing stream")

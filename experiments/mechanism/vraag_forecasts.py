@@ -1,6 +1,7 @@
 """Audit native proposal weights and aggregate forecasts without labels."""
 
 import math
+from itertools import accumulate
 
 from experiments.ordered_measure import check
 
@@ -43,7 +44,7 @@ def mass(rows, arm, logs):
         ),
         "Inconsistent mass or support",
     )
-    return shifted
+    return shifted, sorted(w / total for w in weights)
 
 
 def probabilities(values, width, uniform_count):
@@ -95,6 +96,20 @@ def distributions(rows, observer, arm, uniform_count):
     return owners, counts
 
 
+def bounds(weights, result, uniform):
+    """U identifies the count k in each cell, without revealing which proposals."""
+    lower = list(accumulate(weights, initial=0.0))
+    upper = list(accumulate(reversed(weights), initial=0.0))
+    for forecast, reference in zip(result, uniform, strict=True):
+        for key, probabilities in forecast.items():
+            for value, fraction in zip(probabilities, reference[key], strict=True):
+                k = round(fraction * len(weights))
+                check(
+                    lower[k] - 1e-12 <= value <= upper[k] + 1e-12,
+                    "Probability outside uniform count bounds",
+                )
+
+
 def forecasts(rows, observer, deals, logs, base):
     n = len(deals)
     check(
@@ -106,8 +121,9 @@ def forecasts(rows, observer, deals, logs, base):
     logs["U"] = [0.0] * n
     # Only retain the current view for cross-repetition identity checks.
     identical = base.setdefault("weights", {})
+    paid = []
     for arm in "AICBU":
-        signature = mass(rows, arm, logs[arm])
+        signature, weights = mass(rows, arm, logs[arm])
         result = distributions(rows, observer, arm, n if arm == "U" else None)
         check(
             identical.setdefault(signature, result) == result,
@@ -133,3 +149,8 @@ def forecasts(rows, observer, deals, logs, base):
             for dist in result
         )
         check(base.setdefault("support", support) == support, "Changed sampled support")
+        if arm == "U":
+            for paid_weights, forecast in paid:
+                bounds(paid_weights, forecast, result)
+        else:
+            paid.append((weights, result))

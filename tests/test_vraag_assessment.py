@@ -308,7 +308,7 @@ def test_incomplete_arm_cost_preserves_exact_spend_and_stops(tmp_path, monkeypat
             probe=info,
             inputs=cost.inputs(),
             cap=cost.LIMIT,
-            controls=dict(manifest=cost.MANIFEST),
+            controls=dict(manifest=controls.MANIFEST),
         ),
     )
     pin = digest(tmp_path / "freeze.json")
@@ -370,7 +370,7 @@ def test_forecast_weight_on_matching_nonzero_flips_and_uniform_repeats():
 def test_nonconstant_weights_and_uniform_bank_locked_to_proposals():
     import math
 
-    def read(base, swap=False, price=10):
+    def read(base, swap=False, price=10, corrupt=None):
         rows, v = sample(price=price)
         delta = math.log(2)
         rows[8] = f"weight 0 0 -{1 + delta} -{1 + delta} -{1 + delta} -{2 + delta}"
@@ -385,6 +385,19 @@ def test_nonconstant_weights_and_uniform_bank_locked_to_proposals():
                     if j == i + 1
                     else "0.6666666666666666 0 0.3333333333333333",
                 )
+            if corrupt == "owner":
+                for j in (i + 1, i + 2):
+                    rows[j] = (
+                        rows[j]
+                        .replace("0.3333333333333333", "0.01")
+                        .replace("0.6666666666666666", "0.99")
+                    )
+            if corrupt in ("T", "H"):
+                j = i + 3 + int(corrupt == "H")
+                rows[j] = rows[j].replace("3:1 4:0", "3:0.01 4:0.99")
+        if corrupt in ("T", "H"):
+            j = 55 + int(corrupt == "H")
+            rows[j] = rows[j].replace("3:1 4:0", "3:0.5 4:0.5")
         if swap:
             rows[55] = rows[55].replace("3:1 4:0", "3:0.5 4:0.5")
         return checks.bank(iter(rows), 0, v, price, 2, base)
@@ -393,6 +406,9 @@ def test_nonconstant_weights_and_uniform_bank_locked_to_proposals():
     read(base)
     with pytest.raises(ValueError, match="Identical proposal weights"):
         read(base, True, 11)
+    for case in ("owner", "T", "H"):
+        with pytest.raises(ValueError, match="uniform count bounds"):
+            read({}, corrupt=case)
 
 
 def test_reproduction_and_current_synthetic_pack_are_distinct():
@@ -413,6 +429,15 @@ def test_replayed_schedule_with_fresh_direct_prices():
         s.replace("a" * 16, "d" * 16) if s.startswith("arm ") else s for s in repeated
     ]
     with pytest.raises(ValueError, match="Replayed schedule"):
+        checks.bank(iter(repeated), 1, v, 11, 16, base)
+    # Relabel every word but preserve the low two bits (and all effective
+    # flips). The selected words change while their random indices repeat.
+    for i, row in enumerate(repeated):
+        if row.startswith("row "):
+            parts = row.split()
+            parts[4:6] = [str((int(x) + 4) % 16) for x in parts[4:6]]
+            repeated[i] = " ".join(parts)
+    with pytest.raises(ValueError, match="Replayed schedule block .*indices"):
         checks.bank(iter(repeated), 1, v, 11, 16, base)
 
 
@@ -472,3 +497,19 @@ def test_unexposed_views_in_both_work_denominators():
     assert report["groups"]["public"]["ratios"]["exposed"] == dict(
         views=0, A_visits=0, I=None, C=None
     )
+
+
+def test_uniform_count_bounds_include_empty_full_and_multiple_contributors():
+    from experiments.mechanism.vraag_forecasts import bounds
+
+    weights = [0.1, 0.2, 0.3, 0.4]
+    uniform = ({3: (0, 0.5, 0.5, 0)}, {(1, "T"): (0, 1)})
+    for low, high in ((0.3, 0.7), (0.7, 0.3), (0.5, 0.5)):
+        bounds(weights, ({3: (0, low, high, 0)}, uniform[1]), uniform)
+    for invalid in (
+        ({3: (0, 0.29, 0.71, 0)}, uniform[1]),
+        (uniform[0], {(1, "T"): (0.1, 0.9)}),
+        (uniform[0], {(1, "T"): (0, 0.9)}),
+    ):
+        with pytest.raises(ValueError, match="uniform count bounds"):
+            bounds(weights, invalid, uniform)

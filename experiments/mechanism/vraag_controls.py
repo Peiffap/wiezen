@@ -8,6 +8,7 @@ from rl.measurement import digest
 
 from . import vraag_checks as checks
 
+MANIFEST = "43640628d247f762c110029389ee4fa9ebddccd3b6746342bf16cfa8bdcb0348"
 TEACHER = "0@6@171 1000 1 4 UniformLegal 1 128 2000\n0@7@171 3000 2 4 A 1 1 4000\n"
 CASES = ((6, [53], 2), (4, [53, 52], 16), (5, [52, 53, 52, 52], 2))
 
@@ -91,7 +92,8 @@ def preflight(smoke: Path):
     files = {p.name: digest(p) for p in smoke.iterdir()}
     checksums = [s.split() for s in manifest.read_text().splitlines()]
     check(
-        len(files) == len(checksums) == 37
+        digest(manifest) == MANIFEST
+        and len(files) == len(checksums) == 37
         and files == {name: h for h, name in checksums},
         "Changed controls manifest",
     )

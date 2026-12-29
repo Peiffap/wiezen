@@ -18,6 +18,16 @@ approval, check seven synthetic Vraag tests, one fallback test and
 the teacher and four bank files in plain, exact-cap and one-short
 forms. Preserve the 37 original files and the new 37 files separately.
 
+The #215 synthetic pack on `c75d564` passed the seven tests and fallback
+control. Teacher and four bank charges were 288,064, 792,632, 781,924,
+795,492 and 789,216 visits. Each one-short run failed by one visit.
+These checks use synthetic positions only.
+
+| Verified artifact | SHA-256 |
+|---|---|
+| Probe | `2a9dfffdf7cc2d2727396bcc9826fee56704ff74c449aa2b8b8ca8a8e27bfbd6` |
+| Manifest | `43640628d247f762c110029389ee4fa9ebddccd3b6746342bf16cfa8bdcb0348` |
+
 Only after clearance for offline verification, use a fresh inventory path.
 
 ```sh
@@ -48,12 +58,18 @@ that cannot change. Retain the stop record, failed work, unknown costs
 and all partial files on failure. Never retry a failed collection.
 
 The reader checks every ordinal, absolute event, menu, direct trace,
-orientation and work record. It recomputes mass and effective sample
+orientation and work record. For full blocks, invert the permutation
+to check for repeated independent index sequences even when the words
+change. It recomputes mass and effective sample
 size from emitted log weights, checks distributions in absolute seat
 order and compares all five arms at identical shifted log weights.
 Every repeat shares the same proposals and U distribution. Unknown
 cards and nonempty histogram bins must agree across positive weightings.
-The reader keeps one view's forecasts at a time.
+For each cell U supplies the number k of contributing proposals.
+The weighted probability must lie between the sums of the k smallest
+and k largest normalized weights, including k equal to zero or the
+entire bank. This is a necessary check and cannot reconstruct which
+proposals contributed. The reader keeps one view's forecasts at a time.
 
 The ledger includes output file bytes. The summary records actual and
 skipped proposals, shuffles and independent selections. These counters
