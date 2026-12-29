@@ -1006,13 +1006,13 @@ mod tests {
         assert_eq!(exact.total, 12);
         let ace = Card::parse("HA").unwrap();
         for seed in 0..64 {
-            let mut rng = StdRng::seed_from_u64(seed);
-            let mut reference = rng.clone();
+            let mut reference = StdRng::seed_from_u64(seed);
             let rejected = (0..8).all(|_| {
                 let hands = private.choice.draw(private.seats, &mut reference).unwrap();
                 hands[1].contains(ace)
             });
             if rejected {
+                let mut rng = StdRng::seed_from_u64(seed);
                 let expected = exact.draw(&mut reference).unwrap();
                 assert!(expected[2].contains(ace));
                 assert_eq!(private.draw(&mut rng).unwrap(), expected);
