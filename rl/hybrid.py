@@ -50,6 +50,28 @@ def metrics(net, test):
     }
 
 
+def sample(data, size):
+    # Balance nontrivial auction decisions and the much longer play phase.
+    bids = data[1][:, 52].nonzero().flatten()
+    idx = torch.randint(len(data[0]), (size,))
+    if len(bids):
+        idx[: size // 4] = bids[torch.randint(len(bids), (size // 4,))]
+    return [v[idx] for v in data]
+
+
+def learn(net, opt, train, n, new=None, log=None):
+    indices = [suit_indices(p) for p in permutations([1, 2, 3])]
+    net.train()
+    for i in range(n):
+        batch = sample(train, 128 if new is None else 64)
+        if new is not None:
+            batch = [torch.cat([a, b]) for a, b in zip(batch, sample(new[0], 32))]
+            batch = [torch.cat([a, b]) for a, b in zip(batch, sample(new[1], 32))]
+        losses = update(net, opt, permute_batch(batch, indices[i % 6]))
+        if log and (i + 1) % 100 == 0:
+            log("replay", steps=i + 1, loss=losses)
+
+
 def pilot(path, out):
     torch.manual_seed(20261230)
     torch.set_num_threads(1)
@@ -65,32 +87,12 @@ def pilot(path, out):
     train, test = replay(path)
     net = Residual().to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(net.parameters(), lr=0.002)
-    indices = [suit_indices(p) for p in permutations([1, 2, 3])]
     log(
         "replayed",
         train=len(train[0]),
         test=len(test[0]),
         parameters=sum(p.numel() for p in net.parameters()),
     )
-
-    def sample(data, size):
-        # Balance nontrivial auction decisions and the much longer play phase.
-        bids = data[1][:, 52].nonzero().flatten()
-        idx = torch.randint(len(data[0]), (size,))
-        if len(bids):
-            idx[: size // 4] = bids[torch.randint(len(bids), (size // 4,))]
-        return [v[idx] for v in data]
-
-    def learn(n, new=None):
-        net.train()
-        for i in range(n):
-            batch = sample(train, 128 if new is None else 64)
-            if new is not None:
-                batch = [torch.cat([a, b]) for a, b in zip(batch, sample(new[0], 32))]
-                batch = [torch.cat([a, b]) for a, b in zip(batch, sample(new[1], 32))]
-            losses = update(net, opt, permute_batch(batch, indices[i % 6]))
-            if (i + 1) % 100 == 0:
-                log("replay", steps=i + 1, loss=losses)
 
     def save(name):
         save_file(
@@ -99,7 +101,7 @@ def pilot(path, out):
         )
         log(name, held=metrics(net, test))
 
-    learn(600)
+    learn(net, opt, train, 600, log=log)
     save("imitation")
     opt.param_groups[0]["lr"] = 0.0003
     for generation in range(4):
@@ -122,7 +124,7 @@ def pilot(path, out):
             engine_visits=visits,
             simulations=sims,
         )
-        learn(12, list(map(tensors, fresh)))
+        learn(net, opt, train, 12, list(map(tensors, fresh)))
     save("hybrid")
 
 

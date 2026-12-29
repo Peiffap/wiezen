@@ -242,6 +242,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RL_SEARCH", SEARCH)?;
     m.add_function(wrap_pyfunction!(hybrid::rl_replay, m)?)?;
     m.add_function(wrap_pyfunction!(hybrid::rl_hybrid, m)?)?;
+    m.add_function(wrap_pyfunction!(hybrid::rl_pool, m)?)?;
     m.add_function(wrap_pyfunction!(curriculum::rl_practice, m)?)?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
     m.add_function(wrap_pyfunction!(rl_training_outcomes, m)?)?;

@@ -514,3 +514,36 @@ rotations as one observation. Count redeals and report uncertainty.
 This pilot tests feasibility. More updates and extra data are confounded,
 and model strengths have different search budgets. These checkpoints
 require the separate training driver and cannot be loaded by Practice.
+
+### Continuous residual training
+
+From rl/ run `.venv/bin/python residual_league.py games.txt parent.safetensors OUT [stop_after_games]`
+with the same synthetic replay as the pilot. Use a fresh directory or resume
+the same trusted run with the same code, inputs and native binary. The optional
+stop is cumulative, rounded up to 16 games. The worker replaces its model,
+AdamW and RNG recovery file together after every 16 games. It starts with
+fresh optimizer state at 0.0003. One update batch contains 64 archived
+examples, 32 from self-play and 32 from learner seats at mixed tables.
+Every 8 self-play and 8 mixed games give 12 updates.
+
+On mixed tables two seats play the network and two play independent Rust
+policies. Over 240 games each seat faces a balanced assignment of ordinary
+Rust A and biases toward Pass, Vraag, Meegaan and higher contracts. Each
+bias chooses the best matching confirmed finalist within 1.5 estimated seat
+points of first place. This exploratory tolerance can admit mistakes.
+The network sees the public actions without any style label. Counts record
+auction decisions, deviations, ask opportunities, asks, join opportunities
+and joins per style. This adapts the biased continuation strategies in
+[Pluribus](https://noambrown.com/papers/19-Science-Superhuman.pdf#page=4)
+to opponent sampling. It does not establish how humans bid.
+
+At 64 training games run a six-deal smoke test per opponent. Every 512 games
+save a model and evaluate against Rust A (24 fresh deals) and the ordered
+bidder (12 fresh deals, excluded from online training). Compare current and
+starting networks with exploration off, identical deals and four rotations.
+The point change per neural seat uses a paired bootstrap over deals.
+Repeated intervals are descriptive. Keep redeals and inspect raw settlements
+in matches-*.jsonl. Fixed 16 bid and 4 play trials per side give different
+work costs. The archived holdout tracks imitation and value error. Neither
+it nor these small panels qualify a network for live play. Confirm a frozen
+candidate on independent deals at matched clocks first.

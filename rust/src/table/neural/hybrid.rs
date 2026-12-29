@@ -2,7 +2,7 @@
 //! learner visits against the learner and frozen Rust A. No live table state.
 use super::{search, Episode, Exploration, Game, SCALE};
 use crate::table::{baseline, game::Phase, player::Policy};
-use crate::{budget, Card};
+use crate::{budget, BidAction, Card};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::time::Instant;
@@ -88,10 +88,95 @@ pub(super) fn rl_hybrid(
     trials: u32,
     train: bool,
 ) -> PyResult<Match> {
+    Ok(rl_pool(
+        predict,
+        seed,
+        learner,
+        trials,
+        train,
+        std::array::from_fn(|_| "reference".to_owned()),
+    )?
+    .0)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Style {
+    Reference,
+    Pass,
+    Ask,
+    Join,
+    Raise,
+    Ordered,
+}
+
+impl Style {
+    fn parse(name: &str) -> PyResult<Self> {
+        match name {
+            "reference" => Ok(Self::Reference),
+            "pass" => Ok(Self::Pass),
+            "ask" => Ok(Self::Ask),
+            "join" => Ok(Self::Join),
+            "raise" => Ok(Self::Raise),
+            "ordered" => Ok(Self::Ordered),
+            _ => Err(PyValueError::new_err("unknown training style")),
+        }
+    }
+
+    fn favors(self, b: BidAction) -> bool {
+        match self {
+            Self::Pass => b == BidAction::Pass,
+            Self::Ask => b == BidAction::Vraag,
+            Self::Join => b == BidAction::Meegaan,
+            Self::Raise => matches!(
+                b,
+                BidAction::Piccolo
+                    | BidAction::Abondance(_)
+                    | BidAction::Miserie
+                    | BidAction::MiserieOpTafel
+                    | BidAction::Solo
+                    | BidAction::SoloSlim
+            ),
+            _ => false,
+        }
+    }
+
+    // Only the acting seat's own final comparisons can change a choice.
+    // Preserve the best confirmed action if the preferred type is too costly.
+    fn choose(self, ordinary: usize, capture: baseline::Capture) -> usize {
+        let baseline::Capture::Bids(_, rows) = capture else {
+            return ordinary;
+        };
+        let best = rows[0].stats.mean();
+        rows.iter()
+            .filter(|r| r.finalist == Some(true) && r.confirmed_count > 0)
+            .find(|r| self.favors(r.bid.action) && best - r.stats.mean() <= 1.5)
+            .map_or(ordinary, |r| super::super::game::bid_id(r.bid))
+    }
+}
+
+// Per absolute seat: voluntary auction turns, deviations from Rust A,
+// Vraag opportunities, asks, Meegaan opportunities and joins.
+type Counts = [[u32; 6]; 4];
+#[pyfunction]
+pub(super) fn rl_pool(
+    predict: Bound<'_, PyAny>,
+    seed: u64,
+    learner: u8,
+    trials: u32,
+    train: bool,
+    styles: [String; 4],
+) -> PyResult<(Match, Counts)> {
     if !(1..=15).contains(&learner) || !(1..=256).contains(&trials) {
         return Err(PyValueError::new_err("invalid seats or trials"));
     }
-    collect(&Frozen(predict), seed, learner, trials, train).map_err(PyValueError::new_err)
+    let mut pool = [Style::Reference; 4];
+    for (item, name) in pool.iter_mut().zip(styles) {
+        *item = Style::parse(&name)?;
+        if train && *item == Style::Ordered {
+            return Err(PyValueError::new_err("ordered is evaluation only"));
+        }
+    }
+    collect(&Frozen(predict), seed, learner, trials, train, pool).map_err(PyValueError::new_err)
 }
 
 fn collect(
@@ -100,7 +185,9 @@ fn collect(
     learner: u8,
     trials: u32,
     train: bool,
-) -> Result<Match, String> {
+    pool: [Style; 4],
+) -> Result<(Match, Counts), String> {
+    let mut counts = [[0; 6]; 4];
     let mut game = Game::deal(seed);
     let mut rng = super::super::table_rng(seed);
     let mut records = vec![];
@@ -113,13 +200,31 @@ fn collect(
             continue;
         }
         let key = rng.random();
+        let stats = &mut counts[p as usize];
+        if game.phase == Phase::Auction {
+            stats[0] += 1;
+            stats[2] += u32::from(legal.contains(&53));
+            stats[4] += u32::from(legal.contains(&54));
+        }
         let action = if learner & (1 << p) == 0 {
             let mut plan = budget::Plan::timed(Instant::now(), 1, key);
             plan.fixed = if game.bidding() { 16 } else { 4 };
             budget::reset_visits();
-            let a = baseline::select(&game, plan, &mut Policy::RustA.work(), None)?;
+            let style = pool[p as usize];
+            let policy = if style == Style::Ordered {
+                Policy::named("ordered")?
+            } else {
+                Policy::RustA
+            };
+            let mut work = policy.work();
+            if game.phase == Phase::Auction && !matches!(style, Style::Ordered | Style::Reference) {
+                work.capture = baseline::Capture::Requested;
+            }
+            let ordinary = baseline::select(&game, plan, &mut work, None)?;
             visits += budget::last_tree_visits();
-            Policy::RustA.execute(&game, &legal, a, key)
+            let a = style.choose(ordinary, work.capture);
+            stats[1] += u32::from(a != ordinary);
+            policy.execute(&game, &legal, a, key)
         } else {
             let mut local = StdRng::seed_from_u64(key);
             let mode = if train {
@@ -144,13 +249,20 @@ fn collect(
             }
             a
         };
+        if game.phase == Phase::Auction {
+            stats[3] += u32::from(action == 53);
+            stats[5] += u32::from(action == 54);
+        }
         game.step(action)?;
     }
     Ok((
-        targets(&game, records)?,
-        game.scores()?,
-        visits,
-        simulations,
+        (
+            targets(&game, records)?,
+            game.scores()?,
+            visits,
+            simulations,
+        ),
+        counts,
     ))
 }
 

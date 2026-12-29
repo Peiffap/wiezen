@@ -67,3 +67,38 @@ def test_bidding_evidence_uses_global_action_ids(tmp_path, monkeypatch, capsys):
     assert list(map(float, capsys.readouterr().out.split())) == pytest.approx(
         [0.75, 0.75, 0.25]
     )
+
+
+def test_opponent_pool():
+    def uniform(obs, legal):
+        return [1 / len(legal)] * len(legal), 0.0
+
+    args = uniform, 41025, 1, 1, False
+    baseline, counts = native.rl_pool(*args, ["reference"] * 4)
+    assert baseline == native.rl_hybrid(*args)
+    assert not any(c[1] for c in counts)
+    changed, actions = native.rl_pool(*args, ["ask"] * 4)
+    assert sum(changed[1]) == 0
+    assert actions[0][1] == 0
+    assert any(c[1] and c[2] and c[3] for c in actions[1:])
+    with pytest.raises(ValueError, match="evaluation only"):
+        native.rl_pool(uniform, 1, 3, 1, True, ["ordered"] * 4)
+    with pytest.raises(ValueError, match="unknown"):
+        native.rl_pool(*args, ["unknown"] * 4)
+
+
+def test_league_balance_and_pairing():
+    from collections import Counter
+
+    from residual_league import POOL, assignment, summary
+
+    for p in range(4):
+        styles = Counter()
+        for i in range(240):
+            seats, opponents = assignment(i)
+            if not (seats >> p) & 1:
+                styles[opponents[p]] += 1
+        assert styles == dict.fromkeys(POOL, 12)
+    result = summary([[1, 2], [-3, -2]], 42)
+    assert result["interval"] == [1, 1]
+    assert result["change"] == 1
