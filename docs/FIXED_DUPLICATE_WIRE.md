@@ -87,3 +87,51 @@ call visits and excess are zero. For `overrun`, used includes the whole
 call, including excess. For `failed`, the native error follows the reason.
 No stop emits a success marker. Preserve incomplete files for diagnosis
 and reject the whole comparison on any failure.
+
+## Reserve keys before play
+
+Use a separately pinned test executable with the same locked RNG. Select
+`--exact table::tournament::fixed::wire::duplicate_keys --ignored --nocapture --test-threads=1`
+with the same input format and a fresh output path. The exporter checks
+all rows first and accepts at most 32 bid or card sweeps. It deals no
+cards, calls no policy and needs no visit limit. Require a successful
+single-test exit and complete newline-terminated output through EOF.
+There is no terminal record or charge receipt.
+
+```text
+root board_id seed tournament_root
+key board_id j K physical_alias
+sweeps board_id j deals_csv rollouts_csv rust_a_parents_csv
+events board_id j B ordered_events_csv
+```
+
+Each distinct board appears once in first occurrence order. After its
+root come 128 consecutive triples, j from 0 to 127. All values are
+decimal unsigned 64-bit integers. Each sweeps CSV has 32 entries. The
+events CSV has 128. Count **28,930** slots per board, including both
+roots and 226 per ordinal. The only repeated field within these slots
+is K as the first deal seed. Count it once. Reject other collisions
+across boards, prior reservations and independent scheduling keys.
+
+- Reserve the deal seed and [table stream root](../rust/src/table/mod.rs).
+  All rotations and tiers reset the same stream. Check actual call keys
+  in paid order from zero for each game, even after paths diverge.
+  Forced turns consume none. Exchange uses K directly. Keep each
+  [physical alias](../rust/src/decision.rs) even when no draw is needed.
+- The [sweep keys](../rust/src/budget.rs) cover outer deals and rollout
+  streams, including later confirmation ordinals. Reserve the corresponding
+  [Rust A pricing parents](../rust/src/auction.rs) even for empty histories.
+  B is the [ordered model](../rust/src/ordered.rs) seed for K. Event slots
+  use absolute history indices, including skipped actors and acceptance.
+  The same event stream is shared across proposals.
+- Keep unused ordinals. The [auction](../rust/src/bidding.rs) starts
+  with four turns. Each raise adds at most three. Ten ordinary levels
+  and four same-level Abondance trump raises bound the count of raises.
+  Passes and matching bids consume remaining turns. Even allowing both
+  one unjoined decision and one exchange, plus 52 plays, gives at most
+  100 turns. Reject a call or event outside the reserved range.
+- Random child draws for simulated bidders, hidden hands, exchange and
+  physical replies are internal to the reserved parent streams. They
+  receive no independently assigned keys. This preflight does not certify
+  individual child values as distinct. Keep scheduling, subsampling and
+  resampling keys separate and audit them independently.

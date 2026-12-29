@@ -150,6 +150,13 @@ pub(super) struct Budget {
     effort: usize,
 }
 
+/// The same ordinal is used for all actions, including across deepening.
+pub(super) fn sweep_seeds(seed: u64, index: u64) -> (u64, u64) {
+    let deal = seed.wrapping_add(index.wrapping_mul(0x9E3779B97F4A7C15));
+    let rollout = seed ^ (index + 1).wrapping_mul(0xD6E8FEB86659FD93);
+    (deal, rollout)
+}
+
 impl Budget {
     pub(super) fn new(start: Instant, millis: u64) -> Self {
         reset_visits();
@@ -245,9 +252,8 @@ impl Budget {
         let worker = |j: usize| {
             self.run(|| {
                 let index = offset + j as u64;
-                let mut rng = StdRng::seed_from_u64(
-                    seed.wrapping_add(index.wrapping_mul(0x9E3779B97F4A7C15)),
-                );
+                let (deal_seed, rollout) = sweep_seeds(seed, index);
+                let mut rng = StdRng::seed_from_u64(deal_seed);
                 let deal = if let Some(start) = self.strata_start {
                     let i = index - start;
                     let stream =
@@ -257,8 +263,7 @@ impl Budget {
                 } else {
                     sampler.draw(&mut rng)?
                 };
-                let stream = seed ^ (index + 1).wrapping_mul(0xD6E8FEB86659FD93);
-                evaluate(&deal, stream)
+                evaluate(&deal, rollout)
             })
         };
         let rows = if width == 1 {

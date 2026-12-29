@@ -479,6 +479,10 @@ impl Bidder {
 
 type Observation = (AuctionState, u8, Bid);
 
+pub(super) fn evidence_seed(sweep_seed: u64) -> u64 {
+    sweep_seed ^ 0x3f122b82
+}
+
 /// Re-evaluate the observed bids from each actor's own hand and prefix.
 /// A two-point regret scale discounts implausible choices. Temper the
 /// product because these small searches are noisy and rebids correlated.
@@ -495,7 +499,7 @@ pub(super) fn evidence_weight(
     }
     #[cfg(all(test, feature = "rl"))]
     let start = ordered::snapshot();
-    let mut rng = StdRng::seed_from_u64(seed ^ 0x3f122b82);
+    let mut rng = StdRng::seed_from_u64(evidence_seed(seed));
     let mut log_weight = 0.;
     for &(prefix, p, bid) in history {
         let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, rng.random(), 4)?;

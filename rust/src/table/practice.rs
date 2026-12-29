@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{auction, bindings, BidAction, Card, ContractKind, Hand, PlayerId};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
-use rand::{rngs::StdRng, RngExt, SeedableRng};
+use rand::{rngs::StdRng, RngExt};
 use std::collections::BTreeMap;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -246,7 +246,7 @@ impl PracticeTable {
         Ok(Self {
             game: Game::deal_at(seed, Some(dealer)),
             bots,
-            rng: StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e),
+            rng: super::table_rng(seed),
             pending: None,
             version: 0,
             pool,
@@ -423,6 +423,28 @@ impl PracticeTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn next_deal_keeps_the_original_stream_after_decision_keys() {
+        use rand::SeedableRng;
+        for prior in [0, 3] {
+            let mut table =
+                PracticeTable::new(0, 3, vec![("rust_a".into(), 250, 2000, None); 3]).unwrap();
+            let mut original = StdRng::seed_from_u64(0x9d8f8c7c40e);
+            for _ in 0..prior {
+                assert_eq!(table.rng.random::<u64>(), original.random::<u64>());
+            }
+            for _ in 0..4 {
+                table.apply(52).unwrap();
+            }
+            table.next_deal(table.version).unwrap();
+            let expected = Game::deal_at(original.random(), Some(0));
+            assert_eq!(table.game.auction.dealer, 0);
+            assert_eq!(table.game.auction.turned, expected.auction.turned);
+            assert_eq!(table.game.hands, expected.hands);
+            assert_eq!(table.rng.random::<u64>(), original.random::<u64>());
+        }
+    }
 
     #[test]
     fn retaining_rows_preserves_fixed_choices_work_and_physical_aliases() {

@@ -72,6 +72,10 @@ impl CardChoices {
         Hand(self.legal.0 & !(first - 1) & end)
     }
 
+    pub(super) fn physical_seed(seed: u64) -> u64 {
+        seed ^ 0x7261_6e6b_706c_6179
+    }
+
     /// Only a played card needs a physical identity. Keep search seeds,
     /// future decisions and the outer deal stream independent of this draw.
     pub(super) fn execute(self, selected: Card, seed: u64) -> Card {
@@ -84,7 +88,7 @@ impl CardChoices {
         if members.len() == 1 {
             return selected;
         }
-        let mut rng = StdRng::seed_from_u64(seed ^ 0x7261_6e6b_706c_6179);
+        let mut rng = StdRng::seed_from_u64(Self::physical_seed(seed));
         let i = seeded::ticket32(&mut rng, members.len());
         members.cards().nth(i as usize).unwrap()
     }
