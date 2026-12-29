@@ -162,3 +162,84 @@ def test_play_captures_only_saved_estimates_and_exact_build(queue, monkeypatch):
     assert live[2, 0]["settings"]["checkpoint"] == "net-123"
     assert live[2, 0]["options"] == [] and live[2, 0]["positive_probability"] is None
     assert not calls and not launches and not snap["runs"]
+
+
+def test_saved_generation_is_unknown_even_after_reuse(queue):
+    import review_store
+
+    path, _, _ = queue
+    review.save(path, "x", redeal())
+    run = review.request_position(path, "x", 0, 0, bid_seconds=5)
+    review._worker(path)
+    with review_store.write(path) as db:
+        db.execute(
+            """UPDATE review_estimates SET result=json_remove(result,'$.generated_utc') WHERE run=?""",
+            (run,),
+        )
+        db.execute(
+            "UPDATE review_runs SET completed_utc='2025-01-02T03:04:05+00:00' WHERE run=?",
+            (run,),
+        )
+    later = review.request_review(path, "x", 5, 3)
+    review._worker(path)
+    result = review.selected(path, "x", later, include_positions=False)
+    producer = result["provenance"][0, 0, False]
+    assert producer["run"] == run and producer["generated_utc"] is None
+    assert producer["completed_utc"] == "2025-01-02T03:04:05+00:00"
+    assert result["runs"][0]["completed_utc"] != producer["completed_utc"]
+
+
+def test_partial_or_cancelled_advice_cannot_break_an_old_archive(tmp_path, monkeypatch):
+    example = dict(action="Pass", expected_score=2, samples=6)
+    old = dict(
+        redeal(),
+        source="manual",
+        auction_log=[
+            None,
+            {},
+            dict(phase="auction", bid_index=0, advice=[None, example]),
+            dict(
+                phase="auction",
+                bid_index=0,
+                advice=[dict(action="Pass", expected_value=5)],
+            ),
+            dict(phase="auction", bid_index=0, advice=[example], cancelled=True),
+        ],
+        decision_log=[dict(trick_number=3, chosen_card=[])],
+    )
+    path = tmp_path / "old.db"
+    review.save(path, "x", old)
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    before = path.read_bytes()
+    snapshot = review.selected(path, "x")
+    assert snapshot["at_play"] == {}
+    assert snapshot["game"]["auction_log"] == old["auction_log"]
+    assert path.read_bytes() == before
+
+
+def test_bot_unjoined_choice_occupies_its_own_turn_before_cards(tmp_path):
+    path = tmp_path / "play.db"
+    data = dict(redeal(), contract="Vraag alleen", records=[(0, "H2"), (1, "C2")])
+    data["bids"][1] = (1, "Vraag", "S")
+    data["bot_decisions"] = [
+        dict(
+            seat=1,
+            phase=phase,
+            index=i,
+            chosen=chosen,
+            expected_score=-2,
+            engine="rust_a",
+        )
+        for phase, i, chosen in [
+            ("auction", 1, "Vraag"),
+            ("ask_alone", 4, "Vraag alleen"),
+            ("play", 1, "C2"),
+        ]
+    ]
+    review.save(path, "x", data)
+    records = review.selected(path, "x")["at_play"]
+    assert [records[1, i]["chosen"] for i in range(3)] == [
+        "Vraag",
+        "Vraag alleen",
+        "C2",
+    ]

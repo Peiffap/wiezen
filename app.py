@@ -375,7 +375,7 @@ def assist():
                 if finish:
                     declarations.update(dict.fromkeys(order[idx:], "No Troel"))
                 try:
-                    rules.validate_declarations(
+                    announced = rules.validate_declarations(
                         state.your_hand, declarations, state.dealer, state.turned_card
                     )
                 except ValueError as exc:
@@ -383,15 +383,8 @@ def assist():
                     return None
                 state.declarations = declarations
                 if len(declarations) == 4:
-                    declarers = [
-                        (s, d) for s, d in state.declarations.items() if d != "No Troel"
-                    ]
-                    if declarers:
-                        leader, dec = declarers[0]
-                        state.troel_leader = leader
-                        state.base_contract = (
-                            "Troela" if dec.startswith("Troela") else "Troel"
-                        )
+                    if announced:
+                        state.base_contract, state.troel_leader = announced
                     state.phase = "auction"
                 st.rerun()
         st.write("**Recorded so far**")

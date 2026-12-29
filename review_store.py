@@ -138,10 +138,12 @@ def compatible(old, settings, clock, seat):
 def coverage(db, key):
     """Only estimate coordinates and provenance, never option bodies."""
     result = {}
-    for run, data, scope in db.execute(
-        "SELECT run,settings,scope FROM review_runs WHERE id=?", (key,)
+    for run, data, scope, completed in db.execute(
+        "SELECT run,settings,scope,completed_utc FROM review_runs WHERE id=?", (key,)
     ):
-        result[run] = dict(json.loads(data), scope=scope, views=[])
+        result[run] = dict(
+            json.loads(data), scope=scope, completed_utc=completed, views=[]
+        )
     for run, seat, turn, fixed in db.execute(
         """SELECT run,seat,turn,fixed FROM review_estimates JOIN review_runs USING(run)
            WHERE id=? ORDER BY run DESC""",
