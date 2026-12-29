@@ -14,7 +14,15 @@ macro_rules! ticket {
             debug_assert_ne!(count, 0);
             let limit = count << count.leading_zeros();
             loop {
-                let (low, high) = rng.random::<$word>().carrying_mul(count, 0);
+                let word = rng.random::<$word>();
+                let (low, high) = word.carrying_mul(count, 0);
+                #[cfg(all(test, feature = "rl"))]
+                crate::sampling::private_audit::ticket(
+                    <$word>::BITS,
+                    count.into(),
+                    word.into(),
+                    low < limit,
+                );
                 if low < limit {
                     return high;
                 }

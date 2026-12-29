@@ -177,6 +177,22 @@ const review = {
     { kind: "end", seat: null, label: "Result", action: base.contract, won: [3, 4, 3, 3] },
   ],
 };
+const exchanged = {
+  ...review, key:"swapped", dealer:3, contract:"Miserie", side:[3], trump:null, target:0,
+  exchange:["C3",0], available:false, source:"manual",
+  hands:[["H3","H5","H7","HJ","HA","C6","CQ","D6","D9","DJ","S3","S7","SQ"],[],[],[]],
+  bidding_hands:[bids.hand,[],[],[]],
+  events:[
+    {kind:"bid", label:"Bid 1", seat:0, action:"Pass", context:"Opening auction",
+      analysis:{best:"Pass", actual:0, options:[opt("Pass",0,0.5),opt("Vraag",-1,0.3)]}},
+    {kind:"bid", label:"Bid 2", seat:1, action:"Pass"},
+    {kind:"bid", label:"Bid 3", seat:2, action:"Pass"},
+    {kind:"bid", label:"Bid 4", seat:3, action:"Miserie"},
+    {kind:"exchange", label:"Exchange", seat:0, action:"Swap"},
+    {kind:"end", label:"Result", seat:null, action:"Miserie", won:[3,4,6,0]},
+  ],
+};
+
 function checkReturn(render, parentElement, data) {
   const root = parentElement.querySelector("#archive");
   let place;
@@ -240,6 +256,13 @@ function checkRetry(root, preview, poll) {
     throw Error("Lost the saved paired comparison");
 }
 
+function checkBiddingHand(root) {
+  root.querySelector("[data-try]").click();
+  if (!root.querySelector('.hand [aria-label="3 of Clubs"]') ||
+      root.querySelector('.hand [aria-label="5 of Hearts"],.others,.graph,.feedback') ||
+      root.textContent.includes("Swap")) throw Error("Exchanged ownership leaked into bidding");
+}
+
 function markup(name, id, data, preview = "") {
   const src = (ext) => (ext === "css" ? ["mode", "table", name] : ["table", name]).map((stem) => read(stem + "." + ext, "utf8")).join("\n");
   return `<section></section><script>(()=>{const parentElement=document.scripts[document.scripts.length-1].previousElementSibling.attachShadow({mode:'open'});
@@ -250,6 +273,7 @@ ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, da
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
 ${id === "review" ? "(" + checkHelp.toString() + ")(root," + (preview === "help") + ");" : ""}
+${preview === "exchange" ? "(" + checkBiddingHand.toString() + ")(root);" : ""}
 ${preview.startsWith("retry") ? "(" + checkRetry.toString() + ")(root," + JSON.stringify(preview) + ",()=>render({parentElement,data:{...data,token:'poll'}}));" : ""}
 const first=root.firstElementChild, index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
@@ -296,6 +320,7 @@ const fixture = {
   help: markup("review", "review", review, "help"),
   retry: markup("review", "review", review, "retry"),
   answer: markup("review", "review", review, "retry-answer"),
+  exchange: markup("review", "review", exchanged, "exchange"),
 };
 for (const [file, views] of Object.entries({
   navigation: ["navigation"],
@@ -306,6 +331,7 @@ for (const [file, views] of Object.entries({
   help: ["help"],
   retry: ["retry"],
   answer: ["answer"],
+  exchange: ["exchange"],
   tables: ["play", "assist"],
   archive: ["archive"],
 })) {

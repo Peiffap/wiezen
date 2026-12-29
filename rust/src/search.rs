@@ -1,7 +1,7 @@
 //! Nested Monte Carlo. The actual trajectory owns one deal. An actor's
 //! search takes only public evidence and that actor's remaining hand.
 use super::*;
-use sampling::{private_draw, Exchange};
+use sampling::{Exchange, PrivateDraws};
 
 pub(super) use crate::budget::{check_time, effort};
 pub(super) use crate::tree::{Ranks, Tree};
@@ -268,18 +268,18 @@ impl Evidence<'_> {
         let mut totals = [CardEstimate::default(); 13];
         let mut scale = belief::LikelihoodScale::default();
         tree.reset();
+        let draws = PrivateDraws::new(
+            known,
+            self.played,
+            self.voids,
+            self.declaration,
+            self.opening,
+            self.complete,
+            self.swap,
+        )?;
         for _ in 0..effort() {
             check_time()?;
-            let sample = private_draw(
-                known,
-                self.played,
-                self.voids,
-                self.declaration,
-                self.opening,
-                self.complete,
-                self.swap,
-                rng,
-            )?;
+            let sample = draws.draw(rng)?;
             #[cfg(all(test, feature = "rl"))]
             crate::ordered::trace(|t| t.card_draws += 1);
             let weight = match self.belief.and_then(Belief::continuation) {
@@ -381,18 +381,10 @@ pub(crate) fn request(
             ..ranks
         })
     });
+    let draws = PrivateDraws::new(known, [Hand::default(); 4], [0; 4], None, None, true, None)?;
     for _ in 0..effort() {
         check_time()?;
-        let sample = private_draw(
-            known,
-            [Hand::default(); 4],
-            [0; 4],
-            None,
-            None,
-            true,
-            None,
-            rng,
-        )?;
+        let sample = draws.draw(rng)?;
         #[cfg(all(test, feature = "rl"))]
         crate::ordered::trace(|t| t.exchange_draws += 1);
         let keep = score_for_seat(baseline.contract(sample, spec)?, spec, dealer)?;

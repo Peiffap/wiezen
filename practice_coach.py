@@ -189,6 +189,10 @@ def replay(game, results, *, index=None, read_only=None):
     names = list(game.get("players") or SEATS)
     names[0] = "You"
     available = review.fixed_available(game)
+    # The Rust-restored auction hand is already present on each bidder's turn.
+    bidding_hands = (
+        [[] for _ in range(4)] if game.get("exchange") and not read_only else None
+    )
     complete = True
     for seat in range(4 if available else 1):
         estimates = game.get("others", {}).get(seat, []) if seat else results
@@ -209,6 +213,8 @@ def replay(game, results, *, index=None, read_only=None):
                     raise ValueError(
                         "A saved analysis does not match the recorded move."
                     )
+                if bidding_hands is not None and i == 0 and not turn.card:
+                    bidding_hands[seat] = turn.inputs["hand"]
                 event.update(context=turn.context, forced=turn.forced)
                 if required and any(review.missing_estimates(turn, saved, available)):
                     complete = False
@@ -239,6 +245,7 @@ def replay(game, results, *, index=None, read_only=None):
         turned=game["turned"],
         dealer=game["dealer"],
         exchange=game.get("exchange"),
+        bidding_hands=bidding_hands,
         exposed=game["side"] if game["contract"] == "Miserie op tafel" else [],
         hands=hands
         if read_only

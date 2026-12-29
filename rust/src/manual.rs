@@ -51,15 +51,7 @@ pub(super) fn declarations(
         evidence::record_owner(&mut known, &[], dealer, card)?;
     }
     if let Some((name, caller)) = declared {
-        DealSampler::with_exchange(
-            known,
-            &[],
-            [0; 4],
-            Some((name, caller, None)),
-            None,
-            true,
-            None,
-        )?;
+        DealSampler::validate(known, &[], Some((name, caller, None)), None, None)?;
     }
     Ok(declared)
 }
@@ -117,7 +109,7 @@ pub(super) fn request(
         if holder != owner.0 {
             return Err("Requested card belongs to another player".into());
         }
-        DealSampler::with_exchange(hands, &[], [0; 4], None, None, true, swap)?;
+        DealSampler::validate(hands, &[], None, None, swap)?;
         Ok(hands[0])
     };
     if let Some((given, card)) = choice {

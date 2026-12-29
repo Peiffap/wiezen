@@ -275,6 +275,22 @@ The Rust sampler counts
 per-suit allocations with multinomial weights. Each branch is chosen in
 proportion to its number of completions. The unconstrained sampling helpers
 also support synthetic positions where no declaration phase took place.
+
+When a void is known, the outer sampler prepares cumulative completion
+counts once per position. Branches may share a suffix only if suit, remaining
+suit counts and seat capacities agree. The void masks belong to the plan.
+Actual card identities stay on each branch. The draw path only reads this
+table. Without voids the sampler skips it entirely. Manual validation and
+the Assist picker use the same branch and suit constraints but stop at
+the first feasible completion. They skip card materialization, retain
+only impossible suffixes during the check and cannot draw from a partial plan.
+
+Run `cargo test --release --locked --manifest-path rust/Cargo.toml constrained_sampling_streams -- --nocapture`
+to compare with the seeded hands and RNG state frozen at `73afc04` and
+inspect row and split counts. Split bytes exclude the map and its allocator.
+For throughput checks measure setup, one draw and amortized repeated draws
+separately, then include all work in a matched decision benchmark.
+
 Reference card search gives compatible deals equal weight. In the
 reference auction, each opponent re-evaluates their observed action from the proposed
 hand and public prefix using four private draws. A deal receives weight
