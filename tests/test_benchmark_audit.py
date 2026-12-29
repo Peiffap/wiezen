@@ -197,6 +197,10 @@ def test_auction_description_uses_the_recorded_reference():
     new = provenance(
         SimpleNamespace(AUCTION_POLICY="paired_screen_v2", PAIRED_REVIEW=1)
     )
+    reference = dict(new, rust_a_auction="opening_vraag_v1")
+    assert "opening Vraag" in position_report.method("rust_a", reference)[1]
+    assert "opening Vraag" not in position_report.method("rust_a", new)[1]
+    assert "opening Vraag" not in position_report.method("ordered", reference)[1]
     assert new["paired_review"] == 1
     assert "rust_a_auction" not in old
     assert "three leading" in position_report.method("rust_a", old)[1]

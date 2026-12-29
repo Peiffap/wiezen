@@ -39,6 +39,10 @@ for changes to a running table.
 
 ## Current reference
 
+Rust A now treats [opening Vraag](DECISIONS.md#reference-for-opening-vraag)
+as evidence of strength and anticipates that interpretation when asking.
+Evaluate both roles on unseen deals and check human choices separately.
+
 The Rust full-rollout reference runs live advice, postgame analysis and
 the default practice seats. Its [search optimizations](SEARCH_PERFORMANCE.md)
 include shared work on forced moves and early settlement. The same native

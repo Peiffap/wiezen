@@ -1,10 +1,35 @@
-//! Offline sensitivity test. Never condition on the true deal or the other player's profile.
+//! Opening Vraag. Use only a hypothetical asker's hand and public information.
 use super::*;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Profile {
     pub anticipate: bool,
     pub listen: bool,
+}
+
+impl Profile {
+    pub(crate) const REFERENCE: Self = Self {
+        anticipate: true,
+        listen: true,
+    };
+
+    // Vraag is legal only before any bid, once per opening position.
+    // Meegaan closes the offer. An earlier Pass cannot reopen it for the opener.
+    pub(super) fn at(self, state: AuctionState, roots: &[Bid], use_history: bool) -> Self {
+        let first = AuctionState::after(state.dealer);
+        Self {
+            anticipate: self.anticipate
+                && first == 0
+                && state.primary.is_none()
+                && roots.iter().any(|b| b.action == BidAction::Vraag),
+            // Hindsight fixes the outer deal and omits history weighting.
+            // Private replies to a simulated opening still use the convention.
+            listen: self.listen
+                && use_history
+                && state.primary == Some(first)
+                && roots.iter().any(|b| b.action == BidAction::Meegaan),
+        }
+    }
 }
 
 // An inexpensive private hand feature, not a forecast of the actual partner.

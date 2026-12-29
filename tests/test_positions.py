@@ -274,13 +274,13 @@ def test_profile_preserves_fixed_work_and_accounts_for_individual_actions(scenar
             3.75,
             655_792,
         ),
-        (11, 19, "opening", [], "74d7541d4bed4ae9", 52, -1.0, 1_701_160),
+        (11, 19, "opening", [], "74d7541d4bed4ae9", 52, -1.0, 2_083_224),
     ],
 )
 def test_archived_deals_and_fixed_draws(
     i, offset, scenario, prefix, fingerprint, choice, value, visits
 ):
-    """Archived bec929d7473b prefixes, with completed_tricks_v1 search results."""
+    """Archived bec929d7473b prefixes, with completed_tricks_v1 and opening_vraag_v1."""
     seed = (1 << 60) + offset
     view = native.position_view(seed, prefix)
     assert view[-1] == fingerprint
@@ -393,7 +393,7 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
                 assert row["confirm_n"] == trial["confirmations"]
     assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
-    assert native.AUCTION_POLICY == "paired_screen_v2"
+    assert native.AUCTION_POLICY == "opening_vraag_v1"
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)
@@ -530,7 +530,7 @@ def test_bounded_private_replies_preserve_every_fixed_bid_price(seed, prefix):
 
 @compiled
 @pytest.mark.parametrize("prefix", [[], [53], [53, 54, 52, 52]])
-def test_ordered_allocation_and_empty_prefix_parity(prefix):
+def test_ordered_allocation_and_opening_vraag_difference(prefix):
     _, _, legal, *_, fingerprint = native.position_view(0, prefix)
 
     def run(engine):
@@ -549,7 +549,18 @@ def test_ordered_allocation_and_empty_prefix_parity(prefix):
             "paired" if policy == "ordered" else "exhaustive"
         )
         if not prefix:
-            assert result == run(control)
+            # No previous bids to price. On this fixture both models keep
+            # the same finalists. Only the opening Vraag forecasts differ.
+            reference = run(control)
+            assert result["visits"] < reference["visits"]
+            assert result["choice"] == reference["choice"] == 52
+            assert [
+                left[0]
+                for left, right in zip(
+                    result["actions"], reference["actions"], strict=True
+                )
+                if left != right
+            ] == [53]
         if policy == "ordered_review":
             assert {r[2] for r in result["actions"]} == {16}
             assert result["full"] == 16 * (len(legal) - result["grouped"])

@@ -159,6 +159,10 @@ fn opening_table() -> Result<(), Box<dyn std::error::Error>> {
 fn estimate(g: &Game, anticipate: bool, listen: bool) -> (usize, u64, Vec<(usize, u64)>) {
     let mut w = Policy::RustA.work();
     w.auction.convention = profile(g, &g.legal(), anticipate, listen);
+    estimate_work(g, w)
+}
+
+fn estimate_work(g: &Game, mut w: crate::table::baseline::Work) -> (usize, u64, Vec<(usize, u64)>) {
     w.capture = Capture::Requested;
     budget::reset_visits();
     let action = fixed(g, 1234, 16, &mut w).unwrap();
@@ -192,6 +196,7 @@ fn private_and_separate() {
         let changed = estimate(&g, opening, !opening);
         assert_eq!(ordinary, estimate(&g, !opening, opening));
         assert_eq!(changed, estimate(&hidden, true, true));
+        assert_eq!(changed, estimate_work(&hidden, Policy::RustA.work()));
         assert!(changed.1 > ordinary.1 || changed.2 != ordinary.2);
         if opening {
             g.step(ASK).unwrap();
@@ -200,6 +205,34 @@ fn private_and_separate() {
     g.step(JOIN).unwrap();
     let off = profile(&g, &g.legal(), true, true);
     assert!(!off.listen && !off.anticipate);
+    assert_eq!(
+        estimate_work(&g, Policy::RustA.work()),
+        estimate(&g, false, false)
+    );
+}
+
+#[test]
+fn reference_listens_through_passes_only_on_private_proposals() {
+    let mut g = Game::deal(0);
+    g.step(ASK).unwrap();
+    for _ in 0..3 {
+        assert!(g.legal().contains(&JOIN));
+        let current = estimate_work(&g, Policy::RustA.work());
+        assert_eq!(current, estimate(&g, true, true));
+        assert_ne!(current, estimate(&g, false, false));
+        let mut fixed = Policy::RustA.work();
+        fixed.fixed_outer = true;
+        let mut control = Policy::RustA.work();
+        control.fixed_outer = true;
+        control.auction.convention = Profile::default();
+        assert_eq!(estimate_work(&g, fixed), estimate_work(&g, control));
+        g.step(52).unwrap();
+    }
+    assert_eq!(g.phase, Phase::Alone);
+    assert_eq!(
+        estimate_work(&g, Policy::RustA.work()),
+        estimate(&g, false, false)
+    );
 }
 
 #[test]
@@ -208,9 +241,17 @@ fn later_request_is_an_identity() {
     g.step(52).unwrap();
     assert!(g.legal().contains(&ASK));
     assert!(!profile(&g, &g.legal(), true, true).anticipate);
+    assert_eq!(
+        estimate_work(&g, Policy::RustA.work()),
+        estimate(&g, false, false)
+    );
     g.step(ASK).unwrap();
     assert!(g.legal().contains(&JOIN));
     assert!(!profile(&g, &g.legal(), true, true).listen);
+    assert_eq!(
+        estimate_work(&g, Policy::RustA.work()),
+        estimate(&g, false, false)
+    );
 }
 
 #[test]

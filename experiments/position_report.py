@@ -97,12 +97,18 @@ def method(engine, build):
     role, description = METHODS.get(
         engine, ("Recorded player", "This run has no saved search description.")
     )
-    if engine == "rust_a" and build.get("rust_a_auction") == "paired_screen_v2":
+    policy = build.get("rust_a_auction")
+    if engine == "rust_a" and policy in ("paired_screen_v2", "opening_vraag_v1"):
         description = (
             "Full rollouts estimate the acting seat's final points. "
             "Bidding compares bids on shared deals, drops clear losers and "
             "rechecks Pass and up to three survivors on fresh deals. "
             "Card pruning uses paired differences on shared deals."
+        )
+    if policy == "opening_vraag_v1" and engine in ("rust_a", "review", "confirm"):
+        description += (
+            " An opening Vraag suggests a stronger hand. The opener expects"
+            " responders to take that signal into account."
         )
     if build.get("rank_grouping") == "completed_tricks_v1" and engine in (
         "rust_a",

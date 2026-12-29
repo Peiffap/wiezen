@@ -568,7 +568,7 @@ mod tests {
     }
 }
 
-const AUCTION_POLICY: &str = "paired_screen_v2";
+const AUCTION_POLICY: &str = "opening_vraag_v1";
 
 // Register the CPU-bound kernels. Rayon parallelizes independent deals.
 #[pymodule]
