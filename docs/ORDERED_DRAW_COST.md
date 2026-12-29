@@ -32,6 +32,8 @@ both repeats, then eligible draws within observer, then observers
 equally. Use paired whole-observer resampling for both components and
 the sum. Report the same decomposition on the frozen sensitive subset.
 
+**Archived diagnostic.** Run the command below from a clean checkout of
+[d8616b0](https://github.com/Peiffap/wiezen/tree/d8616b01109fdfe9bd0dc93663cfc7eea0f4e8d3bf0fd022af0faf32735f179d).
 Use the original assessment folder and a fresh destination outside
 the checkout. Verify the copied probe matches the frozen digest.
 
