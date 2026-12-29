@@ -4,6 +4,7 @@ import os
 import sqlite3
 from contextlib import closing
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -807,6 +808,11 @@ def test_unsettled_replay_matches_first_native_sweep():
     original, swapped = recorded("S5", "S4"), recorded("S4", "S5")
     a1, a2, a3 = (t for t in review.decisions(original) if t.card)
     b1, b2, b3 = (t for t in review.decisions(swapped) if t.card)
+    for game_view in (original, swapped):
+        display = [t for t in review.decisions(game_view, display_only=True) if t.card]
+        for shown, full in zip(display[:2], (a1, a2), strict=True):
+            assert shown.inputs == {k: full.inputs[k] for k in ("trick", "trump")}
+            assert shown.groups == full.groups and shown.public == full.public
     assert first == a1 == b1 and a2 == b2
     assert (a1.chosen, a2.chosen) == ("HK", "SA")
     assert a3.inputs["played_records"][5:7] == [(1, "S5"), (2, "S4")]
@@ -853,6 +859,44 @@ def test_unsettled_replay_matches_first_native_sweep():
                 profile=trace,
             )
             assert first_draw(trace) == expected
+
+
+def test_replay_skips_search_formatting_and_keeps_coaching_notes(monkeypatch):
+    record = dict(
+        solo(),
+        contract="Miserie op tafel",
+        declarer=1,
+        miserie_players=[1, 2],
+        bids=[
+            dict(seat=p, action="Miserie op tafel" if p in (1, 2) else "Pass")
+            for p in (0, 1, 2, 3, 0)
+        ],
+        open_hands={p: [rules.SUITS[p] + r for r in rules.RANKS] for p in (1, 2)},
+        score_changes=[-28, 28, 28, -28],
+    )
+    game = review.manual_view(record)
+    saved = [{}, {}, dict(verdict="revisit", best="H3")]
+    decisions = review.decisions
+
+    def full(view, seat=0, **kwargs):
+        return decisions(view, seat)
+
+    def render():
+        codec = strategy.codec
+        with (
+            patch.object(codec, "labels", wraps=codec.labels) as labels,
+            patch.object(codec, "remaining", wraps=codec.remaining) as remaining,
+        ):
+            payload = coach.replay(game, saved)
+        return payload, labels.call_count, remaining.call_count
+
+    with monkeypatch.context() as baseline:
+        baseline.setattr(review, "decisions", full)
+        expected, labels, remaining = render()
+    assert (labels, remaining) == (4 + 2 * 52, 2 * 52)
+    assert any(e.get("note") and e["action"] == "H2" for e in expected["events"])
+    # Only the four hands actually shown by the viewer still need labels.
+    assert render() == (expected, 4, 0)
 
 
 def test_bidding_hands_use_the_restored_turn_even_after_exchange(monkeypatch):
