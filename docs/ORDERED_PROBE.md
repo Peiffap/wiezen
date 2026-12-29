@@ -502,3 +502,112 @@ from v1 to v2 was 0.115, which warrants separate evaluation. The new
 coordinates remove arbitrary label sensitivity. Independent seeds still
 give large differences. These scripted checks cannot establish whether
 the resulting distribution is accurate or a decision improves.
+
+## Selecting between two legal proposals
+
+[LeadGenius](https://www.sciencedirect.com/science/article/pii/S0020025525009302)
+uses auction information to prioritize hands for bridge opening leads.
+The question here was whether a small actor-local Wiezen search could save
+enough full continuations to justify pricing two proposals first.
+
+A disposable Rust test on `775b6f9` used the same target in both arms.
+The direct arm draws one legal deal and computes its v2 weight. The
+guided arm draws two independent deals from the same constrained sampler.
+For each, run the v2 likelihood with one world and width one, using a
+common pilot seed independent of the target scorer. With pilot weights
+`a,b`, choose the first deal with probability `1/4 + a/(2(a+b))`.
+This splits the draw equally between uniform choice and pilot guidance.
+Uniform choice preserves support and limits the correction to two.
+Use half for ties including two zeros. Propagate sampling and scorer
+errors. Fixed outer reviews bypass guidance.
+
+Use the actual fraction of 32-bit tickets allocated to the selected
+index as its probability q. Multiply the selected target weight by
+`1/(2q)` once. Conditional on the deals and pilot, averaging over
+the ticket gives `(w₁ f₁ + w₂ f₂)/2` for any fixed outcomes f.
+This holds separately for point totals and weight totals. Their ratio
+and the resulting decision can still have finite-sample bias, including
+from stopping at a work budget. Tests covered ticket boundaries,
+unequal and tied masses, zeros, signed payouts, fixed bypass, repeat
+seeds and the direct probe's visit counts.
+
+### Result and limits
+
+**Reject this pilot.** At similar total visits, guidance produced fewer
+effective samples per million visits and noisier expected point estimates.
+Across four repeats per case, average the sample variance of each distinct
+action's estimate within case, then average the cases. For disagreement,
+count differing recommendations over all six repeat pairs within case.
+Regret is the reviewer's best value minus its value of the chosen action
+in acting-seat points, averaged over both independent reviews and repeats.
+
+| Requested work | Direct | Guided |
+|---|---:|---:|
+| Total visits including scorers | 164,600,740 | 164,085,720 |
+| Pilot visits | 0 | 4,246,160 |
+| Target scorer visits | 13,850,552 | 13,399,348 |
+| Legal proposals drawn | 1,549 | 2,992 |
+| Completed sweeps | 1,549 | 1,496 |
+| Distinct root action evaluations across sweeps | 28,311 | 27,461 |
+| ESS per million visits | 5.789 | 5.592 |
+| Mean EV variance in points squared | 1.138 | 1.614 |
+| Repeat disagreement | 21.9% | 27.1% |
+| Estimated regret in points | 0.151 | 0.205 |
+
+Resampling whole deals within script 10,000 times gave a guided/direct
+ESS per visit ratio of 0.966 (95% interval 0.902–1.041). The bid ratio
+was 0.904 and the card ratio 1.022. The combined ratio stayed below one
+when dropping any one case (0.927–0.977). The EV variance ratio was
+1.418 (1.132–1.814), with similar point estimates in both phases.
+
+The excess regret of 0.054 (0.006–0.094) is fragile. It was +0.108 on
+paired streams and −0.001 on independent streams. Both reviews and
+both arms picked Pass on all eight bids. Only the four joined openings
+contributed nonzero differences in reviewed points. The reviewers also
+disagreed on their first choice on all four. This small, scripted panel
+says little about close bids, actual settlements or playing strength.
+Visit counts omit the cost of generating and selecting extra proposals.
+There is no speed claim.
+
+### Reproducing the disposable comparison
+
+Use the `rl` release test build with one worker. Binary SHA-256 for
+this experiment was
+`ff86f17de15014a163bc7df3b7d3904d852699883bc44803c035502db2e1a944`.
+The engine source at `775b6f9` includes the ordered probe. The temporary
+selection and stopping hooks were specific to this experiment.
+
+1. For case k from 0 to 15 use the first dealer-3 game without a
+   declaration starting at `(0xdb10 << 48) + 4096*k`. Index these four
+   scripts by k modulo 4 in order. Keep the turn if offered an exchange.
+
+   ```text
+   52,53
+   53,54
+   53,54,52,52
+   72,64,52,52,52
+   ```
+
+2. Write `S(tag) = (tag << 48) + 4096*k`. Use the ordered probe with
+   `Config::candidate(S(0xdb12), false)`, all actions at private effort
+   4 and no inner likelihood. Keep this target across repeats and reviews.
+   Run the search with seed `S(0xdb11) + r`. Use r = 400 for eight direct
+   calibration sweeps, 0 to 3 for the test repeats, 500 and 501 for two
+   96-sweep direct reviews. Add 100 only to the guided search seed on
+   repeats 2 and 3. Calibration and reviews cost another 13,411,880 and
+   326,298,072 visits respectively.
+3. For each test repeat, stop after the first complete sweep reaching
+   three times that case's calibration visits. Keep the crossing sweep
+   and count it in full. Total budget before crossing was 160,942,560
+   visits per arm. Sum per-run effective sample sizes once per search,
+   then divide by summed actual visits.
+4. In the guided arm, inside the existing width-one batch closure in
+   auction and card search, keep its deal as the first proposal. Seed
+   a separate StdRng for the second draw with the sweep stream XOR
+   `0x4ab37899ed6742a7`. Use pilot Settings seed `S(0xdb13) + r`.
+   Give the first proposal `2^30 + round(2^31 * (a/(a+b)))` tickets
+   for unequal weights. Draw a u32 with another StdRng seeded by the
+   sweep stream XOR `0xdbc0c45560517be1`. Select the first proposal
+   below its ticket count. Reuse the original continuation stream,
+   correct the selected weight before relative scaling and keep all
+   action comparisons on that deal.
