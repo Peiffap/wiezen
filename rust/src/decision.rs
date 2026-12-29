@@ -54,7 +54,6 @@ impl CardChoices {
         (self.kept.0 & through).count_ones() as usize - 1
     }
 
-    #[cfg(feature = "rl")]
     pub(super) fn representatives(self) -> Vec<usize> {
         let reps: Vec<_> = self.kept.cards().map(|c| c.index() as usize).collect();
         self.legal.cards().map(|c| reps[self.class(c)]).collect()

@@ -130,6 +130,24 @@ pub(super) fn play_evidence(
         }
     }
 
+    public_cards(
+        known, records, kind, players, dealer, turned, exchange, refused,
+    )
+}
+
+/// Read the same public transfers for sparse replay or a full search.
+/// Search additionally requires complete exposed hands above.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn public_cards(
+    known: &mut [Hand; 4],
+    records: &[(u8, Card)],
+    kind: ContractKind,
+    players: [bool; 4],
+    dealer: Option<PlayerId>,
+    turned: Option<Card>,
+    exchange: Option<(Card, Card, u8)>,
+    refused: Vec<(Card, u8)>,
+) -> Result<Option<sampling::Exchange>, String> {
     let Some(turned) = turned else {
         if exchange.is_some() || !refused.is_empty() {
             return Err("exchange evidence requires a turned card".into());
