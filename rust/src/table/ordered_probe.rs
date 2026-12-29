@@ -1227,3 +1227,52 @@ fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
         }
     }
 }
+
+#[test]
+#[ignore = "fixed private draw audit, no clock"]
+fn private_profile() {
+    use crate::sampling::private_audit;
+    for (i, scenario) in [
+        "opening",
+        "declaration",
+        "troel",
+        "troela",
+        "alone",
+        "swapped",
+        "refused",
+        "open",
+        "void",
+        "ordinary_play",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let base = (0xdc30u64 << 48) + (i as u64) * 65536;
+        let (deal, ids) = (base..base + 16384)
+            .find_map(|s| {
+                let v = positions::generate(s, scenario).unwrap()?;
+                (v.2.len() > 1).then_some((s, v.0))
+            })
+            .unwrap();
+        let g = positions::replay(deal, &ids).unwrap();
+        for arm in ["A", "B"] {
+            let seed = (0xdc31u64 << 48) + i as u64;
+            let config = Sweep {
+                paired: true,
+                mode: "select",
+                arm,
+                draws: 4,
+                effort: 4,
+                seed,
+                outer: ordered::Config::candidate(seed, false).outer,
+                inner_width: 0,
+                inner_worlds: 0,
+                joined: false,
+            };
+            let label = format!("{scenario}_{arm}");
+            println!("case {label} {deal} {ids:?} {}", positions::fingerprint(&g));
+            let report = private_audit::run(&label, || config.run(&g).unwrap());
+            print!("{report}");
+        }
+    }
+}

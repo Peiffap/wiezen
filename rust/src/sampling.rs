@@ -608,6 +608,8 @@ fn subset(mut cards: u64, mut k: usize, rng: &mut StdRng) -> u64 {
     }
 }
 
+#[cfg(all(test, feature = "rl"))]
+pub(crate) mod private_audit;
 const NO_PRIVATE_DEAL: &str = "no private deal satisfies the public facts";
 
 fn private_pool(fixed: [Hand; 4], played: [Hand; 4]) -> Option<(u64, [usize; 4])> {
@@ -639,6 +641,8 @@ impl PrivateChoice {
         voids: [u8; 4],
         rng: &mut StdRng,
     ) {
+        #[cfg(all(test, feature = "rl"))]
+        private_audit::note(|m| m.considered += 1);
         let Some((unseen, mut needs)) = private_pool(fixed, played) else {
             return;
         };
@@ -684,6 +688,8 @@ impl PrivateChoice {
                 if ways == 0 {
                     continue;
                 }
+                #[cfg(all(test, feature = "rl"))]
+                private_audit::note(|m| m.splits += 1);
                 self.total += ways;
                 if self.total == ways || seeded::ticket64(rng, self.total) < ways {
                     self.fixed = fixed;
@@ -738,6 +744,8 @@ pub(super) fn private_draw(
     exchange: Option<Exchange>,
     rng: &mut StdRng,
 ) -> Result<[Hand; 4], String> {
+    #[cfg(all(test, feature = "rl"))]
+    private_audit::start(declaration, opening, voids);
     let known = (0..4)
         .find(|&p| public[p].len() + played[p].len() == 13)
         .ok_or("a private draw needs the acting hand")?;
@@ -749,7 +757,10 @@ pub(super) fn private_draw(
             choice.consider(fixed, played, seats, voids, rng);
             Ok(())
         })?;
-        return choice.draw(seats, rng);
+        let hands = choice.draw(seats, rng)?;
+        #[cfg(all(test, feature = "rl"))]
+        private_audit::record(hands);
+        return Ok(hands);
     }
 
     // Without a declaration or voids all unseen cards share one pool.
@@ -767,6 +778,8 @@ pub(super) fn private_draw(
     const ACES: u64 = (1 << 12) | (1 << 25) | (1 << 38) | (1 << 51);
     let limits = exchange.map_or([2; 4], Exchange::ace_limits);
     for _ in 0..8 {
+        #[cfg(all(test, feature = "rl"))]
+        private_audit::note(|m| m.attempts += 1);
         let hands = if let Some((unseen, counts)) = single {
             draw_partition(public, seats, [0, 0, 0, unseen], counts, rng)
         } else {
@@ -778,6 +791,8 @@ pub(super) fn private_draw(
             || (0..4)
                 .all(|p| ((hands[p].0 | played[p].0) & ACES).count_ones() <= u32::from(limits[p]))
         {
+            #[cfg(all(test, feature = "rl"))]
+            private_audit::record(hands);
             return Ok(hands);
         }
     }
@@ -790,7 +805,10 @@ pub(super) fn private_draw(
     if sampler.total == 0 {
         return Err("no private deal satisfies the ace declarations".into());
     }
-    sampler.draw(rng)
+    let hands = sampler.draw(rng)?;
+    #[cfg(all(test, feature = "rl"))]
+    private_audit::record(hands);
+    Ok(hands)
 }
 
 #[cfg(test)]

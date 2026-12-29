@@ -354,6 +354,8 @@ impl Tree {
                 selected.card
             };
             len += 1;
+            #[cfg(all(test, feature = "rl"))]
+            crate::sampling::private_audit::step(pos.next, index);
             let card = Card::from_index(index);
             hand.remove(card);
             pos.play(card);
