@@ -8,6 +8,8 @@ This is the historical comparison before later cache changes.
 
 ## Prepare a disposable archive
 
+This is the canonical build and run sequence for the private reply panel
+from [#151](https://github.com/Peiffap/wiezen/pull/151).
 Use Bash from a clean checkout containing these probe files and the
 benchmarking team's panel reader. Set LIBRARY to the frozen positions-001
 development library and PANEL, LOGS and OUT to new absolute output paths
@@ -46,7 +48,8 @@ fresh process, with case 614 cold and no resets between later rows. The
 first test checks 192 allocated bytes, 64 zeroed bytes, a successful resize
 from 192 to 448 and both frees. It requires peak 512, total 704, three
 requests, one resize and final balance zero. It also checks a resumed
-and a discarded price. Stop on any failure.
+and a discarded price. Verify the executable digest before and after each
+process. Stop on any failure and retain the incomplete run separately.
 
 ```bash
 export PYO3_PYTHON="$(uv python find 3.15.3)" CARGO_TARGET_DIR="$LOGS/target"
@@ -59,15 +62,29 @@ export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1
   binary=$(jq -ers '[.[] | select(.executable != null) | .executable] | if length == 1 then .[0] else error("test executable") end' build.jsonl)
   cp "$binary" heap-test
   shasum -a 256 heap-test > heap.sha256
+)
+```
+
+### Run in the reserved fixed-work slot
+
+Keep the same environment and existing build. Use fresh logs only.
+
+```bash
+(
+  cd "$LOGS"
+  set -C
   flags=(--exact --ignored --test-threads=1 --show-output)
+  shasum -a 256 -c heap.sha256
   nice -n 15 ./heap-test table::private_heap::count_known_allocations "${flags[@]}" > known.log 2>&1
+  shasum -a 256 -c heap.sha256
   grep -q '1 passed' known.log
   for arm in rust_a bounded_replies; do
+    shasum -a 256 -c heap.sha256
     MEM_ARM="$arm" nice -n 15 ./heap-test table::private_heap::measure_private_heap \
       "${flags[@]}" > "$arm.log" 2>&1
+    shasum -a 256 -c heap.sha256
     grep -qx 'verified 56' "$arm.log"
   done
-  shasum -a 256 -c heap.sha256
 )
 uv run --no-sync python -m experiments.reply_memory "$PANEL" "$LOGS" "$OUT"
 ```
