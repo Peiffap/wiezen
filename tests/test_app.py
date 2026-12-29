@@ -118,6 +118,35 @@ def test_troel_declaration_partner_and_forced_opening():
     assert app.session_state["played"] == ["HA"] and app.session_state["trump"] == "H"
 
 
+def test_retract_forced_lead_and_change_trump_without_reusing_old_trick(monkeypatch):
+    app = deal(HEARTS.replace("HA", "C3"))
+    declare(app, "Troel (3 aces)")
+    for _ in range(3):
+        declare(app)
+    for _ in range(4):
+        bid(app, "Pass")
+    app.selectbox[0].select(2)
+    click(app, "Confirm partner")
+    state = app.session_state
+    play(app, "CA")
+    play(app, "C4")
+    assert state["trump"] == "C" and state["play_actor"] == 0
+    assert state["trick"] == [(2, "CA"), (3, "C4")]
+    for _ in range(2):
+        app.button(key="undo_card").click().run()
+    assert state["trump"] is None and state["play_actor"] == 2
+    assert not state["trick"] and not state["played_records"]
+    play(app, "SA")
+    assert state["trump"] == "S" and state["trick"] == [(2, "SA")]
+    assert not state["redo_cards"]
+    before = state["play_revision"]
+    monkeypatch.delattr(strategy.require_native(), "replay_prefix")
+    app.button(key="undo_card").click().run()
+    assert not app.exception and app.error
+    assert state["played_records"] == [(2, "SA")] and state["trump"] == "S"
+    assert state["play_revision"] == before and not state["redo_cards"]
+
+
 def test_bid_again_after_overcall_including_opening_passers():
     app = ordinary_auction()
     assert "Abondance 13" not in app.selectbox[0].options

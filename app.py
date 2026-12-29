@@ -66,7 +66,7 @@ def start_new_deal(*, rotate=False, scored=False):
         your_hand=[],
         played=[],
         played_records=[],
-        undo_plays=[],
+        opening_trump=None,
         redo_cards=[],
         play_revision=0,
         entry_revision=0,
@@ -120,15 +120,13 @@ def start_contract(result):
         partner=result["partner"],
         contract=result["contract"],
         target=result["target"],
-        trump=result["trump"],
+        opening_trump=result["trump"],
         opening_leader=result["leader"],
-        lead=result["leader"],
-        play_actor=result["leader"],
-        phase="play",
         declaration=(state.base_contract, state.troel_leader, state.troel_partner)
         if state.base_contract
         else None,
     )
+    state.update(**practice.play_state(state, []))
     declarers = state.miserie_players or [state.declarer]
     if state.contract == "Miserie op tafel":
         if 0 in declarers:
@@ -654,21 +652,12 @@ def assist():
                 card = cards[0]
                 practice.validate_manual_card(state, expected, card)
                 records = [*state.played_records, (expected, card)]
-                trump = card[0] if forced else state.trump
-                won, lead, actor, voids = strategy.require_native().play_prefix(
-                    codec.records(records),
-                    state.opening_leader,
-                    trump,
-                    contract,
-                    state.target,
-                    state.declarer,
-                    state.partner,
-                )
-                settled = len(records) % 4 == 0 and strategy.payouts_fixed(
-                    contract, state.target, won, state.declarer, state.miserie_players
-                )
+                position = practice.play_state(state, records)
                 answer = live_advice.finish(state)
-                practice.remember_play(state, expected, card)
+                if state.redo_cards and state.redo_cards[-1] == (expected, card):
+                    state.redo_cards.pop()
+                else:
+                    state.redo_cards.clear()
                 if expected == 0 and answer:
                     recommendations, metadata = answer
                     state.decision_log.append(
@@ -683,16 +672,7 @@ def assist():
                         }
                     )
                 state.played.append(card)
-                state.update(
-                    played_records=records,
-                    trump=trump,
-                    lead=lead,
-                    play_actor=actor,
-                    trick=records[len(records) // 4 * 4 :],
-                    tricks_won=won,
-                    voids={p: set(suits) for p, suits in enumerate(voids)},
-                    phase="score" if settled else "play",
-                )
+                state.update(played_records=records, **position)
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))

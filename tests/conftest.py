@@ -57,7 +57,7 @@ def review_report():
             record.get("exchange"),
             record.get("refused"),
         )
-        won, *_ = strategy.require_native().play_prefix(
+        prefix = strategy.require_native().replay_prefix(
             strategy.codec.records(plays),
             record.get("opening_leader", plays[0][0]),
             record["trump"],
@@ -65,9 +65,15 @@ def review_report():
             target,
             declarer,
             partner,
+            miserie_players=record.get("miserie_players"),
         )
         strategy.score_game(
-            contract, target, won, declarer, partner, record.get("miserie_players")
+            contract,
+            target,
+            prefix["won"],
+            declarer,
+            partner,
+            record.get("miserie_players"),
         )
         view = practice_review.manual_view(record)
         raw = []
