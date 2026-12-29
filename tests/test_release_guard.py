@@ -2,10 +2,16 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from streamlit.runtime.memory_session_storage import MemorySessionStorage
+from streamlit.runtime.session_manager import SessionInfo
 from streamlit.testing.v1 import AppTest
+from test_app import APP, bid, click, deal, new_session, play
+from test_optin_ui import finished_play
 
+import practice_review as review
 import release_guard as guard
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Local POSIX deployment")
@@ -20,6 +26,67 @@ def gate(tmp_path, monkeypatch):
 
 def render(state):
     assert guard.render(state, lambda: None)
+
+
+def fail_save(*args):
+    raise OSError("synthetic write failure")
+
+
+def test_assist_holds_until_score_save_succeeds(gate, monkeypatch):
+    app = deal()
+    app.toggle(key="auto_cards").set_value(False).run()
+    click(app, "Everyone says No Troel")
+    for action in ("Miserie", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    for suit in "CDSH":
+        play(app, suit + "2")
+    confirm = "Apply calculated score and start next game"
+    with monkeypatch.context() as patch:
+        patch.setattr(review, "archive_manual", fail_save)
+        click(app, confirm)
+    assert any("synthetic write failure" in w.value for w in app.warning)
+    assert app.session_state["phase"] == "score"
+    with guard.between_hands(gate) as safe:
+        assert not safe
+    click(app, confirm)
+    assert len(review.cards(review.HISTORY)) == 1
+    with guard.between_hands(gate) as safe:
+        assert safe
+
+
+def test_play_holds_until_archive_retry_succeeds(gate, monkeypatch):
+    app = finished_play()
+    with monkeypatch.context() as patch:
+        patch.setattr(review, "archive_play", fail_save)
+        app.run()
+    assert "synthetic write failure" in app.error[0].value
+    with guard.between_hands(gate) as safe:
+        assert not safe
+    app.run().run()
+    assert not app.exception and not app.error
+    assert len(review.cards(review.HISTORY)) == 1
+    with guard.between_hands(gate) as safe:
+        assert safe
+
+
+def test_new_session_only_discards_its_own_table(gate):
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    click(app, "Save players and continue")
+    app.text_input(key="draft_hand").input("H2").run()
+    app.segmented_control[0].select("Play").run()
+    old_key = app.session_state["practice_match"]["key"]
+    new_session(app)
+    fresh = app.session_state["practice_match"]
+    assert fresh["key"] != old_key and not fresh.get("saved")
+    assert fresh["number"] == 1 and not app.error
+    app.segmented_control[0].select("Assist").run()
+    assert app.text_input(key="draft_hand").value == "H2"
+    new_session(app)
+    assert not app.error and app.session_state["phase"] == "players"
+    assert app.session_state["practice_match"]["key"] == fresh["key"]
+    # Play deals immediately after reset. Its new hand is still unsaved.
+    with guard.between_hands(gate) as safe:
+        assert not safe
 
 
 def test_multiple_tabs_and_release_exclusion(gate):
@@ -71,26 +138,30 @@ def test_unfinished_both_modes_and_interrupted_rerun(gate):
     assert subprocess.run(check).returncode == 0
 
 
-def test_review_does_not_hide_an_unfinished_assist_hand(gate):
-
-    app = AppTest.from_file(
-        str(Path(guard.__file__).with_name("app.py")), default_timeout=20
-    ).run()
-
-    def click(label):
-        next(b for b in app.button if b.label == label).click().run()
-        assert not app.exception and not app.error
-
-    click("Save players and continue")
+def test_assist_draft_survives_review_and_temporary_disconnect(gate):
+    app = AppTest.from_file(str(APP), default_timeout=20).run()
+    click(app, "Save players and continue")
+    assert not app.error
     with guard.between_hands(gate) as safe:
         assert safe
     app.text_input(key="draft_hand").input("H2").run()
     app.segmented_control[0].select("Review").run()
     assert not app.exception
+
+    # Only Streamlit's disconnected-session cache retains this tab.
+    storage = MemorySessionStorage()
+    storage.save(SessionInfo(client=None, session=SimpleNamespace(id="tab", app=app)))
+    del app
     with guard.between_hands(gate) as safe:
         assert not safe
+
+    app = storage.get("tab").session.app
+    storage.delete("tab")
     app.segmented_control[0].select("Assist").run()
-    click("New session")
-    click("Confirm new session")
+    assert app.text_input(key="draft_hand").value == "H2"
+    with guard.between_hands(gate) as safe:
+        assert not safe
+    new_session(app)
+    assert not app.error
     with guard.between_hands(gate) as safe:
         assert safe
