@@ -14,8 +14,7 @@ import practice_review as review
 import review_store
 
 
-@pytest.mark.parametrize("scope", [None, "personal", "everyone"])
-def test_finish_play_requests_only_the_chosen_scope(scope):
+def finished_play():
     table = SimpleNamespace(
         view=lambda: dict(
             redeal(),
@@ -35,6 +34,12 @@ def test_finish_play_requests_only_the_chosen_scope(scope):
         totals=[0] * 4,
         picks=[(practice.RUST_PLAYER, 250, 2000)] * 3,
     )
+    return app
+
+
+@pytest.mark.parametrize("scope", [None, "personal", "everyone"])
+def test_finish_play_requests_only_the_chosen_scope(scope):
+    app = finished_play()
     app.run().run()
     assert not app.exception and not review.pending(review.HISTORY)
     if scope:
