@@ -46,7 +46,7 @@ pub(super) fn history(g: &Game) -> Result<History, String> {
 }
 
 // Non-cryptographic identity checks for synthetic fixtures only.
-fn mix(hash: u64, x: u64) -> u64 {
+pub(super) fn mix(hash: u64, x: u64) -> u64 {
     (hash ^ x).wrapping_mul(0x100000001b3)
 }
 

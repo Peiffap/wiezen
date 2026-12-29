@@ -410,6 +410,16 @@ pub fn digest_and_clear() -> u64 {
     DIGEST.get()
 }
 
+/// One ordinary fixed search, with the same exclusive nested counters as emit().
+pub(crate) fn measured<T>(search: impl FnOnce() -> T) -> (T, [u64; 12], u64) {
+    budget::reset_visits();
+    toggle(0);
+    init();
+    let start = tick();
+    let result = search();
+    (result, capture(start).0, digest_and_clear())
+}
+
 // Keep proof state strictly within a single fresh actor menu. A higher
 // target can only settle in failure on a prefix of each losing path.
 // Normalized utilities, visit order and every legal choice on that

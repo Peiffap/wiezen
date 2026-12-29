@@ -68,6 +68,9 @@ support extension and q = 0 or 1 stays unchanged.
 
 ## Match public rates before comparing payoffs
 
+First check [ordinary disagreement](VRAAG_SUPPORT_WIRE.md) on the same
+private views. Without discordance the sender cannot change the signal.
+
 Use consecutive ordinary development auctions. Record every legal chance
 before choosing, including hands that never ask. Stratify by opening
 position, public bid prefix and ordered legal menu. Keep original deals,
