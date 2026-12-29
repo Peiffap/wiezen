@@ -79,4 +79,4 @@ def exercise_release():
     ):
         time.sleep(0.05)
     assert review.status(review.HISTORY) == {"sample": "done"}
-    assert review.load_deal(review.HISTORY, "sample")[1] == [saved]
+    assert review.selected(review.HISTORY, "sample")["results"] == [saved]

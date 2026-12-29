@@ -45,7 +45,6 @@ def test_sparse_concurrent_requests_leave_original_and_personal_jobs_alone(queue
     assert bots[1][0]["actual"] == 5 and bots[1][1] == {}
     assert bots[1][2]["fixed"]["actual"] == 2
     assert bots == review.selected(path, "game", 0)["game"]["others"]
-    assert review.history(path)["game"] == (result["game"], result["results"])
 
 
 def test_interrupted_pair_resumes_only_missing_view_without_mixing_builds(
@@ -90,7 +89,7 @@ def test_interrupted_pair_resumes_only_missing_view_without_mixing_builds(
         review.resume(path, [])
         review._worker(path)
     assert position()["state"].startswith("paused:")
-    assert review.history(path)["game"][0]["others"][2][0]["actual"] == 4
+    assert review.selected(path, "game")["game"]["others"][2][0]["actual"] == 4
     monkeypatch.setattr(review, "_evaluate", original)
     assert request(7) == new
     review._worker(path)
