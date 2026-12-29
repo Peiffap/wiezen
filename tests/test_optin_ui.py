@@ -2,6 +2,7 @@
 
 import os
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -9,6 +10,7 @@ from test_app import APP, click
 from test_position_ui import replay
 from test_review_storage import redeal
 
+import game_review
 import practice
 import practice_review as review
 import review_store
@@ -35,6 +37,39 @@ def finished_play():
         picks=[(practice.RUST_PLAYER, 250, 2000)] * 3,
     )
     return app
+
+
+def test_direct_links_resolve_each_archive_number_once():
+    review.save(review.HISTORY, "assist", dict(redeal(), source="manual"))
+    with review_store.write(review.HISTORY) as db:
+        review_store.insert(db, "invalid", "{")
+    app = finished_play().run()
+    with (
+        patch.object(review_store, "card_data", wraps=review_store.card_data) as cards,
+        patch.object(
+            game_review, "downloads", wraps=game_review.downloads
+        ) as downloads,
+    ):
+        click(app, "Review this deal")
+        play = replay(app)
+        assert play["source"] == "practice"
+        app.run()
+        assert replay(app)["revision"] == play["revision"]
+        assert cards.call_count == 1
+        app.session_state["latest_manual"] = "assist"
+        app.segmented_control[0].select("Assist").run()
+        click(app, "Review last deal")
+        manual = replay(app)
+        assert manual["source"] == "manual" and manual["revision"] > play["revision"]
+        app.run()
+        assert replay(app)["revision"] == manual["revision"]
+        assert cards.call_count == 2
+        assert [c.args[0] for c in downloads.call_args_list] == [
+            "wiezen-deal-2",
+            "wiezen-deal-2",
+            "wiezen-deal-1",
+            "wiezen-deal-1",
+        ]
 
 
 @pytest.mark.parametrize("scope", [None, "personal", "everyone"])
