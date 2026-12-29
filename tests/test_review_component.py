@@ -73,9 +73,10 @@ def test_refusals_and_swap_are_replayed_without_claiming_estimates():
     g = auction()
     g.update(
         contract="Miserie",
-        side=[3],
+        # Only a co-declarer may refuse the request.
+        side=[3, 1],
         trump=None,
-        bids=[(p % 4, "Miserie" if p == 3 else "Pass", None) for p in range(7)],
+        bids=[(p % 4, "Miserie" if p in (3, 5) else "Pass", None) for p in range(7)],
         refused=[("C4", 1)],
         exchange=("H2", 0),
         records=[(0, "S2"), (1, "C2"), (2, "D2"), (3, "S3")],

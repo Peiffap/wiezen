@@ -402,6 +402,9 @@ class Turn:
     forced: bool = False
     actor: int = 0
     budget: int | None = None
+    # Native card / representative IDs and visible holdings before this turn.
+    groups: tuple[tuple[int, int], ...] = ()
+    public: tuple[int, ...] = ()
 
     @property
     def card(self):
@@ -578,21 +581,20 @@ def decisions(game, seat=0):
         exchange=exchange,
         refused=game["refused"],
     )
-    for i, card, inputs in turns:
-        hand, trick = inputs["hand"], inputs["trick"]
-        forced = (partner is not None and i == 0) or len(
-            strategy.legal_cards(hand, trick, trump)
-        ) == 1
-        task = (
-            "Leading"
-            if not trick
-            else "Following suit"
-            if any(c[0] == trick[0][1][0] for c in hand)
-            else "Void in lead suit"
-        )
+    for i, card, frame, inputs in turns:
+        task = {None: "Leading", True: "Following suit", False: "Void in lead suit"}[
+            frame["follows"]
+        ]
         role = "declaring" if 0 in game["side"] else "defending"
+        groups = tuple(frame["groups"])
         yield Turn(
-            f"Trick {i // 4 + 1}", card, f"{contract} · {task} · {role}", inputs, forced
+            f"Trick {i // 4 + 1}",
+            card,
+            f"{contract} · {task} · {role}",
+            inputs,
+            len(groups) == 1,
+            groups=groups,
+            public=tuple(frame["public"]),
         )
 
 

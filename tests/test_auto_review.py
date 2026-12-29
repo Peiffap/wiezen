@@ -670,3 +670,35 @@ def test_manual_retry_waits_for_current_estimate_and_keeps_saved_work(
     assert launches == ["1"]
     assert review.status(path) == {"bot": "done", "assist": "done"}
     assert [r["actual"] for r in review.selected(path, "assist")["results"]] == [1, 4]
+
+
+def test_public_cursor_hides_changed_opponents_until_their_play():
+    source = dict(solo(), contract="Miserie", score_changes=[-21, 7, 7, 7])
+    source["bids"][0]["action"] = "Miserie"
+    left = review.manual_view(source)
+    plays = list(source["played_records"])
+    plays[5], plays[6] = (1, "D3"), (2, "C3")
+    right = review.manual_view(dict(source, played_records=plays))
+    a, b = list(review.decisions(left))[1:], list(review.decisions(right))[1:]
+    assert a[:2] == b[:2]
+    first = a[0]
+    assert first.public == (0, 0, 0, strategy.codec.mask(["S2"]))
+    assert first.groups == tuple((i, 0) for i in range(13))
+    assert a[1].public == (0, 0, 0, 0)
+    assert a[1].inputs["played_records"] == plays[:4]
+    assert a[2].inputs["played_records"] != b[2].inputs["played_records"]
+    assert (
+        review._fixed_turn(left, a[1]).inputs != review._fixed_turn(right, b[1]).inputs
+    )
+    live = dict(left, phase="Play", actor=0, records=plays[:4], hand=source["hand"][1:])
+    pending = review.live_turn(live)
+    assert pending.inputs == a[1].inputs and pending.groups == a[1].groups
+    assert pending.chosen is None
+    # The first trick has already settled this example. Check the real
+    # decision interface without depending on timing or a search budget.
+    for turn in (a[1], b[1], pending):
+        rows = review._evaluate(turn, 37, 1)
+        assert [row["expected_score"] for row in rows] == [-21] * 12
+        assert {row["card"]: row["representative"] for row in rows} == {
+            strategy.DECK[card]: strategy.DECK[rep] for card, rep in turn.groups
+        }

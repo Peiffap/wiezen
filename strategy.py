@@ -52,6 +52,7 @@ def require_native():
         "legal_cards",
         "trick_winner",
         "play_prefix",
+        "PublicCursor",
         "payouts_fixed",
         "auction_view",
         "validate_auction",
@@ -304,6 +305,55 @@ def _remaining_ms(started, seconds):
     return max(1, int((seconds - (time.perf_counter() - started)) * 1000))
 
 
+def _play_observation(
+    holding,
+    encoded,
+    seat,
+    trump,
+    voids,
+    contract,
+    target,
+    declarer,
+    partner,
+    dealer,
+    turned_card,
+    bids,
+    declaration,
+    miserie_players,
+    open_hands,
+    exchange,
+    refused,
+):
+    return Observation(
+        hand=holding,
+        dealer=dealer,
+        turned_card=codec.card_id(turned_card) if turned_card is not None else None,
+        bids=rules.bid_records(bids),
+        phase="play",
+        declaration=declaration,
+        play=PlayState(
+            seat=seat,
+            played_records=encoded,
+            trump=trump,
+            voids={p: sorted(suits) for p, suits in voids.items()},
+            contract=contract,
+            target=target,
+            declarer=declarer,
+            partner=partner,
+            miserie_players=[_seat(p) for p in miserie_players or ()] or None,
+            open_hands=_hands(open_hands or {}),
+            exchange=(
+                codec.card_id(exchange[0]),
+                codec.card_id(exchange[1]),
+                _seat(exchange[2]),
+            )
+            if exchange
+            else None,
+            refused=[(codec.card_id(c), _seat(p)) for c, p in refused or ()],
+        ),
+    )
+
+
 def recommend(
     hand,
     played,
@@ -364,7 +414,6 @@ def recommend(
         contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
     if target is None:
         target = rules.TARGETS.get(contract)
-    multi = [_seat(p) for p in miserie_players or ()]
     if (
         type(samples) is not int
         or samples < 1
@@ -403,37 +452,27 @@ def recommend(
     voids = observed
     codec.position(holding, codec.mask(list(played)), encoded, seat)
     # Rust validates public ownership, open declarers and exchange evidence.
-    visible = _hands(open_hands or {})
     if not hand:
         _check_cancel(cancel)
         return []
-    observation = Observation(
-        hand=holding,
-        dealer=dealer,
-        turned_card=codec.card_id(turned_card) if turned_card is not None else None,
-        bids=rules.bid_records(bids),
-        phase="play",
-        declaration=declaration,
-        play=PlayState(
-            seat=seat,
-            played_records=encoded,
-            trump=trump,
-            voids={p: sorted(suits) for p, suits in voids.items()},
-            contract=contract,
-            target=target,
-            declarer=declarer,
-            partner=partner,
-            miserie_players=multi or None,
-            open_hands=visible,
-            exchange=(
-                codec.card_id(exchange[0]),
-                codec.card_id(exchange[1]),
-                _seat(exchange[2]),
-            )
-            if exchange
-            else None,
-            refused=[(codec.card_id(c), _seat(p)) for c, p in refused or ()],
-        ),
+    observation = _play_observation(
+        holding,
+        encoded,
+        seat,
+        trump,
+        voids,
+        contract,
+        target,
+        declarer,
+        partner,
+        dealer,
+        turned_card,
+        bids,
+        declaration,
+        miserie_players,
+        open_hands,
+        exchange,
+        refused,
     )
     config = SearchConfig(
         time_budget_ms=_remaining_ms(started, time_budget_seconds),
@@ -506,41 +545,43 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
     The caller rotates the acting seat to zero. A trailing (0, None) represents
     a pending live choice. No future opponent cards enter the yielded inputs.
     """
-    remaining = codec.mask(list(hand))
-    visible = _hands(open_hands)
-    played = []
-    won = [0] * 4
+    if not records:
+        return
+    initial = _play_observation(
+        codec.mask(list(hand)), [], 0, trump, {}, open_hands=open_hands, **context
+    )
+    cursor = require_native().PublicCursor(initial, records[0][0])
+    start = 0
     for i, (p, card) in enumerate(records):
         if p == 0:
-            trick = records[i - i % 4 : i]
-            used = codec.from_ids(played)
-            cards = sorted(codec.remaining(remaining, used))
-            if card is not None and card not in legal_cards(cards, trick, trump):
-                raise ValueError(f"Illegal recorded move {i + 1} ({card})")
+            frame = cursor.before(
+                codec.records(records[start:i]),
+                codec.card_id(card) if card is not None else None,
+            )
+            start = i + 1
             yield (
                 i,
                 card,
+                frame,
                 dict(
                     context,
-                    hand=cards,
-                    played=sorted(codec.labels(used)),
+                    hand=sorted(codec.labels(frame["hand"])),
+                    played=sorted(codec.labels(frame["played"])),
                     played_records=records[:i],
-                    trick=trick,
-                    tricks_won=won.copy(),
+                    trick=records[i - i % 4 : i],
+                    tricks_won=frame["won"],
                     seat=0,
                     leader=records[i - i % 4][0],
                     trump=trump,
                     voids={},
                     open_hands={
-                        s: sorted(codec.remaining(h, used)) for s, h in visible.items()
+                        # A partial exposed hand stays as recorded. A turned
+                        # card can be public without belonging to this field.
+                        seat: sorted(codec.remaining(mask, frame["played"]))
+                        for seat, mask in initial.play.open_hands.items()
                     },
                 ),
             )
-            if card is None:
-                return
-        played.append(codec.card_id(card))
-        if i % 4 == 3:
-            won[trick_winner(records[i - 3 : i + 1], trump)] += 1
 
 
 def review_comparison(row, best):
