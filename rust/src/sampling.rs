@@ -6,69 +6,98 @@ use std::collections::HashMap;
 // Exact constrained deal sampling.  For each suit, enumerate how many cards go
 // to each seat.  A dynamic program weights each allocation by its multinomial
 // number of distinct-card assignments, so every valid deal has equal mass.
-// This replaces heuristic backtracking + finite MCMC burn-in.
-fn multinomial4(n: u8, x: [u8; 4]) -> u128 {
-    fn fact(n: u8) -> u128 {
-        (1..=n as u128).product()
-    }
-    fact(n) / (fact(x[0]) * fact(x[1]) * fact(x[2]) * fact(x[3]))
+// A suit holds at most 13 cards, so its factorial fits in u64.
+fn multinomial4(n: u8, x: [u8; 4]) -> u64 {
+    const FACT: [u64; 14] = {
+        let mut f = [1; 14];
+        let mut i = 1;
+        while i < f.len() {
+            f[i] = f[i - 1] * i as u64;
+            i += 1;
+        }
+        f
+    };
+    FACT[n as usize] / x.into_iter().map(|k| FACT[k as usize]).product::<u64>()
 }
 
-fn suit_allocations(n: u8, caps: [u8; 4], voids: [u8; 4], suit: u8) -> Vec<[u8; 4]> {
-    let mut out = Vec::new();
-    for a in 0..=n.min(caps[0]) {
-        if voids[0] & (1 << suit) != 0 && a > 0 {
-            continue;
-        }
-        for b in 0..=n.saturating_sub(a).min(caps[1]) {
-            if voids[1] & (1 << suit) != 0 && b > 0 {
-                continue;
-            }
-            for c in 0..=n.saturating_sub(a + b).min(caps[2]) {
-                if voids[2] & (1 << suit) != 0 && c > 0 {
-                    continue;
-                }
-                let d = n - a - b - c;
-                if d <= caps[3] && (d == 0 || voids[3] & (1 << suit) == 0) {
-                    out.push([a, b, c, d]);
-                }
-            }
-        }
-    }
-    out
-}
-
-fn count_exact_completions(
-    suit: usize,
+#[derive(Hash, PartialEq, Eq, Clone, Copy)]
+struct State {
+    suit: u8,
     caps: [u8; 4],
+    // Branches can reserve different numbers of hearts for Troela.
+    // Only the remaining suit counts affect this suffix.
     counts: [u8; 4],
+}
+
+impl State {
+    fn after(mut self, take: [u8; 4]) -> Self {
+        self.caps = std::array::from_fn(|i| self.caps[i] - take[i]);
+        self.counts[self.suit as usize] = 0;
+        self.suit += 1;
+        self
+    }
+}
+
+struct SuitSplit {
+    end: u128,
+    ways: u64,
+    take: [u8; 4],
+}
+
+// One plan per public position. Voids stay constant across all its branches.
+// Keep the original allocation order so even indexed and stratified samples
+// map the same ticket to the same cards.
+struct Plan {
     voids: [u8; 4],
-    memo: &mut HashMap<(usize, [u8; 4]), u128>,
-) -> Result<u128, String> {
-    if suit == 4 {
-        return Ok(if caps == [0; 4] { 1 } else { 0 });
+    rows: HashMap<State, Box<[SuitSplit]>>,
+}
+
+impl Plan {
+    fn new(voids: [u8; 4]) -> Self {
+        Self {
+            voids,
+            rows: HashMap::new(),
+        }
     }
-    if let Some(v) = memo.get(&(suit, caps)) {
-        return Ok(*v);
+
+    fn prepare(&mut self, state: State) -> Result<u128, String> {
+        if state.suit == 4 {
+            return Ok(u128::from(state.caps == [0; 4]));
+        }
+        if let Some(row) = self.rows.get(&state) {
+            return Ok(row.last().map_or(0, |split| split.end));
+        }
+        let n = state.counts[state.suit as usize];
+        let limits: [u8; 4] = std::array::from_fn(|p| {
+            if self.voids[p] & (1 << state.suit) == 0 {
+                state.caps[p]
+            } else {
+                0
+            }
+        });
+        let mut row = Vec::new();
+        let mut end = 0u128;
+        for a in 0..=n.min(limits[0]) {
+            for b in 0..=(n - a).min(limits[1]) {
+                let left = n - a - b;
+                for c in left.saturating_sub(limits[3])..=left.min(limits[2]) {
+                    let take = [a, b, c, left - c];
+                    let suffix = self.prepare(state.after(take))?;
+                    if suffix == 0 {
+                        continue;
+                    }
+                    let ways = multinomial4(n, take);
+                    end = suffix
+                        .checked_mul(u128::from(ways))
+                        .and_then(|w| end.checked_add(w))
+                        .ok_or("exact deal-count overflow")?;
+                    row.push(SuitSplit { end, ways, take });
+                }
+            }
+        }
+        self.rows.insert(state, row.into_boxed_slice());
+        Ok(end)
     }
-    let mut total = 0u128;
-    for alloc in suit_allocations(counts[suit], caps, voids, suit as u8) {
-        let next = [
-            caps[0] - alloc[0],
-            caps[1] - alloc[1],
-            caps[2] - alloc[2],
-            caps[3] - alloc[3],
-        ];
-        let suffix = count_exact_completions(suit + 1, next, counts, voids, memo)?;
-        let weight = multinomial4(counts[suit], alloc)
-            .checked_mul(suffix)
-            .ok_or("exact deal-count overflow")?;
-        total = total
-            .checked_add(weight)
-            .ok_or("exact deal-count overflow")?;
-    }
-    memo.insert((suit, caps), total);
-    Ok(total)
 }
 
 /// Assign one distinct hand partition by its index. With n cards left, a
@@ -108,91 +137,56 @@ fn stratified_ticket(total: u128, index: u8, shift: u8, jitter: u128) -> u128 {
     (u128::from(index.reverse_bits() ^ shift) * total + jitter) / 256
 }
 
-fn sample_exact_assignment(
-    assigned: &mut [Hand; 4],
-    unseen: &[Card],
-    needs: [u8; 4],
-    voids: [u8; 4],
+fn shuffle_into(
+    hands: &mut [Hand; 4],
+    cards: &[Card],
+    take: [u8; 4],
     rng: &mut StdRng,
-    mut ticket: Option<u128>,
-) -> Result<bool, String> {
-    let mut by_suit: [Vec<Card>; 4] = std::array::from_fn(|_| Vec::new());
-    for card in unseen {
-        by_suit[card.suit as usize].push(*card);
+) -> Result<(), String> {
+    let mut buffer = [Card::from_index(0); 52];
+    let deck = &mut buffer[..cards.len()];
+    deck.copy_from_slice(cards);
+    seeded::shuffle(deck, rng);
+    let mut cards = deck.iter();
+    for (hand, count) in hands.iter_mut().zip(take) {
+        for &card in cards.by_ref().take(count as usize) {
+            hand.insert(card)?;
+        }
     }
-    let counts = [
-        by_suit[0].len() as u8,
-        by_suit[1].len() as u8,
-        by_suit[2].len() as u8,
-        by_suit[3].len() as u8,
-    ];
-    let mut memo = HashMap::new();
-    let total = count_exact_completions(0, needs, counts, voids, &mut memo)?;
-    if total == 0 {
-        return Ok(false);
+    Ok(())
+}
+
+impl Plan {
+    fn assign(
+        &self,
+        assigned: &mut [Hand; 4],
+        branch: &Branch,
+        rng: &mut StdRng,
+        mut ticket: Option<u128>,
+    ) -> Result<(), String> {
+        let mut state = branch.state;
+        // Branch cards are in index order, hence already grouped by suit.
+        let mut deck = branch.unseen.as_slice();
+        for n in state.counts {
+            let (cards, rest) = deck.split_at(n as usize);
+            deck = rest;
+            let row = &self.rows[&state];
+            let draw = ticket.unwrap_or_else(|| seeded::ticket128(rng, row.last().unwrap().end));
+            let i = row.partition_point(|split| split.end <= draw);
+            let split = &row[i];
+            if let Some(rank) = &mut ticket {
+                let local = if i == 0 { draw } else { draw - row[i - 1].end };
+                let ways = u128::from(split.ways);
+                unrank(assigned, cards, split.take, ways, local % ways)?;
+                *rank = local / ways;
+            } else {
+                shuffle_into(assigned, cards, split.take, rng)?;
+            }
+            state = state.after(split.take);
+        }
+        debug_assert_eq!(state.caps, [0; 4]);
+        Ok(())
     }
-    let mut caps = needs;
-    for suit in 0..4 {
-        let options = suit_allocations(counts[suit], caps, voids, suit as u8);
-        let mut weighted = Vec::with_capacity(options.len());
-        let mut sum = 0u128;
-        for alloc in options {
-            let next = [
-                caps[0] - alloc[0],
-                caps[1] - alloc[1],
-                caps[2] - alloc[2],
-                caps[3] - alloc[3],
-            ];
-            let suffix = count_exact_completions(suit + 1, next, counts, voids, &mut memo)?;
-            let w = multinomial4(counts[suit], alloc)
-                .checked_mul(suffix)
-                .ok_or("exact deal-count overflow")?;
-            if w > 0 {
-                sum = sum.checked_add(w).ok_or("exact deal-count overflow")?;
-                weighted.push((alloc, w));
-            }
-        }
-        if sum == 0 {
-            return Ok(false);
-        }
-        let mut draw = ticket.unwrap_or_else(|| seeded::ticket128(rng, sum));
-        let mut chosen = None;
-        for (alloc, weight) in weighted {
-            if draw < weight {
-                chosen = Some(alloc);
-                break;
-            }
-            draw -= weight;
-        }
-        let alloc = chosen.ok_or("weighted exact-sampler selection failed")?;
-        if let Some(rank) = &mut ticket {
-            // The chosen allocation covers the Cartesian product of the
-            // assignments of this suit and all later suits.
-            let ways = multinomial4(counts[suit], alloc);
-            unrank(assigned, &by_suit[suit], alloc, ways, draw % ways)?;
-            *rank = draw / ways;
-        } else {
-            seeded::shuffle(&mut by_suit[suit], rng);
-            let mut offset = 0usize;
-            for player in 0..4 {
-                for card in by_suit[suit]
-                    .iter()
-                    .skip(offset)
-                    .take(usize::from(alloc[player]))
-                {
-                    assigned[player].insert(*card)?;
-                }
-                offset += alloc[player] as usize;
-            }
-        }
-        caps = [
-            caps[0] - alloc[0],
-            caps[1] - alloc[1],
-            caps[2] - alloc[2],
-            caps[3] - alloc[3],
-        ];
-    }
-    Ok(caps == [0; 4])
 }
 
 /// Each possible forced card defines a disjoint set of completions. Weight
@@ -201,7 +195,7 @@ fn sample_exact_assignment(
 struct Branch {
     fixed: [Hand; 4],
     unseen: Vec<Card>,
-    needs: [u8; 4],
+    state: State,
     weight: u128,
 }
 
@@ -307,8 +301,8 @@ fn declaration_branches(
 }
 
 pub(super) struct DealSampler {
+    plan: Plan,
     branches: Vec<Branch>,
-    voids: [u8; 4],
     total: u128,
 }
 
@@ -384,7 +378,7 @@ impl DealSampler {
         }
         let mut sampler = Self {
             branches: Vec::new(),
-            voids,
+            plan: Plan::new(voids),
             total: 0,
         };
         if let Some(swap) = exchange {
@@ -436,7 +430,7 @@ impl DealSampler {
         }
         for p in 0..4 {
             if fixed[p].len() + played[p].len() < 13
-                && self.voids[p] & (1 << suit) == 0
+                && self.plan.voids[p] & (1 << suit) == 0
                 && aces(p) < limits[p] as usize
             {
                 let mut next = fixed;
@@ -466,7 +460,12 @@ impl DealSampler {
         for c in &unseen {
             counts[c.suit as usize] += 1;
         }
-        let weight = if self.voids == [0; 4] {
+        let state = State {
+            suit: 0,
+            caps: needs,
+            counts,
+        };
+        let weight = if self.plan.voids == [0; 4] {
             // Multiply binomial coefficients incrementally. 52! alone overflows u128.
             let mut used = 0u128;
             let mut ways = 1u128;
@@ -478,7 +477,7 @@ impl DealSampler {
             }
             ways
         } else {
-            count_exact_completions(0, needs, counts, self.voids, &mut HashMap::new())?
+            self.plan.prepare(state)?
         };
         if weight > 0 {
             self.total = self
@@ -488,7 +487,7 @@ impl DealSampler {
             self.branches.push(Branch {
                 fixed,
                 unseen,
-                needs,
+                state,
                 weight,
             });
         }
@@ -533,28 +532,13 @@ impl DealSampler {
             if indexed && b.unseen.is_empty() {
                 return Ok(hands);
             }
-            if self.voids == [0; 4] {
-                if indexed {
-                    unrank(&mut hands, &b.unseen, b.needs, b.weight, draw)?;
-                    return Ok(hands);
-                }
-                let mut deck = b.unseen.clone();
-                seeded::shuffle(&mut deck, rng);
-                let mut cards = deck.into_iter();
-                for (hand, count) in hands.iter_mut().zip(b.needs) {
-                    for card in cards.by_ref().take(count as usize) {
-                        hand.insert(card)?;
-                    }
-                }
-            } else if !sample_exact_assignment(
-                &mut hands,
-                &b.unseen,
-                b.needs,
-                self.voids,
-                rng,
-                indexed.then_some(draw),
-            )? {
-                return Err("no completion for a positive-weight allocation".into());
+            if self.plan.voids != [0; 4] {
+                self.plan
+                    .assign(&mut hands, b, rng, indexed.then_some(draw))?;
+            } else if indexed {
+                unrank(&mut hands, &b.unseen, b.state.caps, b.weight, draw)?;
+            } else {
+                shuffle_into(&mut hands, &b.unseen, b.state.caps, rng)?;
             }
             return Ok(hands);
         }
@@ -851,7 +835,7 @@ impl PrivateDraws {
         }
         let mut sampler = DealSampler {
             branches: Vec::new(),
-            voids,
+            plan: Plan::new(voids),
             total: 0,
         };
         sampler.assign_aces(public, played, 0, limits)?;
@@ -866,6 +850,81 @@ impl PrivateDraws {
 mod tests {
     use super::*;
     use rand::{RngExt, SeedableRng};
+
+    // Include the next RNG word to detect even a change in unused tickets.
+    // The fingerprint covers whole, ordered hands, not just suit lengths.
+    #[test]
+    fn constrained_sampling_streams() {
+        let known = [Hand((0xfff << 39) | (1 << 26)), Hand(0), Hand(0), Hand(0)];
+        let mut rng = StdRng::seed_from_u64(0xdc40_0000_0000_0001);
+        let mut fingerprints = Vec::new();
+        for declaration in [
+            None,
+            Some(("Troel", 1, None)),
+            Some(("Troela", 1, None)),
+            Some(("Troela", 1, Some(2))),
+        ] {
+            let opening =
+                declaration.and_then(|(_, _, partner)| partner.map(|_| Card::parse("HK").unwrap()));
+            for voids in [[0; 4], [0, 0, 2, 0], [0, 0, 2, 4]] {
+                let sampler =
+                    DealSampler::new(known, &[], voids, declaration, opening, true).unwrap();
+                let rows = sampler.plan.rows.len();
+                let splits = sampler.plan.rows.values().map(|r| r.len()).sum::<usize>();
+                let roots = sampler
+                    .branches
+                    .iter()
+                    .map(|b| b.state)
+                    .collect::<std::collections::HashSet<_>>()
+                    .len();
+                assert_eq!(rows == 0, voids == [0; 4]);
+                if declaration.is_none() && voids != [0; 4] {
+                    assert!(roots < sampler.branches.len());
+                }
+                let branches = sampler.branches.len();
+                let bytes = splits * std::mem::size_of::<SuitSplit>();
+                println!(
+                    "declaration={declaration:?} voids={voids:?} branches={branches} \
+                    roots={roots} rows={rows} splits={splits} split_bytes={bytes} draws=32"
+                );
+                let mut digest = sampler.total;
+                for i in 0..16 {
+                    for hands in [
+                        sampler.draw(&mut rng).unwrap(),
+                        sampler.stratified(i, 57, &mut rng).unwrap(),
+                    ] {
+                        assert_eq!(hands[0], known[0]);
+                        for (h, mask) in hands.into_iter().zip(voids) {
+                            assert_eq!(h.len(), 13);
+                            assert!(h.cards().all(|c| mask & (1 << c.suit as u8) == 0));
+                            digest = (digest ^ u128::from(h.0))
+                                .rotate_left(29)
+                                .wrapping_mul(0x100000001b3);
+                        }
+                    }
+                }
+                fingerprints.push(digest ^ u128::from(rng.random::<u64>()));
+            }
+        }
+        // Frozen on 73afc04 before reusing suit tables.
+        assert_eq!(
+            fingerprints,
+            [
+                0x438da27cb180f7b36c10adc881af43b1,
+                0xe582d74cd00cbc684bb7b34307548c7f,
+                0x109298602a122af55e218b77118be2a9,
+                0xc1f7aa111db68d3340fbd153f9708427,
+                0xeaee2359d3e611c6fa917ea860022006,
+                0xe1bb1a0fbf7bea9bf0c10d6e0baefda3,
+                0xa70d0e5bea07d9427bb81427bb9f67f8,
+                0x80642d406b04d0c0f97968909d08617f,
+                0x8117f31b758d5b9d4f51b8a85e3aeb8b,
+                0x511477cc3ca170ad85257347a5f1e39,
+                0xd9a3f48a05d3bef365e46030ee652175,
+                0xbcc73d2f5ad9873bae2cf6e5f57d4db7
+            ]
+        );
+    }
 
     #[test]
     fn stratification_keeps_rare_deals_at_their_exact_mass() {
@@ -986,9 +1045,13 @@ mod tests {
             .map(|m| m as u8);
             let mut choice = PrivateChoice::default();
             choice.consider(public, played, [1, 2, 3], voids);
-            let count =
-                count_exact_completions(0, [0, 2, 2, 2], [0, 2, 2, 2], voids, &mut HashMap::new())
-                    .unwrap();
+            let count = Plan::new(voids)
+                .prepare(State {
+                    suit: 0,
+                    caps: [0, 2, 2, 2],
+                    counts: [0, 2, 2, 2],
+                })
+                .unwrap();
             assert_eq!(u128::from(choice.total()), count, "{voids:?}");
             if count > 0 {
                 let mut deal = choice.draw([1, 2, 3], &mut rng).unwrap();
@@ -1249,22 +1312,10 @@ mod tests {
         }
         let mut voids = [0u8; 4];
         voids[1] = 1 << (Suit::Hearts as u8);
-        let unseen: Vec<Card> = (0..52u8)
-            .map(Card::from_index)
-            .filter(|c| !known[0].contains(*c))
-            .collect();
+        let plan = DealSampler::new(known, &[], voids, None, None, false).unwrap();
         let mut rng = StdRng::seed_from_u64(20261227);
         for _ in 0..20 {
-            let mut hands = known;
-            assert!(sample_exact_assignment(
-                &mut hands,
-                &unseen,
-                [0, 13, 13, 13],
-                voids,
-                &mut rng,
-                None
-            )
-            .unwrap());
+            let hands = plan.draw(&mut rng).unwrap();
             assert!(hands.iter().all(|h| h.len() == 13));
             assert!(hands[1].cards().all(|c| c.suit != Suit::Hearts));
             let mut mask = 0u64;
