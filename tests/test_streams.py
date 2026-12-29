@@ -28,3 +28,25 @@ def test_bank_controls():
             verify_bank([one], [wrong])
     with pytest.raises(ValueError, match="Unmatched"):
         verify_bank([two], [two[:6] + ["bad", "-1"]])
+
+
+def test_unpaired_gaps_and_fresh_stage_separation():
+    from experiments.mechanism.stream_report import fixed_options
+
+    d = [
+        dict(
+            actions={
+                a: {0: dict(n=48, value=a), 1: dict(n=48, value=3 * a)} for a in (4, 3)
+            }
+        )
+        for _ in range(6)
+    ]
+    p = [{3: 1, 4: 2}, {3: 2, 4: 5}]
+    result = fixed_options([4, 3], d, p)
+    assert result["initial"]["gaps"] == [1] * 6
+    assert result["confirm"]["gaps"] == [3] * 6
+    assert result["confirm"]["reference"] == 2
+    d[0]["actions"][3][0]["n"] = 17
+    assert set(fixed_options([4, 3], d, p)) == {"confirm"}
+    d[2]["actions"][3].pop(1)
+    assert not fixed_options([4, 3], d, p)

@@ -62,22 +62,26 @@ def request(c, stream, rep, bank):
     return f"{position(c)} {mode} {seed} {model} 4 2 2 0.05 0.5{suffix}"
 
 
-def verify_bank(a, b):
+def verify_bank(a, b, *, same_seed=True):
     """Match the first price, every proposed world and historical actor view."""
 
     def identity(row):
+        if row[0] == "case" and not same_seed:
+            return row[2:]
         if row[0] == "world":
-            return row[:4]
+            return row[:4] if same_seed else row[:3]
         if row[0] == "event":
             return row[:7]
-        if row[0] in ("mass", "owner", "forecast") and row[1] == "B":
+        if row[0] in ("mass", "owner", "forecast") and (
+            row[1] == "B" or (row[1] == "A" and not same_seed)
+        ):
             return row[:3] if row[0] == "owner" else row[:2]
         return row
 
     changed = 0
     for x, y in zip(a, b, strict=True):
         check(identity(x) == identity(y), "Unmatched proposal, view or control")
-        if x[0] in ("world", "event") and x[1] == "0":
+        if same_seed and x[0] in ("world", "event") and x[1] == "0":
             check(x == y, "First proposal changed")
         if x[0] == "event" and x[7] != y[7]:
             changed += 1
