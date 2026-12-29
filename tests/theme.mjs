@@ -5,21 +5,29 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 const css = readFileSync(new URL("../table.css", import.meta.url), "utf8");
-const rgb = hex => hex.slice(1).match(/../g).map(c => parseInt(c, 16) / 255);
+const rgb = (hex) =>
+  hex
+    .slice(1)
+    .match(/../g)
+    .map((c) => parseInt(c, 16) / 255);
 function luminance(color) {
-  const values = color.map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const values = color.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2];
 }
 function ratio(a, b) {
-  const values = [a, b].map(c => luminance(rgb(c)) + 0.05);
+  const values = [a, b].map((c) => luminance(rgb(c)) + 0.05);
   return Math.max(...values) / Math.min(...values);
 }
 
 for (const dark of [false, true]) {
   test(`shared ${dark ? "dark" : "light"} palette keeps suits, actions, teams and focus legible`, () => {
-    const theme = css.replace(/light-dark\((#[\da-f]{6}), (#[\da-f]{6}|var\(--team\))\)/g,
-      (_, light, night) => dark ? night : light);
-    const colors = Object.fromEntries([...theme.matchAll(/--([\w-]+): (#[\da-f]{6});/g)].map(([, k, v]) => [k, v]));
+    const theme = css.replace(
+      /light-dark\((#[\da-f]{6}), (#[\da-f]{6}|var\(--team\))\)/g,
+      (_, light, night) => (dark ? night : light),
+    );
+    const colors = Object.fromEntries(
+      [...theme.matchAll(/--([\w-]+): (#[\da-f]{6});/g)].map(([, k, v]) => [k, v]),
+    );
     function check(front, back, min = 4.5) {
       const contrast = ratio(colors[front] ?? front, colors[back] ?? back);
       assert.ok(contrast >= min, `${front} on ${back}: ${contrast.toFixed(2)} < ${min}`);

@@ -1,0 +1,252 @@
+import { readFileSync as read, writeFileSync as write } from "node:fs";
+const out = process.argv[2];
+if (!out) throw Error("Provide an empty output directory");
+
+const base = {
+  names: ["You", "Noor", "Alex", "Sam"],
+  dealer: 2,
+  turned: "H5",
+  trump: "H",
+  side: [1, 3],
+  target: 8,
+  contract: "Vraag + meegaan",
+  bids: [
+    [3, "Vraag"],
+    [0, "Pass"],
+    [1, "Meegaan"],
+    [2, "Pass"],
+  ],
+  token: "test",
+  number: 3,
+  totals: [12, -5, -3, -4],
+  exposed: [],
+  records: [
+    [0, "D6"],
+    [1, "D10"],
+    [2, "DK"],
+    [3, "D3"],
+    [2, "C2"],
+    [3, "CJ"],
+  ],
+  won: [0, 0, 1, 0],
+  phase: "Play",
+  actor: 0,
+  leader: 2,
+  hand: ["H3", "H7", "HJ", "HA", "C3", "C6", "CQ", "D9", "DJ", "S3", "S7", "SQ"],
+  menu: [
+    [0, "C3"],
+    [1, "C6"],
+    [2, "CQ"],
+  ],
+  picks: Array(3).fill(["Rust · full rollouts", 250, 2000]),
+};
+const bids = {
+  ...base,
+  phase: "Auction",
+  side: [],
+  trump: null,
+  bids: [],
+  records: [],
+  won: [0, 0, 0, 0],
+  hand: [...base.hand, "D6"],
+  menu: [
+    [52, "Pass"],
+    [53, "Vraag"],
+    [54, "Piccolo"],
+    [55, "Miserie"],
+    [56, "Abondance 9", "H"],
+    [57, "Abondance 9", "C"],
+    [58, "Abondance 9", "D"],
+    [59, "Abondance 9", "S"],
+  ],
+};
+const entry = {
+  names: base.names,
+  token: "test",
+  revision: 1,
+  limit: 13,
+  seat: 0,
+  known: [[], [], ["H5"], []],
+  selected: ["H7", "HJ", "C6", "C9", "D4", "D10", "S6", "SK"],
+  title: "Your hand",
+  available: Array.from("HCDS")
+    .flatMap((s) => Array.from("23456789TJQKA", (r) => s + (r === "T" ? "10" : r)))
+    .filter((c) => c !== "H5"),
+};
+const archive = {
+  games: ["Assist", "Play", "Play"].map((item, i) => ({
+    key: "key" + i,
+    game_no: 12 - i,
+    number: 37 - i,
+    source: i ? "practice" : "manual",
+    players: i ? ["You", "Rust · full rollouts", "Rust · full rollouts", "Rust · full rollouts"] : base.names,
+    date: "2026-12-29T00:36",
+    session_id: i ? 4 : 6,
+    scope: ["all", "personal", null][i],
+    contract: ["Vraag + meegaan", "Abondance 9", "Piccolo"][i],
+    trump: ["H", "D", null][i],
+    score: [6, -12, 3][i],
+    all_seats: !i,
+    fixed_available: true,
+    status: ["done", "running", ""][i],
+    done: [56, 7, 0][i],
+    total: [56, 14, 0][i],
+  })),
+  selected: "key0",
+  token: "test",
+  revision: 0,
+};
+const opt = (name, ev, positive) => ({ name, ev, positive, samples: 142, standard_error: 0.36 });
+const review = {
+  ...base,
+  key: "fixture",
+  revision: 0,
+  available: true,
+  scores: [6, -6, 6, -6],
+  hands: [bids.hand, ["D10"], ["H5", "DK", "C2"], ["D3", "CJ"]],
+  events: [
+    ...base.bids.map(([seat, action], i) => ({
+      kind: "bid",
+      label: "Bid " + (i + 1),
+      round: "Bidding 1",
+      seat,
+      action,
+      context: "Bidding",
+      analysis: { best: action, actual: -2.1, preferred: -2.1, options: [opt(action, -2.1, 0.38)] },
+    })),
+    ...base.records.map(([seat, action], i) => ({
+      kind: "card",
+      label: "Trick " + (i < 4 ? 1 : 2),
+      seat,
+      action,
+      context: "Follow suit",
+      won: i < 3 ? [0, 0, 0, 0] : base.won,
+      analysis: { best: action, actual: 1.6, preferred: 1.6, options: [opt(action, 1.6, 0.6)] },
+    })),
+    {
+      kind: "card",
+      seat: 0,
+      action: "CQ",
+      context: "Follow suit",
+      label: "Trick 2",
+      won: base.won,
+      analysis: {
+        flag: true,
+        paired: true,
+        paired_se: 0.19,
+        paired_samples: 142,
+        unresolved: false,
+        gap: 1.25,
+        best: "C3",
+        actual: 0.55,
+        preferred: 1.8,
+        repeat: { best: "C3", paired: true, paired_se: 0.17, paired_samples: 160, gap: 1.1 },
+        options: [opt("C3", 1.8, 0.74), opt("C6", 1.47, 0.66), opt("CQ", 0.55, 0.47)],
+      },
+    },
+    { kind: "card", seat: 1, action: "CK", label: "Trick 2", won: [0, 1, 1, 0] },
+    { kind: "end", seat: null, label: "Result", action: base.contract, won: [3, 4, 3, 3] },
+  ],
+};
+function markup(name, id, data) {
+  const src = (ext) => ["table", name].map((stem) => read(stem + "." + ext, "utf8")).join("\n");
+  return `<section></section><script>(()=>{const parentElement=document.scripts[document.scripts.length-1].previousElementSibling.attachShadow({mode:'open'});
+parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div id='" + id + "'></div>")};
+${src("js").replace("export default function", "function render")}
+render({parentElement,data:${JSON.stringify(data)},setTriggerValue:()=>{throw Error("unexpected move")}});
+const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
+const first=root.firstElementChild, index=root.view?.i;
+checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
+if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");
+return [root.id,index,audit(parentElement,mode)];});
+})()</script>`;
+}
+const fixture = {
+  play: markup("practice", "table", base),
+  assist: markup("entry", "entry", entry),
+  bids: markup("practice", "table", bids),
+  archive: markup("archive", "archive", archive),
+  review: markup("review", "review", review),
+};
+for (const [file, views] of Object.entries({
+  play: ["play"],
+  assist: ["assist"],
+  bids: ["bids"],
+  library: ["archive", "review"],
+  review: ["review"],
+  tables: ["play", "assist"],
+  archive: ["archive"],
+})) {
+  write(
+    out + "/" + file + ".html",
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline'">
+ <style>body{margin:0;padding:12px;background:var(--st-background-color);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;--st-background-color:#fff;--st-text-color:#31333f;color-scheme:light}body.dark{color-scheme:dark;--st-background-color:#0e1117;--st-text-color:#fafafa}</style><body><script>${audit.toString()}
+const checks=[];function check(mode){document.body.className=mode; return JSON.stringify([mode,document.body.offsetHeight,checks.length===${views.length}?checks.map(q=>q(mode)):(()=>{throw Error("missing component")})()]);}</script>` +
+      views.map((v) => fixture[v]).join(""),
+  );
+}
+
+function audit(parent, mode) {
+  const style = parent.querySelector("style");
+  if (!parent.querySelector(".qa")) {
+    const mock = document.createElement("style");
+    mock.className = "qa";
+    mock.textContent = style.textContent
+      .replaceAll(":hover", ".simulate-hover")
+      .replaceAll(":focus-visible", ".simulate-focus");
+    parent.append(mock);
+  }
+  function rgb(s) {
+    const n = s.match(/[\d.]+/g).map(Number);
+    return n.slice(0, 3).map((c) => (s.startsWith("color(") ? c : c / 255));
+  }
+  function L(c) {
+    return (
+      rgb(c)
+        .map((n) => (n < 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
+        .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0) + 0.05
+    );
+  }
+  function test(name, a, b, type, limit) {
+    const val = Math.max(L(a), L(b)) / Math.min(L(a), L(b));
+    if (val < limit) issues.push([name, type, a, b, val.toFixed(2)]);
+    low[type] = Math.min(low[type] || 21, val);
+    total++;
+  }
+  const issues = [],
+    low = {};
+  let total = 0;
+  // Use the brightest part of the felt gradient for light text.
+  function bg(el) {
+    for (; el && el.nodeType === 1; el = el.parentElement) {
+      if (el.classList.contains("felt")) return mode === "dark" ? "rgb(21,79,66)" : "rgb(29,98,78)";
+      const color = getComputedStyle(el).backgroundColor;
+      if (!color.startsWith("rgba(") && color !== "transparent") return color;
+    }
+    return getComputedStyle(document.body).backgroundColor;
+  }
+  for (const pseudo of ["", "simulate-hover", "simulate-focus"]) {
+    const controls = Array.from(parent.querySelectorAll("button,input,select,summary"));
+    if (pseudo) for (let c of controls) c.classList.add(pseudo);
+    for (const el of parent.querySelectorAll("*")) {
+      if (!el.getBoundingClientRect().width) continue;
+      const c = getComputedStyle(el),
+        b = bg(el),
+        name = el.tagName + "." + el.className.toString().slice(0, 30);
+      if (
+        el.matches("input,select") ||
+        Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim())
+      ) {
+        test(name, c.color, b, "text", 4.5);
+      }
+      if (pseudo === "simulate-focus" && controls.includes(el) && !el.disabled) {
+        if (c.outlineStyle === "none") issues.push([name, "no focus"]);
+        else test(name, c.outlineColor, bg(el.parentElement), "focus", 3);
+      }
+      if (el.matches(".dot,.series")) test(name, c.color, bg(el.parentElement), "chart", 3);
+    }
+    if (pseudo) for (let c of controls) c.classList.remove(pseudo);
+  }
+  if (issues.length || !total) throw Error(JSON.stringify(issues.slice(0, 4)));
+  return [total, low];
+}
