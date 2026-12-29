@@ -134,3 +134,40 @@ effort. A difference on uniform bids alone cannot explain behavior
 on a different mix of informed auctions. Report uncertainty, preserve
 adverse cases and stop at this diagnostic. No tuning, playing-strength
 claim or decision trial follows from this panel.
+
+## Reproduction after approval
+
+Run from the clean analysis checkout. The command starts an isolated
+interpreter, checks both source revisions and imports the retired parsers
+only from the explicit archived checkout. The synthetic test uses the
+archived two-world fixture. It needs no study directory or Rust build.
+
+```bash
+ARCHIVE="$(mktemp -d)/reader"
+git worktree add --detach "$ARCHIVE" 8840d9591b1fa5a0d9cb0417e13debb07ed30e33a8f1178f42e26a131c144c53
+WIEZEN_NOISE_ARCHIVE="$ARCHIVE" uv run --no-sync python -B -m pytest -q tests/test_bid_price_noise.py
+```
+
+Only after separate readout clearance, point `BASE` at the preserved
+assessment directory containing `study/`, `truth/` and `report/`.
+Use a fresh output directory outside both checkouts and the assessment.
+
+```bash
+OUT="$(mktemp -d)/diagnostic"
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  uv run --no-sync python -B -m experiments.bid_price_noise "$ARCHIVE" "${BASE:?set the assessment path}" "$OUT"
+```
+
+- `seal.json` binds source, inputs, outputs, the 24 assigned hand IDs,
+  pricing repetitions, arm order and column order.
+- `views.jsonl` retains empty views. For each scored view the six
+  `pairs` store variation and cross-product excess by arm and then
+  `card_ids` order. Offsets and public role means use the seal columns.
+- `groups.jsonl` includes every position and the pooled group
+  (`position` null), with separate all, common and event-count scopes.
+  `eligible` and `scored` count assigned hands with zero, one and two
+  redraws respectively. Intervals and leave-one ranges are lower and
+  upper vectors. Missing estimates are null. Role seat counts precede
+  averaging within views.
+- `report.md` summarizes paired differences and lists adverse views.
+  The original assessment and its decision are unchanged.
