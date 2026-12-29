@@ -1,7 +1,9 @@
 # Current state and priorities
 
-The [architecture audit](ARCHITECTURE_AUDIT.md) records the storage profile,
-native parity checks, build attribution proposal and safe update procedure.
+The [original audit](ARCHITECTURE_AUDIT.md) records the API 14 baseline.
+Use the [current architecture](ARCHITECTURE.md) and
+[release checks](PARALLEL_WORK.md#check-for-unfinished-hands-before-a-local-release)
+for changes to a running table.
 
 ## Baseline
 
@@ -101,22 +103,21 @@ Keep performance tuning and new gameplay variants separate from this baseline.
 
 ## Shared public decision replay
 
-Native table tests already compare observations and legal actions after
-redrawing opponents (`table/game.rs`), and compare fingerprints and seeded
-choices on replayed position cases (`table/positions.rs`). The ordered
-auction probe compares historical menus across hidden redraws and auction
-suffixes. Python review tests cover exchanges, public exposure, anonymous
-partners, seat rotation and the separate fixed view.
+Keep the [review cursor](ARCHITECTURE.md#automatic-review) aligned across
+live advice, replay and individual retries. The boundary checks cover
+different failure modes.
 
-The remaining gap is a common Rust cursor for the public history **before**
-a selected action. Live advice, replay and a retried position should use
-the same observer hand, public auction and play prefix, partial exposures
-and legal groups. Extend the existing position and grouping code. Keep the
-fixed world separate. Reuse the saved records without adding a serializer.
+- `table/positions.rs` replays 28 synthetic scenarios, redraws private
+  opponents and compares the observer fingerprint, legal menu and seeded
+  choice. For play it checks the cursor's visible hands, trick totals and
+  representative groups against the native table.
+- `test_public_cursor_hides_changed_opponents_until_their_play` swaps
+  two unseen cards. The first two public decisions and live menu stay
+  identical. The fixed views differ, and the public record diverges only
+  once the changed cards appear. This fixture uses a settled payout.
+- `test_auto_review.py` also covers seat rotation and pre-exchange bidding
+  hands. `test_rust_bridge.py` checks trick boundaries and malformed seats.
 
-Verify this across the application boundary with two different legal hidden
-deals and continuations. Given the same hand and visible prefix, require
-identical observations, ordered legal groups and seeded fixed-work choices.
-Then change a visible action to check that the observation can diverge.
-Include a rotated observer, a pre-exchange bid, the first public lead and a
-partial trick. Check undo and replay against the same prefixes.
+For changes to these boundaries, keep public and fixed inputs separate.
+A useful additional check is an unsettled sampled position with identical
+fixed-work results through both the app and native table entry points.
