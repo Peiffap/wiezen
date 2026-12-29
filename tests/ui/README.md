@@ -53,6 +53,9 @@ or a change of turn.
 The help fixture updates a different decision while a player reads the
 replay. It checks focus, Escape dismissal, tap pinning and single-tap
 closure across polls. Removing the control or switching games clears the pin.
+With Recorded at play open, it also counts replay replacements for an
+off-screen update, checks that a visible update keeps the disclosure open
+and focused, and navigates to the other decision to verify fresh progress.
 
 The paired fixture follows the same player from the opening lead to their
 next play in two synthetic replays. The opponents exchange the king and

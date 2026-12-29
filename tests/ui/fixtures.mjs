@@ -320,6 +320,41 @@ function checkPicker(render, parentElement, data, root) {
   show(data.token);
 }
 
+function checkReplayPoll(render, parentElement, data, root) {
+  const index = root.view.i;
+  const update = structuredClone(data);
+  const poll = () => render({parentElement, data:update});
+  const summary = root.querySelector(".at-play summary");
+  summary.click();
+  summary.focus({preventScroll:true});
+  const reading = () => ({
+    open:root.querySelector(".at-play details").open,
+    focused:parentElement.activeElement === root.querySelector(".at-play summary"),
+  });
+  if (!reading().open || !reading().focused) throw Error("Could not focus recorded advice");
+  const observer = new MutationObserver(() => {});
+  observer.observe(root, {childList:true});
+  const status = {state:"running", done:1, total:2, seconds:5};
+  update.events[2].position = status;
+  poll();
+  const replaced = observer.takeRecords().length;
+  observer.disconnect();
+  const retained = reading();
+  if (!retained.open) root.querySelector(".at-play summary").click();
+  root.querySelector(".at-play summary").focus({preventScroll:true});
+  update.events[index].position = status;
+  poll();
+  const refreshed = reading();
+  if (!root.querySelector('[data-review-state="running"]')) throw Error("Missed progress update");
+  if (replaced || !retained.open || !retained.focused || !refreshed.open || !refreshed.focused)
+    throw Error(JSON.stringify({replaced,retained,refreshed}));
+  root.querySelector('.moveset button[data-to="2"]').click();
+  if (!root.querySelector('[data-review-state="running"]')) throw Error("Stale position after navigation");
+  root.querySelector(`.moveset button[data-to="${index}"]`).click();
+  if (root.querySelector(".at-play details").open) throw Error("Recorded advice leaked across moves");
+  render({parentElement,data});
+}
+
 function checkHelpPoll(render, parentElement, data, root) {
   const index = root.view.i;
   const help = () => root.querySelector(".legend button");
@@ -497,6 +532,7 @@ ${preview.startsWith("retry") ? "(" + checkRetry.toString() + ")(root," + JSON.s
 let first=root.firstElementChild;
 const index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
+${preview === "help" ? "(" + checkReplayPoll.toString() + ")(render,parentElement,data,root);" : ""}
 ${preview === "help" ? "(" + checkHelpPoll.toString() + ")(render,parentElement,data,root); first=root.firstElementChild;" : ""}
 if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");
 return [root.id,index,audit(parentElement,mode)];});

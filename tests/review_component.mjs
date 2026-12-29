@@ -210,6 +210,23 @@ test("an unchanged background poll leaves the existing replay DOM in place", () 
   assert.match(root.innerHTML, /\+2\.00 pts/);
 });
 
+test("off-screen progress updates navigation without replacing the current replay", () => {
+  const {root, data} = fixture();
+  root.firstElementChild = {};
+  const writes = [];
+  Object.defineProperty(root, "innerHTML", {set: html => writes.push(html)});
+  const update = structuredClone(data);
+  Object.assign(update.events[1], {
+    context: "Bidding",
+    position: {state:"running", done:1, total:2, seconds:5},
+  });
+  render({parentElement:{querySelector:()=>root}, data:update});
+  assert.equal(writes.length, 0);
+  root.onkeydown({key:"ArrowRight", preventDefault() {}});
+  assert.equal(writes.length, 1);
+  assert.match(writes[0], /Running · 1\/2 views · 5s/);
+});
+
 test("rounds jump to the first move and each action keeps its exact index", () => {
   const events = [
     { kind: "declare", label: "Declaration", seat: 1, action: "Troel" },
