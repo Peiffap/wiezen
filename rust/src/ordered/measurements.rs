@@ -87,16 +87,17 @@ fn visit_cap_counts_each_call_and_rejects_overruns() {
         limit: Some(5),
         used: 0,
     };
+    let spend = |n| {
+        budget::record_visits(n);
+        Ok(())
+    };
     for n in [2, 3] {
-        cap.call(|| Ok(budget::record_visits(n))).unwrap();
+        cap.call(|| spend(n)).unwrap();
     }
     assert_eq!(cap.used, 5);
     assert!(cap.call::<()>(|| panic!("should not start")).is_err());
     cap.limit = Some(6);
-    assert!(cap
-        .call(|| Ok(budget::record_visits(4)))
-        .unwrap_err()
-        .ends_with("by 3"));
+    assert!(cap.call(|| spend(4)).unwrap_err().ends_with("by 3"));
 }
 
 pub(crate) struct Sample {

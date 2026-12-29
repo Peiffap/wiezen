@@ -247,3 +247,48 @@ numbers reconciling to the previous balance. Each control consumes
 its own visits. Reject failed or partial stages. Unset the variable
 for existing uncapped workflows. No input carries future actions or
 other players' cards into a decision.
+
+### Preflight before freezing the study
+
+Use Bash and set `PROBE` to an isolated release test executable built
+with `rl`. This small check uses synthetic fixtures outside both panels.
+Keep the inputs, output bytes, charges and executable digest together.
+
+```bash
+set -eu
+dir=$(mktemp -d)
+export RAYON_NUM_THREADS=1
+unset WIEZEN_VISIT_CAP WIEZEN_PRICE_CUT WIEZEN_PRICES_OUTPUT
+shasum -a 256 "$PROBE" > "$dir/probe.sha256"
+echo '0 500 192 0 256' > "$dir/teacher.in"
+echo '0 53 actor 1 800 900 16 2 2 0.05 0.5' > "$dir/actor.in"
+echo '0 53 paired 192 501 3453846715391379265 4 2 2 0.05 0.5 A select 4 0 0' > "$dir/replay.in"
+for prefix in 53 53,52 53,52,52; do
+    echo "0 $prefix continuation 16 501 3453846715391379265 16 2 2 0.05 0.5"
+done > "$dir/pair.in"
+
+check_probe() {
+    local driver=table::ordered_probe::ordered_bank
+    if [[ $1 == teacher ]]; then driver=table::ordered_fixtures::ordered_teacher; fi
+    shasum -a 256 -c "$dir/probe.sha256" || return 1
+    WIEZEN_TEACHER_INPUT="$dir/$1.in" WIEZEN_TEACHER_OUTPUT="$dir/$1.$2" \
+    WIEZEN_ORDERED_INPUT="$dir/$1.in" WIEZEN_ORDERED_OUTPUT="$dir/$1.$2" \
+    "$PROBE" --exact "$driver" --ignored --test-threads=1 --show-output \
+        > "$dir/$1.$2.log" 2>&1
+}
+for step in teacher actor replay pair; do
+    check_probe "$step" plain
+    WIEZEN_VISIT_CAP=1000000000 check_probe "$step" capped
+    cmp "$dir/$step.plain" "$dir/$step.capped"
+    awk '$1=="charged"{n++; print; ok=$2>0 && $2+$3==1000000000}
+         END{exit !(n==1 && ok)}' "$dir/$step.capped.log"
+    if grep -q '^charged ' "$dir/$step.plain.log"; then exit 1; fi
+done
+if WIEZEN_VISIT_CAP=1 check_probe actor short; then exit 1; fi
+grep 'visit cap exceeded by' "$dir/actor.short.log"
+if grep -q '^charged ' "$dir/actor.short.log"; then exit 1; fi
+awk '$1=="join" && $4==1 && $5==1 && $6==1 && $7==$8 && $9==0{same++}
+     $1=="join" && $4==0 && $5==0 && $6==0 && $9>0{extra++}
+     END{print same,extra; exit !(same && extra)}' "$dir/pair.capped"
+shasum -a 256 -c "$dir/probe.sha256"
+```
