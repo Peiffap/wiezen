@@ -51,7 +51,7 @@ def require_native():
         "score_game_fast",
         "legal_cards",
         "trick_winner",
-        "play_prefix",
+        "replay_prefix",
         "PublicCursor",
         "payouts_fixed",
         "auction_view",
@@ -172,13 +172,6 @@ def contract_utility(contract, target, side_tricks, declarer_tricks):
     )
 
 
-def payouts_fixed(contract, target, won, declarer, players=None):
-    """Call at a trick boundary with validated seats and totals."""
-    return require_native().payouts_fixed(
-        contract, target, list(won), declarer, players
-    )
-
-
 def score_game(
     contract, target, tricks_won, declarer, partner=None, miserie_players=None
 ):
@@ -227,20 +220,12 @@ def _check_position(
     hand=None,
 ):
     """Match the ordered public record to the current position."""
-    if (
-        len(records) > 52
-        or len(trick) != len(records) % 4
-        or trick != records[len(records) - len(trick) :]
-    ):
-        raise ValueError(
-            "Current trick must be the incomplete suffix of played_records"
-        )
     _seat(leader)
     _seat(seat)
     for player, _ in records:
         _seat(player)
     encoded = codec.records(records)
-    totals, expected, actor, voids = require_native().play_prefix(
+    prefix = require_native().replay_prefix(
         encoded,
         records[0][0] if records else leader,
         trump,
@@ -250,11 +235,15 @@ def _check_position(
         None if partner is None else _seat(partner),
         hand,
     )
-    if list(tricks_won) != totals or any(type(n) is not int for n in tricks_won):
+    if trick != records[prefix["trick_start"] :]:
+        raise ValueError(
+            "Current trick must be the incomplete suffix of played_records"
+        )
+    if list(tricks_won) != prefix["won"] or any(type(n) is not int for n in tricks_won):
         raise ValueError("Trick totals disagree with played_records")
-    if leader != expected or seat != actor:
+    if leader != prefix["lead"] or seat != prefix["actor"]:
         raise ValueError("Acting seat or leader disagrees with played_records")
-    return encoded, {p: set(suits) for p, suits in enumerate(voids)}
+    return encoded, {p: set(suits) for p, suits in enumerate(prefix["voids"])}
 
 
 def partner_lead(hand, contract):

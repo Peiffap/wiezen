@@ -415,34 +415,56 @@ def render(native):
 board = table_component("wiezen_table", "practice", "table")
 
 
-def remember_play(state, actor, card):
-    """Checkpoint only mutable facts, after the proposed card passes validation."""
-    state.undo_plays.append(
-        dict(
-            lead=state.lead,
-            play_actor=state.play_actor,
-            trump=state.trump,
-            trick=list(state.trick),
-            tricks_won=list(state.tricks_won),
-            voids={p: set(suits) for p, suits in state.voids.items()},
-            decisions=len(state.decision_log),
+def play_state(state, records):
+    """Project a validated Assist prefix before changing the current table."""
+    native = strategy.require_native()
+    if not records:
+        # Troel can start with unknown trump until the partner leads.
+        return dict(
+            phase="play",
+            lead=state.opening_leader,
+            play_actor=state.opening_leader,
+            trump=state.opening_trump,
+            trick=[],
+            tricks_won=[0] * 4,
+            voids={p: set() for p in range(4)},
         )
+    prefix = native.replay_prefix(
+        native.cards.records(records),
+        state.opening_leader,
+        state.opening_trump,
+        state.contract,
+        state.target,
+        state.declarer,
+        state.partner,
+        miserie_players=state.miserie_players,
     )
-    if state.redo_cards and state.redo_cards[-1] == (actor, card):
-        state.redo_cards.pop()
-    else:
-        state.redo_cards.clear()
+    return dict(
+        phase="score" if prefix["settled"] else "play",
+        lead=prefix["lead"],
+        play_actor=prefix["actor"],
+        trump=prefix["trump"],
+        trick=records[prefix["trick_start"] :],
+        tricks_won=prefix["won"],
+        voids={p: set(suits) for p, suits in enumerate(prefix["voids"])},
+    )
 
 
 def undo_play():
     state = st.session_state
-    if not state.undo_plays or state.phase not in ("play", "score"):
+    if not state.played_records or state.phase not in ("play", "score"):
         return
-    before = state.undo_plays.pop()
-    state.redo_cards.append(state.played_records.pop())
+    records = state.played_records[:-1]
+    try:
+        position = play_state(state, records)
+    except (ValueError, RuntimeError) as exc:
+        st.error(str(exc))
+        return
+    state.redo_cards.append(state.played_records[-1])
     state.played.pop()
-    del state.decision_log[before.pop("decisions") :]
-    state.update(**before, phase="play")
+    if state.decision_log and state.decision_log[-1]["play_index"] == len(records):
+        state.decision_log.pop()
+    state.update(played_records=records, **position)
     state.play_revision += 1
 
 

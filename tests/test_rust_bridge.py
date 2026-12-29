@@ -148,11 +148,6 @@ def test_native_score_wrapper_preserves_zero_sum_contract(monkeypatch):
             return 2, [6, -2, -2, -2]
 
     monkeypatch.setattr(strategy, "require_native", FakeRust)
-    monkeypatch.setattr(
-        strategy,
-        "payouts_fixed",
-        lambda *_: pytest.fail("Repeated Rust settlement check"),
-    )
     result = strategy.score_game("Vraag alleen", 5, [5, 3, 3, 2], 0)
     assert result["score_changes"] == [6, -2, -2, -2]
     assert sum(result["score_changes"]) == 0
@@ -304,7 +299,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         evaluate=lambda: None,
         legal_cards=lambda: None,
         trick_winner=lambda: None,
-        play_prefix=lambda: None,
+        replay_prefix=lambda: None,
         PublicCursor=type("PublicCursor", (), {"coordinates": lambda: None}),
         payouts_fixed=lambda: None,
         auction_view=lambda: None,
@@ -374,15 +369,20 @@ def test_manual_rules_preserve_hand_order_and_partial_tricks():
 
 def test_native_prefix_counts_only_complete_tricks_and_checks_history():
     def replay(plays):
-        return strategy.require_native().play_prefix(
+        return strategy.require_native().replay_prefix(
             strategy.codec.records(plays), 3, "S", "Vraag alleen", 5, 0, None
         )
 
     records = [(3, "H3"), (0, "HQ"), (1, "S2"), (2, "HA")]
-    won, lead, actor, voids = replay(records + [(1, "C5"), (2, "D4")])
-    assert won == [0, 1, 0, 0]
-    assert (lead, actor) == (1, 3)
-    assert voids == ["", "H", "C", ""]
+    assert replay(records + [(1, "C5"), (2, "D4")]) == dict(
+        won=[0, 1, 0, 0],
+        lead=1,
+        actor=3,
+        voids=["", "H", "C", ""],
+        trump="S",
+        trick_start=4,
+        settled=False,
+    )
     with pytest.raises(ValueError, match="winner's lead"):
         replay([*records, (2, "D4")])
     with pytest.raises(ValueError, match="showing void"):
@@ -393,12 +393,12 @@ def test_native_prefix_counts_only_complete_tricks_and_checks_history():
 
 def test_same_version_without_card_rules_requires_rebuild(monkeypatch):
     core = strategy.require_native()
-    monkeypatch.delattr(core, "play_prefix")
+    monkeypatch.delattr(core, "replay_prefix")
     with pytest.raises(RuntimeError, match="uv sync"):
         strategy.legal_cards(["H2"], [], None)
 
 
-def test_play_prefix_checks_python_seats_before_integer_conversion():
+def test_replay_prefix_checks_python_seats_before_integer_conversion():
     def check(seat):
         trick = [(0, "H2"), (seat, "H3")]
         return strategy._check_position(
@@ -484,14 +484,40 @@ def test_display_target_and_ownership_agree_across_score_and_play():
         -2,
         -2,
     ]
-    assert core.play_prefix([], 1, "H", "Vraag", 5, 0, None)[2] == 1
+    assert core.replay_prefix([], 1, "H", "Vraag", 5, 0, None)["actor"] == 1
     for target in (9, True, -1, 257):
         with pytest.raises(ValueError):
             strategy.score_game("Abondance 10 (H)", target, [10, 1, 1, 1], 0)
         with pytest.raises(ValueError):
             strategy.contract_utility("Abondance 10 (H)", target, 10, 10)
     with pytest.raises(ValueError, match="target"):
-        core.play_prefix([], 0, "H", "Abondance 10 (H)", 9, 0, None)
+        core.replay_prefix([], 0, "H", "Abondance 10 (H)", 9, 0, None)
     for seat in (True, -1, 257):
         with pytest.raises(ValueError):
             core.after_withdrawal("Miserie", [0, seat], 0)
+
+
+def test_replay_settlement_respects_all_declarers_and_trick_boundaries():
+    core = strategy.require_native()
+    cards = strategy.codec.records(
+        [
+            (0, "HA"),
+            (1, "H2"),
+            (2, "H3"),
+            (3, "H4"),
+            (0, "C2"),
+            (1, "CA"),
+            (2, "C3"),
+            (3, "C4"),
+        ]
+    )
+
+    def replay(n, players):
+        return core.replay_prefix(
+            cards[:n], 0, None, "Miserie", 0, 0, None, miserie_players=players
+        )
+
+    assert replay(4, [0])["settled"]
+    assert not replay(4, [0, 1])["settled"]
+    assert not replay(7, [0, 1])["settled"]
+    assert replay(8, [0, 1])["settled"]
