@@ -221,3 +221,57 @@ every row replays and that these totals sum to the starting
 `WIEZEN_AWARE_CAP` minus the remaining visits printed after the row
 count on the final `done` line. The cap is cooperative. A failed
 command or missing final line invalidates the entire file.
+
+## Exact private menu reuse check
+
+The experimental reply model repeatedly asks how a bidder with the
+same hand would value the same menu. A different observed action
+selects a different probability from that vector. A cache hit must
+still extract this probability, apply the full history normalization
+and count the forecast and its backoff status.
+
+In the frozen auction driver only, cache the complete one-world
+post-transfer price vector. The observer, actor, actor hand, bid versus
+unjoined choice and complete ordered sequence of earlier actor/action
+IDs must match. A single sweep fixes the starting public state, so
+replaying that sequence fixes the entire pre-action state and the
+length fixes the event stream index. Keep the current observed action
+and the rest of the trajectory out of this key. A new outer proposal
+clears the entries. A new decision, including any seed, model, prior
+generation, effort or setting change, starts with no table. Never accept
+a partially computed price. Outer forecasts, mixed history generation
+and the reference player are unchanged.
+
+Run in an authorized fixed-work slot after building the release test
+binary with feature rl. Set TEST to that executable. Keep actual
+timings for a separate, quiet slot with the same executable and
+identical streams. The two sweeps here exercise wiring only.
+
+```sh
+dir="$(mktemp -d)"
+export WIEZEN_AWARE_INPUT="$dir/cases" WIEZEN_AWARE_ARM=G0 WIEZEN_AWARE_CAP=350000000
+printf '0 - 1000 2000 2 2\n0 53 1001 2001 2 2\n0 72 1002 2002 2 2\n' > "$dir/cases"
+for mode in off verify on
+do
+  unset WIEZEN_AWARE_REUSE
+  if [ "$mode" != off ]; then export WIEZEN_AWARE_REUSE="$mode"; fi
+  export WIEZEN_AWARE_OUTPUT="$dir/$mode.out"
+  nice -n 10 "$TEST" --ignored --exact table::aware::frozen_auction \
+    --test-threads=1 --nocapture 2>"$dir/$mode.log" || exit 1
+  grep -v '^work ' "$dir/$mode.out" > "$dir/$mode.decisions"
+  cmp "$dir/off.decisions" "$dir/$mode.decisions" || exit 1
+done
+cmp "$dir/off.out" "$dir/verify.out"
+```
+
+With verify, recompute every hit and compare the ordered legal actions,
+raw price bits, final probability bits and support flags. With on, skip
+these recomputations. The reuse diagnostic on standard error gives the
+zero-based case index, verification flag, menu hits, misses, skipped
+action prices and peak bytes for live entries (keys, values, prefixes
+and menus). This excludes spare capacity, allocator and hash-table
+overhead, transient copies and the rest of search. Retain all cases
+and compare total and inner visits separately. Require all visits
+outside inner pricing to match. The cap still covers each whole run.
+Reject incomplete files. A reduction in visits alone does not measure
+throughput or peak process memory.
