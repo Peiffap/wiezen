@@ -197,17 +197,9 @@ def standing_contract(
 
 
 def withdraw_dealer(spec, dealer):
-    _seats(dealer)
-    group = spec.get("miserie_players") or [spec["declarer"]]
-    _seats(*group)
-    players = _native().withdraw_dealer(spec["contract"], group, dealer)
-    if not players:
-        return None
-    result = dict(spec, declarer=players[0])
-    result.pop("miserie_players", None)
-    if len(players) > 1:
-        result["miserie_players"] = players
-    return result
+    return _native().after_withdrawal(
+        spec["contract"], spec.get("miserie_players") or [spec["declarer"]], dealer
+    )
 
 
 def exchange_owners(dealer, exchange):

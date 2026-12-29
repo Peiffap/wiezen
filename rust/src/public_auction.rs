@@ -7,7 +7,7 @@ pub(super) type Action = (u8, String, Option<u8>, Option<String>);
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(auction_view, m)?)?;
-    m.add_function(wrap_pyfunction!(withdraw_dealer, m)?)?;
+    m.add_function(wrap_pyfunction!(after_withdrawal, m)?)?;
     m.add_function(wrap_pyfunction!(validate_auction, m)?)?;
     m.add(
         "BID_PRIORITIES",
@@ -47,13 +47,30 @@ fn validate_auction(
 }
 
 #[pyfunction]
-fn withdraw_dealer(label: &str, players: Vec<u8>, dealer: u8) -> PyResult<Vec<usize>> {
+fn after_withdrawal(
+    py: Python<'_>,
+    label: &str,
+    players: Vec<PlayerId>,
+    dealer: PlayerId,
+) -> PyResult<Option<Py<PyDict>>> {
     let action = BidAction::parse(label).map_err(PyValueError::new_err)?;
-    Ok(bidding::withdrawal(action, &players, dealer)
-        .map_err(PyValueError::new_err)?
-        .into_iter()
-        .map(usize::from)
-        .collect())
+    let seats: Vec<_> = players.into_iter().map(|p| p.0).collect();
+    let remaining = bidding::withdrawal(action, &seats, dealer.0).map_err(PyValueError::new_err)?;
+    if remaining.is_empty() {
+        return Ok(None);
+    }
+    let result = PyDict::new(py);
+    ordinary(
+        &result,
+        Bid {
+            action,
+            trump: None,
+        },
+        remaining,
+        dealer.0,
+        None,
+    )?;
+    Ok(Some(result.unbind()))
 }
 
 type Preview = (u8, Option<u8>, Option<u8>);
@@ -135,34 +152,45 @@ fn auction_view<'py>(
         result.set_item("trump", (top.action == Troela).then_some("H"))?;
     } else {
         let players: Vec<_> = indices.iter().map(|&i| bids[i].0).collect();
-        let mut standing = [false; 4];
-        for &seat in &players {
-            standing[seat as usize] = true
-        }
-        let &first = players
-            .first()
-            .ok_or_else(|| PyValueError::new_err("missing primary bidder"))?;
-        let spec = top
-            .ordinary_contract(first, standing, dealer, turned)
-            .map_err(PyValueError::new_err)?;
-        let label = if spec.kind == ContractKind::Abondance {
-            top.action.label()
-        } else {
-            spec.kind.label()
-        };
-        result.set_item("contract", label)?;
-        result.set_item("target", spec.target)?;
-        result.set_item("declarer", spec.declarer.0)?;
-        result.set_item("partner", spec.partner.map(|p| p.0))?;
-        result.set_item("leader", spec.opening_leader.0)?;
-        result.set_item("trump", spec.trump.map(Suit::symbol))?;
-        if spec.kind.independent() && players.len() > 1 {
-            result.set_item(
-                "miserie_players",
-                players.into_iter().map(usize::from).collect::<Vec<_>>(),
-            )?;
-        }
+        ordinary(&result, top, players, dealer, turned)?;
     }
     out.set_item("contract", result)?;
     Ok(out)
+}
+
+fn ordinary(
+    result: &Bound<'_, PyDict>,
+    top: Bid,
+    players: Vec<u8>,
+    dealer: u8,
+    turned: Option<Suit>,
+) -> PyResult<()> {
+    let mut standing = [false; 4];
+    for &seat in &players {
+        standing[seat as usize] = true
+    }
+    let &first = players
+        .first()
+        .ok_or_else(|| PyValueError::new_err("missing primary bidder"))?;
+    let spec = top
+        .ordinary_contract(first, standing, dealer, turned)
+        .map_err(PyValueError::new_err)?;
+    let label = if spec.kind == ContractKind::Abondance {
+        top.action.label()
+    } else {
+        spec.kind.label()
+    };
+    result.set_item("contract", label)?;
+    result.set_item("target", spec.target)?;
+    result.set_item("declarer", spec.declarer.0)?;
+    result.set_item("partner", spec.partner.map(|p| p.0))?;
+    result.set_item("leader", spec.opening_leader.0)?;
+    result.set_item("trump", spec.trump.map(Suit::symbol))?;
+    if spec.kind.independent() && players.len() > 1 {
+        result.set_item(
+            "miserie_players",
+            players.into_iter().map(usize::from).collect::<Vec<_>>(),
+        )?;
+    }
+    Ok(())
 }

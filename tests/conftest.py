@@ -33,10 +33,42 @@ def review_report():
     """Exercise Rust record validation, worker inputs and the shared export projection."""
     import game_review
     import practice_review
+    import rules
     import strategy
 
     def report(record, *, seconds=0.1):
-        strategy.validate_recorded_game(record)
+        # Submit the last play to the same ownership, turn and settlement
+        # checks as Assist, even in tests that replace the advice call.
+        plays = [tuple(play) for play in record["played_records"]]
+        contract, declarer = record["contract"], record["declarer"]
+        partner = record.get("partner")
+        target = record.get("target", rules.TARGETS[contract])
+        rules.validate_play(
+            record["hand"],
+            plays[:-1],
+            *plays[-1],
+            record["dealer"],
+            record.get("turned_card"),
+            contract,
+            declarer,
+            partner,
+            record.get("declaration"),
+            {int(p): cards for p, cards in record.get("open_hands", {}).items()},
+            record.get("exchange"),
+            record.get("refused"),
+        )
+        won, *_ = strategy.require_native().play_prefix(
+            strategy.codec.records(plays),
+            record.get("opening_leader", plays[0][0]),
+            record["trump"],
+            contract,
+            target,
+            declarer,
+            partner,
+        )
+        strategy.score_game(
+            contract, target, won, declarer, partner, record.get("miserie_players")
+        )
         view = practice_review.manual_view(record)
         raw = []
         for i, turn in enumerate(practice_review.decisions(view)):
