@@ -274,7 +274,9 @@ def render(native):
                 practice_review.enqueue(
                     practice_review.HISTORY,
                     token,
-                    dict(view, remaining=table.completed_hands()),
+                    dict(
+                        view, game_no=match["number"], remaining=table.completed_hands()
+                    ),
                     match["picks"],
                 )
                 match["saved"] = token
@@ -360,9 +362,8 @@ def undo_play():
     state.update(**before, phase="play")
     state.play_revision += 1
     state.pop("pending_manual", None)
-    for name in ("review_key", "last_review_key"):
-        if state.get(name) == state.manual_key:
-            state.pop(name)
+    if state.get("review_key") == state.manual_key:
+        state.pop("review_key")
 
 
 def validate_manual_card(state, actor, card):

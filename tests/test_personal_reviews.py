@@ -84,14 +84,22 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     app.selectbox(key="draft_dealer").select(1)
     app.segmented_control[0].select("Review").run()
     assert not app.exception
-    assert app.selectbox[1].value == second and downloads[-1]["run"]["run"] == second
+    assert (
+        app.selectbox(key="saved_review_old").value == second
+        and downloads[-1]["run"]["run"] == second
+    )
     if source == "manual":
         assert any("77.00" in row.value for row in app.markdown)
-    app.selectbox[1].select(first).run()
+    app.selectbox(key="saved_review_old").select(first).run()
     assert downloads[-1]["run"] is None
-    app.selectbox[1].select(second).run()
+    app.selectbox(key="saved_review_old").select(second).run()
     action(app, "Show saved review")
-    assert app.selectbox[1].value == first and calls == [60, 30, 10, 30]
+    assert app.selectbox(key="saved_review_old").value == first and calls == [
+        60,
+        30,
+        10,
+        30,
+    ]
     app.slider(key="review_bid_seconds").set_value(29).run()
     action(app, "Start personal review")
     assert not any(b.label == "Start personal review" for b in app.button)
@@ -114,7 +122,7 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     assert not app.exception
     selected = review.selected(review.HISTORY, "old")
     assert len(selected["runs"]) == 3
-    assert app.selectbox[1].value == selected["selected"]
+    assert app.selectbox(key="saved_review_old").value == selected["selected"]
     assert downloads[-1]["raw"] == selected["raw"]
     assert views[-1]["events"][0]["analysis"]["actual"] == 29
     assert len({(v["key"], v["revision"]) for v in views}) == 1

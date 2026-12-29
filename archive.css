@@ -1,0 +1,139 @@
+#archive {
+  padding: 14px;
+}
+header, nav, .find, .line, .progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.find {
+  flex: 1 1 240px;
+  max-width: 470px;
+}
+input {
+  min-width: 0;
+  width: 100%;
+  border-radius: 9px;
+  border: 1px solid #97ada2;
+  background: white;
+  color: var(--ink);
+  padding: 9px;
+  font: inherit;
+}
+input:focus-visible {
+  outline: 3px solid #d5982e;
+  outline-offset: 2px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.cards p {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+.deal {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  text-align: left;
+  font-weight: 400;
+  font-size: 13px;
+  padding: 12px 14px;
+  line-height: 1.4;
+  border-radius: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.deal[aria-current] {
+  background: #e7f4ec;
+  border-color: var(--jade);
+  box-shadow: inset 0 0 0 1px var(--jade);
+}
+.line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+.deal strong {
+  color: var(--jade);
+}
+.contract {
+  display: block;
+  font: 600 19px/1.35 Georgia, serif;
+  margin: 6px 0 2px;
+  color: var(--ink);
+}
+.contract span {
+  font: 600 14px system-ui;
+  color: var(--suit);
+  white-space: nowrap;
+}
+.people {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.stamp {
+  margin-bottom: 8px;
+}
+.progress {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--jade);
+}
+.attention {
+  color: #983d0b;
+}
+.track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #d3e2d9;
+  overflow: hidden;
+}
+.track span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.scope, .stamp {
+  font-size: 12px;
+}
+nav {
+  justify-content: end;
+}
+nav span {
+  margin-left: auto;
+  color: var(--muted);
+}
+nav button {
+  min-width: 40px;
+  min-height: 40px;
+}
+@container (max-width: 720px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .deal {
+    padding: 9px 11px;
+  }
+  .contract {
+    margin: 2px 0;
+    font-size: 17px;
+  }
+  .stamp {
+    margin-bottom: 2px;
+  }
+  .progress {
+    border: 0;
+    padding-top: 2px;
+  }
+}

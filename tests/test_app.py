@@ -348,7 +348,7 @@ def test_open_miserie_replaces_closed_and_exposes_every_declarer():
     }
 
 
-def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers():
+def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers(archive):
     game = dict(
         game_no=1,
         dealer=3,
@@ -374,7 +374,7 @@ def test_game_log_renders_legacy_and_auction_advice_and_duplicate_numbers():
     assert any("+2.50" in row.value for row in app.markdown)
     assert len(app.warning) == 1
     assert len(app.get("download_button")) == 2
-    app.selectbox(key="review_key").select("log-0").run()
+    archive(app, "log-0")
     assert any("-20.00" in row.value for row in app.markdown)
     first, second, _ = game_history.load_history()
     assert "posthoc_analysis" not in first
@@ -433,7 +433,7 @@ def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
     assert game_history.load_history() == saved
 
 
-def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews():
+def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews(archive):
     app = AppTest.from_file(str(APP), default_timeout=15).run()
     click(app, "Save players and continue")
     keys = []
@@ -482,10 +482,10 @@ def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews():
     assert app.session_state["scores"] == [0] * 4
     app.segmented_control[0].select("Review").run()
     assert not app.warning and not app.exception
-    assert len(app.selectbox(key="review_key").options) == 2
+    assert len(archive(app)["games"]) == 2
     for key in keys:
-        app.selectbox(key="review_key").select(key).run()
-        assert app.selectbox(key="review_key").value == key
+        archive(app, key)
+        assert archive(app)["selected"] == key
         assert len(app.get("download_button")) == 2 and not app.exception
 
 
@@ -556,7 +556,7 @@ def test_defender_enters_all_three_open_hands_before_play(monkeypatch):
     assert observed == [{p: sorted(hand[1:]) for p, hand in exposed.items()}]
 
 
-def test_miserie_failure_scores_after_one_trick_and_persists():
+def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     app = ordinary_auction()
     for action in ("Miserie", "Pass", "Pass", "Pass"):
         bid(app, action)
@@ -569,7 +569,7 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert not practice_review.history(practice_review.HISTORY)
     click(app, "Review this deal")
     assert not any(b.proto.shortcut in ("left", "right") for b in app.button)
-    assert app.selectbox(key="review_key").value == key
+    assert archive(app)["selected"] == key
     assert not any(b.label == "Analyze this deal" for b in app.button)
     app.segmented_control(key="practice_page").select("Assist").run()
     assert app.session_state["phase"] == "score"
@@ -602,8 +602,8 @@ def test_miserie_failure_scores_after_one_trick_and_persists():
     assert app.text_input(key="draft_hand").value == ""
     assert app.selectbox(key="draft_dealer").value == 1
     click(app, "Review last deal")
-    assert app.selectbox(key="review_key").value == key
-    assert len(app.selectbox[0].options) == 1 and not any(
+    assert archive(app)["selected"] == key
+    assert len(archive(app)["games"]) == 1 and not any(
         b.label == "Run deep review" for b in app.button
     )
     assert len(app.get("download_button")) == 2

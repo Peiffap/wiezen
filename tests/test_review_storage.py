@@ -117,7 +117,7 @@ def test_selector_skips_unneeded_estimates(tmp_path, monkeypatch):
     assert review.load_deal(path, "newer")[0]["others"][2][0]["seat"] == 2
 
 
-def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch):
+def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch, archive):
     path = tmp_path / "reviews.db"
     monkeypatch.setattr(review, "HISTORY", path)
     for key in ["first", "second"]:
@@ -139,7 +139,7 @@ def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch):
     )
     app.run()
     assert not app.exception and calls == ["second"]
-    app.selectbox(key="review_key").select("first").run()
+    archive(app, "first")
     assert not app.exception and calls == ["second", "first"]
 
 
