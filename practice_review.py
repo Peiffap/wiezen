@@ -550,8 +550,8 @@ def decisions(game, seat=0):
         info = rules.contract_info(game)
         contract = info["contract"]
     partner = None
-    if bids and contract in ("Troel", "Troela"):
-        partner = records[0][0] if records else game["leader"]
+    if contract in ("Troel", "Troela"):
+        partner = records[0][0] if records else game.get("leader")
     if not bids and phase == "Done" and contract != "Redeal":
         # Some manual logs only recorded play. Their side retains declarer order.
         side = game["side"]
@@ -903,6 +903,8 @@ def unjoined_asker(game):
 def cards(path):
     """Newest first. Count a decision once, after all required views land."""
     games = {}
+    # Older snapshots lack targets. Resolve each distinct label and side once per poll.
+    goals = {}
     for key, game in review_store.card_data(path).items():
         actors = game.pop("actors")
         bids = game["bids"] if game["bids"] is not None else []
@@ -939,7 +941,11 @@ def cards(path):
         game["players"] = players
         games[key] = game
         if game["target"] is None:
-            game["target"] = rules.table_goal(game)["target"]
+            lookup = (game["contract"], rules.has_second_seat(game))
+            if lookup not in goals:
+                goals[lookup] = rules.table_goal(game)["target"]
+            game["target"] = goals[lookup]
+        del game["side"], game["partner"]
         available = game["fixed_available"] = (
             bool(game.pop("known")) or len(actors) == 52
         )

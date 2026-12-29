@@ -58,6 +58,7 @@ test("only legal cards produce moves and a double click sends one event", () => 
   const { root, events, html } = fixture({
     phase: "Play",
     contract: "Vraag + meegaan",
+    independent: false,
     side: [1, 3],
     trump: "H",
     records: [[3, "C7"]],
@@ -170,6 +171,7 @@ test("teams, suit marks and trump stay visible without a live move list", () => 
   const { html } = fixture({
     phase: "Play",
     contract: "Vraag + meegaan",
+    independent: false,
     side: [1, 3],
     trump: "H",
     actor: 2,
@@ -192,6 +194,13 @@ test("teams, suit marks and trump stay visible without a live move list", () => 
   for (const suit of "HCDS") assert.ok(html.includes('data-suit="' + suit + '"'));
   assert.doesNotMatch(html, /Move list|moveset/);
   assert.doesNotMatch(fixture({}).html, /Move list|moveset|Declaring team/);
+});
+
+test("offline records keep their saved goal without guessing how declarers scored", () => {
+  const { html } = fixture({ phase: "Play", contract: "Piccolo", target: 1, independent: null, side: [0, 2] });
+  assert.match(html, /Exactly 1 trick/);
+  assert.match(html, /Declarers · You, Across/);
+  assert.doesNotMatch(html, /Declaring team|Playing separately| each| together|data-team="solo/);
 });
 
 test("independent bidders are distinct and Troel retains the trump-setting card", () => {

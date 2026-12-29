@@ -219,7 +219,7 @@ def card_data(path):
                    'players', game->'players', 'game_no', game->'game_no',
                    'opponents', game->'opponents', 'session_id', game->'session_id',
                    'contract', game->'contract', 'trump', game->'trump',
-                   'target', game->'target',
+                   'target', game->'target', 'side', game->'side', 'partner', game->'partner',
                    'score', game->'$.scores[0]', 'bids', game->'bids',
                    'known', json_type(game,'$.remaining') IN ('object','array')),
                    (SELECT json_group_array(CASE WHEN type='array' THEN value->>0 END)

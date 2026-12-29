@@ -104,7 +104,7 @@ function felt(data, { actor, trick, calls, won, scores, current, label, action, 
       separate ? `<span data-team="${team(data, p)}">${esc(data.names[p])}</span>` : esc(data.names[p]),
     );
     const title = separate ? "Playing separately" : data.side.length === 1 ? "Declarer" : data.independent == null ? "Declarers" : "Declaring team";
-    const legend = `<span data-team="${separate ? "" : "declarers"}">${title} · ${names.join(separate ? ", " : " + ")}</span><span data-team="defense">Defense</span>`;
+    const legend = `<span data-team="${separate ? "" : "declarers"}">${title} · ${names.join(data.independent === false ? " + " : ", ")}</span><span data-team="defense">Defense</span>`;
     footer = `<div class="teams">${legend}</div>` + (caption ? footer : "");
   }
   return `<div class="felt"><div class="layout">${data.names.map(seat).join("")}${center}</div>${footer}</div>`;

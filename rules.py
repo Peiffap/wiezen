@@ -68,15 +68,20 @@ def _native():
     return require_native()
 
 
+def has_second_seat(game):
+    side = game.get("side")
+    return game.get("partner") is not None or (
+        isinstance(side, (list, tuple)) and len(side) == 2
+    )
+
+
 def contract_info(game):
     """Use the recorded target when supplied, including zero and bare Abondance."""
     target = game.get("target")
     if target is not None and type(target) is not int:
         raise ValueError("Expected an integer trick target")
     return _native().contract_info(
-        game["contract"],
-        target,
-        joined=game.get("partner") is not None or len(game.get("side") or ()) == 2,
+        game["contract"], target, joined=has_second_seat(game)
     )
 
 
