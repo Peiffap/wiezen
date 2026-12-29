@@ -357,7 +357,7 @@ def test_dead_old_worker_leaves_partial_bot_untouched_and_finishes_human_scope(
     assert review.matching_run(snap, 60, 30) is None
 
 
-def test_legacy_empty_job_gets_version_but_partial_never_inherits_current_build(queue):
+def test_legacy_play_jobs_pause_before_work_and_resume_only_on_request(queue):
     path, _, calls = queue
     for key in ("empty", "partial"):
         review.save(path, key, redeal())
@@ -365,6 +365,11 @@ def test_legacy_empty_job_gets_version_but_partial_never_inherits_current_build(
         db.execute("INSERT INTO jobs(id,state) SELECT id,'queued' FROM deals")
         db.execute("""UPDATE deals SET results='[{"saved":1}]' WHERE id='partial'""")
     review.resume(path, [])
+    review._worker(path)
+    assert not calls and not review.pending(path)
+    assert all(state.startswith("paused:") for state in review.status(path).values())
+    assert review.selected(path, "partial")["results"] == [{"saved": 1}]
+    review.resume(path, ["empty", "partial"])
     review._worker(path)
     (run,) = review.selected(path, "empty")["runs"]
     assert run["scope"] == "all" and run["build"] == "engine-A" and run["done"] == 2

@@ -353,8 +353,7 @@ def test_finished_table_saves_once_and_links_to_that_deal(
     assert not app.exception and len(review.history(path)) == 1
     next(b for b in app.button if b.label == "Review this deal").click().run()
     assert not app.exception
-    assert not any(b.label == "Analyze this deal" for b in app.button)
-    assert review.status(path) == {app.session_state["review_key"]: "queued"}
+    assert review.status(path) == {} and not review.pending(path)
     selected = archive(app)
     assert selected["games"][0]["game_no"] == 1
     assert selected["games"][0]["number"] == 1

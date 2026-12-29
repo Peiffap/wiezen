@@ -142,7 +142,7 @@ def test_invalid_or_manual_positions_never_queue(queue):
     review.save(path, "game", redeal())
     review.save(path, "manual", dict(redeal(), source="manual"))
     review.save(path, "sparse", dict(redeal(), remaining=None))
-    for seat, turn in [(0, 0), (True, 0), (4, 0), (1, False), (1, -1), (1, 1)]:
+    for seat, turn in [(-1, 0), (True, 0), (4, 0), (1, False), (1, -1), (1, 1)]:
         with pytest.raises(ValueError):
             review.request_position(path, "game", seat, turn)
     for key in ["manual", "sparse"]:
