@@ -76,13 +76,13 @@ def verify(harness, builds):
             raise ValueError("Changed extension " + rev)
 
 
-def progress(output, start, state, builds):
-    baseline, candidate = [revision[:7] for revision, _, _ in builds]
+def progress(output, start, state, title, size, rounds, draws, warmup):
+    total = size * rounds
     path = output / "pair/pairs.jsonl"
     count = path.read_bytes().count(b"\n") if path.exists() else 0
     elapsed = time.monotonic() - start
     eta = (
-        f" · about {elapsed * (2816 - count) / count / 60:.1f} minutes remaining"
+        f" · about {elapsed * (total - count) / count / 60:.1f} minutes remaining"
         if count and state == "Running"
         else ""
     )
@@ -91,11 +91,11 @@ def progress(output, start, state, builds):
     draft.write_text(f"""<!doctype html><meta charset="utf-8"><title>Fixed-work comparison</title>
 <style>body{{margin:10% auto;max-width:48rem;padding:1rem;font:18px system-ui;color:#122844}}
 progress{{width:100%;height:2rem;accent-color:#147565}}</style>
-<h1>Rust A · {baseline} versus {candidate}</h1>
-<p id="state">{state} · {count:,} / 2,816 pairs{eta}</p>
-<progress max="2816" value="{count}"></progress>
-<p>128 development decisions per round · {count // 128} / 22 rounds finished · 32 draws per search</p>
-<p>The first two rounds check repeatability and warm up both processes.
+<h1>{title}</h1>
+<p id="state">{state} · {count:,} / {total:,} pairs{eta}</p>
+<progress max="{total}" value="{count}"></progress>
+<p>{size} development decisions per round · {count // size} / {rounds} rounds finished · {draws} draws per search</p>
+<p>{warmup}
 Timing needs uninterrupted quiet and exact parity across every repeat.</p>
 <small>Updated {time.strftime("%H:%M:%S UTC", time.gmtime())} · {elapsed:.0f} seconds elapsed</small>
 <script>if ("{state}"==="Running") {{
@@ -128,6 +128,38 @@ def launch(harness, library, builds, output):
         "--output",
         output / "pair",
     ]
+
+    def display(start, state):
+        baseline, candidate = [revision[:7] for revision, _, _ in builds]
+        progress(
+            output,
+            start,
+            state,
+            f"Rust A · {baseline} versus {candidate}",
+            128,
+            22,
+            32,
+            "The first two rounds check repeatability and warm up both processes.",
+        )
+
+    start = guarded(harness, cmd, output, display)
+    verify(harness, builds)
+    (output / "verified.json").write_text(
+        json.dumps(
+            dict(
+                builds={rev: sha for rev, _, sha in builds},
+                pairs=digest(output / "pair/pairs.jsonl"),
+                settings=digest(output / "pair/settings.json"),
+                load=digest(output / "load.jsonl"),
+            )
+        )
+    )
+
+    display(start, "Finished · audit required")
+
+
+def guarded(harness, cmd, output, display):
+    """Run one private process group with the same power and load checks for each study."""
     with (
         (output / "load.jsonl").open("x") as log,
         (output / "runner.log").open("x") as out,
@@ -138,7 +170,7 @@ def launch(harness, library, builds, output):
         sample(None, log)
         print("Guard passed. Starting one serial comparison.", flush=True)
         start = time.monotonic()
-        progress(output, start, "Running", builds)
+        display(start, "Running")
         with subprocess.Popen(
             cmd,
             cwd=harness,
@@ -158,30 +190,18 @@ def launch(harness, library, builds, output):
                         child.wait(timeout=5)
                     except subprocess.TimeoutExpired:
                         sample(child.pid, log)
-                        progress(output, start, "Running", builds)
+                        display(start, "Running")
                 if child.returncode:
                     raise ValueError("Runner failed")
                 sample(child.pid, log)
             except BaseException:
-                progress(output, start, "Invalidated", builds)
+                display(start, "Invalidated")
                 raise
             finally:
                 # The child has a dedicated session. Never signal unrelated workers.
                 if child.poll() is None:
                     os.killpg(child.pid, signal.SIGTERM)
-    verify(harness, builds)
-    (output / "verified.json").write_text(
-        json.dumps(
-            dict(
-                builds={rev: sha for rev, _, sha in builds},
-                pairs=digest(output / "pair/pairs.jsonl"),
-                settings=digest(output / "pair/settings.json"),
-                load=digest(output / "load.jsonl"),
-            )
-        )
-    )
-
-    progress(output, start, "Finished · audit required", builds)
+    return start
 
 
 if __name__ == "__main__":

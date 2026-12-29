@@ -85,7 +85,7 @@ def bootstrap(times, cases, rng, *, by_source=False):
     case_totals = times.sum(axis=0)
     cells = defaultdict(list)
     for i, c in enumerate(cases):
-        cells[c["source"] if by_source else cell(c)].append(i)
+        cells[(c["phase"], c["source"]) if by_source else cell(c)].append(i)
     time_samples = blocks[rng.integers(len(blocks), size=(10000, len(blocks)))].sum(
         axis=1
     )
@@ -106,7 +106,7 @@ def phase(rows, cases, rng, *, by_source=False, per_case=False):
     native = times("elapsed_ms")
     totals = native.sum(axis=0)
     seconds = totals / 1000
-    matrix = native.reshape(20, len(cases), 2)
+    matrix = native.reshape(-1, len(cases), 2)
     order, source = {}, {}
     for k in ("AB", "BA"):
         order[k] = gain(native[[p["order"] == k for p in pairs]].sum(axis=0))
@@ -118,6 +118,7 @@ def phase(rows, cases, rng, *, by_source=False, per_case=False):
         key: sum(p["A"][key] for p in pairs)
         for key in ("draws", "visits", "full", "confirmations", "eliminated", "grouped")
     }
+    visits = np.array([sum(p[a]["visits"] for p in pairs) for a in "AB"])
     timing, mix = bootstrap(matrix, cases, rng, by_source=by_source)
     report = dict(
         cases=len(cases),
@@ -125,7 +126,7 @@ def phase(rows, cases, rng, *, by_source=False, per_case=False):
         seconds=seconds.tolist(),
         ms=(totals / len(pairs)).tolist(),
         work=work,
-        visits_s=(work["visits"] / seconds).tolist(),
+        visits_s=(visits / seconds).tolist(),
         draws_s=(work["draws"] / seconds).tolist(),
         pct=gain(totals),
         timing=timing,
@@ -135,6 +136,8 @@ def phase(rows, cases, rng, *, by_source=False, per_case=False):
         source=source,
         wall=gain(times("wall_ms").sum(axis=0)),
     )
+    if visits[0] != visits[1]:
+        work["visits"] = visits.tolist()
     if per_case:
         report["per_case"] = {
             c["id"]: dict(

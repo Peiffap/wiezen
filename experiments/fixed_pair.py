@@ -17,7 +17,7 @@ from rl.measurement import digest, provenance
 FIELDS = ("prefix", "actor", "legal", "phase", "contract", "played", "observation")
 
 
-def worker(channel, path):
+def worker(channel, path, policy):
     """Keep PyO3 builds in separate processes. Exclude IPC, imports and view checks."""
     with channel:
         try:
@@ -26,7 +26,8 @@ def worker(channel, path):
             spec.loader.exec_module(core)
             channel.send(provenance(core))
             while request := channel.recv():
-                case, draws, stream = request
+                case, draws, stream, trace = request
+                details = dict(comparisons=True, trace_bids=True) if trace else {}
                 seed, prefix = case["seed"], case["prefix"]
                 if core.position_view(seed, prefix) != tuple(case[k] for k in FIELDS):
                     raise ValueError(f"Changed private view for case {case['id']}")
@@ -35,10 +36,11 @@ def worker(channel, path):
                     seed,
                     prefix,
                     case["observation"],
-                    "rust_a",
+                    policy,
                     budget_ms(case, "run"),
                     stream,
                     draws,
+                    **details,
                 )
                 result["wall_ms"] = (time.perf_counter_ns() - start) / 1e6
                 if (
@@ -59,10 +61,10 @@ def receive(channel):
 
 
 @contextmanager
-def build(path):
+def build(path, policy="rust_a"):
     context = multiprocessing.get_context("spawn")
     parent, child = context.Pipe()
-    process = context.Process(target=worker, args=(child, path))
+    process = context.Process(target=worker, args=(child, path, policy))
     process.start()
     child.close()
     try:
@@ -77,14 +79,14 @@ def build(path):
         process.join()
 
 
-def compare(channels, cases, draws, repeats):
-    for repeat in range(repeats):
+def compare(channels, cases, draws, repeats, *, trace_first=False):
+    for repeat in range(-1 if trace_first else 0, repeats):
         for index, case in enumerate(cases):
             stream = (50 << 56) + case["id"]
             order = "AB" if (index + repeat) % 2 == 0 else "BA"
             pair = {}
             for name in order:
-                channels[name].send((case, draws, stream))
+                channels[name].send((case, draws, stream, repeat == -1))
                 pair[name] = receive(channels[name])
             changed = sorted(
                 k
