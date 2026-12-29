@@ -784,17 +784,75 @@ def test_unsettled_replay_matches_first_native_sweep():
         card for card, (_, _, visits) in zip(labels, estimates, strict=True) if visits
     ]
     assert searched == ["H3", "H5", "HK"]
-    for turn in (pending, first):
-        trace = native.SearchProfile()
-        strategy.recommend(
-            **turn.inputs,
-            samples=1,
-            seed=4,
-            focus=turn.chosen,
-            time_budget_seconds=0.15,
-            profile=trace,
+    # Keep the first trick identical this time. The hands below are what
+    # remains of deal 13 after two tricks and the next H3 lead. Reversing
+    # S5 and S4 in the log exchanges their initial owners in the fixed views.
+    remaining = {
+        0: "H5 H6 H7 C8 CJ D6 D9 DQ S3 S8".split(),
+        1: "HJ HA C2 C6 C7 D4 D5 D7 D8 DA SQ".split(),
+        2: "H4 H8 C4 C5 C10 CQ CK CA D3 D10 S9".split(),
+        3: "HQ C3 C9 D2 DJ DK S6 S7 S10 SJ SK".split(),
+    }
+    trick = [(3, "H9"), (0, "HK"), (1, "H10"), (2, "H2")]
+
+    def recorded(left, across):
+        return dict(
+            game,
+            phase="Done",
+            hand=remaining[0],
+            remaining=remaining,
+            records=[*trick, (0, "SA"), (1, left), (2, across), (3, "S2"), (0, "H3")],
         )
-        assert first_draw(trace) == (labels, estimates)
+
+    original, swapped = recorded("S5", "S4"), recorded("S4", "S5")
+    a1, a2, a3 = (t for t in review.decisions(original) if t.card)
+    b1, b2, b3 = (t for t in review.decisions(swapped) if t.card)
+    assert first == a1 == b1 and a2 == b2
+    assert (a1.chosen, a2.chosen) == ("HK", "SA")
+    assert a3.inputs["played_records"][5:7] == [(1, "S5"), (2, "S4")]
+    assert b3.inputs["played_records"][5:7] == [(1, "S4"), (2, "S5")]
+
+    second = review.live_turn(
+        dict(game, records=trick, hand=[c for c in game["hand"] if c != "HK"])
+    )
+    assert second.chosen is None and second.inputs["played_records"] == trick
+    assert second.inputs["tricks_won"] == [1, 0, 0, 0]
+    assert second.inputs == a2.inputs and second.public == a2.public
+    next_prefix = [*prefix, 11, 8, 0]
+    _, actor, menu, _, _, played, key = native.position_view(13, next_prefix)
+    assert (actor, played) == (0, 4)
+    next_profile = native.SearchProfile()
+    lead = native.position_search(
+        13, next_prefix, key, "rust_a", 1, 4, fixed=1, profile=next_profile
+    )
+    assert second.inputs["hand"] == sorted(lead["hand"])
+    assert (
+        second.groups
+        == a2.groups
+        == tuple(zip(menu, lead["representatives"], strict=True))
+    )
+    assert (table["choice"], lead["choice"]) == (1, 3)  # H3 and the H5 group
+    for live, left, right, reference in (
+        (pending, a1, b1, profile),
+        (second, a2, b2, next_profile),
+    ):
+        assert "fixed_hands" not in live.inputs
+        assert (
+            review._fixed_turn(original, left).inputs["fixed_hands"]
+            != review._fixed_turn(swapped, right).inputs["fixed_hands"]
+        )
+        expected = first_draw(reference)
+        for turn in (live, left, right):
+            trace = native.SearchProfile()
+            strategy.recommend(
+                **turn.inputs,
+                samples=1,
+                seed=4,
+                focus=turn.chosen,
+                time_budget_seconds=0.15,
+                profile=trace,
+            )
+            assert first_draw(trace) == expected
 
 
 def test_bidding_hands_use_the_restored_turn_even_after_exchange(monkeypatch):

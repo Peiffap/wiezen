@@ -117,7 +117,10 @@ different failure modes.
   once the changed cards appear. This fixture uses a settled payout.
 - `test_auto_review.py` also covers seat rotation and pre-exchange bidding
   hands. `test_rust_bridge.py` checks trick boundaries and malformed seats.
-- `test_unsettled_replay_matches_first_native_sweep` compares
-  a partial Piccolo trick in the native table, live advice and replay.
-  Keep the legal groups, estimates and tree visits identical on the first
-  shared draw. Later clock-dependent sweeps are outside this comparison.
+- `test_unsettled_replay_matches_first_native_sweep` follows seat 0 through
+  two unsettled Piccolo decisions before S5 and S4 reveal different owners.
+  Live advice and both replays match the native table's legal groups, estimates
+  and visits on the first shared draw. The Rust test
+  `two_observer_choices_survive_a_hidden_swap_until_disclosure` also compares
+  both fixed-work choices on the actual deals. Later clock-dependent sweeps
+  are outside this comparison.
