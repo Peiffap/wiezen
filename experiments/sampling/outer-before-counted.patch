@@ -1,0 +1,13 @@
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -63,5 +63,9 @@
+         let weight = multinomial4(counts[suit], alloc)
+             .checked_mul(suffix)
+             .ok_or("exact deal-count overflow")?;
++        #[cfg(sampler_counted)]
++        if weight > 0 {
++            crate::table::sampler_adapter::split(0);
++        }
+         total = total
+             .checked_add(weight)
