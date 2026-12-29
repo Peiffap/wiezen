@@ -58,7 +58,9 @@ simulation, legality check or payoff calculation in Python.
   Keep hidden cards and action validation in `rust/src/table/practice.rs`.
   Reuse the native tournament Game and policy selection. Keep bot results
   out of manual standings. `practice_review.py` reconstructs turns and queues
-  background Rust searches. `review_store.py` owns SQLite snapshots, review
+  background Rust searches. Only confirmed Assist games trigger automatic
+  reviews. Saving or opening a Play game must never request analysis.
+  `review_store.py` owns SQLite snapshots, review
   runs and checkpoints. Preserve original results and publish personal
   runs only when complete. Load estimates only for the selected deal.
   `practice_coach.py`, `review.js` and `review.css` render the replay.

@@ -14,10 +14,10 @@ resolve the surviving contract's partner, exchange or exposed hands.
 Assist checkpoints the next seat, lead, trump, trick, counts, voids and advice log
 length before accepting each validated play. Undo restores those facts and
 increments the component revision. A different play clears the redo list.
-The pending result stays in Assist. Persist the score before
-queuing its review so corrections cannot leave stale jobs. `live_advice.py`
+The pending result stays in Assist. Commit the confirmed score and its
+review request together so corrections cannot leave stale jobs. `live_advice.py`
 renders the ranked bids and legal plays. `practice_coach.py` selects the
-deal and saved review for replay and requests personal recalculations via
+deal and saved review for replay and requests analysis via
 the shared SQLite queue. `game_review.py` builds Markdown and JSON
 downloads from that snapshot for either table. A selected personal run
 adds `posthoc_auction`, `posthoc_analysis` and `review_settings` at download time.
@@ -365,39 +365,40 @@ analysis when ownership is incomplete.
 An immediate SQLite transaction serializes enqueue, worker claims and
 the final empty-queue check. One subprocess uses one Rayon thread. It
 checkpoints each estimate and resumes incomplete jobs after interruption.
-The worker takes manual games first, then explicit bot positions, then
+The worker takes manual games first, then explicit single decisions, then
 practice jobs, oldest within each group. Only the stored snapshot's
 `source="manual"` gets manual priority. A higher-priority arrival takes
 over after the current estimate commits. A running manual review finishes
 uninterrupted. Resume and retry keep the original queue position.
 
-`review_runs` identifies work by stable deal ID and effective settings.
-These include the human and opponent clocks, confirmation threshold,
-review policy and SHA-256 digest of the loaded extension. An automatic
-practice run covers the human only, even when resuming older all-seat
-jobs. Manual reviews also cover opponents when all hands are known.
-A request for the same human analysis reuses that run. Other clocks create a personal
-run. A changed build or policy pauses incompatible work. Resume with
-the original build or request a new run. Earlier unversioned checkpoints
-remain under their original keys, without an inferred build identity.
+Saving Play archives the game without creating a job. Only a user
+request starts work for one decision, the human or everyone. Assist
+automatically queues human decisions and all known opponent hands.
+Earlier unrequested Play jobs pause on reclaim. `jobs.requested` records
+explicit retries, including those of unversioned games. Earlier personal
+requests and individual position jobs keep their status.
 
-`review_estimates` stores each native result once per run, seat, turn
-and perspective. Replay derives compact options from the saved rows.
-The automatic run exposes partial results. A personal run replaces the
-entire human result set only after its last checkpoint succeeds. A crash
-before publication leaves the previous selection readable. Retry skips
-completed estimates and can finish publication without another search.
-`selected` reads one transaction for the chosen results, original opponents,
-raw human rows, progress and settings. Pass `run=0` for the original
-review.
+`review_runs` records deal ID, model, clocks, confirmation threshold,
+policy and SHA-256 digest of the loaded extension. Rust A is the default.
+The optional `ordered_outer_v2` changes the weighting of unknown outer
+deals with usable public auction evidence. Both call the same Rust search.
+A build or policy mismatch pauses work. An older unversioned result has
+no inferred build identity.
 
-A bot position has a separate `position_jobs` claim under the same worker
-lock. Its run identifies the deal, actor, zero-based decision, relevant
-clock, policy and build. A compatible prior opponent estimate supplies
-its own view without copying. A newer pair becomes visible together
-after both views finish. Earlier pairs remain available during work and
-after failures. The human review selection stays independent. Releases
-without position support cannot see these claims.
+Each `review_estimates` row contains one decision in one perspective.
+When scope expands or only one clock changes, `review_links` references
+already priced views directly by owner run, seat, turn and perspective.
+Only the clock for that decision matters. The worker checks for new
+coverage again on claim. `review_values` resolves those references.
+Count checkpoint keys by indexed run without fetching option bodies.
+
+The original automatic review exposes partial results. A requested run
+publishes only after its final checkpoint. Failure leaves previous results
+visible. Individual requests use `position_jobs` in the same queue and
+publish both perspectives together when the deal is known. `selected`
+reads results, raw rows, progress and settings in one transaction. Use
+`run=0` for the original and `include_positions=False` to see a version
+without individual replacements. Downloads use that same selection.
 
 Back up `practice_history.sqlite3`. Stop writers and allow workers to
 finish before copying or switching releases. For an open database use
@@ -406,7 +407,7 @@ Older releases can read legacy results but cannot
 see versioned estimates or safely process their jobs. Keep a separate
 pre-upgrade backup for rollback and never share a queue across releases.
 
-The selector polls automatic progress independently of the selected replay. Replay checks for missing
+The selector polls requested progress independently of the selected replay. Replay checks for missing
 estimates while reconstructing each seat's turns, using the worker's
 criteria for forced moves and actual-deal results. The archive is readable
 without Rust. Errors preserve completed work.
@@ -430,9 +431,9 @@ still make private decisions. Both views report personal expected points
 and the chance of a positive settlement. Whether a bid stands and whether
 it succeeds when played are separate conditional statistics.
 
-The automatic worker processes the human first (60 seconds per bid,
+Automatic Assist review processes the human first (60 seconds per bid,
 30 per card per view), then the other seats when known (5 and 3 seconds).
-Personal requests use 1–120 seconds per bid and 1–30 seconds per card.
+Explicit requests use 1–120 seconds per bid and 1–30 seconds per card.
 Forced moves get estimates without a grade. Exchanges and declarations
 appear in sequence without a per-action estimate.
 

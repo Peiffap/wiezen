@@ -240,22 +240,21 @@ Store personal reviews for both tables in SQLite through the shared
 review queue. Show the selected result in replay and project it into the
 existing Markdown and JSON downloads. Preserve earlier results while a
 recalculation runs or after a failure. A personal review changes only the
-human estimates. Keep automatic practice analysis to the human and
-preserve earlier bot estimates. Analyze a bot decision on explicit
-request using the selected review clock. Save both perspectives together
-for display across human reviews. Manual games retain their existing
-coverage of all seats with known hands.
-
-Run all analysis through the shared review worker and report progress
-from committed estimates.
+human estimates. Saving or browsing a Play game never requests a review.
+Offer individual decisions, my moves or everyone. Reuse existing work
+only for the same deal, actor, decision, perspective, model, engine build,
+policy and effective clock. Keep all earlier versions selectable. Rust A
+remains the default. Ordered auction evidence is an explicit experiment.
+Keep automatic Assist coverage for every seat with known cards. Use one
+worker and report progress from committed estimates.
 
 In Assist, a terminal card creates a session-only preview. Applying the
 score confirms the result and queues analysis once. Until then the player
 can undo through the opening lead, including across completed tricks.
 Discard later advice and redo choices when the recorded line changes.
-Bot results and redeals still enter the queue immediately.
+Assist redeals also enter the queue. Play redeals wait for a request.
 
-## Reading automatic reviews
+## Reading saved reviews
 
 Show the actual result separately from each actor’s expected points. Use
 the saved representative in each perspective to display interchangeable
