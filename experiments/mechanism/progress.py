@@ -52,6 +52,8 @@ def overview(study, state, note):
     links = ""
     if (study / "report.md").is_file():
         links = '<p><a href="report.md">Assessment report</a> · <a href="summary.json">Download estimates</a></p>'
+    if (study / "decisions.html").is_file():
+        links += '<p><a href="decisions.html">Compare bids and plays · explore all decisions</a></p>'
     page = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Wiezen · Matched observations</title>
 <style>body{{margin:3rem auto;max-width:52rem;padding:0 1rem;font:16px/1.5 system-ui;color:#172d32;background:#f6faf8}}h1{{line-height:1.1}}h2{{margin:2rem 0 .45rem}}table{{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;background:white}}th,td{{border-bottom:1px solid #d5e0df;padding:.55rem;text-align:right}}th:first-child,td:first-child{{text-align:left}}strong,a{{color:#016458}}progress{{width:100%;accent-color:#016458}}small{{overflow-wrap:anywhere}}</style>
 <h1>What do bids reveal?</h1><p><strong>{html.escape(state)}</strong> · {stamp()}<br>{html.escape(note)}</p>

@@ -161,3 +161,25 @@ durations by eight, excluding build time, pauses and Python reporting.
 ```sh
 uv run --no-sync python -m experiments.mechanism.gate "$study"
 ```
+
+The same report command writes a standalone `decisions.html`. It
+requires all 384 prespecified trajectories in order and verifies
+the sealed file hashes. Open the saved file locally. Select bidding
+or play, the stage and the generator. Case filters only affect the
+table and its JSON export. The chart and estimates retain the full
+stage. Select a case for the two actor choices and both independent
+continuation estimates for every legal option. Rows omit hidden
+holdings and generator seeds. The case ID joins back to the original
+synthetic records. Prices are offline diagnostics only.
+
+For the interface regression, run `node --test tests/mechanism_dashboard.mjs`.
+
+To check the exported cases against the complete saved page, run
+
+```sh
+WIEZEN_DECISIONS_HTML="$study/decisions.html" node --test tests/mechanism_dashboard.mjs
+```
+
+This replays every stage and generator filter, checks both repetitions
+of each selection and review, reconciles overlapping views by case ID
+and compares each exported row with the embedded source record.
