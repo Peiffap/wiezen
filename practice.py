@@ -470,6 +470,7 @@ def play_state(state, records):
         # Troel can start with unknown trump until the partner leads.
         return dict(
             phase="play",
+            payout_fixed=False,
             lead=state.opening_leader,
             play_actor=state.opening_leader,
             trump=state.opening_trump,
@@ -488,7 +489,8 @@ def play_state(state, records):
         miserie_players=state.miserie_players,
     )
     return dict(
-        phase="score" if prefix["settled"] else "play",
+        phase="score" if len(records) == 52 else "play",
+        payout_fixed=prefix["settled"],
         lead=prefix["lead"],
         play_actor=prefix["actor"],
         trump=prefix["trump"],

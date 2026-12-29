@@ -13,6 +13,7 @@ from test_optin_ui import finished_play
 
 import practice_review as review
 import release_guard as guard
+import rules
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Local POSIX deployment")
 
@@ -40,6 +41,13 @@ def test_assist_holds_until_score_save_succeeds(gate, monkeypatch):
         bid(app, action)
     for suit in "CDSH":
         play(app, suit + "2")
+    assert app.session_state["payout_fixed"]
+    with guard.between_hands(gate) as safe:
+        assert not safe
+    for rank in rules.RANKS[1:]:
+        for suit in "CDSH":
+            play(app, suit + rank)
+    assert app.session_state["phase"] == "score"
     confirm = "Apply calculated score and start next game"
     with monkeypatch.context() as patch:
         patch.setattr(review, "archive_manual", fail_save)

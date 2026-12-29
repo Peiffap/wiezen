@@ -294,6 +294,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         cards=strategy.codec,
         __file__=str(path),
         AUCTION_POLICY="vraag_signal_v1",
+        RANK_GROUPING="winning_signals_v2",
         PAIRED_REVIEW=1,
         _loaded_stamp=wiezen_core._stamp(path),
         evaluate=lambda: None,
@@ -525,6 +526,7 @@ def test_replay_settlement_respects_all_declarers_and_trick_boundaries():
         )
 
     assert replay(4, [0])["settled"]
+    assert replay(5, [0])["settled"]
     assert not replay(4, [0, 1])["settled"]
     assert not replay(7, [0, 1])["settled"]
     assert replay(8, [0, 1])["settled"]

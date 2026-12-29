@@ -57,6 +57,46 @@ def exchanged():
     )
 
 
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
+def test_winning_run_keeps_physical_cards_in_replay_and_search():
+    game = dict(
+        phase="Play",
+        actor=0,
+        hand="C10 CJ CQ CK H2 H4 H6 S4 S8 D2 D5 DJ".split(),
+        dealer=0,
+        turned="S4",
+        contract="Vraag + meegaan",
+        side=[2, 3],
+        trump="S",
+        declaration=None,
+        exchange=None,
+        refused=[],
+        bids=[
+            (s, a, None)
+            for s, a in zip(
+                (1, 2, 3, 0, 1),
+                ("Pass", "Vraag", "Meegaan", "Pass", "Pass"),
+                strict=True,
+            )
+        ],
+        records=[(1, "C2"), (2, "C3"), (3, "CA"), (0, "C4"), (3, "C9")],
+    )
+    pending = review.live_turn(game)
+    assert len(pending.groups) == 4
+    assert all(card == rep for card, rep in pending.groups)
+    rows = strategy.recommend(
+        **pending.inputs,
+        seed=571,
+        samples=1,
+        time_budget_seconds=0.25,
+        exhaust_candidates=True,
+    )
+    assert {row["card"] for row in rows} == {"C10", "CJ", "CQ", "CK"}
+    assert all(row["card"] == row["representative"] for row in rows)
+    assert len({row["evaluated_samples"] for row in rows}) == 1
+    assert rows[0]["evaluated_samples"] > 0
+
+
 def test_public_live_turn_has_no_fixed_or_future_information(monkeypatch):
     game = exchanged()
     live = dict(

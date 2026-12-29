@@ -179,7 +179,9 @@ public information are the only effects on the outer game.
   failed Solo, decided Abondance, or all independent declarers exceeding their
   targets. Reaching a partnership target still leaves overtricks. Complete
   score-irrelevant suffixes only when callers need final trick counts.
-  The live table and duplicate runner stop at the same completed trick.
+  Play and the duplicate runner stop at the same completed trick.
+  Assist continues recording all cards for review, with live advice off
+  once the payout is fixed. Undo and redo recompute both conditions.
   Python and Rust both reject partial scores with unresolved payouts.
   The live bidder skips decided suffixes and omits expected trick counts.
 - **Review.** Hindsight fixes the actual outer deal. Its actors still receive
@@ -212,10 +214,14 @@ uncertain card. Exact rows have zero samples and attempts of their own.
 The elapsed time and tree visits on a row describe the whole decision.
 Fixed-work benchmarks and profiling keep their original sweep schedules.
 
-Rust A removes completed tricks from rank order and evaluates the lowest
-card of each remaining run of same-suit legal private cards. This applies
-to live and fixed-work searches, both review views, exchange continuations,
-standing bid values, private replies and every tree expansion. Each copied
+Rust A removes completed tricks from rank order. Ordinarily it evaluates
+the lowest card of each remaining run of same-suit legal private cards.
+At a table decision, advice request or review, `Evidence::choices` splits
+the winning run containing the highest live rank of the led suit or
+trump in second and third hand. Each candidate plays its own physical
+card into the shared sample. Future actors redraw from their own public
+view of that card. Execution and the replay cursor use the same split.
+Private reply selection and tree expansion retain the cheaper grouping. Each copied
 position tracks the entire trick separately until its fourth card lands.
 The entire current trick stays live. A missing live rank, suit boundary
 or publicly identified card breaks a run. Turned, exchanged, refused
@@ -226,7 +232,7 @@ holdings affect only the outer sampler. Every legal card keeps its own row,
 but only the representative contributes evaluated samples. Each worker can
 reuse one empty tree allocation. No edge or visit survives a decision.
 
-Native API 16 exposes `RANK_GROUPING = "completed_tricks_v1"`. Record the
+Native API 16 exposes `RANK_GROUPING = "winning_signals_v2"`. Record the
 build as well as this policy marker. Historical Rust A results predate the
 change. The named `contract_ranks` and `stratified_ranks` comparators use
 strict adjacency, retaining the same public boundaries. The fixture

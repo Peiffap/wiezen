@@ -274,7 +274,9 @@ and leaves your deal in place.
    Cards assigned elsewhere leave the picker. Your hand is reused if you
    also bid open. Everyone, including simulated
    players, sees the exposed cards from the first lead. Closed Miserie
-   requires no hand entry for opponents. Record one card at a time.
+   requires no hand entry for opponents. Record all 13 tricks, even if the
+   score is already fixed. Advice then stops, but card validation continues.
+   This lets Review reconstruct all four hands.
    The assistant tracks the lead, legal plays, current trick and trick counts.
    On your turn it compares legal cards automatically, using 9 seconds by
    default (adjustable from 1 to 30). Turn off **Analyse cards automatically**

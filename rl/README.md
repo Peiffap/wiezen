@@ -304,7 +304,10 @@ It has no equilibrium or optimality guarantee.
   neural seat gets its own search. At later observer turns, pool by
   observation within that decision, with at most 16,384 additional nodes.
   Auction choices constrain legality but do not reweight hidden hands.
-- On builds marked `RANK_GROUPING="completed_tricks_v1"`, combine the
+- With `RANK_GROUPING="winning_signals_v2"`, a winning run headed by the
+  highest live rank stays separate in second and third hand at the decision
+  boundary. Earlier `completed_tricks_v1` always grouped these cards.
+  Both versions combine the
   network's legal probabilities for each [private card group](../docs/ARCHITECTURE.md#shared-decision-path)
   before search. PUCT has one edge per group at the root and later observer
   nodes. Use the lowest legal ID internally. Public replies, self-play and

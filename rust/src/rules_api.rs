@@ -146,7 +146,8 @@ fn replay_prefix(
         voids: suits,
         trump: pos.spec.trump.map(Suit::symbol),
         trick_start: records.len() - trick.len(),
-        settled: pos.settled_on_turn(false),
+        // Assist can be partway through a trick after an earlier settlement.
+        settled: pos.settled(),
     })
 }
 

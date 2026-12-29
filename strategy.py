@@ -87,10 +87,11 @@ def require_native():
         raise RuntimeError(_BUILD_INSTRUCTIONS)
     if (
         getattr(_rust_core, "AUCTION_POLICY", None) != "vraag_signal_v1"
+        or getattr(_rust_core, "RANK_GROUPING", None) != "winning_signals_v2"
         or getattr(_rust_core, "PAIRED_REVIEW", None) != 1
     ):
         raise RuntimeError(
-            f"Rebuild the engine for Vraag signalling. {_BUILD_INSTRUCTIONS}"
+            f"Rebuild the engine for Vraag and card signalling. {_BUILD_INSTRUCTIONS}"
         )
     return _rust_core
 
@@ -393,9 +394,11 @@ def recommend(
     positive_probability fields always describe the actor's personal settlement.
     ordered_auction opts into the experimental Rust auction likelihood.
     Pass focus as the played card in review, including forced moves.
-    Set exhaust_candidates only for all-action validation. Throughout Rust A
+    Set exhaust_candidates only for all-action validation. Normally
     the lowest equivalent private card represents each same-suit run after
     skipping completed tricks. Public cards and the current trick stay distinct.
+    A winning run containing the highest live card in its suit is evaluated
+    card by card in second and third hand, before another player responds.
     The experimental contract_ranks option uses strict adjacency instead.
     All legal cards are returned. Only representatives count as evaluations.
     For postgame review only, fixed_hands maps each seat to its remaining

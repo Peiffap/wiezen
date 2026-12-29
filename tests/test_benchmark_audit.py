@@ -212,6 +212,8 @@ def test_auction_description_uses_the_recorded_reference():
 def test_grouping_description_uses_recorded_native_capability():
     old = provenance(SimpleNamespace())
     new = provenance(SimpleNamespace(RANK_GROUPING="completed_tricks_v1"))
+    signals = provenance(SimpleNamespace(RANK_GROUPING="winning_signals_v2"))
+    assert "Winning replies" in position_report.method("rust_a", signals)[1]
     assert "rank_grouping" not in old
     assert "completed tricks" not in position_report.method("rust_a", old)[1]
     assert "completed tricks" in position_report.method("rust_a", new)[1]

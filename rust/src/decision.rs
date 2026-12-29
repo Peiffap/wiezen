@@ -49,6 +49,10 @@ impl CardChoices {
         }
     }
 
+    pub(super) fn separate_run(&mut self, card: Card) {
+        self.kept.0 |= self.members(card).0;
+    }
+
     // Each kept card starts a contiguous group in legal card order.
     fn starts_through(self, card: Card) -> u64 {
         debug_assert!(self.legal.contains(card));
