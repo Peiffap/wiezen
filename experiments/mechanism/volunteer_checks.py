@@ -71,7 +71,8 @@ def sealed_info(root):
     return info
 
 
-def load(root, study="depth"):
+def replay(root, study):
+    """Verify the seal, teacher choices and all independent response replays."""
     info = sealed_info(root)
     start, arms = STUDIES[study]
     requests = teachers(start)
@@ -84,7 +85,7 @@ def load(root, study="depth"):
         "Panel changed",
     )
     if not offers:
-        return games, offers
+        return info, games, offers
 
     def selections(name, domain):
         path = stage(root, info, name, [selection(c, domain) for c in offers])
@@ -97,6 +98,13 @@ def load(root, study="depth"):
     for k in range(3):
         for c, r in zip(offers, selections(f"repeat-{k}", start + 2 + k), strict=True):
             c["actor_repeats"].append(r)
+    return info, games, offers
+
+
+def load(root, study="depth"):
+    info, games, offers = replay(root, study)
+    start, arms = STUDIES[study]
+    for k in range(3 if offers else 0):
         for key, (n, scale) in arms.items():
             label = n if study == "depth" else scale
             path = stage(

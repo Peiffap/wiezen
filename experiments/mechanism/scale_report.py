@@ -5,10 +5,12 @@ from math import log
 from pathlib import Path
 from statistics import mean, stdev
 
-from experiments.ordered_study.files import lines, put, read, revision
+from experiments.ordered_measure import check
+from experiments.ordered_study.files import lines, put, revision
 
 from .asker_report import interval, ranks
-from .volunteer_checks import load
+from .scale_audit import paired
+from .volunteer_checks import replay, sealed_info
 from .volunteer_report import estimate
 
 ARMS = ("two", "one")
@@ -204,16 +206,16 @@ def table(s):
 
 
 def report(root, dest):
-    from .scale_audit import audit
-
-    games, offers = load(root, "scale")
-    checks = audit(root) if offers else None
+    info, games, offers = replay(root, "scale")
+    checks = paired(root, info, offers, collect=True) if offers else None
+    if offers:
+        check(sealed_info(root) == info, "Volunteer seal changed during audit")
     s = summarize(games, offers)
     dest.mkdir()
     lines(dest / "offers.jsonl", offers)
     put(
         dest / "summary.json",
-        dict(s, checks=checks, probe=read(root / "probe.json")[0], reader=revision()),
+        dict(s, checks=checks, probe=info, reader=revision()),
     )
     lines(dest / "report.md", table(s))
 
