@@ -801,6 +801,11 @@ fn draw_partition(
     hands
 }
 
+/// Empty overflow storage owned by one simulated play sequence. Never
+/// carry a split, an actor's cards or a cumulative weight into another view.
+#[derive(Default)]
+pub(super) struct SplitBuffer(Vec<Split>);
+
 /// One actor's information set inside a rollout. The caller supplies only
 /// that actor's hand and public observations, including the incomplete trick.
 pub(super) struct PrivateDraws {
@@ -822,13 +827,45 @@ impl PrivateDraws {
         declarations_complete: bool,
         exchange: Option<Exchange>,
     ) -> Result<Self, String> {
+        Self::prepare(
+            public,
+            played,
+            voids,
+            declaration,
+            opening,
+            declarations_complete,
+            exchange,
+            SplitBuffer::default(),
+        )
+    }
+
+    pub(super) fn recycle(mut self) -> SplitBuffer {
+        self.choice.more.clear();
+        SplitBuffer(self.choice.more)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn prepare(
+        public: [Hand; 4],
+        played: [Hand; 4],
+        voids: [u8; 4],
+        declaration: Option<(&str, u8, Option<u8>)>,
+        opening: Option<Card>,
+        declarations_complete: bool,
+        exchange: Option<Exchange>,
+        spare: SplitBuffer,
+    ) -> Result<Self, String> {
+        debug_assert!(spare.0.is_empty());
         #[cfg(all(test, feature = "rl"))]
         private_audit::start(declaration, opening, voids);
         let known = (0..4)
             .find(|&p| public[p].complete_after(played[p].len() as usize))
             .ok_or("a private draw needs the acting hand")?;
         let seats = std::array::from_fn(|offset| (known + 1 + offset) % 4);
-        let mut choice = PrivateChoice::default();
+        let mut choice = PrivateChoice {
+            first: Split::default(),
+            more: spare.0,
+        };
         if let Some(declared) = declaration {
             let seen = public.iter().chain(&played).fold(0, |mask, h| mask | h.0);
             declaration_branches(public, played, voids, seen, declared, opening, |fixed| {
@@ -1206,6 +1243,58 @@ mod tests {
                     assert_eq!(support.len() as u64, expected);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_empty_capacity_survives_alternating_private_views() {
+        let mut known = [Hand::default(); 4];
+        known[2] = Hand((0xfff << 13) | (1 << 26));
+        let mut played = [Hand::default(); 4];
+        let lead = Card::parse("HQ").unwrap();
+        played[1].insert(lead).unwrap();
+        let hidden = Some(("Troel", 0, None));
+        let identified = Some(("Troela", 0, Some(1)));
+        let mut spare = SplitBuffer::default();
+        let mut actual = StdRng::seed_from_u64(117);
+        let mut control = StdRng::seed_from_u64(117);
+        for (voids, declaration, opening) in [
+            ([0, 4, 0, 0], None, None),
+            ([0; 4], identified, Some(lead)),
+            ([0; 4], hidden, None),
+            ([0; 4], None, None),
+            ([0, 15, 0, 0], None, None),
+            ([0, 4, 0, 0], None, None),
+        ] {
+            let mut view = known;
+            if declaration.is_none() && voids == [0; 4] {
+                view.swap(2, 3);
+            }
+            let fresh =
+                PrivateDraws::new(view, played, voids, declaration, opening, true, None).unwrap();
+            let previous = spare.0.capacity();
+            let addr = spare.0.as_ptr();
+            let reused =
+                PrivateDraws::prepare(view, played, voids, declaration, opening, true, None, spare)
+                    .unwrap();
+            assert_eq!(fresh.choice.total(), reused.choice.total());
+            assert_eq!(fresh.choice.more.len(), reused.choice.more.len());
+            if voids[1] == 4 {
+                assert!(!reused.choice.more.is_empty());
+            }
+            if voids[1] == 15 {
+                assert_eq!(reused.choice.total(), 0);
+            }
+            if previous > 0 && fresh.choice.more.len() <= previous {
+                assert_eq!(addr, reused.choice.more.as_ptr());
+            }
+            for _ in 0..32 {
+                assert_eq!(fresh.draw(&mut control), reused.draw(&mut actual));
+            }
+            assert_eq!(control.random::<u64>(), actual.random::<u64>());
+            spare = reused.recycle();
+            assert!(spare.0.is_empty());
+            assert!(spare.0.capacity() >= previous.max(1));
         }
     }
 

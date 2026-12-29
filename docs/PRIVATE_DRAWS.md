@@ -174,3 +174,44 @@ the draw checks even when only one action group remains.
   all private audit hooks are compiled out and the driver owns timing.
   Require separate clearance, full parity and the quiet guard before
   interpreting elapsed measurements.
+
+## Rollout-local overflow storage candidate
+
+The private heap comparison at `c279af1` and `01119aa` covered 242
+fixed searches. Requested bytes increased from 979,932,222 to
+1,361,580,542, including 89,839,388 to 365,974,108 in play.
+On view 128 the initial private plan used no overflow allocation.
+The full search built 32,346 plans with summed final overflow
+capacities of 13,878,400 bytes. Gross requests rose by 21,576,320
+bytes there. A final capacity omits earlier growth of the vector.
+
+The split layout and reservoir draw on `dec28cd` match `01119aa`.
+The known-seat predicate and exact rejection fallback changed since
+then. Use `dec28cd` as the fresh control. Commit the candidate and
+record both full pins and the same overlay identities before a run.
+
+The candidate moves an empty vector between consecutive replies
+inside a single `Evidence::play`. Every choice starts with a new
+inline partition, known masks, void constraints and weights. Consuming
+the finished plan clears the overflow length. A forced reply can
+skip the plan. On an error the incomplete plan and vector drop.
+The rollout owns all remaining capacity until it returns, including
+early settlement. No cross-rollout or worker storage is introduced.
+
+Compare the same full frozen private panel on both pins. In counted
+builds require identical case order, plan, split, attempt and draw
+counts, ticket depths and digests, seat masks, complete tree paths,
+visits, ordered actions, estimates, gaps and choices. Require matching
+private profile stream digests too. The capacity field now sums
+available bytes at plan construction, including reused space. A
+nonempty capacity can appear even for an inline-only reply. This
+counter cannot measure new allocations.
+
+Use separate allocator builds to check allocation calls, gross
+requested bytes, peak live bytes and residuals for all views,
+including view 128 and each phase. Check per-view regressions and
+peak changes from holding the largest vector until the rollout ends.
+Reject on any parity failure or new residual. Require fewer requests
+and lower gross bytes overall and in play, including the view 128
+regression, and review peak tradeoffs before adoption. Keep the
+historical comparisons separate. No timing conclusion follows.
