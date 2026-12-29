@@ -21,6 +21,7 @@ def test_position_players_include_the_research_samplers():
         "uniform",
         "inference",
         "follow_count",
+        "ordered",
         "stratified",
         "stratified_ranks",
     }
@@ -178,7 +179,7 @@ def test_stratified_search_is_repeatable_and_keeps_actions_legal(engine, scenari
 
 
 @compiled
-@pytest.mark.parametrize("engine", ["inference", "uniform", "follow_count"])
+@pytest.mark.parametrize("engine", ["inference", "uniform", "follow_count", "ordered"])
 @pytest.mark.parametrize("scenario", ["reopened", "ordinary_play", "swapped", "open"])
 def test_opponent_inference_receives_the_recorded_private_position(engine, scenario):
     for seed in range(300):
@@ -201,7 +202,7 @@ def test_opponent_inference_receives_the_recorded_private_position(engine, scena
 
 
 @compiled
-@pytest.mark.parametrize("engine", ["inference", "follow_count"])
+@pytest.mark.parametrize("engine", ["inference", "follow_count", "ordered"])
 def test_overcalled_piccolo_changes_miserie_estimates_with_identical_cards(engine):
     # The first bidder leads the same two of hearts in both histories.
     # The second bidder won the auction and now decides what to discard.
@@ -531,3 +532,29 @@ def test_bounded_private_replies_preserve_every_fixed_bid_price(seed, prefix):
     assert visits <= control
     if not prefix and view[-1] == "8807f87a4c8bddc1":
         assert visits < control
+
+
+@compiled
+@pytest.mark.parametrize("prefix", [[], [53], [53, 54, 52, 52]])
+def test_ordered_allocation_and_empty_prefix_parity(prefix):
+    _, _, legal, *_, fingerprint = native.position_view(0, prefix)
+
+    def run(engine):
+        row = native.position_search(
+            0, prefix, fingerprint, engine, 1, 501, 16, comparisons=True
+        )
+        row.pop("elapsed_ms")
+        return row
+
+    for policy, control in [("ordered", "rust_a"), ("ordered_review", "review")]:
+        result = run(policy)
+        assert [r[0] for r in result["actions"]] == legal
+        assert len(result["comparisons"]) == len(legal)
+        assert result["allocation"] == (
+            "paired" if policy == "ordered" else "exhaustive"
+        )
+        if not prefix:
+            assert result == run(control)
+        if policy == "ordered_review":
+            assert {r[2] for r in result["actions"]} == {16}
+            assert result["full"] == 16 * (len(legal) - result["grouped"])

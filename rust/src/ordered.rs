@@ -1,22 +1,12 @@
-//! Test-only ordered auction scorer. The estimator has no access to the
+//! Opt-in ordered auction scorer. The estimator has no access to the
 //! table, truth labels, search RNG, future cards or an actual hidden hand.
 use crate::{auction::Bidder, budget, sampling::Exchange, AuctionState, Bid, BidAction, Hand};
-use std::cell::Cell;
+#[cfg(all(test, feature = "rl"))]
+mod measurements;
+#[cfg(all(test, feature = "rl"))]
+pub(crate) use measurements::*;
 
-thread_local! {
-    static WORLDS: Cell<u64> = const { Cell::new(0) };
-}
-
-pub(super) fn count_worlds(n: usize) {
-    WORLDS.with(|x| x.set(x.get() + n as u64));
-}
-
-pub(super) fn worlds() -> u64 {
-    WORLDS.with(Cell::get)
-}
-
-/// All statistical choices are supplied by the offline caller. No defaults
-/// are inferred from the old pairwise table or from the outcome of a deal.
+/// Offline experiments may vary all five controls independently.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Settings {
     pub worlds: usize,
@@ -191,7 +181,7 @@ impl History {
     }
 }
 
-/// Explicit controls for a single synthetic decision. The history is
+/// Controls for a single decision. The history is
 /// cloned at the branch boundary, never shared across candidate actions.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Config {
@@ -206,6 +196,25 @@ pub(super) struct Model {
     pub history: History,
 }
 
+impl Config {
+    /// Provisional #38 controls. Price only outer proposals in this candidate.
+    /// No fitted ratios or voluntary card evidence, including in continuations.
+    pub fn candidate(search_seed: u64, fixed_outer: bool) -> Self {
+        Self {
+            outer: Settings {
+                worlds: 4,
+                width: 2,
+                scale: 2.,
+                mixture: 0.05,
+                exponent: 0.5,
+                seed: search_seed ^ 0x2fee_8749_d38d_86b4,
+            },
+            inner: None,
+            fixed_outer,
+        }
+    }
+}
+
 impl Model {
     pub fn weight(&self, proposal: Proposal, root: bool) -> Result<f64, String> {
         let settings = if root {
@@ -215,14 +224,16 @@ impl Model {
         } else {
             return Ok(1.);
         };
+        #[cfg(all(test, feature = "rl"))]
         let start = snapshot();
-        let mut events = 0;
+        let mut _events = 0;
         let log = self
             .history
             .log_weight(proposal, settings, |_, _, hand, _, _| {
-                events += u64::from(hand.is_some());
+                _events += u64::from(hand.is_some());
             })?;
-        charge(start, root, events);
+        #[cfg(all(test, feature = "rl"))]
+        charge(start, root, _events);
         // Relative weights are measured against the first proposal. Reject
         // unsupported dynamic ranges instead of silently flooring rare bids.
         let w = log.exp();
@@ -230,100 +241,5 @@ impl Model {
             return Err("unsupported likelihood range for paired moments".into());
         }
         Ok(w)
-    }
-}
-
-#[derive(Default, Debug)]
-pub(super) struct Cost {
-    pub calls: u64,
-    pub events: u64,
-    pub worlds: u64,
-    pub visits: u64,
-}
-
-#[derive(Default)]
-pub(super) struct Trace {
-    pub outer: Cost,
-    pub inner: Cost,
-    pub effort: usize,
-    pub card_draws: u64,
-    pub exchange_draws: u64,
-    pub vraag: [[u64; 4]; 2],
-    pub samples: Vec<Sample>,
-    // Width-one auction sweeps finish all trajectories before applying
-    // the common relative weight. Consume each pending outcome once.
-    pub pending: [Option<Joined>; 28],
-}
-
-pub(super) struct Sample {
-    pub confirm: bool,
-    pub index: usize,
-    pub points: f64,
-    pub weight: f64,
-    pub stands: bool,
-    pub joined: Option<Joined>,
-}
-
-thread_local! {
-    static TRACE: std::cell::RefCell<Option<Trace>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Fixed sweeps use batch width one and remain on the caller's thread.
-pub(super) fn collect<T>(effort: usize, f: impl FnOnce() -> T) -> (T, Trace) {
-    assert!(TRACE
-        .replace(Some(Trace {
-            effort,
-            ..Default::default()
-        }))
-        .is_none());
-    let result = f();
-    (result, TRACE.take().unwrap())
-}
-
-pub(super) fn effort() -> Option<usize> {
-    TRACE.with_borrow(|t| t.as_ref().map(|t| t.effort))
-}
-
-pub(super) fn trace(update: impl FnOnce(&mut Trace)) {
-    TRACE.with_borrow_mut(|t| {
-        if let Some(t) = t {
-            update(t);
-        }
-    });
-}
-
-pub(super) fn snapshot() -> (u64, u64) {
-    (worlds(), budget::last_tree_visits())
-}
-
-pub(super) fn charge(start: (u64, u64), outer: bool, events: u64) {
-    trace(|t| {
-        let cost = if outer { &mut t.outer } else { &mut t.inner };
-        cost.calls += 1;
-        cost.events += events;
-        cost.worlds += worlds() - start.0;
-        cost.visits += budget::last_tree_visits() - start.1;
-    });
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Joined {
-    pub asker: u8,
-    pub joiner: u8,
-    pub won: [u8; 4],
-}
-
-impl Joined {
-    pub fn from_play(spec: crate::ContractSpec, won: [u8; 4]) -> Option<Self> {
-        if spec.kind != crate::ContractKind::VraagWithPartner {
-            return None;
-        }
-        // This contract is scored per trick and cannot settle early.
-        assert_eq!(won.iter().sum::<u8>(), 13);
-        Some(Self {
-            asker: spec.declarer.0,
-            joiner: spec.partner.unwrap().0,
-            won,
-        })
     }
 }

@@ -368,3 +368,66 @@ def test_play_prefix_checks_python_seats_before_integer_conversion():
             check(invalid)
         with pytest.raises(ValueError, match="Invalid seat"):
             strategy.trick_winner([(invalid, "H2")], None)
+
+
+def test_ordered_evidence_requires_the_opt_in_binary(monkeypatch):
+    core = strategy.require_native()
+    assert core.ORDERED_AUCTION == "ordered_outer_v1"
+    monkeypatch.delattr(core, "ORDERED_AUCTION")
+    with pytest.raises(RuntimeError, match="Rebuild for ordered"):
+        strategy.auction_tree_advice(
+            strategy.DECK[:13], dealer=3, turned_card="S2", ordered_auction=True
+        )
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed):
+    hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
+    passes = [dict(seat=p, action="Pass") for p in (1, 2, 3)]
+    known = hands if fixed else None
+    bids = strategy.auction_tree_advice(
+        hands[0],
+        dealer=0,
+        turned_card="H2",
+        bids=passes,
+        seed=712,
+        time_budget=0.25,
+        ordered_auction=True,
+        fixed_hands=known,
+        focus="Pass",
+    )
+    assert any(r["action"] == "Pass" for r in bids)
+    assert bids[0]["paired_gap"] == 0
+    assert all(0 < r["effective_samples"] <= r["samples"] + 1e-8 for r in bids)
+    if fixed:
+        assert all(r["effective_samples"] == r["samples"] for r in bids)
+    history = [
+        dict(seat=0, action="Vraag"),
+        dict(seat=1, action="Meegaan", joins=0),
+        *passes[1:],
+    ]
+    cards = strategy.recommend(
+        hands[0],
+        [],
+        [],
+        [],
+        [0] * 4,
+        0,
+        0,
+        "S",
+        {},
+        contract="Vraag + meegaan",
+        partner=1,
+        bids=history,
+        dealer=3,
+        turned_card="S2",
+        ordered_auction=True,
+        fixed_hands=known,
+        time_budget_seconds=0.1,
+        seed=713,
+        focus="HA",
+    )
+    assert {r["card"] for r in cards} == set(hands[0])
+    assert {r["representative"] for r in cards} == {"H2"}
+    assert all(r["paired_gap"] == 0 for r in cards)
+    assert sum(r["evaluated_samples"] for r in cards) == cards[0]["samples"]

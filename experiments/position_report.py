@@ -38,6 +38,12 @@ METHODS = {
         "Weights compatible hands by earlier bids, passes and card choices. "
         "Keeps overcalled bids as evidence. Uses the same full rollout search as the control.",
     ),
+    "ordered": (
+        "Experimental auction evidence",
+        "Uses the reference allocation. Weights possible deals in bidding and play by "
+        "how likely each earlier choice was for its bidder. Skips the acting seat's own bids. "
+        "Simulated replies use the reference policy.",
+    ),
     "follow_count": (
         "Opponent model",
         "Uses the same bid evidence as inference. Seeing a particular card when following "
@@ -100,6 +106,7 @@ def method(engine, build):
         "uniform",
         "inference",
         "follow_count",
+        "ordered",
         "stratified",
     ):
         description += (
@@ -603,6 +610,7 @@ def _section(cases, reviews, confirmations, runs, specs):
             controls = {
                 "inference": "uniform",
                 "follow_count": "inference",
+                "ordered": "rust_a",
                 "stratified": "rust_a",
                 "stratified_ranks": "contract_ranks",
             }

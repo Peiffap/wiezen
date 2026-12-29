@@ -25,6 +25,7 @@ impl Policy {
             (6, None) => Ok(Self::Inference(baseline::Inference::Pairwise)),
             (7, None) => Ok(Self::Uniform),
             (8, None) => Ok(Self::Inference(baseline::Inference::FollowCount)),
+            (9, None) => Self::named("ordered"),
             _ => Err("invalid engine mode or weights".into()),
         }
     }
@@ -36,8 +37,19 @@ impl Policy {
             "contract_ranks" => Ok(Self::ContractRanks),
             "inference" => Ok(Self::Inference(baseline::Inference::Pairwise)),
             "uniform" => Ok(Self::Uniform),
+            "ordered" => Ok(Self::Inference(baseline::Inference::Ordered)),
             "follow_count" => Ok(Self::Inference(baseline::Inference::FollowCount)),
             _ => Err("unknown Rust player".into()),
+        }
+    }
+
+    pub(super) fn execute(&self, game: &Game, legal: &[usize], action: usize, seed: u64) -> usize {
+        if game.phase == Phase::Play && legal.len() > 1 {
+            baseline::card_choices(game, matches!(self, Self::ContractRanks))
+                .execute(crate::Card::from_index(action as u8), seed)
+                .index() as usize
+        } else {
+            action
         }
     }
 
@@ -50,7 +62,10 @@ impl Policy {
             },
             uniform: matches!(self, Self::Uniform),
             auction: crate::auction::AuctionWork {
-                adaptive: matches!(self, Self::RustA),
+                adaptive: matches!(
+                    self,
+                    Self::RustA | Self::Inference(baseline::Inference::Ordered)
+                ),
                 ..Default::default()
             },
             ..Default::default()
@@ -92,17 +107,7 @@ impl Player {
         } else {
             self.clock.0
         };
-        let execute = |action: usize| {
-            if game.phase == Phase::Play && legal.len() > 1 {
-                let choices =
-                    baseline::card_choices(game, matches!(self.policy, Policy::ContractRanks));
-                choices
-                    .execute(crate::Card::from_index(action as u8), seed)
-                    .index() as usize
-            } else {
-                action
-            }
-        };
+        let execute = |action| self.policy.execute(game, legal, action, seed);
         if let Policy::Neural(model) = &self.policy {
             let deadline = (self.simulations == 0).then(|| start + Duration::from_millis(ms));
             let (action, visits, points) =

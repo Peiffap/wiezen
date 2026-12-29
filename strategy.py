@@ -98,11 +98,24 @@ def _check_cancel(cancel):
 
 
 def _evaluate(
-    observation, config, profile, cancel, *, adaptive_auction=None, focus=None
+    observation,
+    config,
+    profile,
+    cancel,
+    *,
+    adaptive_auction=None,
+    focus=None,
+    ordered_auction=False,
 ):
     native = require_native()
     evaluate = native.evaluate
     options = {} if cancel is None else {"cancel": cancel}
+    if ordered_auction:
+        if getattr(native, "ORDERED_AUCTION", None) != "ordered_outer_v1":
+            raise RuntimeError(
+                f"Rebuild for ordered auction evidence. {_BUILD_INSTRUCTIONS}"
+            )
+        options["ordered_auction"] = True
     if focus is not None:
         options["focus"] = focus
     if adaptive_auction is not None:
@@ -495,6 +508,7 @@ def recommend(
     *,
     cancel=None,
     focus=None,
+    ordered_auction=False,
 ):
     """Monte Carlo recommendation with a wall-clock budget.
 
@@ -505,6 +519,7 @@ def recommend(
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
+    ordered_auction opts into the experimental Rust auction likelihood.
     Pass focus as the played card in review, including forced moves.
     Set exhaust_candidates only for all-action validation. Throughout Rust A
     the lowest equivalent private card represents each same-suit run after
@@ -638,7 +653,14 @@ def recommend(
         contract_ranks=contract_ranks,
         fixed_hands=fixed_hands,
     )
-    rows = _evaluate(observation, config, profile, cancel, focus=focus)
+    rows = _evaluate(
+        observation,
+        config,
+        profile,
+        cancel,
+        focus=focus,
+        ordered_auction=ordered_auction,
+    )
     # Compatibility with single-game exports that used per-opponent values.
     multiplier = _actor_multiplier(seat, declarer, partner, multi)
     for row in rows:
@@ -907,9 +929,11 @@ def auction_tree_advice(
     exhaust_candidates=False,
     adaptive_auction=None,
     focus=None,
+    ordered_auction=False,
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
+    ordered_auction opts into the experimental Rust auction likelihood.
     focus is the played label including trump, e.g. "Solo NT".
     exhaust_candidates is reserved for exhaustive validation. Use the same
     native default for either view. adaptive_auction=False selects the old shortlist.
@@ -960,6 +984,7 @@ def auction_tree_advice(
         profile,
         cancel,
         adaptive_auction=adaptive_auction,
+        ordered_auction=ordered_auction,
         focus=focus,
     )
     if phase == "ask_alone":

@@ -230,7 +230,15 @@ def test_only_active_players_are_selectable():
     assert (
         set(evaluate.ENGINES)
         == set(evaluate.NATIVE_MODES)
-        == {"neural", "rust_a", "contraction", "inference", "uniform", "follow_count"}
+        == {
+            "neural",
+            "rust_a",
+            "contraction",
+            "inference",
+            "uniform",
+            "follow_count",
+            "ordered",
+        }
     )
     for mode in ("paired", "adaptive", "incumbent", "auction", "stratified"):
         for option in ("--engine", "--reference-engine"):
@@ -245,6 +253,7 @@ def test_only_active_players_are_selectable():
         ("inference", "inference", 6),
         ("uniform", "uniform", 7),
         ("follow_count", "follow_count", 8),
+        ("ordered", "ordered", 9),
     ],
 )
 def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index):
