@@ -148,7 +148,7 @@ def _project(x, y, overhead=0):
     )
 
 
-def _failed(rows, used, cap):
+def failed(rows, used, cap):
     """Preserve the failing debit without granting any completed sample."""
     subtotal = 0
     for row in rows:
@@ -168,6 +168,20 @@ def _failed(rows, used, cap):
     )
 
 
+def accept(stream, keys, path, request, cap, log, returncode, *, costs=None):
+    ledger = Ledger(cap)
+    rows = wire.records(stream)
+    if returncode:
+        failed(rows, VISITS - cap, cap)
+    result = wire.read_board(rows, 0, request, keys, path, ledger, costs=costs)
+    check(
+        len(keys) == 128 and next(rows, None) is None,
+        "Unreserved ordinal or extra board",
+    )
+    ledger.finish(wire.TEST, log, returncode)
+    return result
+
+
 def audit(plan, receipts, *, approved, end, readings):
     """One native file per tier, one campaign balance. Return no signed gaps."""
     check(
@@ -177,8 +191,6 @@ def audit(plan, receipts, *, approved, end, readings):
         and plan.requests == schedule([row[:2] for row in plan.requests[::2]]),
         "Changed plan",
     )
-    check(type(end) is int and 0 < end <= HOST, "Host ceiling exceeded")
-    _guard(readings, end)
     used = last = idle = 0
     work = defaultdict(Counter)
     pairs = {}
@@ -191,8 +203,7 @@ def audit(plan, receipts, *, approved, end, readings):
             keys = dict(enumerate(plan.keys[i // 2]))
         a, b, c, d = receipt.prepare, receipt.launch, receipt.exit, receipt.verified
         check(
-            all(type(x) is int for x in (a, b, c, d))
-            and last <= a <= b < c <= d <= end,
+            all(type(x) is int for x in (a, b, c, d)) and last <= a <= b < c <= d,
             "Overlapping or invalid host intervals",
         )
         idle += a - last
@@ -206,22 +217,21 @@ def audit(plan, receipts, *, approved, end, readings):
             and type(receipt.returncode) is int,
             "Changed request or remaining cap",
         )
-        ledger = Ledger(receipt.cap)
-        rows = wire.records(receipt.stream)
-        if receipt.returncode:
-            _failed(rows, used, receipt.cap)
-        result = wire.read_board(rows, 0, request, keys, path, ledger, costs=work)
-        check(
-            len(keys) == 128 and next(rows, None) is None,
-            "Unreserved ordinal or extra board",
+        result = accept(
+            receipt.stream,
+            keys,
+            path,
+            request,
+            receipt.cap,
+            receipt.log,
+            receipt.returncode,
+            costs=work,
         )
-        ledger.finish(wire.TEST, receipt.log, receipt.returncode)
-        used += ledger.used
+        used += result["visits"]
         tier = request[2:4]
-        visits[tier].append(ledger.used)
+        visits[tier].append(result["visits"])
         costs[tier].append((d - a) / SECOND)
         pairs.setdefault(request[0], {})[tier] = result["gap"]
-    components["idle"] = idle + end - last
     stats = pilot(
         {
             board: (g[LOW], g[HIGH], lo / 3600, hi / 3600)
@@ -231,6 +241,13 @@ def audit(plan, receipts, *, approved, end, readings):
         },
         hours=1,
     )
+    # Live verification takes its final health sample only after the full
+    # readback. Offline replay uses the stored endpoint and never polls.
+    if callable(end):
+        end = end()
+    check(type(end) is int and last <= end <= HOST, "Host ceiling exceeded")
+    _guard(readings, end)
+    components["idle"] = idle + end - last
     return dict(
         visits=used,
         work=dict(work),
