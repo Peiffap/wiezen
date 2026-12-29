@@ -458,6 +458,38 @@ fn mechanism_teacher() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn contracted_search_replays_the_physical_card_from_the_matched_teacher() {
+    // Frozen b94b789 mechanism_teacher, 0@5@171 1000 4 4 A 1 128 2000 901, turn 8.
+    let fixture = Fixture::parse("0@5@171").unwrap().unwrap();
+    // The opening observer is seat 0 but the fourth card belongs to seat 3.
+    let mut game =
+        positions::replay_from(fixture.teacher().unwrap(), &[53, 55, 52, 52, 52, 0, 12, 1])
+            .unwrap();
+    assert_eq!(positions::fingerprint(&game), "5794c6f518365537");
+    let legal = game.legal();
+    assert_eq!(legal, [6, 7, 9, 10]);
+    assert_eq!(
+        baseline::card_choices(&game, false).representatives(),
+        [6, 6, 9, 9]
+    );
+    let policy = Policy::RustA;
+    let mut work = policy.work();
+    let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 2003);
+    plan.fixed = 1;
+    budget::reset_visits();
+    let (choice, _) = crate::ordered::collect(4, || baseline::select(&game, plan, &mut work, None));
+    let choice = choice.unwrap();
+    assert_eq!(
+        (choice, work.full, budget::last_tree_visits()),
+        (6, 2, 6812)
+    );
+    let card = policy.execute(&game, &legal, choice, 2003);
+    assert_eq!(card, 7);
+    game.step(card).unwrap();
+    assert_eq!(positions::fingerprint(&game), "aa06499c3e1e2b5e");
+}
+
+#[test]
 fn matched_uniform_uses_only_public_bidding_menus() {
     let trajectory = |token| {
         let fixture = Fixture::parse(token).unwrap().unwrap();

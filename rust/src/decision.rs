@@ -49,14 +49,27 @@ impl CardChoices {
         }
     }
 
-    fn class(self, card: Card) -> usize {
-        let through = (2u64 << card.index()) - 1;
-        (self.kept.0 & through).count_ones() as usize - 1
+    // Each kept card starts a contiguous group in legal card order.
+    fn starts_through(self, card: Card) -> u64 {
+        debug_assert!(self.legal.contains(card));
+        self.kept.0 & ((2u64 << card.index()) - 1)
     }
 
+    pub(super) fn representative(self, card: Card) -> usize {
+        self.starts_through(card).ilog2() as usize
+    }
+
+    #[cfg(any(test, feature = "rl"))]
     pub(super) fn representatives(self) -> Vec<usize> {
-        let reps: Vec<_> = self.kept.cards().map(|c| c.index() as usize).collect();
-        self.legal.cards().map(|c| reps[self.class(c)]).collect()
+        self.legal.cards().map(|c| self.representative(c)).collect()
+    }
+
+    fn members(self, card: Card) -> Hand {
+        let through = self.starts_through(card);
+        let first = through.isolate_highest_one();
+        let next = self.kept.0 & !through;
+        let end = next.isolate_lowest_one().wrapping_sub(1);
+        Hand(self.legal.0 & !(first - 1) & end)
     }
 
     /// Only a played card needs a physical identity. Keep search seeds,
@@ -66,13 +79,8 @@ impl CardChoices {
         if self.legal == self.kept {
             return selected;
         }
-        // Representatives delimit contiguous slices of the legal menu.
         // The neural model can also select a non-representative directly.
-        let through = (2u64 << selected.index()) - 1;
-        let first = (self.kept.0 & through).isolate_highest_one();
-        let next = self.kept.0 & !through;
-        let end = next.isolate_lowest_one().wrapping_sub(1);
-        let members = Hand(self.legal.0 & !(first - 1) & end);
+        let members = self.members(selected);
         if members.len() == 1 {
             return selected;
         }
@@ -87,12 +95,7 @@ impl CardChoices {
         }
         let mut output = Vec::with_capacity(self.legal.len() as usize);
         for r in rows {
-            for card in self
-                .legal
-                .cards()
-                .skip_while(|&c| c != r.card)
-                .take_while(|&c| c == r.card || !self.kept.contains(c))
-            {
+            for card in self.members(r.card).cards() {
                 output.push(CardResult {
                     card,
                     alias: (card != r.card).then_some(r.card),
@@ -220,7 +223,7 @@ pub(super) fn cards(
             let expanded: Vec<_> = choices
                 .legal
                 .cards()
-                .map(|c| stats[choices.class(c)])
+                .map(|c| stats[choices.starts_through(c).count_ones() as usize - 1])
                 .collect();
             profile.record(plan, &expanded, false, boundary);
         }
@@ -707,6 +710,39 @@ fn paired_gap_tracks_the_winner_on_the_actual_weighted_overlap() {
     let expected = ((22f64.powi(2) + 18f64.powi(2) + 40f64.powi(2)) * 1.5).sqrt() / 4.;
     assert!((g.se.unwrap() - expected).abs() < 1e-12);
     assert!(g.contender);
+}
+
+#[test]
+fn expanded_prices_and_play_use_the_same_groups_in_any_result_order() {
+    // Two gaps, a public singleton and the end of the last suit.
+    let legal = Hand(0b110101 | (1 << 49) | (1 << 51));
+    let choices = CardChoices::new(
+        legal,
+        search::Ranks::new(false, 1 << 4, false),
+        2 | (1 << 50),
+    );
+    assert_eq!(choices.representatives(), [0, 0, 4, 5, 49, 49]);
+    let rows = choices.expand(
+        [49, 4, 0, 5]
+            .map(|i| CardResult::exact(Card::from_index(i), f64::from(i)))
+            .into(),
+    );
+    assert_eq!(
+        rows.iter().map(|r| r.card.index()).collect::<Vec<_>>(),
+        [49, 51, 4, 0, 2, 5]
+    );
+    for r in rows {
+        let representative = r.alias.unwrap_or(r.card);
+        assert_eq!(r.points, f64::from(representative.index()));
+        assert_eq!(
+            choices.representative(r.card),
+            representative.index() as usize
+        );
+        assert_eq!(
+            choices.execute(r.card, 7),
+            choices.execute(representative, 7)
+        );
+    }
 }
 
 #[test]

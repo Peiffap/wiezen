@@ -170,8 +170,7 @@ impl PublicCursor {
             won: cursor.position.won.map(u32::from),
             groups: legal
                 .cards()
-                .map(Card::index)
-                .zip(choices.representatives())
+                .map(|card| (card.index(), choices.representative(card)))
                 .collect(),
             follows,
         };
