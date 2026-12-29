@@ -75,3 +75,70 @@ decision for each primary scenario, with a credible mechanism and no
 unexplained negative control or concentrated downside. Small constant
 samples cannot establish safety. This margin does not establish a
 per-game or per-seat bound, an Elo gain or a speed gain.
+
+## Reproduction and data boundary
+
+Use the [Rust test build](ORDERED_PROBE.md#running-the-probe) with
+the same toolchain for generation, forecasting and evaluation. These
+short synthetic examples check the interface only. Each output must
+be new. Reject partial files after any error.
+
+```sh
+D=$(mktemp -d)
+export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1
+export WIEZEN_MECHANISM_INPUT="$D/input" WIEZEN_MECHANISM_OUTPUT="$D/steps"
+printf '%s\n' '0@4@171 800 2 4 A 2 128 2000' \
+    '0@4@171 800 2 4 UniformLegal 2 128 2000' > "$D/input"
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+    --release --features rl --lib mechanism_teacher -- --ignored --test-threads=1
+export WIEZEN_ORDERED_INPUT="$D/views" WIEZEN_ORDERED_OUTPUT="$D/results"
+cat > "$D/views" <<'CASES'
+0@4@171 52,52 outer 4 501 601 4 2 2 0.05 0.5
+0@4@171 52,52 paired 2 701 3453846715391378441 4 2 2 0.05 0.5 B select 4 0 0
+0@4@171@199 52,52 paired 2 702 602 4 2 2 0.05 0.5 A fixed 4 0 0
+CASES
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+    --release --features rl --lib ordered_bank -- --ignored --test-threads=1
+export WIEZEN_LABEL_INPUT="$D/questions" WIEZEN_LABEL_OUTPUT="$D/labels"
+echo '0@4@171 52,52' > "$D/questions"
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+    --release --features rl --lib ordered_labels -- --ignored --test-threads=1
+```
+
+All inputs use decimal seeds. The composite fixture
+`base@observer@world` fixes the original observer hand, dealer,
+turned card and public declaration. Seats 0–3 are absolute and 4 means
+two seats clockwise from the opening bidder. Draw a new legal deal
+from those constraints using the world seed. Replay requires the
+observer to act. Append `@alternate` only for counterfactual evaluation
+to redraw from the current public facts, played cards, voids, exchange
+constraints and observer hand, checking fingerprint and menu invariance.
+The alternate may coincide with the original on fully determined views.
+
+Teacher fields are fixture, auction stream, bid draws, effort, A or
+UniformLegal, card draws, turn limit (1–256) and play stream. Add the
+turn number to the auction stream and the number of cards already
+played to the play stream. Exchange uses the play stream plus 52.
+Use disjoint ranges. Only auction and unjoined choices differ in
+policy. The uniform control draws from the complete legal menu.
+The reference plays a seeded physical card within the selected group.
+
+- `observer index seat dealer turned declaration caller` uses a dash for
+  missing fields. Contract names use underscores for spaces.
+- `step index turn phase fingerprint actor legal_count seed action visits draws played contract legal_csv groups void0 void1 void2 void3`
+  reports the pre-action observation. Void bits use HCDS from low to
+  high. Single legal moves have a dash seed. Exchange and uniform
+  draws carry no root sweeps.
+- `end index phase contract` records termination including Done Redeal.
+  Report a non-Done limit exit separately.
+- Composite label queries append `view actor phase contract played groups`
+  and four `facts seat T H` rows. Only the separate scoring process
+  reads the labels. Here T counts the original turned suit and H counts
+  original high-card points, restoring played cards and undoing any swap.
+- Composite outer banks with at least two samples add
+  `forecast arm seat T|H bin:probability ...` for every other seat and
+  every bin including zeros. Reference regret uses the bidder rotation
+  of the native auction. The ordinary numeric fixture keeps its original
+  seat order. Paired select uses the native decision, including screening
+  and confirmation. Fixed mode holds the outer hands throughout the
+  full-menu comparison. It does not expose them to private responders.

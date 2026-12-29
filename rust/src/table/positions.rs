@@ -13,7 +13,10 @@ use rand::{rngs::StdRng, RngExt, SeedableRng};
 type View = (Vec<usize>, u8, Vec<usize>, String, String, usize, String);
 
 pub(super) fn replay(seed: u64, prefix: &[usize]) -> Result<Game, String> {
-    let mut g = Game::deal(seed);
+    replay_from(Game::deal(seed), prefix)
+}
+
+pub(super) fn replay_from(mut g: Game, prefix: &[usize]) -> Result<Game, String> {
     for (i, &id) in prefix.iter().enumerate() {
         g.step(id)
             .map_err(|why| format!("illegal replay action {i} ({id}): {why}"))?;
