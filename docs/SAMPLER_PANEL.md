@@ -62,9 +62,11 @@ separately from structured stress cases. Neither estimates live frequency.
 ## Archive and verify
 
 Use a clean combined checkout including all three overlays and harness
-modules. Record its full commit and tree. The first joint review pin is
-fc0c354 on codex/verify-sampling-pins. Use the same pinned checkout for
-every stage of a comparison. The compiler, CPython 3.15.3, Cargo.lock,
+modules. Record its full commit and tree. Keep the same pinned checkout
+for both builds, the controls and every collection stage of a comparison.
+For the original binaries this is fc0c354 on codex/verify-sampling-pins.
+That checkout predates the independent report command below.
+The compiler, CPython 3.15.3, Cargo.lock,
 features, source and binary digests, exact overlay bytes and flags go
 in the two manifests. Staged sources are disposable. All commands below
 require explicit coordination, even when resuming an incomplete review.
@@ -161,7 +163,25 @@ does not establish any improvement at equal clock or in playing strength.
 
 ## Recheck the sealed results
 
-Set REF to the counted seal hash. For a memory report add the verified
+Run the read-only report from 6e79ca4 or a later verified checkout with
+identical reader inputs. For the original binaries the command below
+creates a separate reader checkout, confirms that the parsers used to
+verify the original files are unchanged and uses the existing project
+environment. Run it from the pinned generation checkout with its uv
+environment already active or UV_PROJECT_ENVIRONMENT set to its absolute
+path. Do not switch the generating checkout in place.
+
+```bash
+READER=$(mktemp -d)/reader
+git worktree add --detach "$READER" 6e79ca441588ceec083c06edbd214713f0573963226dbe9ecc3a9fe4bc730e07
+git diff --exit-code fc0c354 "$(git -C "$READER" rev-parse HEAD)" -- experiments/sampling/{audit.py,build.py,groups.txt,run.py}
+export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}"
+cd "$READER"
+```
+
+A fresh combined pin containing all the same sources and the report can
+run every step in place. Set REF to the counted seal hash. For a memory
+report add the verified
 heap path and seal. For timing add eight --block DIR SEAL pairs in block
 order. A missing block or mismatched seal fails the timing audit. Keep
 each report outside the sealed evidence folders.
