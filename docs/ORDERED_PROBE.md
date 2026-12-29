@@ -681,3 +681,80 @@ checked 119,258 path prefixes, 112,010 strictly shorter. It also saw
 56 banks with one win and 79 with mixed results. No mixed bank qualifies
 for loss reuse. The test seed range and holdings are in the test itself.
 No work or playing strength conclusion follows from this control.
+
+## Matched askers and volunteers
+
+The [ordinary study](ORDERED_FINDINGS.md) had no stronger-teacher
+first-play views from the asker. This separate development diagnostic
+conditions on an independently searched opening Vraag, never on a join
+or a successful contract. Do not mix it into the ordinary study.
+
+1. Screen consecutive ordinary deals with
+   `table::ordered_fixtures::ordered_teacher` using
+   `base opening_seed 192 0 1`. Record every screen. Keep the first
+   qualifying openings in order. Retain the distinct opening hand as the
+   unit of replication across hidden redraws.
+2. Run `table::ordered_fixtures::mechanism_teacher` with
+   `base@5@world stream 192 4 A 12 256 play_seed opening_seed`.
+   [Matched fixture rules](EVIDENCE_MECHANISM.md#reproduction-and-data-boundary)
+   apply. Seat alias 5 means the actual opening bidder. An optional
+   ninth field on an A row with that observer repeats only the opener's
+   search seed. The opener is searched again. Check its fingerprint,
+   action, draws and visits against the screen. Later bids use
+   `stream + turn`, starting at turn 1. Reserve fresh disjoint deal,
+   world, auction, play, forecast and evaluation streams across hands
+   and worlds. Keep all exits, overcalls, nonjoins and losses.
+3. At **every** opportunity to join, including declines and overcalls,
+   query `table::ordered_probe::ordered_bank` with `volunteer`, one
+   sample and the exact prefix **before** the response. This synthetic
+   view uses the acting bidder's own hand and the public auction at that
+   instant. It rejects alternate completions and menus without Meegaan.
+   The full `price actor action points probability` rows and
+   `volunteer actor probability margin` share one historical menu.
+   Margin is Meegaan EV minus the highest other EV. These are the
+   ordered likelihood proxy's prices. Score against independent teacher
+   decisions at fixed effort, within the same menu and public prefix.
+   Repeat with separate likelihood seeds. Keep these records out of
+   every observer forecast.
+4. For a standing partnership query the asker's first voluntary play with
+   `tricks` in place of `paired`. This yields the same paired search plus
+   [joined sums](#joined-vraag-diagnostics) and
+   `tricks representative stage seat w0 ... w13` for each partner.
+   Divide the 14 masses by that representative's W to forecast final
+   trick counts, including prior tricks and losing continuations.
+   Check the first moment against T/W and report W²/W2. Compare forecasts
+   for the same recorded representative, independent of the respective
+   preferred cards. Compare decisions at matched total work separately.
+5. Freeze forecasts and decisions before reading outcomes. Pass the
+   original composite token and complete action list to
+   `table::ordered_probe::joined_settlement` in the
+   [separate settlement file](#separate-synthetic-settlement).
+   Alternate worlds are invalid here. No actual partner holdings or
+   labels enter the asker's search.
+
+These small examples check plumbing only. Use the build above and a
+fresh directory. The scripted actions are independent of the screen.
+
+```sh
+D=$(mktemp -d)
+export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1
+export WIEZEN_TEACHER_INPUT="$D/open" WIEZEN_TEACHER_OUTPUT="$D/screen"
+echo '0 901 4 0 1' > "$D/open"
+export WIEZEN_MECHANISM_INPUT="$D/deals" WIEZEN_MECHANISM_OUTPUT="$D/steps"
+printf '%s\n' '0@5@171 1000 4 4 A 1 128 2000 901' \
+    '0@5@172 1300 4 4 A 1 128 2300 901' > "$D/deals"
+export WIEZEN_ORDERED_INPUT="$D/views" WIEZEN_ORDERED_OUTPUT="$D/forecasts"
+cat > "$D/views" <<'CASES'
+0@5@171 53 volunteer 1 800 900 4 2 2 0.05 0.5
+0@5@171 53,54,52,52 tricks 4 501 601 4 2 2 0.05 0.5 A select 4 0 0
+0@5@171 53,54,52,52 tricks 4 501 601 4 2 2 0.05 0.5 B select 4 0 0
+CASES
+export WIEZEN_SETTLED_INPUT="$D/paths" WIEZEN_SETTLED_OUTPUT="$D/actual"
+echo '0@5@171 53,52,52,52,81' > "$D/paths"
+for test in ordered_fixtures::ordered_teacher ordered_fixtures::mechanism_teacher \
+    ordered_probe::ordered_bank ordered_probe::joined_settlement
+do
+    uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+        --release --features rl --lib -- --exact "table::$test" --ignored --test-threads=1 || exit 1
+done
+```

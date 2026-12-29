@@ -27,14 +27,14 @@ impl Fixture {
             .map(str::parse::<u64>)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| "invalid fixture")?;
-        if !(3..=4).contains(&fields.len()) || fields[1] > 4 {
+        if !(3..=4).contains(&fields.len()) || fields[1] > 5 {
             return Err("expected base@observer@world[@alternate]".into());
         }
         let [base, seat, world] = [fields[0], fields[1], fields[2]];
-        let observer = if seat == 4 {
-            (Game::deal(base).auction.dealer + 3) % 4
-        } else {
-            seat as u8
+        let observer = match seat {
+            4 => (Game::deal(base).auction.dealer + 3) % 4,
+            5 => Game::deal(base).actor().ok_or("missing opener")?,
+            _ => seat as u8,
         };
         let alternate = fields.get(3).copied();
         if base == world || alternate == Some(base) || alternate == Some(world) {
@@ -181,8 +181,16 @@ fn matched_redraws_preserve_only_observer_and_public_facts() {
         let counts = facts(&other, &other.hands).unwrap();
         assert_eq!(counts.iter().map(|r| r.0).sum::<usize>(), 13);
         assert_eq!(counts.iter().map(|r| r.1).sum::<usize>(), 40);
+        let opener = Fixture::parse(&format!("{base}@5@{}", base + 500))
+            .unwrap()
+            .unwrap();
+        assert_eq!(Some(opener.observer), g.actor());
+        assert_eq!(
+            positions::fingerprint(&opener.replay(&[]).unwrap()),
+            positions::fingerprint(&g)
+        );
     }
-    assert!(Fixture::parse("0@5@10").is_err());
+    assert!(Fixture::parse("0@6@10").is_err());
     assert!(Fixture::parse("0@4@10@10").is_err());
     let f = Fixture::parse("0@4@10@20").unwrap().unwrap();
     assert!(f.teacher().is_err());
