@@ -941,7 +941,10 @@ impl PrivateDraws {
         // Keep the rejection limit and exact ace fallback on every draw.
         for _ in 0..8 {
             #[cfg(all(test, feature = "rl"))]
-            private_audit::note(|m| m.attempts += 1);
+            {
+                private_audit::note(|m| m.attempts += 1);
+                crate::table::ordered_probe::vraag::attempt(false);
+            }
             let hands = self.choice.draw(self.seats, rng)?;
             if (0..4)
                 .all(|p| ((hands[p].0 | played[p].0) & ACES).count_ones() <= u32::from(limits[p]))
@@ -954,6 +957,8 @@ impl PrivateDraws {
             plan: Plan::new(voids),
             total: 0,
         };
+        #[cfg(all(test, feature = "rl"))]
+        crate::table::ordered_probe::vraag::attempt(true);
         sampler.assign_aces(public, played, 0, limits)?;
         if sampler.total == 0 {
             return Err("no private deal satisfies the ace declarations".into());
@@ -1015,6 +1020,11 @@ mod tests {
                 let mut rng = StdRng::seed_from_u64(seed);
                 let expected = exact.draw(&mut reference).unwrap();
                 assert!(expected[2].contains(ace));
+                #[cfg(feature = "rl")]
+                crate::table::ordered_probe::vraag::check_fallback(
+                    || private.draw(&mut StdRng::seed_from_u64(seed)).unwrap(),
+                    expected,
+                );
                 assert_eq!(private.draw(&mut rng).unwrap(), expected);
                 assert_eq!(rng.random::<u64>(), reference.random::<u64>());
                 return;

@@ -27,14 +27,17 @@ impl Fixture {
             .map(str::parse::<u64>)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| "invalid fixture")?;
-        if !(3..=4).contains(&fields.len()) || fields[1] > 5 {
+        if !(3..=4).contains(&fields.len()) || fields[1] > 7 {
             return Err("expected base@observer@world[@alternate]".into());
         }
         let [base, seat, world] = [fields[0], fields[1], fields[2]];
         let observer = match seat {
-            4 => (Game::deal(base).auction.dealer + 3) % 4,
-            5 => Game::deal(base).actor().ok_or("missing opener")?,
-            _ => seat as u8,
+            0..=3 => seat as u8,
+            _ => {
+                // Preserve the original third-bidder (4) and opener (5) fixtures.
+                let opener = Game::deal(base).actor().ok_or("missing opener")?;
+                (opener + [2, 0, 1, 3][seat as usize - 4]) % 4
+            }
         };
         let alternate = fields.get(3).copied();
         if base == world || alternate == Some(base) || alternate == Some(world) {
@@ -125,15 +128,17 @@ pub(super) fn facts(g: &Game, hands: &[Hand; 4]) -> Result<[(usize, usize); 4], 
         fixed_outer: false,
     }
     .original()?;
-    Ok(original.map(|h| {
-        let mut turned = 0;
-        let mut high = 0;
-        for c in h.cards() {
-            turned += usize::from(c.suit == g.auction.turned.suit);
-            high += (c.rank as usize).saturating_sub(Rank::Ten as usize);
-        }
-        (turned, high)
-    }))
+    Ok(original.map(|h| strength(h, g.auction.turned.suit)))
+}
+
+pub(super) fn strength(hand: Hand, suit: crate::Suit) -> (usize, usize) {
+    let mut turned = 0;
+    let mut high = 0;
+    for c in hand.cards() {
+        turned += usize::from(c.suit == suit);
+        high += (c.rank as usize).saturating_sub(Rank::Ten as usize);
+    }
+    (turned, high)
 }
 
 pub(super) fn forecasts(
@@ -190,9 +195,32 @@ fn matched_redraws_preserve_only_observer_and_public_facts() {
             positions::fingerprint(&g)
         );
     }
-    assert!(Fixture::parse("0@6@10").is_err());
+    assert!(Fixture::parse("0@8@10").is_err());
     assert!(Fixture::parse("0@4@10@10").is_err());
     let f = Fixture::parse("0@4@10@20").unwrap().unwrap();
     assert!(f.teacher().is_err());
     assert!(f.replay(&[]).is_err());
+}
+
+#[test]
+fn relative_positions_replay_the_same_views_as_absolute_seats() {
+    for base in 0..64 {
+        let g = Game::deal(base);
+        let mut seat = g.actor().unwrap();
+        for token in [5, 6, 4, 7] {
+            let fixture = |s| {
+                Fixture::parse(&format!("{base}@{s}@{}", base + 500))
+                    .unwrap()
+                    .unwrap()
+            };
+            let f = fixture(token);
+            assert_eq!(f.observer, seat);
+            assert_eq!(
+                f.start().unwrap().hands,
+                fixture(seat).start().unwrap().hands
+            );
+            seat = crate::AuctionState::after(seat);
+        }
+        assert_eq!(Some(seat), g.actor());
+    }
 }

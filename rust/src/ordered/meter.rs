@@ -1,5 +1,6 @@
 use super::*;
 use crate::table::ordered_probe::id;
+use crate::table::ordered_probe::vraag;
 use std::cell::{Cell, RefCell};
 use std::io::{BufWriter, Write};
 thread_local! {
@@ -58,7 +59,7 @@ pub fn cut() -> bool {
 #[derive(Copy, Clone, Default)]
 pub struct Tally([u64; 12]);
 pub fn add(i: usize, n: u64) {
-    if !ENABLED.get() {
+    if !ENABLED.get() && !vraag::active() {
         return;
     }
     let mut t = COST.get();
@@ -101,7 +102,9 @@ pub fn charge_nested(accept: bool, start: (u64, u64, u64, Tally)) {
         }
     };
     add(j + 1, end.1 - start.1 - less(8));
-    add(j + 2, end.0 - start.0 - less(9));
+    let visits = end.0 - start.0 - less(9);
+    add(j + 2, visits);
+    vraag::nested(accept, visits);
     add(j + 3, end.2 - start.2 - less(10));
 }
 pub fn capture(start: (u64, u64, u64, Tally)) -> Tally {
@@ -177,6 +180,7 @@ pub fn exact(actor: u8, hand: Hand, prefix: AuctionState, bid: Bid) -> Result<Op
 }
 
 pub fn ticket(n: u64) {
+    vraag::ticket(n);
     if ENABLED.get() {
         DIGEST.set((DIGEST.get() ^ n).wrapping_mul(0x100000001b3));
     }

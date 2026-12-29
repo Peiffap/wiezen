@@ -1,7 +1,7 @@
 //! Auction continuations and conditional contract outcomes for seat zero.
 use super::*;
 #[cfg(all(test, feature = "rl"))]
-use crate::table::aware;
+use crate::table::{aware, ordered_probe::vraag};
 
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
@@ -189,6 +189,8 @@ impl Bidder {
                 },
             });
         }
+        #[cfg(all(test, feature = "rl"))]
+        vraag::prepared(state, seat, worlds.iter_mut().map(|world| &mut world.hands));
         Ok(Self {
             seat,
             worlds,
@@ -468,6 +470,8 @@ impl Bidder {
             if observed == Some(bid) {
                 observed_value = candidate;
             }
+            #[cfg(all(test, feature = "rl"))]
+            vraag::price(bid, candidate);
             if candidate > value || (candidate == value && bid.action == BidAction::Pass) {
                 best = bid;
                 value = candidate;
@@ -498,7 +502,10 @@ pub(super) fn evidence_weight(
     let mut rng = StdRng::seed_from_u64(seed ^ 0x3f122b82);
     let mut log_weight = 0.;
     for &(prefix, p, bid) in history {
-        let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, rng.random(), 4)?;
+        let actor_seed = rng.random();
+        #[cfg(all(test, feature = "rl"))]
+        vraag::root(actor_seed);
+        let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, actor_seed, 4)?;
         actor.bounded = bounded;
         let (_, regret) = actor.rank(prefix, Some(bid))?;
         log_weight -= (regret / 2.).min(4.);
