@@ -12,6 +12,8 @@ clang -fobjc-arc -framework AppKit -framework WebKit tests/ui/snapshot.m -o "$ou
 "$out/snapshot" "$out/navigation.html" "$out/navigation" 390 216
 "$out/snapshot" "$out/tables.html" "$out/tables" 1100 1090
 "$out/snapshot" "$out/bids.html" "$out/bids" 1000 700
+"$out/snapshot" "$out/bids.html" "$out/bids-phone" 390 1200
+"$out/snapshot" "$out/play.html" "$out/play-phone" 390 1040
 "$out/snapshot" "$out/archive.html" "$out/games" 1100 900
 "$out/snapshot" "$out/poll.html" "$out/poll" 1100 900
 "$out/snapshot" "$out/poll.html" "$out/poll-phone" 390 900
@@ -46,6 +48,9 @@ hover and focus selectors. Inspect the snapshots for spacing and native
 controls, then check Settings → Theme in Streamlit for the picker itself.
 The navigation example simulates Streamlit's segmented control state attributes
 and selected hover style. Verify those selectors after upgrading Streamlit.
+The Play and bidding fixtures focus a playable card or an expanded bid's suit.
+They repeat the same position, update the session badge and advance the turn.
+Only the turn change should clear the selection and focus.
 The Assist examples check hand entry and in-game choices. They verify suit
 order, rank positions, touch target size and focus after a server response
 or a change of turn.

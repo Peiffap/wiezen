@@ -293,6 +293,27 @@ function checkUpdates(render, parentElement, data) {
   return result;
 }
 
+function checkTableEcho(render, parentElement, data, root) {
+  const show = changes => render({parentElement, data:{...data,...changes},
+    setTriggerValue:()=>{throw Error("Unexpected table action")}});
+  const suit = root.querySelector("[data-for] button");
+  const control = suit || root.querySelector(".hand button");
+  control.focus({preventScroll:true});
+  for (const session_id of [data.session_id, null, data.session_id]) {
+    show({session_id});
+    const badge = root.querySelector(".wiezen-mode").textContent;
+    if (parentElement.activeElement !== control || !control.getBoundingClientRect().width ||
+        (suit && !root.querySelector('[aria-expanded="true"]')) ||
+        badge !== (session_id ? "Play · Session " + session_id : "Play"))
+      throw Error("Lost table choice, focus or session label");
+  }
+  show({token:"next-turn"});
+  if (parentElement.activeElement || root.querySelector('[aria-expanded="true"]'))
+    throw Error("Stale choice crossed turns");
+  show({});
+  root.querySelector("[data-open]")?.click();
+}
+
 function checkPicker(render, parentElement, data, root) {
   const rows = [...root.querySelectorAll(".suit-row")];
   if (rows.map(r => r.dataset.suit).join("") !== "HCDS") throw Error("Suit order");
@@ -525,6 +546,7 @@ ${preview === "paired" ? "checks.push(mode => (" + checkRetryPair.toString() + "
 ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
+${id === "table" && !data.manual ? "(" + checkTableEcho.toString() + ")(render,parentElement,data,root);" : ""}
 ${id === "entry" || data.manual ? "(" + checkPicker.toString() + ")(render,parentElement,data,root);" : ""}
 ${id === "review" ? "(" + checkHelp.toString() + ")(root);" : ""}
 ${preview === "exchange" ? "(" + checkBiddingHand.toString() + ")(root);" : ""}
