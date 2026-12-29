@@ -1,0 +1,67 @@
+# Matched hidden worlds
+
+The [decision protocol](ORDERED_MECHANISM.md) and engine-side
+[experiment](EVIDENCE_MECHANISM.md) set the interpretation. Only the
+native ignored tests sample hands, choose actions, price bids and play
+continuations. Python freezes requests, records complete output, selects
+public views by predeclared eligibility and audits the results.
+This is isolated synthetic development work. Never pass a replay or a
+user deal to these commands.
+
+## Exposure and order
+
+Use the first four dc00 observer indices with four dc01 redraws each for
+the work and exposure gate only. No use of pilot settlements, choices or
+proper scores to size or select the next panel. Freeze a disjoint series
+starting at observer index 256 for ordinary measurement. Draws per
+observer occupy the low byte. Three trajectories per deal use 192 or
+12 private A sweeps at effort four or uniformly legal public bidding.
+Exchange and cards use common A, 12 sweeps for voluntary play.
+Teacher streams dc02 and dc03 reserve 256 steps per redraw.
+Keep the first voluntary later bid, voluntary unjoined choice, first
+voluntary play and first voluntary play after any public void. The
+last two observations may coincide and share one measurement.
+
+The forecast uses 128 common proposals on dc0b and dc0c. Use dc08 for
+the cost pilot and dc09 and dc0a for the selections. A gets 96 sweeps.
+V2 gets the nearest integer to 96 times A visits divided by v2 visits
+in the pilot, minimum two. Count all evidence visits. Reuse identical
+streams within observer and turn across hidden holdings and teachers.
+Seal all decisions before using fixed outer holdings. No elapsed speed
+claim. The native test executable, rather than a local app extension,
+determines both policies.
+
+Draw two further legal completions dc0d and dc0e of each view.
+Use two common dc04 and dc05 continuation streams of 16 sweeps each.
+Evaluate each draw's preferred action on its other stream against
+the other draw's action chosen on the first stream. Repeat both ways.
+Report switches across draws, within-draw switches and transferred
+point loss, including negative values. Flag a sensitivity subset when
+a cross-draw choice differs and the average cross-stream transfer loss
+is positive. It is an imperfect indicator, independent of either
+candidate's action and the actual-deal evaluation.
+
+Use dc06 and dc07 for actual-deal evaluation with 32 full-menu sweeps
+each. Hold the original hands fixed, redraw private information inside
+the native continuations and compare both committed actions on both
+streams. Preserve both agreements and losses. This is diagnostic
+counterfactual settlement under a bounded continuation policy.
+
+## Launch
+
+Use the engine study's release test build with feature rl, plus an
+isolated project environment and a matching API 16 extension. Record
+the exact source and sha256 externally. Use a single agreed slot.
+
+```sh
+export RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+study="$(mktemp -d)/ordinary"
+uv run --no-sync python -m experiments.mechanism "$study" init "$PROBE" "$REVISION" "$SHA"
+nice -n 15 uv run --no-sync python -m experiments.mechanism "$study" run pilot --start 0 --count 4 --worlds 4
+```
+
+Add `--teacher-only` for a staged exit. Repeating the same command
+without the flag uses only verified prior stages. A `pause` file in the
+study directory blocks the next native stage. An incomplete native
+stage cannot be used. Keep the executable immutable. Do not mix builds
+or use the pilot as assessment data.

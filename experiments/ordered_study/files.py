@@ -58,7 +58,12 @@ def run(root, folder, kind, inputs):
     target = root / "probe"
     info = json.loads((root / "probe.json").read_text())
     check(digest(target) == info["sha"], "Binary mismatch")
-    key = {"teacher": "TEACHER", "labels": "LABEL", "bank": "ORDERED"}[kind]
+    key = {
+        "teacher": "TEACHER",
+        "labels": "LABEL",
+        "bank": "ORDERED",
+        "mechanism": "MECHANISM",
+    }[kind]
     src = folder / (kind + ".in")
     out = folder / (kind + ".out")
     check(not out.exists(), "Existing native output")
@@ -69,7 +74,7 @@ def run(root, folder, kind, inputs):
     env[f"WIEZEN_{key}_OUTPUT"] = str(out)
     cmd = [
         str(target),
-        f"ordered_{kind}",
+        "mechanism_teacher" if kind == "mechanism" else f"ordered_{kind}",
         "--ignored",
         "--nocapture",
         "--test-threads=1",

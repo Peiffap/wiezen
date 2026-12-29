@@ -1,0 +1,78 @@
+import pytest
+
+from experiments.mechanism.panel import designs, parse, position, search
+from experiments.mechanism.scoring import count_score, payoff, sensitivity
+
+
+def test_teacher_and_selection_seed_domains():
+    records = list(designs(0, 1, 2))
+    assert len(records) == 6
+    assert len({r["token"] for r in records}) == 2
+    assert records[0]["token"] == records[1]["token"] == records[2]["token"]
+    assert records[0]["token"] != records[3]["token"]
+    cases = [dict(r, turn=2, prefix=[52, 53]) for r in records]
+    assert len({search(c, "A", "select", 96, 9).split()[4] for c in cases}) == 1
+    assert position(cases[0], 0) != position(cases[0], 1)
+    assert (
+        len(
+            {
+                search(cases[0], "B", "select", 96, w).split()[4]
+                for w in (4, 5, 6, 7, 8, 9, 10)
+            }
+        )
+        == 7
+    )
+
+
+def test_preserve_first_voluntary_and_after_void_only_once():
+    rows = """observer 0 2 3 19 - -
+step 0 0 Auction a 0 2 10 53 99 192 0 Auction 53,52 2 0 0 0 0
+step 0 1 Auction b 2 2 11 54 99 192 0 Auction 54,52 2 0 0 0 0
+step 0 2 Play c 2 2 12 6 80 12 0 C 6,7 1 0 0 0 0
+step 0 3 Play d 2 2 13 0 80 12 4 C 0,7 2 1 0 0 0
+end 0 Done C"""
+    req = [next(designs(0, 1, 1))]
+    _, cases = parse(rows, req)
+    assert [c["stages"] for c in cases] == [["later"], ["first", "void"]]
+    assert cases[-1]["prefix"] == [53, 54, 6]
+    with pytest.raises(ValueError):
+        parse(rows.split("end")[0], req)
+    with pytest.raises(ValueError):
+        parse(rows.replace("6,7", "8,7"), req)
+
+
+def test_ranked_probability_score():
+    assert count_score(["0:0.25", "1:0.5", "2:0.25"], 1, 2) == dict(
+        rps=0.125, error=0.0
+    )
+    with pytest.raises(ValueError):
+        count_score(["1:1"], 1, 1)
+
+
+def test_cross_stream_price_can_reverse_apparent_sensitivity():
+    rows = [
+        dict(
+            rep=k,
+            alternate=j,
+            choice=j ^ k,
+            values={str(j ^ k): 1, str(1 - (j ^ k)): 0},
+        )
+        for j in (0, 1)
+        for k in (0, 1)
+    ]
+    assert sensitivity(rows) == dict(transfer=-1, changed=1, noise=1, sensitive=False)
+
+
+def test_price_both_frozen_choices_including_agreements():
+    choices = [
+        dict(rep=k, arm=a, choice=int(k == 0 and a == "B"), visits=40, n=8, pricing=1)
+        for k in (0, 1)
+        for a in "AB"
+    ]
+    reviews = [
+        dict(rep=k, values={"0": 3, "1": k}, reps={"0": 0, "1": 1}) for k in (0, 1)
+    ]
+    output = payoff(choices, reviews)
+    assert output["gain"] == -1.25 and output["flips"] == 0.5
+    with pytest.raises(ValueError):
+        payoff(choices, reviews[:1])
