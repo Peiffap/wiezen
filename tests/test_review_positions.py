@@ -1,6 +1,7 @@
 """One durable bot decision at a time, beside the original review."""
 
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -10,6 +11,7 @@ from test_review_storage import redeal
 
 import practice_review as review
 import review_store
+import strategy
 
 
 def test_sparse_concurrent_requests_leave_original_and_personal_jobs_alone(queue):
@@ -168,3 +170,85 @@ def test_position_identity_uses_only_the_effective_clock(queue, turn, other):
     assert request(3) == request(9) == first
     assert len(launches) == 1 and [c[-1] for c in calls] == [10, 10]
     assert review.selected(path, "game")["positions"][1, turn]["published"][other] == 3
+
+
+def test_saved_position_read_is_independent_of_unrelated_estimates(
+    tmp_path, monkeypatch
+):
+    """Use instruction counts so the check works across different host loads."""
+    path = tmp_path / "reviews.db"
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    game = dict(
+        phase="Done",
+        contract="Redeal",
+        bids=[(p, "Pass", None) for p in range(4)],
+        records=[],
+        remaining={},
+    )
+    review.save(path, "game", game)
+    with review_store.write(path) as db:
+        # An older position used the public estimate from a previous run.
+        # A newer one links directly to the checkpoint that priced its fixed view.
+        db.executescript("""
+            INSERT INTO review_runs VALUES
+                (1,'game','{}','everyone',0,NULL),
+                (2,'game','{"seat":1,"turn":0}','position',0,'saved'),
+                (3,'game','{"seat":2,"turn":0}','position',0,'saved');
+            INSERT INTO position_jobs(run,state,requested,prior) VALUES
+                (2,'done','saved',1),(3,'done','saved',NULL);
+            INSERT INTO review_estimates VALUES
+                (1,1,0,0,'{"actual":10}'),(2,1,0,1,'{"actual":11}'),
+                (3,2,0,0,'{"actual":20}'),(1,2,0,1,'{"actual":21}');
+            INSERT INTO review_links VALUES(3,2,0,1,1);
+        """)
+
+    connect = sqlite3.connect
+
+    def read():
+        ticks = 0
+
+        def tick():
+            nonlocal ticks
+            ticks += 1
+
+        def counted(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            db.set_progress_handler(tick, 1)
+            return db
+
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", counted)
+            saved = review.selected(path, "game")
+        assert saved["game"]["others"] == {
+            1: [{"actual": 10, "fixed": {"actual": 11}}],
+            2: [{"actual": 20, "fixed": {"actual": 21}}],
+        }
+        assert {k: v["run"] for k, v in saved["provenance"].items()} == {
+            (1, 0, False): 1,
+            (1, 0, True): 2,
+            (2, 0, False): 3,
+            (2, 0, True): 1,
+        }
+        return ticks
+
+    before = read()
+    review.save(path, "other", game)
+    with review_store.write(path) as db:
+        for run in range(4, 36, 2):
+            db.executemany(
+                "INSERT INTO review_runs VALUES(?,'other',?,'everyone',0,'saved')",
+                [(n, json.dumps({"bid_seconds": n})) for n in (run, run + 1)],
+            )
+            db.executemany(
+                "INSERT INTO review_estimates VALUES(?,?,?,?,'{}')",
+                ((run, s, t, f) for s in range(4) for t in range(8) for f in (0, 1)),
+            )
+            db.execute(
+                "INSERT INTO review_links SELECT ?,seat,turn,fixed,run FROM review_estimates WHERE run=?",
+                (run + 1, run),
+            )
+    after = read()
+    print(
+        f"SQLite instructions on selected read with 0 and 2,048 unrelated checkpoints: {before}, {after}"
+    )
+    assert 0 < after <= 2 * before
