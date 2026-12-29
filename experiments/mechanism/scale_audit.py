@@ -10,13 +10,19 @@ from experiments.ordered_measure import blocks, check
 from experiments.ordered_study.costs import prices
 from experiments.ordered_study.files import position, read
 
-from .volunteer import key
+from .volunteer import STUDIES, key, proxy
 from .volunteer_checks import priced, sealed_info, stage
 
 
-def menus(root, info, offers, scale, repeat):
+def menus(root, info, offers, scale, repeat, *, collect=False):
     name = f"prices-{scale}-{repeat}"
-    commands = (root / name / "bank.in").read_text().splitlines()
+    # For reports stage() also requires exact canonical commands. Keep the
+    # audit's independent field and seed checks in both entry points.
+    commands = (
+        [proxy(c, repeat, 4, scale, STUDIES["scale"][0]) for c in offers]
+        if collect
+        else (root / name / "bank.in").read_text().splitlines()
+    )
     for c, line in zip(offers, commands, strict=True):
         fields = line.split()
         check(
@@ -37,19 +43,19 @@ def menus(root, info, offers, scale, repeat):
         ):
             check(i == j, f"Misordered meter in {name}")
             meter = list(rows)
-            visits = priced(c, block, meter, 4)["visits"]
+            result = priced(c, block, meter, 4, full=collect)
             for row, charge in zip(block[1:], meter, strict=True):
                 check(
                     row[3:] == [charge["points"], charge["probability"]]
                     and math.isfinite(float(row[3])),
                     f"Price tokens disagree in {name} case {i}",
                 )
-            yield block, meter, visits
+            yield block, meter, result
 
 
 def compare(two, one):
     """Match raw tokens even when different decimal strings round to the same float."""
-    base, charges, visits = two
+    base, charges, result = two
     sharp, other, _ = one
     check(base[0] == sharp[0], "Case changed")
     best = max(float(row[3]) for row in base[1:])
@@ -67,17 +73,23 @@ def compare(two, one):
         check(changed, "Unequal prices but identical probabilities")
     else:
         check(not changed, "Equal prices but changed probabilities")
-    return len(charges), changed, visits
+    return len(charges), changed, result["visits"]
 
 
 def audit(root):
-    info = sealed_info(root)
-    offers = read(root / "offers.jsonl")
+    return paired(root, sealed_info(root), read(root / "offers.jsonl"))
+
+
+def paired(root, info, offers, *, collect=False):
+    """Compare one pair at a time. Only verified numeric menus enter the report."""
     actions = changed = visits = 0
     for repeat in range(3 if offers else 0):
-        arms = [menus(root, info, offers, s, repeat) for s in (2, 1)]
-        for two, one in zip(*arms, strict=True):
+        arms = [menus(root, info, offers, s, repeat, collect=collect) for s in (2, 1)]
+        for offer, two, one in zip(offers, *arms, strict=True):
             n, delta, cost = compare(two, one)
+            if collect:
+                offer["two"].append(two[2])
+                offer["one"].append(one[2])
             actions += n
             changed += delta
             visits += cost

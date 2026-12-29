@@ -71,7 +71,8 @@ def sealed_info(root):
     return info
 
 
-def load(root, study="depth"):
+def replay(root, study):
+    """Verify the seal, teacher choices and all independent response replays."""
     info = sealed_info(root)
     start, arms = STUDIES[study]
     requests = teachers(start)
@@ -84,7 +85,7 @@ def load(root, study="depth"):
         "Panel changed",
     )
     if not offers:
-        return games, offers
+        return info, games, offers
 
     def selections(name, domain):
         path = stage(root, info, name, [selection(c, domain) for c in offers])
@@ -97,12 +98,19 @@ def load(root, study="depth"):
     for k in range(3):
         for c, r in zip(offers, selections(f"repeat-{k}", start + 2 + k), strict=True):
             c["actor_repeats"].append(r)
+    return info, games, offers
+
+
+def load(root):
+    """Read the four- and sixteen-world prices for the depth report."""
+    info, games, offers = replay(root, "depth")
+    start, arms = STUDIES["depth"]
+    for k in range(3 if offers else 0):
         for key, (n, scale) in arms.items():
-            label = n if study == "depth" else scale
             path = stage(
                 root,
                 info,
-                f"prices-{label}-{k}",
+                f"prices-{n}-{k}",
                 [proxy(c, k, n, scale, start) for c in offers],
                 meter=0,
             )
@@ -112,5 +120,5 @@ def load(root, study="depth"):
                     zip(offers, blocks(f), groups, strict=True)
                 ):
                     check(i == j, "Misordered price cases")
-                    c[key].append(priced(c, b, rows, n, full=study == "scale"))
+                    c[key].append(priced(c, b, rows, n))
     return games, offers
