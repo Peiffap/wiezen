@@ -217,9 +217,21 @@ def test_partial_or_cancelled_advice_cannot_break_an_old_archive(tmp_path, monke
     assert path.read_bytes() == before
 
 
-def test_bot_unjoined_choice_occupies_its_own_turn_before_cards(tmp_path):
+def test_bot_unjoined_choice_occupies_its_own_turn_before_cards(tmp_path, monkeypatch):
+    import practice_coach as coach
+
     path = tmp_path / "play.db"
-    data = dict(redeal(), contract="Vraag alleen", records=[(0, "H2"), (1, "C2")])
+    data = dict(
+        phase="Done",
+        hand=[],
+        dealer=3,
+        turned="S2",
+        scores=[3, -9, 3, 3],
+        contract="Vraag alleen",
+        records=[(0, "H2"), (1, "C2")],
+        remaining={0: [], 1: [], 2: [], 3: []},
+        bids=[(p, "Pass", None) for p in range(4)],
+    )
     data["bids"][1] = (1, "Vraag", "S")
     data["bot_decisions"] = [
         dict(
@@ -237,9 +249,58 @@ def test_bot_unjoined_choice_occupies_its_own_turn_before_cards(tmp_path):
         ]
     ]
     review.save(path, "x", data)
-    records = review.selected(path, "x")["at_play"]
+    snapshot = review.selected(path, "x")
+    records = snapshot["at_play"]
     assert [records[1, i]["chosen"] for i in range(3)] == [
         "Vraag",
         "Vraag alleen",
         "C2",
     ]
+
+    index = snapshot["index"]
+    assert index.response == (1, 1)
+    assert index.cards == [(0, 1), (1, 2)]
+    assert index.clock(1, 1) == "bid_seconds" and index.clock(1, 2) == "move_seconds"
+    for fixed, run in [(False, 13), (True, 16)]:
+        snapshot["provenance"][1, 2, fixed] = dict(run=run)
+    snapshot["positions"][1, 2] = dict(saved=[dict(run=16, move_seconds=7)])
+    game = snapshot["game"]
+    game["others"] = {1: [{}, {}, dict(actual=1, fixed=dict(actual=2))]}
+    payload = coach.replay(game, [], index=index, read_only=True)
+    saved = coach._sources(payload, snapshot)
+    card = payload["events"][-2]
+    assert card["live"]["chosen"] == "C2"
+    assert card["analysis_origin"]["run"] == 13 and card["fixed_origin"]["run"] == 16
+    assert saved[16][0] == (1, 2) and "7s" in saved[16][1]
+
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    offline = review.selected(path, "x")
+    assert offline["at_play"] == records
+    assert offline["index"].cards == index.cards
+
+
+def test_matching_many_saved_views_never_rescans_the_auction(queue, monkeypatch):
+    path, _, _ = queue
+    review.save(
+        path,
+        "x",
+        dict(
+            phase="Done",
+            contract="Redeal",
+            bids=[(p, "Pass", None) for p in range(4)],
+            records=[],
+            remaining={},
+        ),
+    )
+    snap = review.selected(path, "x")
+    old = dict(
+        review._settings(5, 3),
+        scope="everyone",
+        views=[(seat, 0, fixed) for seat in range(4) for fixed in (0, 1)],
+    )
+    snap["coverage"] = dict.fromkeys(range(12), old)
+    monkeypatch.setattr(
+        review, "unjoined_asker", lambda *_: pytest.fail("Scanned bids again")
+    )
+    assert review.matching_positions(snap, 5, 1) == {(p, 0) for p in range(4)}
+    assert not review.matching_positions(snap, 6, 3)

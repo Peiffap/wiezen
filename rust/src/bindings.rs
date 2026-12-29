@@ -87,6 +87,15 @@ struct Frame {
 
 #[pymethods]
 impl PublicCursor {
+    #[staticmethod]
+    fn coordinates(
+        bids: Vec<PlayerId>,
+        alone: Option<PlayerId>,
+        plays: Vec<PlayerId>,
+    ) -> search::Coordinates {
+        search::Cursor::coordinates(&bids, alone, &plays)
+    }
+
     #[new]
     fn new(observation: Observation, leader: PlayerId) -> PyResult<Self> {
         let state = observation

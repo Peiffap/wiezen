@@ -295,7 +295,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         legal_cards=lambda: None,
         trick_winner=lambda: None,
         play_prefix=lambda: None,
-        PublicCursor=lambda: None,
+        PublicCursor=type("PublicCursor", (), {"coordinates": lambda: None}),
         payouts_fixed=lambda: None,
         auction_view=lambda: None,
         validate_auction=lambda: None,

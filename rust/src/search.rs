@@ -116,6 +116,9 @@ impl Position {
     }
 }
 
+type Slot = (u8, usize);
+pub(super) type Coordinates = (Vec<Slot>, Option<Slot>, Vec<Slot>);
+
 /// One observer. A recorded choice is consumed only after
 /// reading its menu. There is deliberately no field for the other hands.
 #[derive(Clone, Copy)]
@@ -127,6 +130,27 @@ pub(super) struct Cursor<'a> {
 }
 
 impl Cursor<'_> {
+    /// Index the recorded decisions only. The optional play-alone response
+    /// follows the auction, before any card. Exposures and swaps are not turns.
+    pub fn coordinates(
+        bids: &[PlayerId],
+        alone: Option<PlayerId>,
+        plays: &[PlayerId],
+    ) -> Coordinates {
+        let mut next = [0; 4];
+        let mut slot = |PlayerId(p): PlayerId| {
+            let turn = &mut next[p as usize];
+            let key = (p, *turn);
+            *turn += 1;
+            key
+        };
+        (
+            bids.iter().copied().map(&mut slot).collect(),
+            alone.map(&mut slot),
+            plays.iter().copied().map(slot).collect(),
+        )
+    }
+
     pub fn choices(self) -> Result<(Hand, decision::CardChoices, Option<bool>), String> {
         self.position.check_actor(self.observer.0)?;
         let legal = self.position.legal(self.hand);
@@ -459,6 +483,17 @@ mod tests {
             (!matches!(label, "Miserie" | "Miserie op tafel" | "Piccolo")).then_some(Suit::Hearts);
         let spec = ContractSpec::new(0, None, label, target, trump, 0).unwrap();
         Position::new(spec, won, &Trick::default())
+    }
+
+    #[test]
+    fn replay_slots_follow_recorded_seats_across_phases() {
+        let bids = [3, 0, 1, 2, 3].map(PlayerId);
+        let cards = [0, 1, 2, 3, 3].map(PlayerId);
+        let (offers, response, moves) = Cursor::coordinates(&bids, Some(PlayerId(3)), &cards);
+        assert_eq!(offers, [(3, 0), (0, 0), (1, 0), (2, 0), (3, 1)]);
+        assert_eq!(response, Some((3, 2)));
+        assert_eq!(moves, [(0, 1), (1, 1), (2, 1), (3, 3), (3, 4)]);
+        assert_eq!(Cursor::coordinates(&[], None, &cards).2[4], (3, 1));
     }
 
     #[test]
