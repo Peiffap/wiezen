@@ -93,6 +93,62 @@ receipt. Each row gives the seed, opener, cell, four absolute scores,
 contract, auction, offer estimates and visits. Work is fixed at 16 bid
 and four card sweeps. Additional model costs count toward the ceiling.
 
+## Can a responder learn how much a Vraag means?
+
+This [development test](../rust/src/table/tournament/crossplay/partners.rs)
+borrows two ideas. Change the policies on both sides of a convention as
+in [Joint Policy Search](https://arxiv.org/abs/2008.06495). Keep a
+distribution over styles separate from the distribution over cards as
+in [Bayes' Bluff](https://arxiv.org/abs/1207.1411). Partners emerge
+during our auction. Check individual settlements, since gains for an
+asker can come at a volunteer's expense.
+
+**Estimate the signal.** Use the 84 eligible opening decisions on the
+same 102 synthetic deals above. Keep both choices per opportunity,
+including all non-asks. Do not select by join, contract or subsequent
+score. The two styles are the old frequent asker and the current
+selective one. Estimate how likely each is to ask at each possible
+private hand potential, smoothing over nearby hands with a Gaussian
+kernel one trick wide. Add one observation at the style's overall ask
+rate, itself smoothed by adding one ask and one non-ask. Apply the
+ratio of selective to frequent likelihood to ordinary bid evidence.
+The shared kernel denominator cancels. No minimum trick count is set.
+
+**Adapt from public history.** Start each observer at equal odds of
+a frequent or selective table. After each deal use the first eligible
+opening action only (skip declarations and the observer's own decision).
+Multiply odds by the ratio of the two overall probabilities of the
+observed ask or non-ask. Never learn from the other counterfactual
+games, revealed hands or scores. With probability p of a selective
+table before the deal, the additional weight is (1 − p) + p × ratio.
+This approximates a table with a common style. The likelihood ratio
+corrects a proxy, since the base engine already prices historical bids.
+
+**Compare together and apart.** Use 31,030,000 through 31,030,047,
+reused development seeds outside the calibration set. Reset every eight
+deals. Cross three expectations when pricing Vraag (ordinary, current
+reference, estimated equal mixture) with three actual response rules
+(reference, estimated equal mixture, estimated adaptive). Keep all nine
+games per deal, 16 bidding and four play sweeps, including later asks,
+displacement and redeals. The equal-mixture sender is an unfamiliar style.
+The current reference is cell 1/0. Only the opening choices inform
+adaptation. Applying the same signal after passes is an extrapolation.
+
+Compare adaptive minus static on the seat immediately after the first
+actual asker, zero on no asks. Check the asker's change too. For changes
+to both roles use the preassigned opening seat and its clockwise neighbour
+on every deal. Keep all four settlements and show negative tails.
+Resample whole eight-deal sessions together. Six sessions are exploratory.
+A change in join frequency alone cannot justify promotion.
+
+**Reproduction.** Use the width-one release test with feature `rl`,
+`table::tournament::crossplay::partners::partner_panel`, exact ignored
+test only. `WIEZEN_PARTNER_FIT` has 84 rows in deal order with potential
+and two 0/1 ask flags from cells 00 and 10 (check 01 and 11 agree).
+`WIEZEN_PARTNER_OUT` must be new. Require 432 games and the final total
+within six billion tree visits. Reject partial data. No live model or
+human history is updated.
+
 ## Follow-up with a single assigned responder
 
 [Pluribus](https://noambrown.com/papers/19-Science-Superhuman.pdf#page=4)
