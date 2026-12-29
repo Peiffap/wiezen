@@ -17,6 +17,15 @@ from . import length_panel as panel
 INVENTORY = "137c0aaff14894405c6e4014d6525f7141a2d6ec04b45a0d239bac9756362182"
 COMPLETE = "f0232644db56769bffe4d78e05e622d9711a33e5e6f969508da3954febbad183"
 LABELS = "351dee7e099a486ecb001e8a61fbd44c60c79a16c0af4f5d9d316fd632c25458"
+PILOT_COMPLETE = "fb7dc86f0fa5a3652e771a29de8d29c03561a7479e4dc7ed31d9c3453c2dd2d2"
+PILOT_INVENTORY = "34f1b5fddea17b774c1ffca857d8f862cb1de0c722a7498f27d90583849f046b"
+PILOT_FREEZE = "1f36fba87a48083a9b1e179bc54fb33fd465b458c2ea1ab8d7115280ce618c2a"
+PILOT_KEYS = dict(
+    count=325296,
+    sha256="e7a08eb3646d3218deecfae8bb6826afab2f2f4a9cf4558495da0a3d0e1ef6aa",
+)
+SOURCE = "4ad6fecc9134e7f33d585d5712ff804aa50ebb44e88261d67399c3038cd6265e"
+PROBE = "d6da40139892fbb864313a8855836923b181dfee48b7db2e084b4d1e7c3d6a69"
 V2 = 0x2FEE8749D38D86B4
 
 
@@ -137,10 +146,44 @@ def sampler_keys(folders, pins):
     return result
 
 
-def inventory(lead, files, library, responders, samplers):
+def pilot_inputs(root, inputs):
+    check(
+        digest(root / "complete.json") == PILOT_COMPLETE
+        and digest(root / "inventory.json") == PILOT_INVENTORY
+        and digest(root / "freeze.json") == PILOT_FREEZE,
+        "Changed pilot pins",
+    )
+    (done,) = read(root / "complete.json")
+    (inventory,) = read(root / "inventory.json")
+    (plan,) = read(root / "freeze.json")
+    check(
+        done["freeze"] == PILOT_FREEZE
+        and digest(root / "ledger.jsonl") == done["ledger"]
+        and plan["probe"]["sha"] == PROBE
+        and plan["probe"]["revision"] == SOURCE
+        and plan["inputs"] == [job["text"] for job in panel.designs(panel.PILOT)]
+        and inventory["reserved"] == PILOT_KEYS
+        and not Counter(inventory["files"]) - Counter(digest(p) for p in inputs),
+        "Incomplete pilot exclusions",
+    )
+    requests = []
+    for entry in read(root / "ledger.jsonl"):
+        name = entry["kind"] + ".in"
+        path = root / entry["name"] / name
+        check(digest(path) == entry["hashes"][name], "Changed pilot input")
+        requests.append(path)
+    check(
+        len(requests) == 6 and len(set(inputs + requests)) == len(inputs) + 6,
+        "Missing pilot inputs",
+    )
+    return requests
+
+
+def inventory(lead, files, library, responders, samplers, pilot):
     old, inputs = prior_requests(
         lead, [Path(line) for line in files.read_text().splitlines()]
     )
+    inputs.extend(pilot_inputs(pilot, inputs))
     check(digest(library) == LIBRARY, "Changed position library")
     prior = {r["seed"] for r in read(library)}
     for path in inputs:
@@ -165,13 +208,18 @@ def inventory(lead, files, library, responders, samplers):
             record(old_leads(*params), lead_keys) == dict(count=count, sha256=key),
             "Changed lead reservations",
         )
+    lead_slots = len(lead_keys)
+    check(
+        record(panel.reservation(panel.PILOT), lead_keys) == PILOT_KEYS,
+        "Changed pilot reservation",
+    )
     check(
         not any(
             panel.BASE <= (seed ^ x) >> 48 < panel.BASE + 16
             for seed in prior
             for x in (0, panel.ALIAS, V2)
         ),
-        "Used pilot domain",
+        "Used study domain",
     )
     return dict(
         previous=INVENTORY,
@@ -182,7 +230,9 @@ def inventory(lead, files, library, responders, samplers):
         distinct=actual,
         samplers=pins,
         sampler_streams=len(extra),
-        lead_slots=len(lead_keys),
+        lead_slots=lead_slots,
+        pilot=PILOT_COMPLETE,
+        pilot_slots=PILOT_KEYS,
         reserved=record(panel.reservation(), set(), prior | lead_keys),
     )
 
@@ -191,5 +241,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("lead", "files", "library", "responders"):
         p.add_argument(name, type=Path)
+    p.add_argument("pilot", type=Path)
     p.add_argument("samplers", type=Path, nargs=3)
     print(json.dumps(inventory(**vars(p.parse_args())), sort_keys=True))

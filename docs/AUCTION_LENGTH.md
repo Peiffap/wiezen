@@ -1,6 +1,6 @@
 # Do long auctions put too much weight on too few hands?
 
-**Design only.** Rust A remains the reference and `ordered_outer_v2`
+**Assessment registration only.** Rust A remains the reference and `ordered_outer_v2`
 remains opt-in. This proposal authorizes no runs, tuning or new policy.
 
 The [matched study](ORDERED_FINDINGS.md) found better strength forecasts
@@ -160,9 +160,10 @@ defined sensitivity cases. Apply the [scenario downside rule](ORDERED_MECHANISM.
 per stage. Keep the [timing and reference gates](EVALUATION.md#choosing-the-reference)
 separate. No forecast result establishes strength or permits promotion.
 
-## Proposed cost pilot
+## Archived cost pilot
 
-This registration covers cost and support only. Approval of the source
+Use clean `e1868f6` for the pilot commands below. This pilot covers cost
+and support only. Approval of the source
 or the synthetic checks does not authorize collection. The collector
 has no label or decision driver. Preserve every failure and never refill
 or resume an attempt.
@@ -256,3 +257,98 @@ weight moments, short-history identities, constant predictions, and the
 first bank's unit controls on extra pricing repeats. The terminal record
 covers costs and coverage. Forecast accuracy needs new disjoint data
 and a separately reviewed reader.
+
+## Proposed assessment
+
+The pilot used 2,300,166,408 visits on 48 trajectories and 243 paired
+comparisons. It produced 87 distinct eligible views. Only five of the
+16 strong games reached a voluntary first play, split 0, 0, 2 and 3
+in opening order. Eleven ended in redeals. No pilot truth or forecast
+scores informed the assessment.
+
+Assign **96 independent observer hands, 24 per opening position**.
+For each hand use two independent legal redraws of the remaining
+cards, three generators per redraw and all 576 trajectories. Retain
+compulsory declarations, redeals, missing stages, weak support and
+all overlaps. No replacements. The single inclusive cap is **36 billion
+visits**. Scaling the pilot by twelve projects 27,601,996,896 visits.
+The allowance of 30.4% above that projection cannot guarantee completion.
+Keep the same failure and overshoot rules. Do not release labels for
+an incomplete collection.
+
+### Why two redraws
+
+Hold total redraws at 192. The table shows expected counts of independent
+hands with at least one eligible strong first play using the pilot rate
+5/16. One scenario assumes independent eligibility. Another uses
+beta-binomial eligibility with parameters 5/16 and 11/16, giving
+within-hand correlation 0.5. The last assumes a hand always or never
+qualifies. One pilot redraw per hand cannot identify this correlation.
+
+| Hands × redraws | Independent | Beta-binomial | Perfect correlation |
+|---|---:|---:|---:|
+| 192 × 1 | 60.00 | 60.00 | 60 |
+| **96 × 2** | **50.63** | **40.31** | **30** |
+| 64 × 3 | 43.20 | 30.74 | 20 |
+| 48 × 4 | 37.28 | 25.01 | 15 |
+
+Two redraws preserve the most hands among these designs that allow
+within-hand checks. With independent eligibility they project 9.38
+hands with two qualifying redraws, or 19.69 under the beta-binomial
+scenario. Using the four pilot position rates separately under
+independence projects 40.5 hands with at least one eligible redraw.
+Position coverage remains uncertain.
+
+### Assignment and observation checks
+
+For observer hand i from 0 to 95, retain the pilot's clockwise assignment
+and use frame f = 2i + w for redraw w in {0, 1}. Use dd50 for the base
+deal indexed by i and dd51 for the redraw indexed by f. Use the same
+base deal and observer for both redraws. Apply the pilot schedule with
+domains dd52 through dd5a, replacing i by f in the 256-turn offsets
+and in the view slot 12f + 4g + s. Keep dd5b through dd5f unused.
+The extra pricing repeats apply to both redraws of the same six
+preassigned hands per position, at within-position indices
+0, 4, 8, 12, 16 and 20.
+
+Keep the exact native executable from `4ad6fec` with SHA-256
+`d6da40139892fbb864313a8855836923b181dfee48b7db2e084b4d1e7c3d6a69`.
+Its `Fixture::start` compares the original observer hand after every
+redraw with the base deal before emitting any step. The reader verifies
+request order, the shared observer, dealer, turned card and declaration.
+For every shared action prefix within a frame it compares the acting
+seat, observation fingerprint, legal menu, groups and public state.
+It also compares the observer's identical bidding prefixes across
+redraws. After exchanges and disclosures the public information can
+differ between redraws. Preserve these differences.
+
+For every stage and opening position report hands qualifying on zero,
+one and two redraws, by generator and at the intersection of all three
+on the same redraw. Report the within-hand spread of paired forecast
+loss changes where both redraws qualify. Keep single-qualifying hands
+in the primary analysis. Preserve the strong first-play primary, both
+regular banks, all sensitivity analyses and the hand-level uncertainty
+calculation above. Extra pricing repeats remain diagnostic.
+
+### Assessment commands and gates
+
+Keep the pilot inputs and `e1868f6` immutable. Rebuild the previous
+inventory plus all six pilot request files. Verify its 325,296 reserved
+keys, including unused positions. Require uniqueness and direct and
+companion exclusion checks for the 3,903,456 new keys before using
+the proposed domain. Review the registration and inventory first.
+Use the archived synthetic controls and probe for the separate freeze.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.length_history \
+  "$LEAD_ARCHIVE" "$PATHS" "$LIBRARY" "$RESPONDER_FREEZE" \
+  "$PILOT_STUDY" "$OUTER" "$PRIVATE" "$PICKER" > "$INVENTORY"
+```
+
+Only after an independent inventory review, use the same freeze, run
+and audit command forms as above from the new clean registration
+checkout, with fresh paths and separate clearance for collection.
+The collector emits forecasts and work records. Require a verified
+completion seal before requesting an independent native label export
+and a verified label seal before scoring. This registration does not
+authorize any of those steps.

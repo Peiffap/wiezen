@@ -1,4 +1,4 @@
-"""Collect costs and coverage for the registered auction-length pilot only."""
+"""Collect matched forecasts and charges. Truth and scoring are separate."""
 
 import argparse
 import json
@@ -42,7 +42,7 @@ def clean():
 
 
 def preflight(smoke):
-    """Verify the #198 synthetic control pack, outside the fresh pilot budget."""
+    """Verify the #198 synthetic control pack, outside the assessment budget."""
     manifest = smoke.parent / "files.sha256"
     files = {
         name: h for h, name in (r.split() for r in manifest.read_text().splitlines())
@@ -104,7 +104,7 @@ def preflight(smoke):
 
 def freeze(root, probe, source, sha, inventory, pin):
     check(
-        re.fullmatch("[0-9a-f]{64}", source) and digest(probe) == sha,
+        source == history.SOURCE and digest(probe) == sha == history.PROBE,
         "Wrong native pin",
     )
     check(digest(inventory) == pin, "Unverified exclusions")
@@ -114,7 +114,9 @@ def freeze(root, probe, source, sha, inventory, pin):
         and excluded["complete"] == history.COMPLETE
         and excluded["labels"] == history.LABELS
         and excluded["library"] == history.LIBRARY
-        and len(excluded["files"]) >= 734
+        and len(excluded["files"]) >= 740
+        and excluded["pilot"] == history.PILOT_COMPLETE
+        and excluded["pilot_slots"] == history.PILOT_KEYS
         and all(h in excluded["files"] for h in CONTROL_INPUTS.values())
         and excluded["lead_slots"] == 599379
         and excluded["sampler_streams"] == 883
@@ -148,6 +150,7 @@ def freeze(root, probe, source, sha, inventory, pin):
             inventory=pin,
             cap=LIMIT,
             inputs=teacher_jobs(),
+            design=panel.STUDY._asdict(),
             controls=controls,
         ),
     )
@@ -197,9 +200,9 @@ def progress(root, status, entries):
     used = sum(e["spent"] for e in entries)
     page = root / "index.tmp"
     page.write_text(f"""<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="10">
-<title>Wiezen · Auction length cost pilot</title>
+<title>Wiezen · Auction history assessment</title>
 <style>body{{margin:7% auto;padding:1rem;max-width:42rem;font:17px/1.6 system-ui}}progress{{width:100%;accent-color:#086859}}td,th{{text-align:right;padding:.25rem 1rem}}td:first-child,th:first-child{{text-align:left}}</style>
-<h1>Auction length cost pilot</h1><p>{status} · {stamp()}</p>
+<h1>Auction history assessment</h1><p>{status} · {stamp()}</p>
 <progress max="{LIMIT}" value="{used}"></progress><p>{used:,} of {LIMIT:,} visits through {len(entries)} completed stages.</p>
 <p>One shared budget for generators, all banks and controls. Incomplete stages are retained separately.</p>
 <table><tr><th>Stage</th><th>Requests</th><th>Tree visits</th></tr>
@@ -226,6 +229,9 @@ class Ledger:
         self.inventory = plan["inventory"]
         check(
             plan["cap"] == LIMIT
+            and plan["design"] == panel.STUDY._asdict()
+            and self.info["sha"] == history.PROBE
+            and self.info["revision"] == history.SOURCE
             and plan["inputs"] == teacher_jobs()
             and digest(root / "inventory.json") == plan["inventory"]
             and read(root / "probe.json") == [self.info]
