@@ -44,3 +44,55 @@ completion record. Output carries board, situation, uncertain card count,
 equal/current/fitted losses, current/fitted effective counts, loss without
 the added Vraag signal, then high-card mean squared errors for equal,
 current, fitted and replay-only weights. No private hands are exported.
+
+## Can a residual policy read auction signals on fresh deals?
+
+Use the frozen **imitation** checkpoint of the [residual pilot](../rl/README.md#residual-pilot-offline-only).
+It was trained directly on the two search players whose bidding behaviour
+we want to model. No learning or style labels on the new hands.
+[Policy-based inference in Skat](https://arxiv.org/abs/1905.10911)
+motivates scoring the likelihood of each observed action under each
+legal allocation. The policy scores even Pass against the entire menu
+available then. Each previous bidder sees its own hypothetical cards
+and the public prefix. This test ends at the observer's first decision,
+so there is no earlier action of their own to double-count.
+
+Use 192 fresh physical deals beginning at 0xeb96000000000000. Rotate
+the observer through second, third and fourth in opening order. On each
+deal run two tables, one with all other seats using Rust A and one with
+ordered v2. These contrast more selective and more frequent asking.
+Do not tell the observer which table it is on. Keep declarations and
+unavailable decisions as explicit skips. Use native fixed work of 16 bid
+and 4 play sweeps. Reserve 256 offsets per deal from 0xeb97000000000000.
+Share prefix turns from offset zero, the observer call at 16, and paired
+continuations from 33. Preserve every zero change.
+
+Give all estimators the same 64 legal proposals. Compare equal weights,
+current evidence including the partnership signal where applicable,
+the product of neural bid probabilities and its square root. Mix each
+probability with 5% uniform mass across the current menu before taking
+products. This hedge against unfamiliar play and the square root are
+fixed heuristics. Neither estimates a human convention. There is no
+hand-strength threshold. As in [Bayes' Bluff](https://arxiv.org/abs/1207.1411),
+distinguish uncertainty about cards from uncertainty about a player's
+strategy. This pooled policy does not yet infer individual styles.
+
+The main paired contrast is square root minus current owner loss.
+Also show legal-only comparisons, high-card point error, effective
+sample counts, and each table separately. Give each physical deal equal
+weight after averaging eligible tables. Use 10,000 paired whole-deal
+resamples, seed 20261230. For decisions replace only the root weights
+with the square-root variant, preserving Rust A's anticipation of replies.
+Require each draw to match the forecast bank. On disagreements play both
+choices to settlement on the same board with unchanged players thereafter.
+On agreements the seat difference is exactly zero. Show points per
+assigned deal including skipped turns. Costs count actual tree visits,
+excluding neural arithmetic. Stop at 12 billion visits, require the
+completion record and both tables per board. No speed or live strength
+claim from this screen.
+
+Run the ignored release test from the project root using the built test
+executable with feature rl. Set WIEZEN_FROZEN to imitation.safetensors and
+WIEZEN_TRANSFER to a fresh output file. Use the exact test name
+`table::ordered_fixtures::ranges::transfer::transfer` with one thread.
+The persistent Python process only performs batched network inference.

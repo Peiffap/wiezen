@@ -5,6 +5,8 @@ use crate::{auction, table::ledger::Ledger, AuctionState, Bid, PlayerId, Rank};
 use rand::{rngs::StdRng, SeedableRng};
 use std::{collections::BTreeSet, env, fs, io::Write};
 
+mod transfer;
+
 const DRAWS: usize = 64;
 const WIDTH: usize = 7;
 type Features = [f64; WIDTH * 7];

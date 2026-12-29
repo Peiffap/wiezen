@@ -544,9 +544,15 @@ pub(super) fn evidence_weight(
     Ok((log_weight / history.len() as f64).exp())
 }
 
+#[cfg(all(test, feature = "rl"))]
+pub(crate) type BidLikelihood =
+    std::sync::Arc<dyn Fn(&[Observation], &[Hand; 4]) -> f64 + Send + Sync>;
+
 /// Counters cover accepted sweeps only.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
+    #[cfg(all(test, feature = "rl"))]
+    pub likelihood: Option<BidLikelihood>,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
     pub adaptive: bool,
@@ -887,15 +893,25 @@ pub(super) fn evaluate(
                 // Identical terminal contracts share the full trajectory,
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
-                let weight = match belief {
-                    Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
-                    None => evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?,
+                let reference = || -> Result<f64, String> {
+                    #[cfg(all(test, feature = "rl"))]
+                    if let Some(model) = &work.likelihood {
+                        assert!(belief.is_none() && declaration.is_none());
+                        return Ok(model(history, deal));
+                    }
+                    let weight = match belief {
+                        Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
+                        None => {
+                            evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?
+                        }
+                    };
+                    Ok(if listen {
+                        weight * convention::signal(0, state, deal)?
+                    } else {
+                        weight
+                    })
                 };
-                let weight = if listen {
-                    weight * convention::signal(0, state, deal)?
-                } else {
-                    weight
-                };
+                let weight = reference()?;
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
                 let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
                 let play_seed = streams.random();
