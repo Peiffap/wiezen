@@ -161,17 +161,17 @@ export default function ({ parentElement, data, setTriggerValue }) {
     });
     if (e.kind === "end") return html;
     const actor = e.context ? e.seat : 0;
-    if (!playing && !hands?.[actor]?.length)
-      return html + "<p>Original hand unavailable for this turn.</p>";
+    if (!hands) return html + "<p>Original hand unavailable for this turn.</p>";
     const label = actor === 0 ? "Your hand" : names[actor] + " · hand";
-    html += holding(label + " before the move", hands[actor], {
+    const unavailable = p => `<p>${esc(names[p])} · Original hand unavailable</p>`;
+    html += !playing && !hands[actor].length ? unavailable(actor) : holding(label + " before the move", hands[actor], {
       legal: retry && playing ? new Map(retry.map((name, id) => [name, id])) : null,
       current: !retry && e.kind === "card" && e.seat === actor ? e.action : null,
       best: e.kind === "card" ? top?.actions : [],
     });
     for (let p = 0; p < 4; p++) {
       if (p === actor || !((!retry && state.fixed) || (playing && data.exposed.includes(p)))) continue;
-      html += otherHand(names[p], hands[p]);
+      html += !playing && !hands[p].length ? unavailable(p) : otherHand(names[p], hands[p]);
     }
     return html;
   }

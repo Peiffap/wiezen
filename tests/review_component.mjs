@@ -125,6 +125,22 @@ test("unavailable original hands hide only the auction holding and bid retry", (
   assert.deepEqual(requests, []);
 });
 
+test("sparse exchanged auctions show only known bidders even with all post-swap hands saved", () => {
+  const {root, click, hand, requests} = fixture({
+    bidding_hands:[[], ["S3", "C2"], [], []],
+  });
+  assert.match(root.innerHTML, /You · Original hand unavailable/);
+  assert.doesNotMatch(root.innerHTML, /class="holding"|class="others"/);
+  click({mode:"fixed"});
+  assert.match(root.innerHTML, /class="others"><b>Left.*2 of Clubs.*3 of Spades/s);
+  assert.match(root.innerHTML, /Right · Original hand unavailable/);
+  assert.doesNotMatch(root.innerHTML, /A of Hearts|6 of Clubs|7 of Diamonds/);
+  click({to:4});
+  assert.match(hand(), /7 of Diamonds/);
+  assert.doesNotMatch(root.innerHTML,/Original hand unavailable/);
+  assert.deepEqual(requests, []);
+});
+
 test("a missing turned card stays unknown and does not prevent replay", () => {
   const { root, click } = fixture({ turned: null, exchange: null });
   assert.match(root.innerHTML, /Turned card not recorded/);
