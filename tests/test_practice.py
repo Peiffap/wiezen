@@ -166,6 +166,41 @@ def test_legal_hand_and_choices_no_private_information_leak():
 
 
 @requires_table
+def test_final_view_separates_the_unjoined_decision_from_auction_passes(tmp_path):
+    def bidder(ask):
+        model = practice.weights(checkpoint_dir)
+        model[3][53 if ask else 52] = 100.0
+        model[3][81] = 100.0
+        if ask:
+            model[3][52] = 50.0
+        return "neural", 50, 50, model
+
+    checkpoint_dir = checkpoint(tmp_path)
+    t = native.PracticeTable(0, 3, [bidder(True), bidder(False), bidder(False)])
+    t.act(0, 52)
+    for version in (1, 2, 3):
+        t.advance(version)
+        assert "bot_decisions" not in t.view()
+    t.act(4, 52)
+    assert t.view()["phase"] == "Alone"
+    with pytest.raises(ValueError):
+        t.advance(4)
+    t.advance(5)
+    v = t.view()
+    assert v["contract"] == "Redeal" and len(v["bids"]) == 5
+    assert [
+        (r["seat"], r["phase"], r["index"], r["chosen"], r["action"])
+        for r in v["bot_decisions"]
+    ] == [
+        (1, "auction", 1, "Vraag", 53),
+        (2, "auction", 2, "Pass", 52),
+        (3, "auction", 3, "Pass", 52),
+        (1, "ask_alone", 5, "Redeal", 81),
+    ]
+    assert v["bot_decisions"][-1]["expected_score"] == 0
+
+
+@requires_table
 def test_deal_play_score_and_rotation(tmp_path):
     seats = [
         ("neural", 100, 500, practice.weights(checkpoint(tmp_path))),
