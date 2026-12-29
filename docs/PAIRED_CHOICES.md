@@ -69,9 +69,9 @@ Reject malformed rows or incompatible provenance.
    every-tenth and close-call confirmations are a different selection.
 
 For complete player coverage let D denote disagreements, H the audit
-sample, C compatible cached
-reviews and R the cost of each full primary review. After both player
-runs, pay R only on **(D ∪ H) outside C**, plus independent repeats on H.
+sample, C compatible cached reviews and R the cost of each full
+primary review. After both player runs, pay R only on
+**(D ∪ H) outside C**, plus independent repeats on H.
 Charge overlap once. Include generation, validation, failed work and
 scheduling when budgeting. A full cache leaves zero primary review
 searches to save. With a partial cache, reuse alone saves more than
