@@ -138,9 +138,9 @@ def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch, archiv
         default_timeout=20,
     )
     app.run()
-    assert not app.exception and calls == ["second"]
+    assert not app.exception and calls == []
     archive(app, "first")
-    assert not app.exception and calls == ["second", "first"]
+    assert not app.exception and calls == ["first"]
 
 
 def test_missing_deal_read_never_creates_archive(tmp_path):
@@ -187,7 +187,7 @@ def test_inline_progress_and_forced_placeholders_survive_loading(tmp_path):
     assert review.load_deal(path, "game")[1] == inline
 
 
-def test_completed_replay_reconstructs_each_seat_once(tmp_path, monkeypatch):
+def test_completed_replay_reconstructs_each_seat_once(tmp_path, monkeypatch, archive):
     path = tmp_path / "reviews.db"
     monkeypatch.setattr(review, "HISTORY", path)
     monkeypatch.setattr(review, "review", estimate)
@@ -207,6 +207,7 @@ def test_completed_replay_reconstructs_each_seat_once(tmp_path, monkeypatch):
         "import practice_coach\npractice_coach.render()", default_timeout=20
     ).run()
     assert not app.exception
+    archive(app, "done")
     assert seats == [0, 1, 2, 3]
     assert not any(
         b.label in ("Analyze this deal", "Resume review") for b in app.button

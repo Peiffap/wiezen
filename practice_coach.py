@@ -4,6 +4,7 @@ import secrets
 import sqlite3
 from datetime import datetime
 from hashlib import sha256
+from html import escape
 from time import monotonic
 
 import streamlit as st
@@ -223,6 +224,8 @@ def replay(game, results, *, read_only=None):
     return dict(
         read_only=read_only,
         session_id=game.get("session_id"),
+        source=game.get("source"),
+        game_no=game.get("game_no"),
         events=events,
         names=names,
         scores=game["scores"],
@@ -312,11 +315,29 @@ def _request(key, scope, bid, play, model):
     st.session_state.setdefault("requested_reviews", {})[key] = run
 
 
+def _notice(status, detail=""):
+    """Match the library and position colors while keeping a readable label."""
+    state, _, reason = status.partition(":")
+    label = {
+        "done": "Complete",
+        "none": "No review requested",
+        "requested": "Review requested",
+    }.get(state, state.capitalize())
+    text = " · ".join(filter(None, (reason.strip(), detail)))
+    st.html(
+        '<div class="wiezen-notice" role="status">'
+        f'<span data-review-state="{escape(state)}">{escape(label)}</span>'
+        + (f" · {escape(text)}" if text else "")
+        + "</div>"
+    )
+
+
 def after_play(key, match):
     """A completed Play deal is saved even if the player skips analysis."""
     if match.get("requested"):
-        st.caption(
-            f"Review requested · {SCOPES[match['requested']]}. Open Review to follow progress."
+        # The table does not poll. A receipt stays true when the worker finishes.
+        _notice(
+            "requested", f"{SCOPES[match['requested']]} · Open Review for progress."
         )
     else:
         st.caption(
@@ -422,7 +443,7 @@ def _settings(key, snapshot, payload, selected, choices, busy):
                 )
                 if completed:
                     if match == snapshot["selected"]:
-                        st.caption(f"{SCOPES[scope]} · Showing saved results")
+                        _notice("done", f"{SCOPES[scope]} · Showing saved results")
                     elif st.button(
                         "Show saved review"
                         if scope == "personal"
@@ -441,22 +462,12 @@ def _controls(key, snapshot, game, payload, choices):
     status = snapshot["status"]
     selected, job = _saved_reviews(key, snapshot, choices)
     manual = game["source"] == "manual"
-    if (
-        not manual
-        and not status
-        and not snapshot["positions"]
-        and not snapshot["runs"]
-        and not any(e.get("analysis") for e in payload["events"])
-    ):
-        st.caption("No review requested")
-    if payload["read_only"]:
-        return selected
     busy = status in ("queued", "running")
+    interrupted = status.startswith(("error", "paused"))
     if busy:
-        label = "In queue" if status == "queued" else "Reviewing"
         if job:
             count = f"{job['done']} of {job['total']} estimates"
-            label += " · All seats" if job["all_seats"] else " · My decisions"
+            scope = "All seats" if job["all_seats"] else "My decisions"
         else:
             moves = [
                 e
@@ -465,16 +476,25 @@ def _controls(key, snapshot, game, payload, choices):
             ]
             done = sum(bool(e.get("analysis")) + bool(e.get("fixed")) for e in moves)
             count = f"{done} of {len(moves) * (1 + payload['available'])} estimates"
-        st.caption(f"{label} · {count} · You can keep playing")
-    interrupted = status.startswith(("error", "paused"))
-    if status == SKIPPED_PLAY:
-        st.caption(
-            "Play reviews are now optional. Any earlier results are saved. Choose which moves to review below."
+            scope = "Original review"
+        _notice(status, f"{scope} · {count} · You can keep playing")
+    elif status == SKIPPED_PLAY:
+        _notice(
+            "incomplete" if snapshot["results"] else "none",
+            "Play reviews are now optional. Any earlier results are saved.",
         )
     elif interrupted:
-        st.warning(
-            f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
-        )
+        _notice(status)
+    elif selected and selected["state"] == "done":
+        _notice("done", SCOPES[selected["scope"]])
+    elif manual or (
+        not snapshot["positions"] and any(e.get("analysis") for e in payload["events"])
+    ):
+        _notice("done" if payload["complete"] else "incomplete", "Original review")
+    elif not snapshot["positions"]:
+        _notice("none")
+    if payload["read_only"]:
+        return selected
     try:
         if interrupted or (manual and not status and not payload["complete"]):
             resume = interrupted or snapshot["results"]
@@ -607,7 +627,7 @@ archive = table_component("wiezen_archive", "archive", "archive")
 @st.fragment
 def _catalog():
     state = st.session_state
-    if state.get("practice_page", "Review") != "Review":
+    if state.get("practice_page", "Review") != "Review" or "review_key" in state:
         return
     games = review.cards(review.HISTORY)
     for game in games.values():
@@ -619,19 +639,11 @@ def _catalog():
     if not games:
         st.info("Finish a deal in Play or Assist to review it here.")
         return
-    key = state.get("review_key")
-    if key not in games:
-        key = state.review_key = next(iter(games))
-    revision = state.get("review_revision", 0)
-    identity = key, revision
-    if state.get("archive_ticket", (None,))[0] != identity:
-        state.archive_ticket = identity, secrets.token_hex(12)
-    token = state.archive_ticket[1]
+    token = state.setdefault("archive_ticket", secrets.token_hex(12))
     result = archive(
         data=dict(
             games=[dict(game, key=k, number=numbers[k]) for k, game in games.items()],
-            selected=key,
-            revision=revision,
+            place=state.get("archive_place", {}),
             token=token,
         ),
         key="review_archive",
@@ -640,21 +652,24 @@ def _catalog():
     click = result.select
     if isinstance(click, dict) and click.get("token") == token:
         target = click.get("key")
-        if isinstance(target, str) and target in games and target != key:
+        if isinstance(target, str) and target in games:
+            state.archive_place = dict(
+                key=target,
+                search=click.get("search"),
+                session=click.get("session"),
+                offset=click.get("offset"),
+            )
             state.review_key = target
+            state.pop("archive_ticket", None)
             st.rerun()
     if (
         any(c["status"] in ("queued", "running") for c in games.values())
         and not game_review.engine_issue()
     ):
         _poll(data=monotonic(), key="archive_poll", on_tick_change=lambda: None)
-    return key, numbers[key]
 
 
-def render():
-    state = st.session_state
-    choices = state.setdefault("saved_review_choices", {})
-    catalog = _catalog()
+def _standings():
     history = st.expander("Session standings", on_change="rerun")
     if history.open:
         rows = []
@@ -676,12 +691,36 @@ def render():
             history.dataframe(rows, hide_index=True)
         else:
             history.caption("No sessions yet. Earlier games are unassigned.")
-    if not catalog:
+
+
+def _back_to_games():
+    st.session_state.pop("review_key", None)
+    st.session_state.pop("position_ticket", None)
+
+
+def render():
+    state = st.session_state
+    # Keep both polling fragments under dedicated blocks. A delayed update
+    # from the other screen must never land on a button or a different poll.
+    home = st.container()
+    detail = st.container()
+    key = state.get("review_key")
+    if key is not None:
+        games = review.cards(review.HISTORY)
+        if key not in games:
+            _back_to_games()
+            key = None
+    if key is None:
+        with home:
+            _catalog()
+            _standings()
         return
-    key, number = catalog
+    state.pop("archive_ticket", None)
+    number = list(reversed(games)).index(key) + 1
+    choices = state.setdefault("saved_review_choices", {})
 
     @st.fragment
-    def library():
+    def selected_game():
         # A timer queued before navigation can still reach this old callback.
         if (
             state.get("practice_page", "Review") != "Review"
@@ -768,4 +807,8 @@ def render():
         ):
             _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
-    library()
+    with detail:
+        st.button(
+            "Back to games", icon=":material/arrow_back:", on_click=_back_to_games
+        )
+        selected_game()

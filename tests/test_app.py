@@ -361,8 +361,8 @@ def test_review_only_lists_sqlite_games(archive):
     assert not app.exception and not app.error
     result = archive(app)
     assert [g["key"] for g in result["games"]] == ["second", "first"]
-    assert result["selected"] == "second"
-    assert archive(app, "first")["selected"] == "first"
+    assert not app.get("download_button")
+    archive(app, "first")
     assert len(app.get("download_button")) == 2
     assert not practice_review.status(practice_review.HISTORY)
 
@@ -471,8 +471,9 @@ def test_new_session_between_games_keeps_distinct_reviews(archive):
     assert len(archive(app)["games"]) == 2
     for key in keys:
         archive(app, key)
-        assert archive(app)["selected"] == key
         assert len(app.get("download_button")) == 2 and not app.exception
+        click(app, "Back to games")
+        assert archive(app)["place"]["key"] == key
 
 
 def test_user_auction_search_and_unjoined_choice(monkeypatch, stub_advice):
@@ -586,9 +587,10 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert app.text_input(key="draft_hand").value == ""
     assert app.selectbox(key="draft_dealer").value == 1
     click(app, "Review last deal")
-    assert archive(app)["selected"] == key
-    assert len(archive(app)["games"]) == 1
+    assert app.session_state["review_key"] == key
     assert len(app.get("download_button")) == 2
+    click(app, "Back to games")
+    assert len(archive(app)["games"]) == 1
 
 
 def test_join_still_leaves_an_opening_passer_a_chance_to_raise():
@@ -657,6 +659,9 @@ def test_no_troel_shortcut_validates_before_recording():
 def test_single_selector_preserves_assist_draft_and_settings():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     assert len(app.segmented_control) == 1 and not app.tabs
+    styles = [element.proto.body for element in app.get("html")]
+    assert any(".st-key-practice_page" in style for style in styles)
+    assert any('data-wiezen="manual">Assist</span>' in style for style in styles)
     assert app.segmented_control[0].options == ["Play", "Review", "Assist"]
     assert app.segmented_control[0].value == "Assist"
     click(app, "Save players and continue")

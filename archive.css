@@ -1,24 +1,36 @@
 #archive {
-  padding: 14px;
+  position: relative;
+  padding: clamp(10px, 1.4vw, 22px);
 }
-header, nav, .find, .line, .progress {
+.title, .find, .line, .progress {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+}
+h2 {
+  margin: 0;
+}
+[role="status"] {
+  font-weight: 600;
+  color: var(--muted);
+  border-radius: 12px;
+  padding: 2px 9px;
+  background: var(--tint);
 }
 .find {
-  flex: 1 1 240px;
-  max-width: 470px;
+  flex: 1 1 460px;
+  max-width: 660px;
 }
-header {
-  flex-wrap: wrap;
+.find button {
+  min-height: 40px;
 }
 select, input {
   min-width: 0;
+  min-height: 40px;
   max-width: 100%;
   border-radius: 9px;
-  border: 1px solid #97ada2;
-  background: white;
+  border: 1px solid var(--edge);
+  background: var(--paper);
   color: var(--ink);
   padding: 9px;
   font: inherit;
@@ -26,15 +38,36 @@ select, input {
 input {
   width: 100%;
 }
+select {
+  appearance: none;
+  padding-right: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: right 15px center, right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 select:focus-visible, input:focus-visible {
-  outline: 3px solid #d5982e;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 .cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin: 12px 0;
+  position: relative;
+  grid-template-columns: repeat(auto-fill, minmax(min(285px, 100%), 1fr));
+  align-content: start;
+  gap: 14px;
+  margin: 14px -5px -5px;
+  padding: 5px;
+  overflow-y: auto;
+  max-height: max(360px, 100dvh - 248px);
+  scroll-padding: 7px;
+  overflow-anchor: none;
 }
 .cards p {
   grid-column: 1 / -1;
@@ -48,21 +81,26 @@ select:focus-visible, input:focus-visible {
   text-align: left;
   font-weight: 400;
   font-size: 13px;
-  padding: 12px 14px;
+  padding: 15px 17px;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 118px;
+  touch-action: manipulation;
   line-height: 1.4;
   border-radius: 12px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 .deal[aria-current] {
-  background: #e7f4ec;
-  border-color: var(--jade);
-  box-shadow: inset 0 0 0 1px var(--jade);
+  background: var(--mode-fill);
+  border-color: var(--mode-ink);
+  box-shadow: inset 0 0 0 1px var(--mode-ink);
 }
 .line {
   justify-content: space-between;
   flex-wrap: wrap;
   font-weight: 600;
+}
+.line:not(.progress) {
   color: var(--ink);
 }
 .deal strong {
@@ -70,20 +108,14 @@ select:focus-visible, input:focus-visible {
 }
 .contract {
   display: block;
-  font: 600 19px/1.35 Georgia, serif;
-  margin: 6px 0 2px;
+  font: 600 22px/1.25 Georgia, serif;
+  margin: 10px 0 3px;
   color: var(--ink);
 }
 .contract span {
   font: 600 14px system-ui;
   color: var(--suit);
   white-space: nowrap;
-}
-.people {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
 .stamp {
   margin-bottom: 8px;
@@ -92,16 +124,13 @@ select:focus-visible, input:focus-visible {
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  color: var(--jade);
-}
-.attention {
-  color: #983d0b;
 }
 .track {
   flex: 1;
   height: 6px;
   border-radius: 3px;
-  background: #d3e2d9;
+  --track: light-dark(#dae2e4, #394950);
+  background: var(--track);
   overflow: hidden;
 }
 .track span {
@@ -109,37 +138,45 @@ select:focus-visible, input:focus-visible {
   height: 100%;
   background: currentColor;
 }
-.scope, .stamp {
+.stamp {
   font-size: 12px;
 }
-nav {
-  justify-content: end;
+.tip {
+  position: absolute;
+  z-index: 1;
+  max-width: min(320px, 95%);
+  pointer-events: none;
+  border-radius: 9px;
+  padding: 10px 14px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  box-shadow: 0 4px 14px #03191830;
+  white-space: pre-line;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
-nav span {
-  margin-left: auto;
-  color: var(--muted);
-}
-nav button {
-  min-width: 40px;
-  min-height: 40px;
-}
-@container (max-width: 720px) {
+@container (max-width: 640px) {
+  .find {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+    flex-basis: 100%;
+  }
+  input {
+    grid-column: 1 / -1;
+    font-size: 16px;
+  }
   .cards {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
+    margin-top: 6px;
+    gap: 9px;
+    max-height: max(320px, 100dvh - 316px);
   }
   .deal {
-    padding: 9px 11px;
+    padding: 12px;
   }
   .contract {
-    margin: 2px 0;
-    font-size: 17px;
-  }
-  .stamp {
-    margin-bottom: 2px;
-  }
-  .progress {
-    border: 0;
-    padding-top: 2px;
+    margin-top: 6px;
+    font-size: 20px;
   }
 }

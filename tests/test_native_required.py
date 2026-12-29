@@ -80,7 +80,9 @@ else:
 
 
 @pytest.mark.parametrize("source", ["practice", "manual"])
-def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source):
+def test_stored_review_and_both_downloads_without_play_rules(
+    monkeypatch, source, archive
+):
     from streamlit.delta_generator import DeltaGenerator
 
     import practice_coach
@@ -156,7 +158,9 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
     app = AppTest.from_file(str(APP), default_timeout=20)
     app.query_params["mode"] = "review"
     app.run()
-    assert not app.exception and not app.error and not app.button and not app.slider
+    archive(app, "saved")
+    assert [button.label for button in app.button] == ["Back to games"]
+    assert not app.exception and not app.error and not app.slider
     assert any("Read-only review" in c.value for c in app.caption)
     assert app.selectbox(key="saved_review_saved").value == run
     events = views[-1]["events"]

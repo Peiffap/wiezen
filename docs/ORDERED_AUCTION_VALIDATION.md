@@ -38,7 +38,7 @@ and [collector committed with the table](https://github.com/Peiffap/wiezen/blob/
 with eight bidding worlds and grouping off. It logged nonforced decisions
 outside exchange. The archived choices file has SHA-256
 `1cd1ba094789f9a686edbaecc18d84207d89f6fb8f3c8fc9604df803151838fc`.
-At `d871221`, running `python -m experiments.fit_beliefs choices.txt` on that input
+With the [archival command](EXPERIMENTS.md#opponent-inference-from-the-public-record) at `d871221`, running `python -m experiments.fit_beliefs choices.txt` on that input
 reproduced [likelihoods.rs](../rust/src/likelihoods.rs) byte for byte
 (SHA-256 `2f3823ece741e18eccc070444f8e6c4e2ffd3e08b8ba59ee284df5720eeeb5bc`).
 This checks the fit, without asserting a binary identity for the collector.
@@ -49,7 +49,7 @@ Among 44,629 bidding or alone rows there were 5,545 Vraag, 526 Meegaan,
 164,583 play rows. These are counts of selected actions. The denominators
 for calibration are opportunities on independent deals.
 
-The [fitter](../experiments/fit_beliefs.py) shrinks ratios with 16 added
+The [archived fitter](https://github.com/Peiffap/wiezen/blob/d871221ee2ff131652a3a03b2f8fc02acccf6fe3379dd83ef7eb34d76c4992ad/experiments/fit_beliefs.py) shrinks ratios with 16 added
 counts, rounds logs to hundredths and borrows half a related profile for
 unobserved groups. [Belief](../rust/src/belief.rs) tempers accumulated
 rank evidence again. Exclude these fitted values and borrowed defaults from
