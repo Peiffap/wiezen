@@ -42,7 +42,7 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
 
         def evaluate(self, *args):
             self.args = args
-            return [dict(card="HA", expected_score=3.75, positive_probability=0.75)]
+            return [dict(card=12, expected_score=3.75, positive_probability=0.75)]
 
     fake = FakeRust()
     monkeypatch.setattr(strategy.require_native(), "evaluate", fake.evaluate)
@@ -161,7 +161,7 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
 
     def evaluate(*args):
         calls.append(args)
-        return [dict(card="HA", expected_score=14.0, positive_probability=0.75)]
+        return [dict(card=12, expected_score=14.0, positive_probability=0.75)]
 
     monkeypatch.setattr(strategy.require_native(), "evaluate", evaluate)
     rows = strategy.recommend(
@@ -185,8 +185,8 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
     assert len(calls) == 1
     observation, config, _ = calls[0]
     assert observation.play.miserie_players == [3, 1]
-    assert observation.play.exchange == ("D2", "S2", 2)
-    assert observation.play.refused == [("C2", 1)]
+    assert observation.play.exchange == (26, 39, 2)
+    assert observation.play.refused == [(13, 1)]
     assert not config.exhaust_candidates
     assert config.fixed_hands is None
     assert rows[0]["expected_score"] == 14
@@ -200,32 +200,34 @@ def test_deep_review_supplies_only_public_history_to_future_actors(
 
     def evaluate(observation, config, profile, *, focus):
         prefix = observation.play.played_records
-        assert focus == plays[len(prefix)][1]
-        assert prefix == plays[: len(prefix)]
+        assert focus == numeric[len(prefix)][1]
+        assert prefix == numeric[: len(prefix)]
         assert (
             observation.dealer,
             observation.turned_card,
             observation.declaration,
             observation.play.exchange,
             observation.play.refused,
-        ) == (3, "S2", None, None, [])
+        ) == (3, 39, None, None, [])
         assert config.seed == len(prefix) // 4
         assert 0 < config.time_budget_ms <= 1000 * strategy.REVIEW_CARD_SECONDS
         assert not config.exhaust_candidates
         if config.fixed_hands is not None:
             assert seen[-1] == (observation, False)
             for p in range(4):
-                assert set(config.fixed_hands[p]) == {
+                assert set(strategy.codec.labels(config.fixed_hands[p])) == {
                     card for seat, card in plays[len(prefix) :] if seat == p
                 }
         seen.append((observation, config.fixed_hands is not None))
         return [
             dict(card=card, expected_score=75.0, positive_probability=1.0)
-            for card in observation.hand
+            for card in range(52)
+            if observation.hand & (1 << card)
         ]
 
     monkeypatch.setattr(strategy.require_native(), "evaluate", evaluate)
     plays = [(p, suit + r) for r in strategy.RANKS for p, suit in enumerate("HCDS")]
+    numeric = [(p, strategy.DECK.index(c)) for p, c in plays]
     rows = review_report(
         dict(
             hand=strategy.DECK[:13],
@@ -259,6 +261,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
     path.write_bytes(b"old")
     core = SimpleNamespace(
         API_VERSION=strategy._NATIVE_API_VERSION,
+        cards=strategy.codec,
         __file__=str(path),
         AUCTION_POLICY="paired_screen_v2",
         PAIRED_REVIEW=1,
@@ -332,7 +335,7 @@ def test_manual_rules_preserve_hand_order_and_partial_tricks():
 def test_native_prefix_counts_only_complete_tricks_and_checks_history():
     def replay(plays):
         return strategy.require_native().play_prefix(
-            plays, 3, "S", "Vraag alleen", 5, 0, None
+            strategy.codec.records(plays), 3, "S", "Vraag alleen", 5, 0, None
         )
 
     records = [(3, "H3"), (0, "HQ"), (1, "S2"), (2, "HA")]
@@ -362,7 +365,7 @@ def test_play_prefix_checks_python_seats_before_integer_conversion():
             trick, trick, [0] * 4, 2, 0, "S", "Vraag alleen", 5, 0, None
         )
 
-    assert check(1) == {p: set() for p in range(4)}
+    assert check(1) == ([(0, 0), (1, 1)], {p: set() for p in range(4)})
     for invalid in (True, -1, 257):
         with pytest.raises(ValueError, match="Invalid seat"):
             check(invalid)
@@ -372,8 +375,8 @@ def test_play_prefix_checks_python_seats_before_integer_conversion():
 
 def test_ordered_evidence_requires_the_opt_in_binary(monkeypatch):
     core = strategy.require_native()
-    assert core.ORDERED_AUCTION == "ordered_outer_v1"
-    monkeypatch.delattr(core, "ORDERED_AUCTION")
+    assert core.ORDERED_AUCTION == "ordered_outer_v2"
+    monkeypatch.setattr(core, "ORDERED_AUCTION", "ordered_outer_v1")
     with pytest.raises(RuntimeError, match="Rebuild for ordered"):
         strategy.auction_tree_advice(
             strategy.DECK[:13], dealer=3, turned_card="S2", ordered_auction=True

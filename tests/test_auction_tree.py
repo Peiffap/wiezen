@@ -38,7 +38,10 @@ def test_ordinary_auction_rejects_three_aces():
     with pytest.raises(ValueError):
         _wiezen_core.evaluate(
             strategy.Observation(
-                hand=sorted(hand), dealer=3, turned_card="D2", bids=[]
+                hand=_wiezen_core.cards.mask(list(hand)),
+                dealer=3,
+                turned_card=26,
+                bids=[],
             ),
             strategy.SearchConfig(time_budget_ms=50, seed=7),
         )
@@ -143,7 +146,10 @@ def test_reject_invalid_auction_history(actions):
         with pytest.raises(ValueError):
             _wiezen_core.evaluate(
                 strategy.Observation(
-                    hand=sorted(_hand()), dealer=1, turned_card="D2", bids=actions
+                    hand=_wiezen_core.cards.mask(list(_hand())),
+                    dealer=1,
+                    turned_card=26,
+                    bids=actions,
                 ),
                 strategy.SearchConfig(time_budget_ms=50, seed=8),
             )
@@ -181,9 +187,9 @@ def test_auction_declaration_constrains_deals(contract):
         with pytest.raises(ValueError):
             _wiezen_core.evaluate(
                 strategy.Observation(
-                    hand=sorted(hand),
+                    hand=_wiezen_core.cards.mask(list(hand)),
                     dealer=3,
-                    turned_card="C2",
+                    turned_card=13,
                     bids=[],
                     declaration=(contract, 0, 2),
                 ),

@@ -23,7 +23,7 @@ ENGINES = {
     "inference": "inference",
     "uniform": "uniform",
     "follow_count": "follow_count",
-    "ordered": "ordered",
+    "ordered": "ordered_outer_v2",
 }
 # Mode zero uses the supplied weights, or the live player without weights.
 NATIVE_MODES = {
@@ -331,7 +331,7 @@ def main(argv=None):
         raise SystemExit("Rebuild the Wiezen extension with RL support")
     if (
         "ordered" in (args.engine, args.reference_engine)
-        and getattr(native, "ORDERED_AUCTION", None) != "ordered_outer_v1"
+        and getattr(native, "ORDERED_AUCTION", None) != ENGINES["ordered"]
     ):
         raise SystemExit("Rebuild the Wiezen extension for ordered auction evidence")
     args.auction_rules = getattr(native, "AUCTION_RULES", None)

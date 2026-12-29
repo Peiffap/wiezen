@@ -10,6 +10,7 @@ mod belief;
 mod bidding;
 mod bindings;
 mod budget;
+mod card_api;
 mod decision;
 mod evidence;
 mod likelihoods;
@@ -33,7 +34,9 @@ use bidding::{AuctionState, Bid, BidAction};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 use sampling::DealSampler;
 use scoring::{contract_utility_value, score_for_seat};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(test)]
+use std::collections::HashSet;
 
 type CardSample = (usize, [u8; 4]);
 
@@ -549,11 +552,12 @@ mod tests {
 // Register the CPU-bound kernels. Rayon parallelizes independent deals.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    card_api::register(m)?;
     rules_api::register(m)?;
     public_auction::register(m)?;
-    m.add("ORDERED_AUCTION", "ordered_outer_v1")?;
+    m.add("ORDERED_AUCTION", ordered::ID)?;
     m.add("PAIRED_REVIEW", 1)?;
-    m.add("API_VERSION", 14)?;
+    m.add("API_VERSION", 15)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;
     m.add("AUCTION_POLICY", "paired_screen_v2")?;
     #[cfg(feature = "rl")]

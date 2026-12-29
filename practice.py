@@ -384,10 +384,8 @@ def validate_manual_card(state, actor, card):
 
 def possible_cards(state, actor):
     """Offer only cards consistent with the recorded facts, never a guessed hand."""
-    unavailable = set(state.your_hand) | set(state.played)
-    for card in strategy.DECK:
-        if card in unavailable:
-            continue
+    codec = strategy.require_native().cards
+    for card in codec.unseen([codec.mask(state.your_hand), codec.mask(state.played)]):
         try:
             validate_manual_card(state, actor, card)
         except ValueError:
@@ -407,7 +405,8 @@ def manual_table(state, actor, *, bids=None, cards=()):
     else:
         if actor != 0:
             cards = possible_cards(state, actor)
-        menu = [(strategy.DECK.index(c), c, None) for c in cards]
+        menu = [(rules.codec.card_id(c), c, None) for c in cards]
+    known = manual_entry.known_hands(state)
     token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}-{state.play_revision}"
     view = dict(
         manual=True,
@@ -423,14 +422,14 @@ def manual_table(state, actor, *, bids=None, cards=()):
         else None,
         phase="Alone" if alone else "Auction" if bidding else "Play",
         menu=menu,
-        hand=sorted(set(state.your_hand) - set(state.played), key=strategy.DECK.index),
+        hand=known[0],
         bids=[(b["seat"], b["action"], b.get("trump")) for b in state.bids],
         records=state.played_records,
         won=state.tricks_won,
         leader=state.lead,
         refused=state.refused,
         exchange=state.exchange[1:] if state.exchange else None,
-        known=manual_entry.known_hands(state),
+        known=known,
         left=[
             13 - sum(p == seat for p, _ in state.played_records) for seat in range(4)
         ],
