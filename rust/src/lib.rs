@@ -635,6 +635,7 @@ impl ContractSpec {
             PlayerId::try_from(leader)?,
             None,
             None,
+            None,
         )
     }
 
