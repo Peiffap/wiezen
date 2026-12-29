@@ -194,6 +194,10 @@ pub(super) struct CardEstimate {
 }
 
 impl CardEstimate {
+    pub(super) fn exact(points: f64) -> Self {
+        Self { points, count: 1. }
+    }
+
     pub(super) fn record(
         &mut self,
         pos: Position,

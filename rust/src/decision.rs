@@ -153,43 +153,51 @@ fn invariant_points(
     Ok(value)
 }
 
+/// Keep each proof even when another representative still needs search.
+/// Immediate settlement does not depend on enumerating the hidden hands.
 fn exact_cards(
     pos: Position,
     sampler: &DealSampler,
     candidates: &[Card],
     ranks: search::Ranks,
+    known: &mut [Option<f64>],
 ) -> Result<Option<Vec<CardResult>>, String> {
-    // With two cards each the three hidden hands admit at most 6! / 2³
-    // allocations. For longer suffixes require a uniquely determined deal.
     let mut remaining = 16_384;
-    let mut results = Vec::with_capacity(candidates.len());
-    for &card in candidates {
+    let limit = if pos.left <= 8 { 90 } else { 1 };
+    'candidate: for (i, &card) in candidates.iter().enumerate() {
         let mut next = pos;
         next.play(card);
-        let points = if next.settled() {
-            score_for_seat(next.won, pos.spec, pos.next)?
-        } else {
-            let Some(deals) = sampler.enumerate(if pos.left <= 8 { 90 } else { 1 }) else {
-                return Ok(None);
-            };
-            let mut value = None;
-            for deal in deals {
-                search::check_time()?;
-                let mut hands = deal?;
-                hands[pos.next as usize].remove(card);
-                let Some(points) = invariant_points(next, hands, pos.next, &mut remaining, ranks)?
-                else {
-                    return Ok(None);
-                };
-                if value.is_some_and(|v| v != points) {
-                    return Ok(None);
-                }
-                value = Some(points);
-            }
-            value.ok_or("no compatible deals")?
+        if next.settled() {
+            known[i] = Some(score_for_seat(next.won, pos.spec, pos.next)?);
+            continue;
+        }
+        let Some(deals) = sampler.enumerate(limit) else {
+            continue;
         };
-        results.push(CardResult::exact(card, points));
+        let mut value = None;
+        for deal in deals {
+            search::check_time()?;
+            let mut hands = deal?;
+            hands[pos.next as usize].remove(card);
+            let Some(points) = invariant_points(next, hands, pos.next, &mut remaining, ranks)?
+            else {
+                continue 'candidate;
+            };
+            if value.is_some_and(|v| v != points) {
+                continue 'candidate;
+            }
+            value = Some(points);
+        }
+        known[i] = Some(value.ok_or("no compatible deals")?);
     }
+    let Some(mut results) = candidates
+        .iter()
+        .enumerate()
+        .map(|(i, &card)| known[i].map(|points| CardResult::exact(card, points)))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(None);
+    };
     results.sort_by(|a, b| b.points.total_cmp(&a.points));
     let best = results[0].points;
     for r in &mut results {
@@ -211,13 +219,25 @@ pub(super) fn cards(
     let mut budget = plan.budget();
     let timed = plan.fixed == 0 && plan.profile.is_none();
     let candidates: Vec<_> = choices.kept.cards().collect();
+    let mut known = [None; 13];
     if timed && !evidence.contract_ranks {
-        if let Some(Some(results)) =
-            budget.run(|| exact_cards(position, sampler, &candidates, evidence.ranks()))?
+        if let Some(Some(results)) = budget
+            .run(|| exact_cards(position, sampler, &candidates, evidence.ranks(), &mut known))?
         {
             return Ok(choices.expand(results));
         }
     }
+    // One zero baseline suffices for every known payout. Translating a
+    // sampled value by a constant leaves its paired uncertainty unchanged.
+    let baseline = candidates.len();
+    let mixed = known.iter().any(Option::is_some);
+    let gap =
+        |pairs: &Comparison, best: usize, other: usize, swing| match (known[best], known[other]) {
+            (Some(a), Some(b)) => Gap::exact(a - b),
+            (Some(a), None) => pairs.shifted_gap(baseline, other, "play", swing, a),
+            (None, Some(b)) => pairs.shifted_gap(best, baseline, "play", swing, -b),
+            (None, None) => pairs.gap(best, other, "play", swing),
+        };
     let batch_size = plan.width();
     if let Some(profile) = plan.profile {
         profile.begin(choices.legal.cards().map(|c| c.text()))?;
@@ -233,6 +253,11 @@ pub(super) fn cards(
         }
     };
     let mut estimates = vec![search::CardEstimate::default(); candidates.len()];
+    for (i, estimate) in estimates.iter_mut().enumerate() {
+        if let Some(points) = known[i] {
+            *estimate = search::CardEstimate::exact(points);
+        }
+    }
     let mut scale = belief::LikelihoodScale::default();
     let mut stats = vec![OnlineStats::default(); candidates.len()];
     let mut pruned = vec![false; candidates.len()];
@@ -254,7 +279,7 @@ pub(super) fn cards(
             |deal, stream| {
                 let mut rows = Vec::with_capacity(candidates.len());
                 for (i, candidate) in candidates.iter().enumerate() {
-                    if pruned[i] {
+                    if pruned[i] || known[i].is_some() {
                         continue;
                     }
                     search::check_time()?;
@@ -296,7 +321,7 @@ pub(super) fn cards(
                 weight
             };
             let mut values = [(0, 0., false); 13];
-            let count = row.len();
+            let mut count = row.len();
             for (k, (i, totals)) in row.into_iter().enumerate() {
                 let points = estimates[i].record(position, totals, weight)?;
                 #[cfg(all(test, feature = "rl"))]
@@ -313,7 +338,12 @@ pub(super) fn cards(
                 values[k] = (i, points, false);
                 stats[i].add(points, points > 0., weight);
             }
-            pairs.record(stats.len(), &values[..count], weight);
+            if mixed {
+                // At least one of the 13 slots was proved and skipped above.
+                values[count] = (baseline, 0., false);
+                count += 1;
+            }
+            pairs.record(stats.len() + usize::from(mixed), &values[..count], weight);
         }
         profile_frame(&stats, false);
         if adaptive && !plan.review && accepted > 0 && stats.len() > 1 {
@@ -322,19 +352,19 @@ pub(super) fn cards(
                 .min_by(|&a, &b| estimates[a].order(estimates[b]))
                 .unwrap();
             for (i, dropped) in pruned.iter_mut().enumerate() {
-                if !*dropped && i != best && !pairs.gap(best, i, "play", swing).contender {
+                if !*dropped && i != best && !gap(&pairs, best, i, swing).contender {
                     *dropped = true;
                 }
             }
         } else if !plan.review && accepted >= 120 && stats.len() > 1 {
-            let best_lower = stats
-                .iter()
-                .enumerate()
-                .filter(|(i, s)| !pruned[*i] && s.n > 0)
-                .map(|(_, s)| s.card_bounds().0)
+            let bounds = |i: usize| known[i].map_or_else(|| stats[i].card_bounds(), |v| (v, v));
+            let best_lower = (0..stats.len())
+                .filter(|&i| !pruned[i] && (known[i].is_some() || stats[i].n > 0))
+                .map(|i| bounds(i).0)
                 .fold(f64::NEG_INFINITY, f64::max);
             for i in 0..stats.len() {
-                if !pruned[i] && stats[i].n > 0 && stats[i].card_bounds().1 < best_lower {
+                if !pruned[i] && (known[i].is_some() || stats[i].n > 0) && bounds(i).1 < best_lower
+                {
                     pruned[i] = true;
                 }
             }
@@ -352,6 +382,9 @@ pub(super) fn cards(
                 pruned[best] = false;
             }
         }
+        if mixed && (0..stats.len()).all(|i| pruned[i] || known[i].is_some()) {
+            break;
+        }
         // Review estimates the played action even when it was compulsory.
         // Future actors still draw private samples on each continuation.
         if !plan.review
@@ -368,7 +401,9 @@ pub(super) fn cards(
         return Err("card budget expired before a complete comparison".into());
     }
 
-    let mut order: Vec<_> = (0..candidates.len()).filter(|&i| stats[i].n > 0).collect();
+    let mut order: Vec<_> = (0..candidates.len())
+        .filter(|&i| known[i].is_some() || stats[i].n > 0)
+        .collect();
     order.sort_by(|&a, &b| {
         (adaptive && pruned[a])
             .cmp(&(adaptive && pruned[b]))
@@ -378,6 +413,13 @@ pub(super) fn cards(
     let rows = order
         .into_iter()
         .map(|i| {
+            let gap = gap(&pairs, best, i, swing);
+            if let Some(points) = known[i] {
+                return CardResult {
+                    gap,
+                    ..CardResult::exact(candidates[i], points)
+                };
+            }
             let st = stats[i];
             let error = st.standard_error();
             CardResult {
@@ -389,7 +431,7 @@ pub(super) fn cards(
                 standard_error: error.is_finite().then_some(error),
                 attempts,
                 pruned: pruned[i],
-                gap: pairs.gap(best, i, "play", swing),
+                gap,
                 alias: None,
             }
         })
@@ -465,6 +507,7 @@ fn compulsory_last_lead_still_needs_sampling_if_the_owner_of_a_trump_matters() {
             &sampler,
             &[Card::parse("SA").unwrap()],
             Default::default(),
+            &mut [None; 13],
         )
         .unwrap()
     };
@@ -497,7 +540,7 @@ fn prove_all_choices_only_when_every_legal_continuation_agrees() {
             hands[1..].fill(Hand(0));
         }
         let sampler = DealSampler::new(hands, &records, [0; 4], None, None, true).unwrap();
-        exact_cards(pos, &sampler, &legal, Default::default()).unwrap()
+        exact_cards(pos, &sampler, &legal, Default::default(), &mut [None; 13]).unwrap()
     };
     for reveal in [true, false] {
         let rows = check([[2, 3], [4, 5], [6, 7], [8, 9]], reveal).unwrap();
@@ -668,6 +711,17 @@ impl Comparison {
     }
 
     pub fn gap(&self, best: usize, other: usize, stage: &'static str, swing: f64) -> Gap {
+        self.shifted_gap(best, other, stage, swing, 0.)
+    }
+
+    fn shifted_gap(
+        &self,
+        best: usize,
+        other: usize,
+        stage: &'static str,
+        swing: f64,
+        offset: f64,
+    ) -> Gap {
         let missing = Gap {
             contender: true,
             stage: "unpaired",
@@ -682,7 +736,7 @@ impl Comparison {
             return missing;
         }
         let mean = d.total / d.weight;
-        let points = if best == i { mean } else { -mean };
+        let points = if best == i { mean } else { -mean } + offset;
         let se = if i == j {
             Some(0.)
         } else {
