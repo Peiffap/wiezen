@@ -12,7 +12,7 @@ const {default: render} = await import(
 
 function fixture(values = {}) {
   const events = [];
-  const root = {querySelectorAll: () => [], querySelector: () => null};
+  const root = {getRootNode: () => root, querySelectorAll: () => [], querySelector: () => null};
   const data = {
     title: "Test", token: "hand", seat: 0, limit: 13, revision: 0,
     selected: [], available: ["S2","H10","H2","CA","DK","HA"],
@@ -50,6 +50,24 @@ test("rapid edits survive delayed echoes and stop at capacity", () => {
   assert.deepEqual(events[2][1].cards,["H2"]);
   show({token:"next",revision:0,selected:[]});
   assert.match(root.innerHTML,/0 \/ 2/);
+});
+
+test("a server echo preserves picker focus without scrolling or sending a second edit", () => {
+  const {root, events, click, show} = fixture();
+  const focused = [];
+  root.contains = element => element === root.activeElement;
+  root.querySelector = selector => {
+    assert.match(selector, /button\[data-id="H10"\]/);
+    return {focus(options) {
+      root.activeElement = {dataset:{id:"H10"}};
+      focused.push(options);
+    }};
+  };
+  click("H10");
+  show({revision:1,selected:["H10"]});
+  show({token:"next"});
+  assert.deepEqual(focused,[{preventScroll:true},{preventScroll:true}]);
+  assert.equal(events.length,1);
 });
 
 test("single choices can be replaced and a locked turned card stays put", () => {

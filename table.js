@@ -110,7 +110,17 @@ function felt(data, { actor, trick, calls, won, scores, current, label, action, 
   return `<div class="felt"><div class="layout">${data.names.map(seat).join("")}${center}</div>${footer}</div>`;
 }
 
-// Keep rank columns fixed while unavailable cards disappear.
+// A server echo replaces the buttons. Keep focus only on the same picker.
+function pickerFocus(root, token) {
+  const active = root.pickerToken === token && root.getRootNode().activeElement;
+  const id = active && root.contains(active) && active.dataset.id;
+  root.pickerToken = token;
+  return (target = id) => {
+    if (target) root.querySelector(`.record-cards button[data-id="${target}"]`)?.focus({preventScroll:true});
+  };
+}
+
+// Keep rank positions fixed while unavailable cards disappear.
 function cardRows(actions, { picked = new Set(), locked, held } = {}) {
   return '<div class="record-cards">' + Object.keys(suits).map((s) => {
     const cells = [...ranks].map((r) => {

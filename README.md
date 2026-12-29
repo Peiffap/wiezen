@@ -240,8 +240,9 @@ the current search. Switching away from Assist also stops unfinished advice
 and leaves your deal in place.
 
 1. **Enter the deal.** Enter four distinct names clockwise, starting with you.
-   Choose the dealer. Select your 13 cards in the four suit rows. Click a
-   selected card again to remove it. You can also paste codes such as
+   Choose the dealer. Select your 13 cards by suit. On narrow screens
+   each suit wraps after the 7. Tap a selected card again to remove it.
+   You can also paste codes such as
    `H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA`. Select the turned card from
    cards that could belong to the dealer. Before the first bid, **Edit hand**
    and **Edit turned card** let you correct the selections. Confirm the

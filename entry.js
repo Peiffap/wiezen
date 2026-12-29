@@ -1,5 +1,6 @@
 export default function ({parentElement, data, setTriggerValue}) {
   const root = parentElement.querySelector("#entry");
+  const restoreFocus = pickerFocus(root, data.token);
   // A fast sequence of clicks can outrun a server round trip. Every event
   // carries the whole selection and newer local clicks win over late echoes.
   const pending = root.pending;
@@ -28,6 +29,7 @@ export default function ({parentElement, data, setTriggerValue}) {
     }
   }
   paint();
+  restoreFocus();
   root.onclick = (event) => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -43,7 +45,7 @@ export default function ({parentElement, data, setTriggerValue}) {
     const cards = [...picked].sort((a,b) => order(a)-order(b));
     root.pending = {token: data.token, revision: ++revision, cards};
     paint();
-    root.querySelector(`[data-id="${c}"]`)?.focus({preventScroll:true});
+    restoreFocus(c);
     setTriggerValue("edit", root.pending);
   };
 }
