@@ -143,7 +143,7 @@ def _running(db):
     ).fetchone()
 
 
-def _start(db, path, *, explicit=()):
+def _start(db, path):
     running = _running(db)
     if running:
         key, pid = running
@@ -151,17 +151,17 @@ def _start(db, path, *, explicit=()):
             os.kill(pid, 0)
         except ProcessLookupError:
             _set_job(db, key, "queued")
-        else:
-            return
-    # Earlier releases queued Play automatically. Never promote an old
-    # unrequested job to a new review, even on reclaim of a dead worker.
-    for (old,) in db.execute("""SELECT j.id FROM jobs j JOIN deals d USING(id)
-            LEFT JOIN review_runs r ON r.id=j.id AND r.current=1
-            WHERE j.state='queued' AND CASE WHEN json_valid(d.game)
-                THEN d.game->>'source' IS NOT 'manual' END
-            AND (r.run IS NULL OR (r.scope='all' AND r.settings->>'model' IS NULL))""").fetchall():
-        if old not in explicit:
-            _set_job(db, old, "paused: Previous automatic Play review")
+            running = None
+    # Retire automatic Play jobs even if a different worker owns the queue.
+    # An explicit retry is durable and never depends on which tab starts us.
+    db.execute("""UPDATE jobs SET state='paused: Previous automatic Play review'
+               WHERE state='queued' AND requested=0 AND id IN (
+                 SELECT d.id FROM deals d LEFT JOIN review_runs r
+                 ON r.id=d.id AND r.current=1
+                 WHERE CASE WHEN json_valid(d.game) THEN d.game->>'source' IS NOT 'manual' END
+                   AND (r.run IS NULL OR r.scope='all'))""")
+    if running:
+        return
     key = _next(db)
     if key is not None:
         try:
@@ -349,7 +349,8 @@ def resume(path, keys):
                 _queue_original(db, key)
             elif job[0].startswith(("error:", "paused:")):
                 db.execute("UPDATE jobs SET state='queued',pid=NULL WHERE id=?", (key,))
-        _start(db, path, explicit=keys)
+            db.execute("UPDATE jobs SET requested=1 WHERE id=?", (key,))
+        _start(db, path)
 
 
 class BuildMismatch(RuntimeError):
