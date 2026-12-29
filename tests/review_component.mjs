@@ -496,9 +496,17 @@ test("bid retry shows the pre-exchange hand and saved bids without rankings, fut
   Object.assign(turn.analysis, {options:[{name:"Miserie",ev:2},{name:"Abondance 9 S",ev:-5},{name:"Pass",ev:0}]});
   turn.live = {origin:{model:"LiveSecret"},settings:{},options:[]};
   data.contract = "FinalSecret";
+  data.target = 9;
+  data.exposed = [2];
+  turn.position = {requestable:true, seconds:3};
+  data.token = "valid";
   data.events[1].action = "NextSecret";
   turn.note = "HintSecret";
   paint();
+  click({mode:"fixed"});
+  assert.match(root.innerHTML, /class="others"/);
+  assert.doesNotMatch(root.innerHTML, /data-try/);
+  click({mode:"personal"});
   click({try:0});
   assert.match(hand(), /5 of Hearts/);
   assert.doesNotMatch(hand(), /3 of Spades/);
@@ -506,6 +514,8 @@ test("bid retry shows the pre-exchange hand and saved bids without rankings, fut
   assert.match(prompt, /Choose a bid/);
   assert.match(prompt, /data-id="0">Abondance 9 ♠.*data-id="1">Miserie.*data-id="2">Pass/s);
   assert.doesNotMatch(prompt, /Secret|graph|moveset|result|estimate|expected|Revisit|At play|data-mode|data-position|\+21|Top|Chosen/);
+  assert.doesNotMatch(prompt, /Declarer|Defense|Declaring team|data-team="[^"]+"|Swap|class="others"|A of Hearts|Hindsight/);
+  assert.match(prompt, /Default trump.*Hearts/);
   key("ArrowRight");
   key("End");
   click({to:5});
@@ -520,6 +530,13 @@ test("bid retry shows the pre-exchange hand and saved bids without rankings, fut
   data.scores[0] = 123;
   data.trump = "S";
   data.side = [2,3];
+  // Same original holding without the later swap or an exposed hand.
+  data.exchange = null;
+  data.hands[0] = ["H5","D7"];
+  data.hands[1] = ["S3","C2"];
+  data.exposed = [];
+  data.target = 13;
+  data.events[2].action = "Keep turned card";
   paint();
   assert.equal(root.innerHTML, prompt);
   click({id:0});
