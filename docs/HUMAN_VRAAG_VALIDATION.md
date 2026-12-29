@@ -68,6 +68,38 @@ time. A claim about new tables requires independently held-out tables.
    key for reconciliation. No names, free text or personal game exports
    are needed in the analysis.
 
+## What strength does a player think Vraag signals?
+
+Use a small, separate set of fresh blind prompts. Keep them out of the
+primary validation and never show those hands again in a choice task.
+Lock the full-menu action first. Before revealing any reply, advice or
+outcome, offer the following two optional questions in neutral language.
+Give no example values, suggested split, prefilled answers or strategic
+description. Ask for expected individual trick counts, not a division of
+the contract target.
+
+| Eligible view, even after choosing Pass or a raise | Hypothetical question |
+|---|---|
+| A player facing Vraag with Meegaan legal | Suppose you join this asker and the pair plays. How many tricks would you expect to take yourself? How many would you expect the asker to take? |
+| A player with Vraag legal | Suppose you ask, someone joins and the pair plays. How many tricks would you expect to take yourself? Across the possible people who might join you, how many would you expect your eventual partner to take? |
+
+Askers average over the volunteers they consider possible. Never name
+the person who would join on a particular deal. Allow a range, “unsure”
+or no answer separately for each role. If someone cannot imagine the
+partnership, leave its expectations missing. Keep ranges as ranges.
+Report each role's response count over eligible prompts, paired answers,
+and uncertainty by locked action, including passers. Do not select only
+offers that were accepted or hands on which a pair actually played.
+
+A responder's estimate of the asker's tricks measures perceived strength
+given that prefix and the responder's own cards. It does not isolate a
+causal effect of hearing the bid. Keep these stated expectations apart
+from confidence, realized tricks, forecast calibration and seat points.
+Never grade the answers against a conventional split. This descriptive
+check does not change the primary any-join comparison. The separate
+[signalling proposal](https://github.com/Peiffap/wiezen/pull/218)
+examines mechanisms in simulation.
+
 ## Keep the evidence sources separate
 
 **Individual blind choices.** One person's reactions can test predictions
