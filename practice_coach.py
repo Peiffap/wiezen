@@ -17,6 +17,7 @@ from live_advice import SUIT_NAMES, card_name
 from table_ui import table_component
 
 SEATS = ("You", "Left", "Across", "Right")
+SKIPPED_PLAY = "paused: Previous automatic Play review"
 
 
 def display(action):
@@ -466,7 +467,11 @@ def _controls(key, snapshot, game, payload, choices):
             count = f"{done} of {len(moves) * (1 + payload['available'])} estimates"
         st.caption(f"{label} · {count} · You can keep playing")
     interrupted = status.startswith(("error", "paused"))
-    if interrupted:
+    if status == SKIPPED_PLAY:
+        st.caption(
+            "Play reviews are now optional. Any earlier results are saved. Choose which moves to review below."
+        )
+    elif interrupted:
         st.warning(
             f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
         )
@@ -605,6 +610,11 @@ def _catalog():
     if state.get("practice_page", "Review") != "Review":
         return
     games = review.cards(review.HISTORY)
+    for game in games.values():
+        if game["status"] == SKIPPED_PLAY:
+            game["status"] = ""
+            if not game["done"]:
+                game.update(scope=None, total=0)
     numbers = {k: i for i, k in enumerate(reversed(games), 1)}
     if not games:
         st.info("Finish a deal in Play or Assist to review it here.")
