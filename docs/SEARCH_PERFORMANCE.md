@@ -121,3 +121,69 @@ where A chose Miserie and B passed.
 Keep A live. Confirm any strength claim with independent shuffles,
 longer clocks and more matched play positions. See the [forecast
 audit](FORECAST_AUDIT.md) for a separate check on the effect of time.
+
+## Standing price lifetime check
+
+At each historical bid the scorer visits one menu, with distinct
+standing contracts. A nested invitation or unjoined decision also has
+no second use for its price. In contrast, the same private responder
+can price a contract for several root candidates. Keep both exact and
+resumable prices for that bidder within the sweep. Changing its evidence
+still clears both.
+
+Use the [instrumented revision](https://github.com/Peiffap/wiezen/commit/93849addbbdfbf93403b581ec61d943e6e5628097da845afb8420d80f69023db)
+for the following fixed-work check. The
+test runs one pricing implementation with and without storage for
+single-use bidders. It records exact hits, rejections from a stored bound,
+resumes, writes, initial vector allocations, capacity growths and boxed
+partial prices. It compares all root sample points, weights, standing and
+joined outcomes, action values, paired gaps, work and sampler ticket digests.
+It counts vector requests at capacity and boxes on insertion. It does
+not measure allocator overhead, peak memory or elapsed time.
+
+```sh
+export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+    --release --features rl --lib one_menu_cache_lifetime -- --nocapture
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+    --release --features rl --lib auction::tests
+```
+
+For the recorded [volunteer study](VOLUNTEER_SCALE.md), point ROOT at
+its sealed directory and PROBE at the instrumented release test executable.
+Use a fresh destination. Replay the scale-two actor requests only.
+
+```sh
+D=$(mktemp -d)
+for k in 0 1 2
+do
+    src="$ROOT/prices-2-$k"
+    WIEZEN_ORDERED_INPUT="$src/bank.in" WIEZEN_ORDERED_OUTPUT="$D/out-$k" \
+        WIEZEN_PRICES_OUTPUT="$D/prices-$k" WIEZEN_PRICE_CUT=0 \
+        "$PROBE" --exact table::ordered_probe::ordered_bank --ignored --test-threads=1 || exit 1
+    cmp "$D/out-$k" "$src/bank.out" || exit 1
+    cmp "$D/prices-$k" "$src/prices" || exit 1
+done
+```
+
+### Results on 29 December 2026
+
+The test binary SHA-256 was
+`474c54a152b6a2452a9ced48169e990b598a461a765ca5c37d856c34f9f3548c`.
+Each policy saw the same five synthetic views on seed 0, including an
+opening, a live and a reopened invitation, unjoined Vraag and a displaced
+Misérie followed by play. The live invitation used 16 sweeps including
+confirmation. The others used three. These are parity cases on one deal.
+
+| Policy | Visits per side | Unused writes | Initial allocations | Growths | Paused boxes |
+|---|---:|---:|---:|---:|---:|
+| Rust A | 1,490,376 | 2,159 | 1,309 | 102 | 0 |
+| Bounded replies | 1,414,520 | 1,940 | 1,090 | 102 | 854 |
+| Ordered outer v2 | 1,513,336 | 2,478 | 1,445 | 129 | 0 |
+
+None of the 6,577 writes to single-use bidders yielded a hit or resume.
+Removing them preserved all 1,320 root outcomes and 4,418,232 visits per
+side. Reusable bidders kept 27,526 exact hits, 13,342 bound rejections and
+220 resumes. All 498 volunteer menus and their meters matched b94b789
+byte for byte. Keep the reusable cache and remove the temporary counters.
+No clock or playing-strength comparison was made.

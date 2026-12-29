@@ -100,6 +100,7 @@ pub(crate) struct Bidder {
     #[cfg(all(test, feature = "rl"))]
     heard: Option<Box<Belief>>,
     scores: Vec<(Standing, Price)>,
+    reusable: bool,
     bounded: bool,
 }
 
@@ -135,9 +136,13 @@ impl Bidder {
         declaration: Declaration<'_>,
         seed: u64,
     ) -> Result<Self, String> {
-        Self::sample(seat, hand, state, declaration, seed, search::effort())
+        let mut bidder = Self::sample(seat, hand, state, declaration, seed, search::effort())?;
+        bidder.reusable = true;
+        Ok(bidder)
     }
 
+    /// One actor menu or one nested Vraag decision. Only Replies keeps a
+    /// bidder across candidate roots, where the same contract can recur.
     pub(crate) fn sample(
         seat: u8,
         hand: Hand,
@@ -190,6 +195,7 @@ impl Bidder {
             #[cfg(all(test, feature = "rl"))]
             heard: None,
             scores: Vec::new(),
+            reusable: false,
             bounded: false,
         })
     }
@@ -257,8 +263,7 @@ impl Bidder {
                     .fold(prefix.sum, |sum, w| sum + w.weight * max)
                     / n as f64;
                 if upper <= cut {
-                    // One-shot join and acceptance bidders cannot be reused.
-                    if self.bounded {
+                    if self.bounded && self.reusable {
                         prefix.used = i + 1;
                         prefix.upper = upper;
                         self.scores.push((key, Price::Paused(Box::new(prefix))));
@@ -268,7 +273,9 @@ impl Bidder {
             }
         }
         let value = prefix.sum / n as f64;
-        self.scores.push((key, Price::Exact(value)));
+        if self.reusable {
+            self.scores.push((key, Price::Exact(value)));
+        }
         Ok(Some(value))
     }
 
@@ -1363,6 +1370,7 @@ mod tests {
             #[cfg(all(test, feature = "rl"))]
             heard: None,
             scores: vec![],
+            reusable: false,
             bounded: false,
         };
         assert_eq!(responder.standing_value(state).unwrap(), 12.0);
@@ -1462,6 +1470,29 @@ mod tests {
     }
 
     #[test]
+    fn one_menu_needs_no_price_storage_even_with_bounded_replies() {
+        let mut state =
+            AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+        state.replay(0, "Vraag", None, None).unwrap();
+        let join = state
+            .legal_bids()
+            .into_iter()
+            .find(|b| b.action == BidAction::Meegaan)
+            .unwrap();
+        let hand = suit(Suit::Hearts);
+        for bounded in [false, true] {
+            let mut once = Bidder::sample(1, hand, state, None, 123, search::effort()).unwrap();
+            let mut shared = Bidder::new(1, hand, state, None, 123).unwrap();
+            once.bounded = bounded;
+            shared.bounded = bounded;
+            let expected = shared.rank(state, Some(join)).unwrap();
+            assert_eq!(once.rank(state, Some(join)).unwrap(), expected);
+            assert_eq!(once.scores.capacity(), 0);
+            assert!(!shared.scores.is_empty());
+        }
+    }
+
+    #[test]
     fn unjoined_acceptance_can_stop_after_one_loss_without_trump_ace() {
         let mut state =
             AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
@@ -1472,6 +1503,7 @@ mod tests {
         }
         // Seat zero leads. No opponent can ever lead a heart.
         let mut asker = Bidder::sample(1, suit(Suit::Hearts), state, None, 123, 2).unwrap();
+        asker.reusable = true;
         asker.bounded = true;
         assert_eq!(asker.price_until(state, Some(0.)).unwrap(), None);
         assert!(matches!(&asker.scores[0].1, Price::Paused(p) if p.upper == -4.5 && p.used == 1));
@@ -1485,6 +1517,7 @@ mod tests {
         hand.remove(Card::parse("HA").unwrap());
         hand.insert(Card::parse("SA").unwrap()).unwrap();
         let mut bidder = Bidder::sample(0, hand, state, None, 123, 8).unwrap();
+        bidder.reusable = true;
         bidder.bounded = true;
         let bid = state.legal_bids()[0];
         assert_eq!(bid.action, BidAction::SoloSlim);
