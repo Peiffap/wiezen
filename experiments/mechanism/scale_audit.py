@@ -9,10 +9,9 @@ from pathlib import Path
 from experiments.ordered_measure import blocks, check
 from experiments.ordered_study.costs import prices
 from experiments.ordered_study.files import position, read
-from rl.measurement import digest
 
-from .volunteer import SHA, SOURCE, key
-from .volunteer_checks import priced, stage
+from .volunteer import key
+from .volunteer_checks import priced, sealed_info, stage
 
 
 def menus(root, info, offers, scale, repeat):
@@ -72,16 +71,7 @@ def compare(two, one):
 
 
 def audit(root):
-    (info,) = read(root / "probe.json")
-    check(
-        info["sha"] == SHA == digest(root / "probe") and info["revision"] == SOURCE,
-        "Wrong probe",
-    )
-    (sealed,) = read(root / "sealed.json")
-    check(
-        sealed == {f: digest(root / f) for f in ("games.jsonl", "offers.jsonl")},
-        "Unsealed panel",
-    )
+    info = sealed_info(root)
     offers = read(root / "offers.jsonl")
     actions = changed = visits = 0
     for repeat in range(3 if offers else 0):
