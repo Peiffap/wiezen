@@ -106,3 +106,20 @@ def test_repeat_loss_and_support():
     assert ranked["stats"]["rank"]["rates"] == [0.5, 0.5, 0.5]
     assert "Matched rank" in "\n".join(table(ranked))
     assert "No eligible decisions" in "\n".join(table(summary(games, [])))
+
+
+def test_scale_study_is_disjoint_and_changes_only_scale():
+    start, arms = v.STUDIES["scale"]
+    jobs = v.teachers(start)
+    assert len(jobs) == 144 and set(jobs).isdisjoint(v.teachers())
+    assert int(jobs[0].split()[0]) == 0xDCA0 << 48
+    assert int(jobs[-1].split()[1]) == (0xDCA1 << 48) + 143 * 256
+    c = dict(cluster=143, turn=3, prefix=[53, 52, 52], seed=int(jobs[-1].split()[0]))
+    streams = set()
+    for k in range(3):
+        a, b = [v.proxy(c, k, n, scale, start).split() for n, scale in arms.values()]
+        assert a[:8] + a[9:] == b[:8] + b[9:]
+        assert a[6:9] == ["4", "2", "2"] and b[8] == "1"
+        streams.update(a[4:6])
+        streams.add(v.selection(c, start + 2 + k).split()[4])
+    assert sorted(int(x) >> 48 for x in streams) == list(range(0xDCA2, 0xDCAB))

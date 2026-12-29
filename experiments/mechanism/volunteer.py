@@ -17,8 +17,15 @@ def key(domain, i, turn):
     return (domain << 48) + i * 256 + turn
 
 
-def teachers():
-    return [f"{(0xDC90 << 48) + i} {key(0xDC91, i, 0)} 192 0 256" for i in range(144)]
+# First seed domain and paired (worlds, scale) settings, in launch order.
+STUDIES = {
+    "depth": (0xDC90, {"four": (4, 2), "sixteen": (16, 2)}),
+    "scale": (0xDCA0, {"two": (4, 2), "one": (4, 1)}),
+}
+
+
+def teachers(start=0xDC90):
+    return [f"{(start << 48) + i} {key(start + 1, i, 0)} 192 0 256" for i in range(144)]
 
 
 def panel(rows, requests):
@@ -116,9 +123,9 @@ def selection(c, domain):
     return f"{position(c)} paired 192 {s} {s ^ 0x2FEE8749D38D86B4} 4 2 2 0.05 0.5 A select 4 0 0"
 
 
-def proxy(c, k, n):
+def proxy(c, k, n, scale=2, start=0xDC90):
     i, t = c["cluster"], c["turn"]
-    return f"{position(c)} actor 1 {key(0xDC95 + k, i, t)} {key(0xDC98 + k, i, t)} {n} 2 2 0.05 0.5"
+    return f"{position(c)} actor 1 {key(start + 5 + k, i, t)} {key(start + 8 + k, i, t)} {n} 2 {scale} 0.05 0.5"
 
 
 def validate(offers, output, parity):
@@ -134,7 +141,7 @@ def validate(offers, output, parity):
     return result
 
 
-def launch(probe, root):
+def launch(probe, root, study):
     from wiezen_core import _wiezen_core as native
 
     check(digest(probe) == SHA, "Wrong probe")
@@ -146,20 +153,26 @@ def launch(probe, root):
         print(stamp(), name, len(commands), flush=True)
         return run(root, folder, kind, commands, meter=meter)
 
-    jobs = teachers()
+    start, arms = STUDIES[study]
+    jobs = teachers(start)
     games, offers = panel(
         stage("auctions", jobs, "teacher").read_text().splitlines(), jobs
     )
     lines(root / "games.jsonl", games)
     lines(root / "offers.jsonl", offers)
     if offers:
-        path = stage("parity", [selection(c, 0xDC91) for c in offers])
+        path = stage("parity", [selection(c, start + 1) for c in offers])
         with path.open() as f:
             validate(offers, f, True)
         for k in range(3):
-            for n in (4, 16):
-                stage(f"prices-{n}-{k}", [proxy(c, k, n) for c in offers], meter=0)
-            path = stage(f"repeat-{k}", [selection(c, 0xDC92 + k) for c in offers])
+            for n, scale in arms.values():
+                label = n if study == "depth" else scale
+                stage(
+                    f"prices-{label}-{k}",
+                    [proxy(c, k, n, scale, start) for c in offers],
+                    meter=0,
+                )
+            path = stage(f"repeat-{k}", [selection(c, start + 2 + k) for c in offers])
             with path.open() as f:
                 validate(offers, f, False)
     put(
@@ -173,5 +186,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("probe", type=Path)
     p.add_argument("root", type=Path)
+    p.add_argument("--study", choices=STUDIES, default="depth")
     args = p.parse_args()
-    launch(args.probe.resolve(), args.root.resolve())
+    launch(args.probe.resolve(), args.root.resolve(), args.study)
