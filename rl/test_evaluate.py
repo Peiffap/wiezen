@@ -299,6 +299,8 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
         assert "consecutive rank grouping" in partial
     elif engine == "follow_count":
         assert "follow-suit counts" in partial
+    elif engine == "ordered16":
+        assert "ordered auction evidence · 16 worlds" in partial
     else:
         assert engine in partial
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)

@@ -216,8 +216,11 @@ def test_confirmation_rescores_original_choices_without_reselecting(tmp_path):
 
 def test_guide_covers_every_supported_engine_and_review_role(tmp_path):
     from experiments.positions import ENGINES, LABELS
+    from rl.measurement import ORDERED_ENGINES
 
-    for engine in ENGINES:
+    for request in ENGINES:
+        # Position runs persist the resolved policy, including its version.
+        engine = ORDERED_ENGINES[request][1] if request in ORDERED_ENGINES else request
         folder = tmp_path / "runs" / engine
         folder.mkdir(parents=True)
         (folder / "settings.json").write_text(
