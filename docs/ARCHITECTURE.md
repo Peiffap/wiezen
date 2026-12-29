@@ -45,12 +45,19 @@ inherits the setting and receives the exact absolute SQLite path. Its
 working directory stays with the release that launched it. Keep that
 release and environment available until the worker exits.
 
-Assist commits a settled deal, its scoreboard reference and the review job
-in one SQLite transaction. `scoreboard.py` checks the expected revision
-under the write lock to reject stale tabs. A reset records seats and dealer
-without deleting earlier results. Only newly linked games count toward
-standings. Totals follow trimmed, case-folded names. Redeals remain in
-Review without scoring. An upgrade requires no import or historical edits.
+Each table has its own durable session. `scoreboard.py` reads the latest
+session for that mode without creating one. Starting a session inserts a
+new row. Saving setup advances the current revision. Under the same SQLite
+write lock, settlement checks the session and revision, saves the setup
+used on the deal with its session ID, and advances the dealer. Repeated
+submissions of the same deal do not add points twice. Another tab cannot
+save a hand into a replacement session.
+
+Standings come from settled deals indexed by session. Assist follows
+trimmed, case-folded names across seat changes. A redeal rotates the
+dealer but leaves the Assist game number unchanged. Play counts deals
+and scores by seat, including identically named bots. Earlier SQLite
+games have no session assignment. No historical game is rewritten.
 
 ## Auction state
 

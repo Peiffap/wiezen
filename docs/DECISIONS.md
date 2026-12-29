@@ -37,10 +37,13 @@ including a negative round, constrain the deal before any card exchange.
 
 Match standings by trimmed, case-insensitive name so changing seats preserves
 totals. Four distinct names are required. A rename is a different identity.
-Begin Assist standings at Game 1 on upgrade. Retain all SQLite reviews.
-Do not import, match, read or write manual logs. Reference each new settled
-deal once from the scoreboard and keep Play standings independent. Reject
-stale writes and commit each review request with the associated game.
+Start both tables at Game 1 on upgrade and keep every SQLite review.
+Earlier games have no reliable session identity. Leave them unassigned.
+Never read, write or import manual logs. Each table resumes its own setup
+and standings until an explicit new session. Keep previous sessions for
+viewing. Save the session ID and actual settings with each game. Play
+totals follow seats so identical names cannot merge two players.
+Reject stale saves in the same transaction that stores the game.
 
 Use one optional startup setting, `WIEZEN_DATA_DIR`, for the database
 and practice checkpoint discovery. Preserve checkout-local defaults.

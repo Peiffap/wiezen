@@ -131,25 +131,27 @@ def record(db, key, view, board, picks):
     )
     if board.source == "practice":
         setup["picks"] = picks
-    number = view.get("game_no", board.game_no)
-    snapshot = dict(view, players=setup["players"], game_no=number, setup=setup)
     saved = db.execute("SELECT game FROM deals WHERE id=?", (key,)).fetchone()
+    snapshot = dict(view, players=setup["players"], setup=setup)
     if saved:
+        # A rerun can have either the original Board (lost response) or its
+        # successor. Only acknowledge the exact same deal in the current session.
         old = json.loads(saved[0])
-        repeated = json.loads(review_store.snapshot(snapshot, picks))
-        if (
-            old.get("session_id") == board.session_id
-            and board.session_id is not None
-            and all(v == old.get(k) for k, v in repeated.items() if k != "date")
-        ):
-            current = _read(db, board.source)[0]
-            if (
-                current.session_id == board.session_id
-                and current.revision == board.revision
+        current = _read(db, board.source) if old.get("session_id") else []
+        if current and current[0].session_id == old["session_id"]:
+            snapshot.setdefault("game_no", old["game_no"])
+            snapshot["session_id"] = old["session_id"]
+            repeated = json.loads(review_store.snapshot(snapshot, picks))
+            repeated["date"] = old["date"]
+            if repeated == old and current[0].revision in (
+                board.revision,
+                board.revision + 1,
             ):
-                return current, False
+                return current[0], False
         raise ValueError("This deal has already been saved. Reload before continuing.")
     next_setup = dict(setup, dealer=(setup["dealer"] + 1) % 4)
     snapshot["session_id"] = _update(db, board, next_setup)
+    if snapshot.setdefault("game_no", board.game_no) != board.game_no:
+        raise ValueError("This game number has changed. Reload before saving.")
     review_store.insert(db, key, review_store.snapshot(snapshot, picks))
     return _read(db, board.source)[0], True

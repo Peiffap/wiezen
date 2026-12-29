@@ -379,11 +379,11 @@ def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
     from test_game_review import game
 
     view = practice_review.manual_view(game())
-    view.update(game_no=12, players=["A", "B", "C", "D"], dealer=1)
+    view.update(game_no=1, players=["A", "B", "C", "D"], dealer=1)
     old = practice_review.archive_manual("one", view, scoreboard.Board())
     stale = AppTest.from_file(str(APP), default_timeout=15).run()
     app = AppTest.from_file(str(APP), default_timeout=15).run()
-    assert app.session_state["game_no"] == 13
+    assert app.session_state["game_no"] == 2
     app.text_input(key="player_name_0").input(" b ")
     click(app, "Start new scoreboard")
     assert app.error and scoreboard.load(path) == old
@@ -391,7 +391,7 @@ def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
     click(app, "Start new scoreboard")
     assert app.session_state["phase"] == "hand"
     saved = scoreboard.load(path)
-    assert practice_review.cards(path)["one"]["game_no"] == 12
+    assert practice_review.cards(path)["one"]["game_no"] == 1
     for table in (app, AppTest.from_file(str(APP), default_timeout=15).run()):
         assert table.session_state["scores"] == [0] * 4
         assert table.session_state["game_no"] == 1
@@ -400,7 +400,7 @@ def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
     click(stale, "Start new scoreboard")
     assert "another session" in stale.error[0].value
     assert (
-        stale.session_state["game_no"] == 13
+        stale.session_state["game_no"] == 2
         and stale.session_state["phase"] == "players"
     )
     assert scoreboard.load(path) == saved
