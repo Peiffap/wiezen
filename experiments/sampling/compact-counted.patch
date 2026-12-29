@@ -1,0 +1,99 @@
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -449,5 +449,9 @@
+         if sampler.total == 0 {
+             return Err("no hidden deals satisfy known cards, voids and declaration".into());
+         }
++        #[cfg(sampler_counted)]
++        if !sampler.plan.first_only {
++            sampler.record_plan(false);
++        }
+         Ok(sampler)
+     }
+@@ -586,3 +590,20 @@
++    #[cfg(sampler_counted)]
++    fn record_plan(&self, fallback: bool) {
++        use crate::table::sampler_adapter;
++        sampler_adapter::plan(
++            self.total,
++            self.branches.iter().map(|b| (b.weight, b.fixed)),
++        );
++        let splits: usize = self.plan.rows.values().map(|r| r.len()).sum();
++        sampler_adapter::storage(splits, splits * std::mem::size_of::<SuitSplit>(), fallback);
++    }
++
+-    fn assign(&self, mut draw: u128, indexed: bool, rng: &mut StdRng) -> Result<[Hand; 4], String> {
++    fn assign(&self, rank: u128, indexed: bool, rng: &mut StdRng) -> Result<[Hand; 4], String> {
++        let hands = self.assign_inner(rank, indexed, rng)?;
++        crate::table::sampler_adapter::draw(rank, indexed, hands);
++        Ok(hands)
++    }
++
++    fn assign_inner(&self, mut draw: u128, indexed: bool, rng: &mut StdRng) -> Result<[Hand; 4], String> {
+         for b in &self.branches {
+             if draw >= b.weight {
+@@ -940,5 +961,6 @@
+         if sampler.total == 0 {
+             return Err("no private deal satisfies the ace declarations".into());
+         }
++        sampler.record_plan(true);
+         sampler.draw(rng)
+     }
+diff --git a/rust/src/seeded.rs b/rust/src/seeded.rs
+--- a/rust/src/seeded.rs
++++ b/rust/src/seeded.rs
+@@ -25,3 +25,8 @@
+                 );
++                if <$word>::BITS == 128 {
++                    crate::table::sampler_adapter::ticket(
++                        count as u128, low as u128, high as u128, low < limit,
++                    );
++                }
+                 if low < limit {
+                     return high;
+diff --git a/rust/src/table/counted.rs b/rust/src/table/counted.rs
+--- a/rust/src/table/counted.rs
++++ b/rust/src/table/counted.rs
+@@ -25,6 +25,7 @@
+-pub(crate) fn split(retained: usize) {
++pub(crate) fn storage(splits: usize, retained: usize, fallback: bool) {
+     record(|c| {
+-        c.splits += 1;
++        c.fallbacks += u64::from(fallback);
++        c.splits += splits as u64;
+         c.capacity += retained as u64;
+     });
+ }
+diff --git a/rust/src/table/sampler_bench.rs b/rust/src/table/sampler_bench.rs
+--- a/rust/src/table/sampler_bench.rs
++++ b/rust/src/table/sampler_bench.rs
+@@ -48,3 +48,4 @@
+ pub(super) struct Counts {
++    pub(super) fallbacks: u64,
+     pub(super) plans: u64,
+     pub(super) draws: u64,
+@@ -63,5 +64,12 @@
+-fn measure(f: impl FnOnce() -> Result<(), String>) -> Result<String, String> {
++fn measure(search: bool, f: impl FnOnce() -> Result<(), String>) -> Result<String, String> {
+     #[cfg(sampler_counted)]
+     {
+         let c = adapter::count(f)?;
++        if search {
++            assert_eq!(c.plans, 1 + c.fallbacks);
++            assert_eq!(c.draws, 96 + c.fallbacks);
++        } else {
++            assert_eq!(c.fallbacks, 0);
++        }
++        assert_eq!(c.draws, c.deals);
+         Ok(format!(
+@@ -101,3 +109,3 @@
+     let mut action = None;
+-    let measurement = measure(|| {
++    let measurement = measure(true, || {
+         let mut plan = budget::Plan::timed(Instant::now(), 1, seed);
+@@ -199,3 +207,3 @@
+     let mut digest = 0u64;
+-    let measurement = measure(|| {
++    let measurement = measure(false, || {
+         adapter::micro(g, mode, &mut rng, n, draws, &mut |hands| {
