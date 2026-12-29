@@ -52,13 +52,7 @@ def init(root, probe, source, native):
     )
 
 
-CAPPED_DRIVERS = {
-    "mechanism": "table::ordered_fixtures::mechanism_teacher",
-    "bank": "table::ordered_probe::ordered_bank",
-}
-
-
-def run(root, folder, kind, inputs, *, meter=None, cap=None):
+def run(root, folder, kind, inputs, *, meter=None):
     """Run one ignored test on a fresh output. A failed stage cannot be appended."""
     check(not (root / "pause").exists(), "Study paused")
     target = root / "probe"
@@ -94,19 +88,6 @@ def run(root, folder, kind, inputs, *, meter=None, cap=None):
         "--nocapture",
         "--test-threads=1",
     ]
-    if cap is not None:
-        check(cap > 0 and kind in CAPPED_DRIVERS, "Invalid capped request")
-        env["WIEZEN_VISIT_CAP"] = str(cap)
-        if kind == "bank":
-            env["WIEZEN_EVENT_KEYS"] = "1"
-        cmd = [
-            str(target),
-            "--exact",
-            CAPPED_DRIVERS[kind],
-            "--ignored",
-            "--test-threads=1",
-            "--show-output",
-        ]
     put(
         folder / (kind + ".manifest"),
         dict(
@@ -116,7 +97,6 @@ def run(root, folder, kind, inputs, *, meter=None, cap=None):
             start=stamp(),
             cmd=cmd,
             meter=meter,
-            **({"cap": cap, "event_keys": kind == "bank"} if cap is not None else {}),
         ),
     )
     log = folder / (kind + ".log")

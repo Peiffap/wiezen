@@ -70,10 +70,14 @@ budget. The [one-sweep study](LEAD_ONE_SWEEP.md) completed, but made owner
 forecasts worse on both teacher and uniform leads. Retire that estimator
 without a seat-value trial.
 
-1. **Check the strength of accumulated bid evidence.** First compare
-   the [two existing Rust settings](AUCTION_LENGTH.md) on the same proposed deals.
-   Measure whether less concentrated weights preserve information about
-   hand strength before spending more visits on each historical bidder.
+The [auction length comparison](AUCTION_LENGTH.md) found less
+concentration but weaker forecasts of turned-suit length and high-card
+points. Keep the existing divisor and close the exponent-one trial.
+
+1. **Check later bidding forecasts.** Separate variation from repricing
+   the same proposed deals from errors that persist across pricing seeds.
+   Compare owner and strength forecasts with the same unweighted deals.
+   Keep the uniform legal bidding control separate.
 2. **Check opponent rank groups.** Audit simulated replies before
    extending contraction to equally exposed hands. This needs exact
    [symmetry checks](#deferred-symmetry-checks-after-bidding-awareness)
