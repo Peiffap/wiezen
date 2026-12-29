@@ -705,3 +705,21 @@ def test_public_cursor_hides_changed_opponents_until_their_play():
         assert {row["card"]: row["representative"] for row in rows} == {
             strategy.DECK[card]: strategy.DECK[rep] for card, rep in turn.groups
         }
+
+
+def test_bidding_hands_use_the_restored_turn_even_after_exchange(monkeypatch):
+    game = exchanged()
+    payload = coach.replay(game, [])
+    assert [set(h) for h in payload["bidding_hands"]] == [
+        {suit + rank for rank in rules.RANKS} for suit in rules.SUITS
+    ]
+    assert "S2" in payload["hands"][0] and "H2" in payload["hands"][3]
+    assert payload["exchange"] == ("H2", 0)
+
+    partial = coach.replay(dict(game, remaining=None, source="manual"), [])
+    assert partial["bidding_hands"] == [payload["bidding_hands"][0], [], [], []]
+    assert coach.replay(review.manual_view(solo()), [])["bidding_hands"] is None
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    offline = coach.replay(game, [])
+    assert offline["exchange"] == ("H2", 0)
+    assert offline["bidding_hands"] is None and "S2" in offline["hands"][0]
