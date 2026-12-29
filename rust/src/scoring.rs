@@ -129,6 +129,8 @@ fn independent_settlement(
     Ok(changes)
 }
 
+const OPPONENTS: i32 = 3;
+
 /// Return per-opponent units where applicable and all four actual seat deltas.
 pub(super) fn settle(
     won: [u8; 4],
@@ -152,12 +154,25 @@ pub(super) fn settle(
         changes[p.0 as usize] = unit;
         changes[d] = unit;
     } else {
-        changes[d] = 3 * unit;
+        changes[d] = OPPONENTS * unit;
     }
     Ok((Some(unit), changes))
 }
 
 impl ContractSpec {
+    /// Single-game exports express a sole declarer's score per opponent.
+    /// Multiple independent contracts have no common unit.
+    pub(super) fn export_value(self, actor: PlayerId, points: f64) -> f64 {
+        if actor == self.declarer
+            && self.partner.is_none()
+            && self.independent.iter().filter(|v| **v).count() <= 1
+        {
+            points / f64::from(OPPONENTS)
+        } else {
+            points
+        }
+    }
+
     /// Bounds on the actor's settlement across legal completions. Independent
     /// bids settle separately, so include even opposing contracts. Ignore
     /// feasibility of simultaneous extremes for a conservative range.
@@ -225,6 +240,19 @@ pub(super) fn score_for_seat(won: [u8; 4], spec: ContractSpec, seat: u8) -> Resu
 mod tests {
     use super::*;
     use crate::Suit;
+    #[test]
+    fn export_units_follow_the_actors_settlement() {
+        let mut solo = ContractSpec::new(0, None, "Miserie", 0, None, 1).unwrap();
+        assert_eq!(solo.export_value(PlayerId(0), -21.), -7.);
+        assert_eq!(solo.export_value(PlayerId(1), 7.), 7.);
+        solo.independent[2] = true;
+        assert_eq!(solo.export_value(PlayerId(0), -14.), -14.);
+        assert_eq!(solo.export_value(PlayerId(2), -14.), -14.);
+        let team = ContractSpec::new(0, Some(2), "Troel", 8, Some(Suit::Hearts), 2).unwrap();
+        assert_eq!(team.export_value(PlayerId(0), 4.), 4.);
+        assert_eq!(team.export_value(PlayerId(2), 4.), 4.);
+    }
+
     #[test]
     fn payout_swing_uses_the_actor_and_every_independent_contract() {
         let mut spec = ContractSpec::new(0, None, "Miserie op tafel", 0, None, 1).unwrap();
