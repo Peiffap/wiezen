@@ -7,6 +7,7 @@ import streamlit as st
 import rules
 
 _ROOT = Path(__file__).parent
+MODE_STYLE = _ROOT / "mode.css"
 
 
 def live_view(view):
@@ -30,5 +31,8 @@ def table_component(name, asset, element):
         )
 
     return st.components.v2.component(
-        name, html=f'<div id="{element}"></div>', css=source("css"), js=source("js")
+        name,
+        html=f'<div id="{element}"></div>',
+        css=MODE_STYLE.read_text() + source("css"),
+        js=source("js"),
     )

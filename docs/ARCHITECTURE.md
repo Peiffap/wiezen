@@ -215,7 +215,7 @@ holdings affect only the outer sampler. Every legal card keeps its own row,
 but only the representative contributes evaluated samples. Each worker can
 reuse one empty tree allocation. No edge or visit survives a decision.
 
-Native API 15 exposes `RANK_GROUPING = "completed_tricks_v1"`. Record the
+Native API 16 exposes `RANK_GROUPING = "completed_tricks_v1"`. Record the
 build as well as this policy marker. Historical Rust A results predate the
 change. The named `contract_ranks` and `stratified_ranks` comparators use
 strict adjacency, retaining the same public boundaries. The fixture
@@ -494,9 +494,28 @@ raises its loader error. `strategy` retains that error for
 `require_native()`. Only saved records and downloads remain accessible
 without an engine. A missing historical score cannot be reconstructed
 and scoring guides require Rust. Play, Assist, scoring and simulations
-require API 15 and callable entry points. Practice additionally checks for `PracticeTable`.
+require API 16 and callable entry points. Practice additionally checks for `PracticeTable`.
 
-API 15 moves card input conversion into `_wiezen_core.cards`. The Rust
+Practice retains completed bot estimates in Rust until settlement.
+Only a finished table with estimates exposes `bot_decisions`. Each
+record identifies the absolute seat, actual action and zero-based
+public prefix length (prior bids for auction and unjoined decisions,
+prior cards for play), policy, clocks, elapsed work and generation time.
+Use the physical action even when the representative was evaluated.
+Rust bots retain the same ranked estimates used at the table. Neural
+bots provide only the chosen score and visits. Skip forced actions,
+exchanges and failed searches. No hidden hand or random seed is part of
+an estimate. Clear the records on the next deal.
+
+API 16 returns both ranked options for an unjoined Vraag. Rust
+`auction::evaluate` gives Redeal the zero tie and computes paired gaps
+against that same winner. The exact Redeal row has zero standalone work
+and shares the acceptance draws. Card rows include `expected_value` for
+single-game exports. Rust `ContractSpec::export_value` expresses a sole
+declarer's `expected_score` per opponent and preserves all other seat
+scores. Stored reviews and downloads retain their original values.
+
+API 15 moved card input conversion into `_wiezen_core.cards`. The Rust
 `Card` index is 0 through 51, suits HCDS and ranks 2 through A. A
 `Hand` uses the low 52 bits. ID zero is H2. Only `None` means missing.
 The checked numeric interface rejects booleans, negative values,

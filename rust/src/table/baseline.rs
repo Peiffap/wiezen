@@ -37,8 +37,20 @@ impl Inference {
     }
 }
 
+/// Only practice keeps the completed estimates. Move the existing rows
+/// after successful selection without engaging the review search path.
+#[derive(Default)]
+pub(super) enum Capture {
+    #[default]
+    Off,
+    Requested,
+    Bids(AuctionState, Vec<auction::BidResult>),
+    Cards(crate::ContractSpec, Vec<decision::CardResult>),
+}
+
 #[derive(Default)]
 pub(super) struct Work {
+    pub capture: Capture,
     pub inference: Option<Inference>,
     pub uniform: bool,
     #[cfg(test)]
@@ -143,12 +155,13 @@ fn auction(
     let best = results.first().ok_or("missing bid")?;
     let points = best.stats.mean();
     let positive = best.stats.wins_w / best.stats.sum_w;
-    work.positive = Some(if alone && points <= 0. { 0. } else { positive });
+    let decline = best.redeal.is_some_and(|r| r.first);
+    work.positive = Some(if decline { 0. } else { positive });
     if let Some(review) = review {
         review.effective = best.stats.effective_n();
-        if alone {
+        if let Some(redeal) = best.redeal {
             let n = best.stats.n as usize;
-            review.gaps = vec![best.gap, best.decline.unwrap()];
+            review.gaps = vec![best.gap, redeal.gap];
             review.actions = vec![
                 (game::ACCEPT, points, n, positive),
                 (game::DECLINE, 0., n, 0.),
@@ -168,16 +181,20 @@ fn auction(
                 .collect();
         }
     }
-    work.estimate = Some(if alone { points.max(0.) } else { points });
-    Ok(if alone {
-        if points > 0. {
-            game::ACCEPT
-        } else {
+    work.estimate = Some(if decline { 0. } else { points });
+    let action = if alone {
+        if decline {
             game::DECLINE
+        } else {
+            game::ACCEPT
         }
     } else {
         game::bid_id(best.bid)
-    })
+    };
+    if matches!(work.capture, Capture::Requested) {
+        work.capture = Capture::Bids(state, results);
+    }
+    Ok(action)
 }
 
 pub(super) fn play(
@@ -248,7 +265,11 @@ pub(super) fn play(
         work.eliminated += u64::from(row.pruned);
     }
     work.draws += draws;
-    Ok(best.card.index() as usize)
+    let action = best.card.index() as usize;
+    if matches!(work.capture, Capture::Requested) {
+        work.capture = Capture::Cards(pos.spec, rows);
+    }
+    Ok(action)
 }
 
 pub(super) fn select(

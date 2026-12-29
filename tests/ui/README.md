@@ -9,11 +9,13 @@ and requires the Xcode command line tools.
 out=$(mktemp -d)
 node tests/ui/fixtures.mjs "$out"
 clang -fobjc-arc -framework AppKit -framework WebKit tests/ui/snapshot.m -o "$out/snapshot"
+"$out/snapshot" "$out/navigation.html" "$out/navigation" 390 216
 "$out/snapshot" "$out/tables.html" "$out/tables" 1100 1090
 "$out/snapshot" "$out/bids.html" "$out/bids" 1000 700
-"$out/snapshot" "$out/library.html" "$out/library" 1100 1400
-"$out/snapshot" "$out/review.html" "$out/review" 390 1860
-"$out/snapshot" "$out/archive.html" "$out/archive" 390 660
+"$out/snapshot" "$out/archive.html" "$out/games" 1100 900
+"$out/snapshot" "$out/review.html" "$out/replay" 1100 1190
+"$out/snapshot" "$out/review.html" "$out/review" 390 2005
+"$out/snapshot" "$out/archive.html" "$out/archive" 390 850
 "$out/snapshot" "$out/assist.html" "$out/assist" 390 360
 ```
 
@@ -24,3 +26,5 @@ The probe checks rendered text, focus and chart marks against the nearest
 opaque fill, approximating the felt with its brightest color. It simulates
 hover and focus selectors. Inspect the snapshots for spacing and native
 controls, then check Settings → Theme in Streamlit for the picker itself.
+The navigation example simulates Streamlit's segmented control state attributes
+and selected hover style. Verify those selectors after upgrading Streamlit.

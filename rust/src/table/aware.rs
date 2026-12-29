@@ -580,6 +580,13 @@ fn frozen_information() {
     let plain = measure(&view, &unjoined, None, 4, u64::MAX).unwrap();
     let aware = measure(&view, &unjoined, Some(&model), 4, u64::MAX).unwrap();
     assert_eq!(aware.extra.calls, [6, 0]);
+    assert_eq!(aware.review.actions[0].0, super::game::ACCEPT);
+    assert_eq!(
+        aware.review.actions[1],
+        (super::game::DECLINE, 0., unjoined.draws, 0.)
+    );
+    let accept = crate::auction::accepts_alone(aware.review.actions[0].1);
+    assert_eq!(aware.choice, aware.review.actions[usize::from(!accept)].0);
     assert_eq!(plain.review.actions, aware.review.actions);
     assert_eq!(plain.visits, aware.visits);
 }

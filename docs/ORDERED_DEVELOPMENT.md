@@ -144,3 +144,132 @@ Never feed labels to the predictor. Each batch keeps the selected panel,
 complete teacher trajectories for natural samples, two forecasts per
 view, separate sealed labels and a scored JSONL file. The report keeps
 seeds as decimal strings, so neighboring deal IDs survive browser export.
+
+## Reusable development runner
+
+Run from the root with a dedicated environment, the native extension and
+a separately built Rust test executable with feature `rl`. For the original
+panel, build the executable from `4c5d2fe` and use the extension from
+`486660e`. Record the exact source revision of the executable. Never
+replace an active extension. The ignored test command in
+[the probe guide](ORDERED_PROBE.md) builds the executable. To locate
+it without starting the test, use `cargo test --locked --release --lib
+--features rl --manifest-path rust/Cargo.toml --no-run` in its checkout.
+
+Set `PROBE` to that executable and `SOURCE` to its full commit ID.
+Reserve one worker and coordinate the sequential batches. Stop at
+any completed command. The first three commands after initialization
+can be used independently. A review needs a completed teacher cohort.
+
+```sh
+set -e
+export RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+study="$(mktemp -d)/study"
+uv run --no-sync python -m experiments.ordered_study "$study" init "$PROBE" "$SOURCE"
+uv run --no-sync python -m experiments.ordered_study "$study" panel preflight
+uv run --no-sync python -m experiments.ordered_study "$study" panel natural --count 8
+uv run --no-sync python -m experiments.ordered_study "$study" panel deeper --count 8
+uv run --no-sync python -m experiments.ordered_study "$study" panel stress
+uv run --no-sync python -m experiments.ordered_study "$study" review natural
+uv run --no-sync python -m experiments.ordered_report "$study"
+uv run --no-sync python -m experiments.ordered_leads "$study"
+```
+
+Open `index.html` in the output directory. The report includes only
+completed batches. Extend a cohort with a disjoint `--start` and `--count`.
+One review block takes the first four remaining later bids and the first
+two remaining unjoined, early, middle and late choices each, subject to
+availability. Increase `--blocks` to multiply those limits. No sampling
+on disagreement or value. Every chosen root gets both selections at 96
+sweeps and both reviewers at 512, twice each on separate streams. The
+reviewer seeds match across models and differ from the selection seeds.
+
+The runner pins executable and bridge hashes and the harness revision.
+Keep a clean checkout and use a new directory when any identity changes.
+It never appends native rows. A file named `pause` in the study directory
+blocks subsequent native launches. Preserve failed folders separately
+and restart in a fresh directory after investigating. Development only,
+with no policy fitting or live play. All decisions and trajectories run
+in Rust. Python supplies the frozen inputs and checks completed records.
+
+## Depth at a comparable amount of work
+
+Use a separate output directory for the bidder-relative probe at
+`775b6f9`. Both arms use that one build. The natural and deeper review
+directories from the first study provide fixed roots and independent
+all-action reviewers. Keep their original identities and report each
+reviewer separately. In particular, the second reviewer in the initial
+study prices actions using the older, table-relative model.
+
+```sh
+depth="$(mktemp -d)/depth"
+uv run --no-sync python -m experiments.ordered_study "$depth" init "$V2_PROBE" "$V2_SOURCE"
+uv run --no-sync python -m experiments.ordered_study "$depth" controls "$study"
+uv run --no-sync python -m experiments.ordered_study "$depth" depth "$study/price-natural-000"
+```
+
+The control step requires the reference preflight. It compares all 48
+Rust A outputs and checks four zero-evidence openings. The depth command
+takes a completed paired review directory, checks its native inputs and
+outputs, and issues only fixed-work requests. Repeat for disjoint panels.
+The runner writes `report.md` and `summary.json` in the depth directory.
+
+For each selected view, use independent 96-sweep cost pilots with 4 or
+16 worlds per earlier action and constant invitation width 2. Freeze the
+16-world request at round(96 × visits at 4 / visits at 16), bounded to
+2–192 sweeps. This schedules whole searches from recorded total work.
+Rust owns every allocation within each search. Use two new streams per
+arm, plus the 16-world baseline at 96 sweeps. Never retry because of
+achieved cost. Compare visits including pricing and show matched subsets
+within 5% and 10% of target. Report the two-repeat within-view variance
+and resample whole deals. More visits need not translate to proportionally
+more time. No equal-clock claims.
+
+The owner checks use separate proposal banks at the allocated sweep
+counts. Verify the common prefix of proposal fingerprints, then join
+separate replay labels. They measure predictive accuracy on these
+synthetic views. The winning action's final-stage ESS comes from the
+actual selection. The two estimates can move in different directions.
+Reviewer labels never enter the pilot, selection or forecast requests.
+Never use these development diagnostics for fitting or promotion.
+
+## Which alternatives consume historical pricing work?
+
+Use the Rust test-only price counter at `0e5dc54` from the
+[ordered probe guide](ORDERED_PROBE.md). Keep this diagnostic separate
+from the depth study above. Only the frozen prefixes carry over. Supply
+the first complete review block for each cohort, with at least four later
+bids and two each for unjoined, early, middle and late. Use the stress
+panel from this same study and the six fixed strong synthetic controls
+plus the first four unrestricted ordinary controls for the actor probe.
+
+Run serially with one worker in a fixed-work slot. Set `PRICE_PROBE` to
+the test executable and `NATURAL`, `DEEPER` and `STRESS` to the respective
+source directories containing panel.jsonl. The output path must be new.
+
+```sh
+export RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+audit="$(mktemp -d)/prices"
+uv run --no-sync python -m experiments.ordered_study "$audit" init "$PRICE_PROBE" "$(git rev-parse 0e5dc54)"
+uv run --no-sync python -m experiments.ordered_study.costs "$audit" actor
+uv run --no-sync python -m experiments.ordered_study.costs "$audit" stress --source "$STRESS"
+uv run --no-sync python -m experiments.ordered_study.costs "$audit" natural --source "$NATURAL"
+uv run --no-sync python -m experiments.ordered_study.costs "$audit" deeper --source "$DEEPER"
+for proof in cut share both
+do
+  uv run --no-sync python -m experiments.ordered_study.cost_report "$audit" "$proof"
+done
+```
+
+Per panel compare the uninstrumented result with the full meter, then
+the missing-trump proof, all-loss sharing and both together. The reader
+checks ordered tickets, prices and probability mass and reconciles each
+decision's saved visits. It rejects a changed response, an unproved
+saving or an increase in visits. Displaced Misérie and strong Solo
+controls use two independent 32-proposal banks each. The actor probe
+uses four independent streams at both depths on each holding. Both
+control panels lack a whole search denominator. Only the natural and
+deeper panels price the complete search, using 96 paired sweeps at each
+depth with a constant nested width of two. The reports show pooled shares
+with intervals from 10,000 paired whole-deal resamples. Visits measure
+work. Elapsed savings require a separate quiet-host comparison.

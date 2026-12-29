@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const css = readFileSync(new URL("../table.css", import.meta.url), "utf8");
+const css = ["mode", "table", "archive"]
+  .map(name => readFileSync(new URL(`../${name}.css`, import.meta.url), "utf8")).join("\n");
 const rgb = (hex) =>
   hex
     .slice(1)
@@ -38,6 +39,21 @@ for (const dark of [false, true]) {
       check("jade", bg);
       check("focus", bg, 3);
       check("edge", bg, 3);
+    }
+    const statuses = [...theme.matchAll(/--status: (#[\da-f]+);/g)];
+    assert.equal(new Set(statuses.map(([,ink]) => ink)).size, 6);
+    for (const [,ink] of statuses) {
+      for (const bg of [...surfaces, "hover", "highlight", "tint"]) check(ink,bg);
+      check(ink, "track", 3);
+    }
+    const modes = [...theme.matchAll(/--mode-ink: (#[\da-f]+);\s+--mode-fill: (#[\da-f]+);/g)];
+    assert.equal(new Set(modes.map(([,ink]) => ink)).size, 2);
+    for (const [,ink,fill] of modes) {
+      for (const bg of [...surfaces, fill, "hover"]) check(ink, bg);
+      check("muted", fill);
+      check("jade", fill);
+      for (const [,status] of statuses) check(status,fill);
+      for (const [,suit] of theme.matchAll(/--suit: (#[\da-f]+);/g)) check(suit, fill);
     }
     check("on-jade", "jade");
     check("on-jade", "accent-hover");

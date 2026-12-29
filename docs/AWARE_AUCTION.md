@@ -131,3 +131,42 @@ independent-stream disagreement and runs that return to G0 after a G1
 change. Report work, effective samples, unsupported contexts and
 uncertainty by deal. A return to an earlier choice on noisy repeats is
 insufficient evidence for a cycle.
+
+## First frozen diagnostic
+
+Use `87ec2e0` for the original pilot, test executable SHA-256
+`846f4fa48c629aad3f6004ace695a6ad134db53c92ec1098d989ae0baefa31b2`
+and reader `546020c`. Keep that run separate from the API 16 rebuild.
+The latter uses the shared native Redeal row and zero-point tie rule.
+
+Each generation fit had eight labels. At two sweeps and effort two on
+16 other scripted holdings, rerunning G0 changed 10 of 16 decisions.
+G1 and G2 each changed 11 of 16. With identical streams, G0 to G1
+changed 5 of 32 choices and G1 to G2 changed 6 of 32. Three returned
+to a displaced G0 action. Sampling noise exceeds the observed changes.
+
+| Arm | Decision visits | Outer evidence | Private evidence |
+| --- | ---: | ---: | ---: |
+| V2 | 3,136,278 | 461,760 | 0 |
+| V16 | 4,526,630 | 1,852,112 | 0 |
+| G0 | 23,742,268 | 461,760 | 19,677,660 |
+| G16 | 25,132,620 | 1,852,112 | 19,677,660 |
+| G1 | 24,062,876 | 461,760 | 19,981,564 |
+| G2 | 23,732,470 | 461,760 | 19,574,924 |
+
+Evidence costs are included. Standalone diagnostics are excluded. G0
+spent 82.9% of its visits on private evidence. Changing the outer depth
+alone left that cost intact. For ten same-top four-world comparisons,
+mean total variation between contrasting hands fell from 0.117 to 0.056
+and 0.055. One quarter of standalone queries lacked donors. Private
+forecasts backed off on 31.3% and 30.3% of calls. On independent V2
+choices the four-world log score changed by −0.533 [−0.731, −0.334]
+and −0.092 [−0.429, +0.311] for G1 and G2.
+
+Two independent full-menu streams at 128 sweeps and effort four rated
+G0 decisions 1.25 and 1.23 points below V2 under A and V2 reviewers.
+G1 lost 0.58 and 0.61, G2 lost 1.80 and 1.80. Both reviewers omit the
+new reply conditioning. Neither these synthetic contrasts nor lower
+variation establish calibrated beliefs or a fixed point. Keep the
+reference. Test exact reuse of repeated evidence and independent
+natural teachers before increasing the depth of private reasoning.

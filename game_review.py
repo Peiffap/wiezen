@@ -213,7 +213,7 @@ def automatic_report(events, run=None):
     ]
     if run:
         sections[1] += (
-            f" {run.get('model', 'Earlier model')} · {run.get('scope', 'personal')} · {run['completed_utc']} with "
+            f" {run.get('model') or 'Model unavailable'} · {run.get('scope', 'personal')} · {run['completed_utc']} with "
             f"{run['bid_seconds']} seconds per bid and {run['move_seconds']} seconds per play. "
         )
     if any("position" in event for event in events):

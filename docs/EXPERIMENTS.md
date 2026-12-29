@@ -123,6 +123,9 @@ concurrently. Log CPU contention and preserve the clock and seed ranges
 when interpreting throughput. A match freezes both players, including the
 native binary, until game 408. No new code enters a running match.
 
+The thresholds below belong to this historical league. For new reference
+decisions use [reference selection](EVALUATION.md#choosing-the-reference).
+
 The Elo dashboard fits anchored ratings. The morning log gives the direct
 match difference with a paired board bootstrap. A wide interval is a valid
 outcome. For scale, even 102 decisive fair boards give roughly ±68 Elo
@@ -501,7 +504,7 @@ shrinks sparse counts toward zero and halves the combined log evidence.
 It can never make a legal deal impossible. This compact statistical model
 approximates action likelihoods. It does not encode every hand interaction.
 
-**Test plan.** Use 102 new boards with four balanced rotations per board,
+**Original test plan.** Use 102 new boards with four balanced rotations per board,
 15 s per bid and 1 s per card, two seats per player. Compare inference
 against uniform, then against the unchanged live player on fresh boards.
 Report points per seat, W/D/L, paired board Elo and intervals over whole
@@ -2211,3 +2214,16 @@ Vraag. The additional reductions at the two higher private efforts were
 from 51,857,196 to 51,191,816. Three tied. No change to terminal play
 or direct no-trump Solo visits. This reused development panel measures
 work only and cannot establish speed or playing strength.
+
+### Deferred symmetry checks after bidding awareness
+
+Audit rank contraction in simulated opponents at every depth, including
+compact tails. First test equally exposed runs within one public hand
+with identical disclosure history, such as open Misérie. Preserve live
+trick barriers, turned, refused, exchanged, declared and forced card
+identities, all legal IDs, observed action likelihoods and seeded physical
+alias execution. Then consider nontrump suits only under a relabeling
+that preserves the actor's information, public history, voids, auction
+suit evidence, special hearts rules, forced actions and payouts. Similar
+hidden completions alone cannot establish equivalence. No work on these
+experiments is scheduled during the bidding study.

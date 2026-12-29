@@ -13,6 +13,15 @@ End live games and duplicate games after the first complete trick that
 fixes every seat's payout. Preserve the observed prefix. A partial record
 supports public-information review. Require the complete deal for hindsight.
 
+## Unjoined Vraag and card export units
+
+Rust ranks acceptance against an exact zero Redeal, including in private
+auction simulations. Accept only with positive expected seat points.
+Show both options in advice and review. Use paired acceptance draws for
+the difference. Rust also supplies the per-opponent card value alongside
+the actual seat estimate. API 16 requires a matching engine and callers.
+Existing review data and exports need no migration.
+
 ## Auction and public information
 
 A pass applies only to the current bid. This is a table decision about

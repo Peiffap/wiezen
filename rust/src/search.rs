@@ -369,7 +369,7 @@ pub(super) fn play_contract(
             (_, swap) = transitions::request(
                 &mut hands,
                 &mut public,
-                spec,
+                spec.independent,
                 dealer,
                 turned,
                 requested,

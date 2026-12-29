@@ -19,7 +19,7 @@ import session_ui
 import strategy
 from practice_coach import SEATS
 from rl.player_names import LABELS
-from table_ui import live_view, table_component
+from table_ui import MODE_STYLE, live_view, table_component
 
 RUST_PLAYER = LABELS["rust_a"]
 
@@ -241,6 +241,7 @@ def navigation():
         if state.practice_page is None:
             state.practice_page = previous
 
+    st.html(MODE_STYLE)
     page = st.segmented_control(
         "Wiezen",
         ["Play", "Review", "Assist"],
@@ -292,12 +293,21 @@ def hints(view):
                 rows = practice_review.search(
                     turn, bid_seconds=seconds, card_seconds=seconds
                 )
-            st.session_state.practice_advice = key, rows
+            st.session_state.practice_advice = (
+                key,
+                dict(
+                    actor=0,
+                    phase="play" if card else turn.inputs["phase"],
+                    index=len(view["records"] if card else view["bids"]),
+                    options=rows,
+                    **live_advice.provenance(seconds),
+                ),
+            )
         except (RuntimeError, ValueError) as exc:
             st.error(f"Could not analyse this turn. {exc}")
     saved = st.session_state.get("practice_advice")
     if saved and saved[0] == key:
-        rows = saved[1]
+        rows = saved[1]["options"]
         if card:
             live_advice.show_cards(rows, practice=True)
             return
@@ -345,6 +355,7 @@ def render(native):
                         view,
                         game_no=match["number"],
                         remaining=table.completed_hands(),
+                        at_play=match.get("at_play", []),
                         players=match.get("names", SEATS),
                     ),
                     st.session_state.play_board,
@@ -357,6 +368,7 @@ def render(native):
     view.update(
         token=token,
         number=match["number"],
+        session_id=st.session_state.play_board.session_id,
         totals=match["totals"],
         picks=match["picks"],
         names=match.get("names", SEATS),
@@ -381,6 +393,9 @@ def render(native):
                 st.session_state.pop("practice_match")
             else:
                 table.act(version, int(move["action"]))
+                hint = st.session_state.get("practice_advice")
+                if hint and hint[0][0] == token:
+                    match.setdefault("at_play", []).append(hint[1])
                 match["started"] = True
             st.session_state.pop("practice_advice", None)
             st.rerun()
@@ -433,7 +448,7 @@ def undo_play():
 
 def validate_manual_card(state, actor, card):
     """Apply the same public constraints to the picker and to typed input."""
-    rules.validate_play(
+    return rules.validate_play(
         state.your_hand,
         state.played_records,
         actor,
@@ -452,13 +467,7 @@ def validate_manual_card(state, actor, card):
 
 def possible_cards(state, actor):
     """Offer only cards consistent with the recorded facts, never a guessed hand."""
-    codec = strategy.require_native().cards
-    for card in codec.unseen([codec.mask(state.your_hand), codec.mask(state.played)]):
-        try:
-            validate_manual_card(state, actor, card)
-        except ValueError:
-            continue
-        yield card
+    return validate_manual_card(state, actor, rules.MENU)
 
 
 def manual_table(state, actor, *, bids=None, cards=()):
@@ -478,6 +487,7 @@ def manual_table(state, actor, *, bids=None, cards=()):
     token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}-{state.play_revision}"
     view = dict(
         manual=True,
+        session_id=state.assist_board.session_id,
         token=token,
         number=state.game_no,
         names=state.players,

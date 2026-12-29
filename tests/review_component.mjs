@@ -382,11 +382,15 @@ test("bot position requests are explicit, tied to the visible move and leave hin
   data.token = "second";
   data.events[3].position = { state: "running", done: 1, seconds: 4 };
   paint();
-  assert.match(root.innerHTML, /Analyzing · 1\/2 views/);
+  assert.match(root.innerHTML, /data-review-state="running">Running · 1\/2 views/);
   assert.doesNotMatch(root.innerHTML, /Analyze this position/);
   data.events[3].position = { requestable: true, seconds: 4, error: "Try <again>" };
   paint();
-  assert.match(root.innerHTML, /Try &lt;again&gt;/);
+  assert.match(root.innerHTML, /data-review-state="paused">Paused · Try &lt;again&gt;/);
+  Object.assign(data.events[3].position, {state:"error: failed", saved:3});
+  paint();
+  assert.match(root.innerHTML, /data-review-state="done">Saved analysis · 3s/);
+  assert.match(root.innerHTML, /data-review-state="error">Error/);
   assert.match(root.innerHTML, /Analyze this position/);
   data.events[3].position = { saved: 4 };
   data.events[3].fixed = data.events[0].fixed;
@@ -423,4 +427,53 @@ test("my unreviewed choice can be requested without fixed hands or automatically
   assert.match(root.innerHTML, /Show saved position/);
   click({position:"0", token:"K"});
   assert.deepEqual(requests, [["position", {token:"K", index:0}]]);
+});
+
+test("replay keeps the mode, session and game on the result and earlier moves", () => {
+  const {root, click} = fixture({source:"manual", session_id:5, game_no:2});
+  for (const to of [5, 0]) {
+    click({to});
+    assert.match(root.innerHTML, /data-wiezen="manual">Assist · Session 5 · Game 2</);
+  }
+  const old = fixture({source:"practice", session_id:null});
+  assert.match(old.root.innerHTML, /data-wiezen="practice">Play · Unassigned</);
+});
+
+test("history changes retain cursor, label the source and keep the live record out of hindsight", () => {
+  const {root, data, paint, click, requests} = fixture();
+  const turn = data.events[4];
+  turn.analysis = data.events[0].analysis;
+  turn.fixed = data.events[0].fixed;
+  turn.analysis_origin = {run:4,model:"Rust A",clock:"9s",time:"Yesterday"};
+  turn.fixed_origin = {run:5,model:"Other",clock:"8s",time:"Earlier"};
+  turn.live = {origin:{model:"Test <model>",clock:"4s",time:"At the table"},settings:{displayed:false},
+    options:[{name:"S3",ev:2.4,positive:0.65,samples:10}]};
+  paint();
+  click({to:4});
+  assert.match(root.innerHTML, /Review #4[\s\S]*Rust A · 9s[\s\S]*Yesterday/);
+  assert.match(root.innerHTML, /At play · Completed before display[\s\S]*Test &lt;model&gt; · 4s[\s\S]*\+2.40 pts expected/);
+  turn.analysis_origin = {run:6,model:"Other",clock:"3s",time:"Today"};
+  paint();
+  assert.equal(root.view.i,4);
+  assert.match(root.innerHTML, /Review #6/);
+  click({mode:"fixed"});
+  assert.match(root.innerHTML, /Hindsight #5/);
+  assert.doesNotMatch(root.innerHTML,/At play|At the table|Yesterday|Today/);
+  click({mode:"personal"});
+  click({to:1});
+  assert.match(root.innerHTML,/At play · Estimate unavailable/);
+  assert.deepEqual(requests, []);
+});
+
+test("bot policy values stay labelled with their build and rounded effort", () => {
+  const {root, data, paint, click} = fixture();
+  data.events[3].live = {
+    origin:{model:"Rust A",clock:"0.25s",time:"Yesterday",policy:"paired_screen_v2",build:"abcdef"},
+    settings:{elapsed_ms:211.53},expected_score:-0.5,options:[],
+  };
+  paint();
+  click({to:3});
+  assert.match(root.innerHTML, /At play · Bot[\s\S]*Rust A · 0.25s[\s\S]*0.50 pts expected/);
+  assert.match(root.innerHTML, /paired_screen_v2[\s\S]*Build abcdef/);
+  assert.match(root.innerHTML, /212 ms elapsed/);
 });

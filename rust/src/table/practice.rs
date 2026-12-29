@@ -1,13 +1,15 @@
 //! Human table. The other three hands and their search inputs stay in Rust.
 use super::{
+    baseline::{Capture, Inference},
     game::{self, Game, Phase},
     neural::{Net, Weights},
     player::{valid_clock, Player, Policy},
 };
-use crate::{BidAction, Card, ContractKind, Hand, PlayerId};
+use crate::{auction, bindings, BidAction, Card, ContractKind, Hand, PlayerId};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::collections::BTreeMap;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 type Seat = (String, u64, u64, Option<Weights>);
 type Action = (usize, String, Option<char>);
@@ -23,6 +25,88 @@ pub(super) struct PracticeTable {
     pending: Option<Card>,
     version: u64,
     pool: rayon::ThreadPool,
+    decisions: Vec<BotDecision>,
+}
+
+/// Never contains a hand, a seed, a search tree or a hidden proposal.
+/// The immutable player configuration lives on the table.
+struct BotDecision {
+    seat: u8,
+    phase: Phase,
+    index: usize,
+    action: usize,
+    generated: SystemTime,
+    elapsed: f64,
+    visits: u64,
+    points: f64,
+    positive: Option<f64>,
+    capture: Capture,
+}
+
+impl BotDecision {
+    fn snapshot<'py>(
+        &self,
+        py: Python<'py>,
+        table: &PracticeTable,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let player = &table.bots[self.seat as usize - 1];
+        let (engine, policy) = match &player.policy {
+            Policy::RustA => ("rust_a", crate::AUCTION_POLICY),
+            Policy::Inference(Inference::Ordered) => ("ordered", crate::ordered::ID),
+            Policy::Neural(_) => ("neural", super::neural::SEARCH),
+            _ => unreachable!("not a practice player"),
+        };
+        let (phase, chosen) = match self.phase {
+            Phase::Auction => (
+                "auction",
+                auction::label(table.game.bids[self.index].1, false),
+            ),
+            Phase::Alone => (
+                "ask_alone",
+                if self.action == game::ACCEPT {
+                    "Vraag alleen"
+                } else {
+                    "Redeal"
+                }
+                .to_owned(),
+            ),
+            Phase::Play => ("play", Card::from_index(self.action as u8).text()),
+            _ => unreachable!("only completed bid and play estimates are retained"),
+        };
+        let row = PyDict::new(py);
+        row.set_item("seat", self.seat)?;
+        row.set_item("phase", phase)?;
+        row.set_item("index", self.index)?;
+        row.set_item("action", self.action)?;
+        row.set_item("chosen", chosen)?;
+        row.set_item("engine", engine)?;
+        row.set_item("policy", policy)?;
+        row.set_item("card_ms", player.clock.0)?;
+        row.set_item("bid_ms", player.clock.1)?;
+        row.set_item("elapsed_ms", self.elapsed * 1000.)?;
+        row.set_item("tree_visits", self.visits)?;
+        row.set_item("expected_score", self.points)?;
+        if let Ok(t) = self.generated.duration_since(UNIX_EPOCH) {
+            row.set_item("generated_ms", t.as_millis())?;
+        }
+        if let Some(p) = self.positive {
+            row.set_item("positive_probability", p)?;
+        }
+        let rows = match &self.capture {
+            Capture::Bids(state, bids) => bindings::bid_rows(py, *state, bids)?,
+            Capture::Cards(spec, cards) => (
+                bindings::card_rows(py, *spec, PlayerId(self.seat), cards, Card::text)?,
+                None,
+            ),
+            // Neural choice exposes just the backed-up score and visit count.
+            Capture::Requested | Capture::Off => return Ok(row),
+        };
+        row.set_item(
+            "rows",
+            bindings::finish_rows(py, rows, self.elapsed, self.visits)?,
+        )?;
+        Ok(row)
+    }
 }
 
 fn cards(h: Hand) -> Vec<String> {
@@ -166,6 +250,7 @@ impl PracticeTable {
             pending: None,
             version: 0,
             pool,
+            decisions: Vec::new(),
         })
     }
 
@@ -234,6 +319,14 @@ impl PracticeTable {
             }
         }
         if g.phase == Phase::Done {
+            if !self.decisions.is_empty() {
+                let decisions = self
+                    .decisions
+                    .iter()
+                    .map(|d| d.snapshot(py, self))
+                    .collect::<PyResult<Vec<_>>>()?;
+                out.set_item("bot_decisions", decisions)?;
+            }
             out.set_item(
                 "scores",
                 g.scores()
@@ -270,21 +363,48 @@ impl PracticeTable {
             .ok_or_else(|| PyValueError::new_err("No opponent to move"))?;
         let bot = &self.bots[seat as usize - 1];
         let legal = self.game.legal();
-        let action = if let [only] = legal.as_slice() {
-            *only
+        if let [only] = legal.as_slice() {
+            return self.apply(*only).map_err(PyValueError::new_err);
+        }
+        let phase = self.game.phase;
+        let index = if phase == Phase::Play {
+            self.game.records.len()
         } else {
-            let seed = self.rng.random();
-            py.detach(|| {
-                self.pool
-                    .install(|| bot.choose(&self.game, &legal, seed, &mut bot.policy.work()))
-            })
-            .map_err(PyValueError::new_err)?
-            .0
+            self.game.bids.len()
         };
+        let seed = self.rng.random();
+        let mut work = bot.policy.work();
+        work.capture = Capture::Requested;
+        let (action, visits, elapsed) = py
+            .detach(|| {
+                self.pool.install(|| {
+                    let start = Instant::now();
+                    let (action, visits) = bot.choose(&self.game, &legal, seed, &mut work)?;
+                    Ok::<_, String>((action, visits, start.elapsed().as_secs_f64()))
+                })
+            })
+            .map_err(PyValueError::new_err)?;
         if !legal.contains(&action) {
             return Err(PyValueError::new_err("Opponent chose an illegal action"));
         }
-        self.apply(action).map_err(PyValueError::new_err)
+        self.apply(action).map_err(PyValueError::new_err)?;
+        if matches!(phase, Phase::Auction | Phase::Alone | Phase::Play) {
+            if let Some(points) = work.estimate.filter(|p| p.is_finite()) {
+                self.decisions.push(BotDecision {
+                    seat,
+                    phase,
+                    index,
+                    action,
+                    generated: SystemTime::now(),
+                    elapsed,
+                    visits,
+                    points,
+                    positive: work.positive,
+                    capture: work.capture,
+                });
+            }
+        }
+        Ok(())
     }
 
     fn next_deal(&mut self, version: u64) -> PyResult<()> {
@@ -294,6 +414,7 @@ impl PracticeTable {
             ));
         }
         self.game = Game::deal_at(self.rng.random(), Some((self.game.auction.dealer + 1) % 4));
+        self.decisions.clear();
         self.version += 1;
         Ok(())
     }
@@ -302,6 +423,75 @@ impl PracticeTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retaining_rows_preserves_fixed_choices_work_and_physical_aliases() {
+        use super::super::{baseline, positions};
+        use crate::budget;
+        for (seed, prefix) in [(0, vec![53]), (0, vec![53, 52, 52, 52]), (15, vec![79, 30])] {
+            let g = positions::replay(seed, &prefix).unwrap();
+            let legal = g.legal();
+            for policy in [Policy::RustA, Policy::named("ordered").unwrap()] {
+                let run = |capture| {
+                    let mut work = policy.work();
+                    work.capture = capture;
+                    let mut plan = budget::Plan::timed(Instant::now(), 1, 909);
+                    plan.fixed = 3;
+                    let choice = baseline::select(&g, plan, &mut work, None).unwrap();
+                    (
+                        (
+                            choice,
+                            work.estimate,
+                            work.positive,
+                            work.full,
+                            work.auction.full,
+                            budget::last_tree_visits(),
+                        ),
+                        work.capture,
+                    )
+                };
+                let (base, _) = run(Capture::Off);
+                let (recorded, rows) = run(Capture::Requested);
+                assert_eq!(base, recorded);
+                let (choice, estimate, positive, ..) = recorded;
+                match rows {
+                    Capture::Bids(_, rows) => {
+                        let best = &rows[0];
+                        if g.phase == Phase::Alone {
+                            let decline = best.redeal.unwrap();
+                            assert_eq!(decline.first, choice == game::DECLINE);
+                            assert_eq!(decline.gap.samples, 3);
+                            assert_eq!(
+                                estimate,
+                                Some(if decline.first { 0. } else { best.stats.mean() })
+                            );
+                        } else {
+                            assert_eq!(rows.len(), legal.len());
+                            assert_eq!(game::bid_id(best.bid), choice);
+                            assert_eq!(estimate, Some(best.stats.mean()));
+                        }
+                    }
+                    Capture::Cards(_, rows) => {
+                        assert_eq!(legal, [33, 34]);
+                        assert_eq!(choice, 33);
+                        let mut seen = [false; 2];
+                        for stream in 0..64 {
+                            let played = policy.execute(&g, &legal, choice, stream);
+                            seen[played - 33] = true;
+                            let r = rows
+                                .iter()
+                                .find(|r| r.card.index() as usize == played)
+                                .unwrap();
+                            assert_eq!(r.alias.unwrap_or(r.card).index(), 33);
+                            assert_eq!((Some(r.points), Some(r.positive)), (estimate, positive));
+                        }
+                        assert_eq!(seen, [true; 2]);
+                    }
+                    _ => panic!("missing completed estimates"),
+                }
+            }
+        }
+    }
 
     #[test]
     fn opening_passer_can_join_the_left_players_vraag() {

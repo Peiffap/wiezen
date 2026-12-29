@@ -50,6 +50,35 @@ temporary databases for development. See [Codex worktrees](https://developers.op
   checks during other activity. Keep development cases separate from held-out
   deals used to decide whether to promote a candidate.
 
+## Recurring review
+
+At each integration pass, check the [merge rules](../AGENTS.md#rust-engine-merge-rule)
+and [reference decision](EVALUATION.md#choosing-the-reference). Assign one owner
+for each duplicate calculation, stale experiment or performance regression.
+Review the diff for repeated work and unnecessary conversions. Keep findings
+in the PR queue until the code and its callers are simplified and tested.
+After each comparison, record the outcome and delete the losing runtime path
+when a winner is chosen. Use Git revisions to reproduce retired experiments.
+
 The launcher for a staged UI sets `WIEZEN_REVISION` to the full Git commit
 and `WIEZEN_RELEASED_AT` to the local release time. The sidebar links to
 that exact commit. Local checkouts without a revision omit the badge.
+
+### Check for unfinished hands before a local release
+
+On the managed POSIX server set `WIEZEN_HAND_GUARD` to an absolute, private,
+local path unique to the serving release. Leave it unset for normal development.
+Each tab holds a shared lock while rendering or retaining a Play deal, an
+Assist hand or an entered draft, including while viewing Review. A temporarily
+disconnected session may retain its lock until Streamlit drops the session.
+The lock file stays empty. Do not remove or replace it while the server runs.
+
+Use `python release_guard.py "$WIEZEN_HAND_GUARD"` from the serving release
+for an advisory status. For a cutover, hold `release_guard.between_hands(path)`
+as a context manager. Proceed only when it yields true. While holding it,
+verify the serving process and review worker state again and stop the old
+server before releasing the lock. A new deal cannot start during the switch.
+Check pending reviews separately. Missing or unverified guards give no
+clearance. Defer a busy deployment. If safety cannot be established, ask
+before risking an unsaved hand. The guard covers input received by the
+server. A browser edit that has not been submitted is invisible to it.

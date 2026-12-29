@@ -1,5 +1,7 @@
 //! Self-play and training. Match and practice players use the same search
 //! without training exploration or temperature sampling.
+pub(super) const SEARCH: &str = "observer_puct_v1";
+
 mod curriculum;
 mod network;
 mod search;
@@ -236,7 +238,7 @@ fn rl_predict(
 }
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("RL_SEARCH", "observer_puct_v1")?;
+    m.add("RL_SEARCH", SEARCH)?;
     m.add_function(wrap_pyfunction!(curriculum::rl_practice, m)?)?;
     m.add_function(wrap_pyfunction!(rl_self_play, m)?)?;
     m.add_function(wrap_pyfunction!(rl_training_outcomes, m)?)?;

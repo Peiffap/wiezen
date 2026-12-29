@@ -36,7 +36,7 @@ pub(super) fn may_exchange(spec: ContractSpec, dealer: u8) -> bool {
 pub(super) fn request(
     hands: &mut [Hand; 4],
     public: &mut [Hand; 4],
-    spec: ContractSpec,
+    declarers: [bool; 4],
     dealer: u8,
     turned: Card,
     requested: Card,
@@ -50,7 +50,7 @@ pub(super) fn request(
     if p == d {
         return Err("dealer already holds that card".into());
     }
-    if refuse_if_declarer && spec.independent[p] {
+    if refuse_if_declarer && declarers[p] {
         public[p].insert(requested)?;
         return Ok((p as u8, None));
     }

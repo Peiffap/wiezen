@@ -295,3 +295,47 @@ aside button[data-position]:enabled {
 aside button[data-position]:hover:enabled {
   background: var(--accent-hover);
 }
+/* Wrap the source, contract and result as units on narrow tables. */
+header h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+header h1 span {
+  margin-left: 0;
+}
+@container (max-width:430px) {
+  header h1 span {
+    order: -1;
+  }
+}
+.origin {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.origin b, .at-play summary {
+  color: var(--ink);
+}
+.at-play {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.at-play .origin {
+  margin-top: 0;
+}
+.at-play summary {
+  cursor: pointer;
+  margin-top: 5px;
+}
+.at-play details {
+  overflow-x: auto;
+  padding: 5px;
+}
+.at-play td:first-child {
+  white-space: normal;
+}

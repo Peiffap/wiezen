@@ -37,7 +37,7 @@ def stub_advice(monkeypatch):
 
 
 def completed(app):
-    rows = app.session_state["advice_job"].future.result(timeout=15)
+    rows, _ = app.session_state["advice_job"].future.result(timeout=15)
     app.run()
     assert not app.exception and not app.error
     return rows
@@ -361,8 +361,8 @@ def test_review_only_lists_sqlite_games(archive):
     assert not app.exception and not app.error
     result = archive(app)
     assert [g["key"] for g in result["games"]] == ["second", "first"]
-    assert result["selected"] == "second"
-    assert archive(app, "first")["selected"] == "first"
+    assert not app.get("download_button")
+    archive(app, "first")
     assert len(app.get("download_button")) == 2
     assert not practice_review.status(practice_review.HISTORY)
 
@@ -471,8 +471,9 @@ def test_new_session_between_games_keeps_distinct_reviews(archive):
     assert len(archive(app)["games"]) == 2
     for key in keys:
         archive(app, key)
-        assert archive(app)["selected"] == key
         assert len(app.get("download_button")) == 2 and not app.exception
+        click(app, "Back to games")
+        assert archive(app)["place"]["key"] == key
 
 
 def test_user_auction_search_and_unjoined_choice(monkeypatch, stub_advice):
@@ -502,6 +503,10 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch, stub_advice):
         "Redeal",
     ]
     click(app, "Confirm You plays Vraag alone")
+    for entry in app.session_state["auction_log"]:
+        assert entry["settings"]["seconds"] == 1
+        assert entry["settings"]["displayed"] and entry["generated_utc"]
+        assert entry["model"] == "rust_a"
     assert [row["phase"] for row in app.session_state["auction_log"]] == [
         "auction",
         "ask_alone",
@@ -586,9 +591,10 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert app.text_input(key="draft_hand").value == ""
     assert app.selectbox(key="draft_dealer").value == 1
     click(app, "Review last deal")
-    assert archive(app)["selected"] == key
-    assert len(archive(app)["games"]) == 1
+    assert app.session_state["review_key"] == key
     assert len(app.get("download_button")) == 2
+    click(app, "Back to games")
+    assert len(archive(app)["games"]) == 1
 
 
 def test_join_still_leaves_an_opening_passer_a_chance_to_raise():
@@ -657,6 +663,9 @@ def test_no_troel_shortcut_validates_before_recording():
 def test_single_selector_preserves_assist_draft_and_settings():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     assert len(app.segmented_control) == 1 and not app.tabs
+    styles = [element.proto.body for element in app.get("html")]
+    assert any(".st-key-practice_page" in style for style in styles)
+    assert any('data-wiezen="manual">Assist</span>' in style for style in styles)
     assert app.segmented_control[0].options == ["Play", "Review", "Assist"]
     assert app.segmented_control[0].value == "Assist"
     click(app, "Save players and continue")
@@ -745,7 +754,7 @@ def blocked(*args, cancel, **kwargs):
 
 def stopped(job):
     assert job.token.cancelled()
-    return job.future.result(timeout=3)
+    return job.future.result(timeout=3)[0]
 
 
 def test_early_bids_refresh_navigation_and_unjoined_vraag(monkeypatch):
@@ -847,11 +856,14 @@ def test_refresh_drops_late_failure_and_logs_answer_before_next_tick(monkeypatch
     app.run()
     assert not app.error
     finish.set()
-    assert app.session_state["advice_job"].future.result(timeout=3) == rows
+    assert app.session_state["advice_job"].future.result(timeout=3)[0] == rows
     play(app, "H2")
     assert len(calls) == 2 and not app.error
     (decision,) = app.session_state["decision_log"]
     assert decision["chosen_card"] == "H2" and decision["recommendations"] == rows
+    assert decision["play_index"] == 3 and decision["generated_utc"]
+    assert decision["settings"]["seconds"] == 9
+    assert not decision["settings"]["displayed"]
     app.button(key="undo_card").click().run()
     assert not app.session_state["decision_log"]
 

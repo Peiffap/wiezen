@@ -1,0 +1,70 @@
+/* Shared by Streamlit and each shadow root. Keep the two outside segments
+   of Play / Review / Assist in sync with practice.navigation(). */
+.st-key-practice_page button[data-variant="segmented_control"]:first-of-type,
+[data-wiezen="practice"] {
+  --mode-ink: light-dark(#164b98, #a9cdff);
+  --mode-fill: light-dark(#e1edff, #1b3558);
+  --mode-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='4' y='7' width='16' height='14' rx='4'/%3E%3Cpath d='M12 7V3h-2M2 12v4m20-4v4M9 12v1m6-1v1m-5 4h4'/%3E%3C/svg%3E");
+}
+.st-key-practice_page button[data-variant="segmented_control"]:last-of-type,
+[data-wiezen="manual"] {
+  --mode-ink: light-dark(#6b3197, #dfbcff);
+  --mode-fill: light-dark(#f3e7ff, #432555);
+  --mode-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4'/%3E%3Cpath d='M2 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3a6 6 0 0 1 4 5'/%3E%3C/svg%3E");
+}
+.wiezen-mode {
+  display: inline-flex;
+  align-items: center;
+  font: 650 13px/1.5 system-ui, sans-serif;
+  letter-spacing: normal;
+  vertical-align: middle;
+  border-radius: 6px;
+  padding: 3px 8px;
+  color: var(--mode-ink);
+  background: var(--mode-fill);
+}
+.wiezen-mode::before,
+.st-key-practice_page button[data-variant="segmented_control"]:is(:first-of-type, :last-of-type)::before {
+  content: "";
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 5px;
+  background: currentColor;
+  mask: var(--mode-icon) center / contain no-repeat;
+}
+.st-key-practice_page button[data-variant="segmented_control"]:is(:first-of-type, :last-of-type):not([data-disabled]) {
+  color: var(--mode-ink);
+  background: var(--mode-fill);
+  /* Streamlit resets the adjoining border based on the neighboring button. */
+  border-color: var(--mode-ink) !important;
+  &:is(:hover, [data-hovered]) {
+    box-shadow: inset 0 0 0 1px var(--mode-ink);
+  }
+  &[data-selected] {
+    background: var(--mode-ink);
+    color: var(--mode-fill);
+  }
+  &[data-focus-visible] {
+    outline: 3px solid var(--mode-ink);
+    outline-offset: 2px;
+  }
+}
+
+/* Review progress is independent of the table that produced the deal. */
+[data-review-state="done"] { --status: light-dark(#176530, #8ee6a1); }
+[data-review-state="running"] { --status: light-dark(#006365, #63e3e3); }
+[data-review-state="requested"],
+[data-review-state="queued"] { --status: light-dark(#755100, #f8d462); }
+[data-review-state="paused"],
+[data-review-state="incomplete"] { --status: light-dark(#933c0c, #ffae73); }
+[data-review-state="error"] { --status: light-dark(#af2032, #ff969d); }
+[data-review-state="none"] { --status: light-dark(#495867, #b9c6d3); }
+[data-review-state] {
+  color: var(--status);
+  font-weight: 600;
+}
+.wiezen-notice {
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}

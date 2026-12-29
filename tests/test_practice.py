@@ -166,6 +166,41 @@ def test_legal_hand_and_choices_no_private_information_leak():
 
 
 @requires_table
+def test_final_view_separates_the_unjoined_decision_from_auction_passes(tmp_path):
+    def bidder(ask):
+        model = practice.weights(checkpoint_dir)
+        model[3][53 if ask else 52] = 100.0
+        model[3][81] = 100.0
+        if ask:
+            model[3][52] = 50.0
+        return "neural", 50, 50, model
+
+    checkpoint_dir = checkpoint(tmp_path)
+    t = native.PracticeTable(0, 3, [bidder(True), bidder(False), bidder(False)])
+    t.act(0, 52)
+    for version in (1, 2, 3):
+        t.advance(version)
+        assert "bot_decisions" not in t.view()
+    t.act(4, 52)
+    assert t.view()["phase"] == "Alone"
+    with pytest.raises(ValueError):
+        t.advance(4)
+    t.advance(5)
+    v = t.view()
+    assert v["contract"] == "Redeal" and len(v["bids"]) == 5
+    assert [
+        (r["seat"], r["phase"], r["index"], r["chosen"], r["action"])
+        for r in v["bot_decisions"]
+    ] == [
+        (1, "auction", 1, "Vraag", 53),
+        (2, "auction", 2, "Pass", 52),
+        (3, "auction", 3, "Pass", 52),
+        (1, "ask_alone", 5, "Redeal", 81),
+    ]
+    assert v["bot_decisions"][-1]["expected_score"] == 0
+
+
+@requires_table
 def test_deal_play_score_and_rotation(tmp_path):
     seats = [
         ("neural", 100, 500, practice.weights(checkpoint(tmp_path))),
@@ -188,6 +223,7 @@ def test_deal_play_score_and_rotation(tmp_path):
         v = t.view()
         if v["actor"] is None:
             break
+        assert "bot_decisions" not in v
         if v["actor"] == 0:
             assert v["phase"] == "Play"
             cards = v["records"]
@@ -204,7 +240,36 @@ def test_deal_play_score_and_rotation(tmp_path):
         v["scores"]
         == strategy.score_game("Solo slim", 13, v["won"], 0)["score_changes"]
     )
+    estimates = v["bot_decisions"]
+    assert t.view()["bot_decisions"] == estimates
+    assert len({r["index"] for r in estimates}) == len(estimates)
+    for r in estimates:
+        assert r["phase"] == "play"
+        assert r["seat"] in (1, 2, 3)
+        assert tuple(v["records"][r["index"]]) == (r["seat"], r["chosen"])
+        assert strategy.DECK[r["action"]] == r["chosen"]
+        assert (r["card_ms"], r["bid_ms"]) == (100, 500)
+        assert r["generated_ms"] > 0 and r["elapsed_ms"] >= 0
+        assert not {"seed", "hand", "hands", "weights"} & r.keys()
+        if r["seat"] == 1:
+            assert r["policy"] == native.RL_SEARCH
+            assert "rows" not in r and "positive_probability" not in r
+            assert r["tree_visits"] > 0
+        else:
+            assert r["policy"] == native.AUCTION_POLICY
+            options = r["rows"]
+            choice = next(x for x in options if x["card"] == r["chosen"])
+            assert (
+                choice["expected_score"]
+                == options[0]["expected_score"]
+                == r["expected_score"]
+            )
+            assert choice["positive_probability"] == r["positive_probability"]
+            assert choice["representative"] == options[0]["representative"]
+            assert choice["tree_visits"] == r["tree_visits"]
+            assert len(options) > 1
     t.next_deal(v["version"])
+    assert "bot_decisions" not in t.view()
     assert t.view()["dealer"] == 0 and len(t.view()["hand"]) == 13
     with pytest.raises(ValueError):
         t.next_deal(v["version"])
@@ -301,5 +366,7 @@ def test_play_reload_independent_settings_and_new_session(archive):
     assert app.slider(key="bid_seconds").value == 19
     assert app.text_input(key="draft_hand").value == "H3 D2"
     app.segmented_control[0].select("Review").run()
-    assert archive(app)["games"][0]["session_id"] == old.session_id
+    card = archive(app)["games"][0]
+    assert card["session_id"] == old.session_id
+    archive(app, card["key"])
     assert len(app.get("download_button")) == 2

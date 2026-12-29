@@ -3,6 +3,9 @@ const out = process.argv[2];
 if (!out) throw Error("Provide an empty output directory");
 
 const base = {
+  session_id: 4,
+  source: "practice",
+  game_no: 3,
   names: ["You", "Noor", "Alex", "Sam"],
   dealer: 2,
   turned: "H5",
@@ -92,10 +95,27 @@ const archive = {
     done: [56, 7, 0][i],
     total: [56, 14, 0][i],
   })),
-  selected: "key0",
+  place: {},
   token: "test",
   revision: 0,
 };
+const examples = archive.games;
+archive.games = Array.from({length: 48}, (_, i) => ({
+  ...examples[(i + Math.floor(i / 3)) % examples.length],
+  key: "key" + i,
+  game_no: 48 - i,
+  number: 48 - i,
+}));
+const states = ["done", "running", "", "queued", "paused: stopped", "error: interrupted", "done"];
+for (const [i, game] of archive.games.entries()) {
+  const index = i % states.length;
+  if (index === 2) Object.assign(game, {scope:null, total:0, done:0, source:"practice"});
+  else {
+    const total = game.source === "manual" ? 56 : 14;
+    Object.assign(game, {scope:game.source === "manual" ? "all" : "personal", total, done:Math.floor(total * [1,.55,0,0,.4,.25,.7][index])});
+  }
+  game.status = states[index];
+}
 const opt = (name, ev, positive) => ({ name, ev, positive, samples: 142, standard_error: 0.36 });
 const review = {
   ...base,
@@ -130,6 +150,14 @@ const review = {
       context: "Follow suit",
       label: "Trick 2",
       won: base.won,
+      analysis_origin: {run: 17, model: "Rust A", clock: "30s", time: "2026-12-29 12:05:07 CET", policy: "reference-focus-v1", build: "synthetic"},
+      fixed_origin: {run: 17, model: "Rust A", clock: "30s", time: "2026-12-29 12:05:37 CET", build: "synthetic"},
+      fixed: {best:"CQ", actual:2.1, preferred:2.1, options:[opt("CQ",2.1,0.82),opt("C3",0.7,0.53)]},
+      live: {
+        origin: {model:"Rust A", clock:"2s", time:"2026-12-29 11:41:06 CET", build:"synthetic"},
+        settings: {displayed:true, automatic:false, elapsed_ms:2011.53},
+        options: [opt("C3",1.3,0.66),opt("CQ",0.8,0.53),opt("C6",0.6,0.48)],
+      },
       analysis: {
         flag: true,
         paired: true,
@@ -148,12 +176,35 @@ const review = {
     { kind: "end", seat: null, label: "Result", action: base.contract, won: [3, 4, 3, 3] },
   ],
 };
+function checkReturn(render, parentElement, data) {
+  const root = parentElement.querySelector("#archive");
+  let place;
+  const setTriggerValue = (_, click) => { place = click; };
+  render({parentElement, data, setTriggerValue});
+  const input = root.querySelector("input");
+  input.value = "play";
+  input.oninput();
+  const list = root.querySelector(".cards");
+  const card = list.children[18];
+  list.scrollTop = card.offsetTop - 48;
+  card.click();
+  root.replaceChildren();
+  render({parentElement, data:{...data, place, token:"back"}, setTriggerValue});
+  const active = parentElement.activeElement;
+  if (active?.dataset.key !== card.dataset.key || root.querySelector("input").value !== "play" ||
+      Math.abs(active.offsetTop - root.querySelector(".cards").scrollTop - 48) > 1)
+    throw Error("Lost library position on return");
+  root.replaceChildren();
+}
+
 function markup(name, id, data) {
-  const src = (ext) => ["table", name].map((stem) => read(stem + "." + ext, "utf8")).join("\n");
+  const src = (ext) => (ext === "css" ? ["mode", "table", name] : ["table", name]).map((stem) => read(stem + "." + ext, "utf8")).join("\n");
   return `<section></section><script>(()=>{const parentElement=document.scripts[document.scripts.length-1].previousElementSibling.attachShadow({mode:'open'});
 parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div id='" + id + "'></div>")};
 ${src("js").replace("export default function", "function render")}
-render({parentElement,data:${JSON.stringify(data)},setTriggerValue:()=>{throw Error("unexpected move")}});
+const data = ${JSON.stringify(data)};
+${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
+render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
 const first=root.firstElementChild, index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
@@ -161,7 +212,37 @@ if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");
 return [root.id,index,audit(parentElement,mode)];});
 })()</script>`;
 }
+// Mirror the segmented control's public states and the specificity of the
+// selected/hover styles in the pinned Streamlit app, without mounting a server.
+function navigation() {
+  const names = ["Play", "Review", "Assist"];
+  const rows = names.map((selected) => names.map((name) =>
+    `<button data-variant="segmented_control"${selected === name ? " data-selected data-hovered" : ""}>${name}</button>`
+  ).join(""));
+  return `<section class="st-key-practice_page"><style>
+    ${read("mode.css", "utf8")}
+    .st-key-practice_page div {display:flex;margin:14px}
+    button {display:inline-flex;align-items:center;font:15px system-ui;padding:9px 16px;
+      color:var(--st-text-color);background:var(--st-background-color);border:1px solid grey}
+    button:first-child {border-radius:8px 0 0 8px} button:last-child {border-radius:0 8px 8px 0}
+    [data-variant][data-selected]:is([data-hovered],[data-focus-visible]):not([data-disabled]) {
+      background:light-dark(#ffe8e8, #431f23);color:light-dark(#9c2134, #ffb6bc);
+    }
+  </style>${rows.map((row) => "<div>" + row + "</div>").join("")}
+  <script>checks.push(() => {
+    for (const row of document.querySelectorAll("section div")) {
+      for (const button of [row.firstElementChild, row.lastElementChild]) {
+        const style = getComputedStyle(button);
+        if (["rgb(156, 33, 52)", "rgb(255, 182, 188)"].includes(style.color) || getComputedStyle(button, "::before").maskImage === "none")
+          throw Error("Missing mode color or icon");
+      }
+    }
+    return "navigation";
+  });</script></section>`;
+}
+
 const fixture = {
+  navigation: navigation(),
   play: markup("practice", "table", base),
   assist: markup("entry", "entry", entry),
   bids: markup("practice", "table", bids),
@@ -169,19 +250,24 @@ const fixture = {
   review: markup("review", "review", review),
 };
 for (const [file, views] of Object.entries({
+  navigation: ["navigation"],
   play: ["play"],
   assist: ["assist"],
   bids: ["bids"],
-  library: ["archive", "review"],
   review: ["review"],
   tables: ["play", "assist"],
   archive: ["archive"],
 })) {
   write(
     out + "/" + file + ".html",
-    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline'">
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline';style-src 'unsafe-inline'">
  <style>body{margin:0;padding:12px;background:var(--st-background-color);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;--st-background-color:#fff;--st-text-color:#31333f;color-scheme:light}body.dark{color-scheme:dark;--st-background-color:#0e1117;--st-text-color:#fafafa}</style><body><script>${audit.toString()}
-const checks=[];function check(mode){document.body.className=mode; return JSON.stringify([mode,document.body.offsetHeight,checks.length===${views.length}?checks.map(q=>q(mode)):(()=>{throw Error("missing component")})()]);}</script>` +
+const checks=[];
+function check(mode) {
+  if (checks.length !== ${views.length}) throw Error("missing component");
+  document.body.className=mode;
+  return JSON.stringify([mode,document.body.offsetHeight,checks.map(q=>q(mode))]);
+}</script>` +
       views.map((v) => fixture[v]).join(""),
   );
 }

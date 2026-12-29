@@ -40,10 +40,18 @@ def test_finish_play_requests_only_the_chosen_scope(scope):
     if scope:
         click(app, "Review my moves" if scope == "personal" else "Review all moves")
         assert not app.error
+        assert any(
+            'data-review-state="requested">Review requested' in c.proto.body
+            for c in app.get("html")
+        )
     click(app, "Review this deal")
     assert not app.error
-    if not scope:
-        assert any("No review requested" in c.value for c in app.caption)
+    if scope:
+        assert any(
+            'data-review-state="queued">Queued' in c.proto.body for c in app.get("html")
+        )
+    else:
+        assert any("No review requested" in c.proto.body for c in app.get("html"))
     app.segmented_control[0].select("Play").run()
     app.segmented_control[0].select("Review").run()
     snapshot = review.selected(review.HISTORY, "test-4")
@@ -51,7 +59,9 @@ def test_finish_play_requests_only_the_chosen_scope(scope):
     assert bool(review.pending(review.HISTORY)) == bool(scope)
 
 
-def test_expand_and_switch_model_without_duplicate_work(monkeypatch, component_click):
+def test_expand_and_switch_model_without_duplicate_work(
+    monkeypatch, component_click, archive
+):
     calls = []
 
     def evaluate(turn, seed, seconds):
@@ -64,6 +74,7 @@ def test_expand_and_switch_model_without_duplicate_work(monkeypatch, component_c
     app = AppTest.from_file(str(APP), default_timeout=30)
     app.query_params["mode"] = "review"
     app.run()
+    archive(app, "game")
 
     def finish():
         with review_store.write(path) as db:
@@ -106,7 +117,7 @@ def test_expand_and_switch_model_without_duplicate_work(monkeypatch, component_c
     finish()
     assert calls[-2:] == [(2, 5, True)] * 2
     assert "Ordered" in replay(app)["events"][2]["position"]["saved_model"]
-    app.toggle(key="show_positions_game").set_value(False).run()
+    app.selectbox(key="position_history_game").select(0).run()
     assert replay(app)["events"][2]["position"]["saved_model"] == "Rust A"
     app.selectbox(key="saved_review_game").select(mine).run()
     assert replay(app)["events"][1]["position"]["reuse"]
@@ -125,10 +136,14 @@ def test_skipped_automatic_play_is_quiet_but_real_errors_still_warn(archive):
     app.query_params["mode"] = "review"
     app.run()
     assert not app.exception and not app.warning
-    assert any("optional" in c.value for c in app.caption)
     assert archive(app)["games"][0]["status"] == ""
+    archive(app, "old")
+    assert any("optional" in c.proto.body for c in app.get("html"))
     assert not review.pending(path)
     with review_store.write(path) as db:
         db.execute("UPDATE jobs SET state='error: Disk full'")
     app.run()
-    assert any("Disk full" in w.value for w in app.warning)
+    assert any(
+        'data-review-state="error"' in c.proto.body and "Disk full" in c.proto.body
+        for c in app.get("html")
+    )

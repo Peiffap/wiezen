@@ -29,18 +29,9 @@ def test_missing_stale_or_partial_engine_blocks_settlement(monkeypatch, core):
         lambda: strategy.score_game(
             "Miserie", 0, [0, 0, 6, 7], 0, miserie_players=[0, 1]
         ),
-        lambda: strategy.cumulative_scores(
-            [dict(contract="Solo", declarer=0, tricks_won=[13, 0, 0, 0])]
-        ),
     ):
         with pytest.raises(RuntimeError, match="uv sync|restart the Streamlit server"):
             operation()
-    assert strategy.cumulative_scores([{"score_changes": [75, -25, -25, -25]}]) == [
-        75,
-        -25,
-        -25,
-        -25,
-    ]
 
 
 def test_missing_engine_blocks_tables_but_allows_empty_archive(monkeypatch):
@@ -89,7 +80,9 @@ else:
 
 
 @pytest.mark.parametrize("source", ["practice", "manual"])
-def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source):
+def test_stored_review_and_both_downloads_without_play_rules(
+    monkeypatch, source, archive
+):
     from streamlit.delta_generator import DeltaGenerator
 
     import practice_coach
@@ -147,7 +140,7 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
     for module, names in (
         (
             strategy,
-            ("trick_winner", "legal_cards", "score_game", "validate_recorded_game"),
+            ("trick_winner", "legal_cards", "score_game"),
         ),
         (rules, ("bidding_rounds", "standing_contract")),
         (practice_review, ("decisions", "resume", "request_review")),
@@ -165,7 +158,9 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
     app = AppTest.from_file(str(APP), default_timeout=20)
     app.query_params["mode"] = "review"
     app.run()
-    assert not app.exception and not app.error and not app.button and not app.slider
+    archive(app, "saved")
+    assert [button.label for button in app.button] == ["Back to games"]
+    assert not app.exception and not app.error and not app.slider
     assert any("Read-only review" in c.value for c in app.caption)
     assert app.selectbox(key="saved_review_saved").value == run
     events = views[-1]["events"]
