@@ -225,6 +225,11 @@ def archived_wire(archive, tmp):
             text.replace("world 0 0000000000000000", "world 0 000000000000000a")
         )
         read()
+    with pytest.raises(ValueError, match="Changed event view"):
+        p.write_text(
+            text.replace("include 0000000000000001", "include 0000000000000002")
+        )
+        read()
     with pytest.raises(ValueError, match="Missing sibling"):
         p.write_text(text.split("case 1")[0])
         read()

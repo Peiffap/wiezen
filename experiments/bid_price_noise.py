@@ -125,6 +125,7 @@ def selected(root, views, truth, saved, checks, panel, measure):
     """Consume both siblings in archive order. Only the half-power call contributes."""
     by_view = defaultdict(dict)
     first = {}
+    event_views = {}
     for rep in REPS:
         with (root / f"banks-{rep}/bank.out").open() as f:
             blocks = measure.blocks(f)
@@ -138,6 +139,12 @@ def selected(root, views, truth, saved, checks, panel, measure):
                 checks.check_repeat(first, c, rep, left)
                 if c["cluster"] not in HANDS or "later" not in c["stages"]:
                     continue
+                # Pricing changes may affect costs and factors, never the bidder's view.
+                events = [r[1:7] for r in left if r[0] == "event"]
+                require(
+                    event_views.setdefault(c["id"], events) == events,
+                    "Changed event view across pricing seeds",
+                )
                 old = saved[c["id"], rep]
                 require(
                     all(
