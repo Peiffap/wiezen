@@ -11,6 +11,8 @@ use crate::{budget, Card, DealSampler, Hand};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::{env, fs, io::Write};
 
+mod support;
+
 fn seat(id: Option<u8>) -> String {
     id.map_or_else(|| "-".into(), |x| x.to_string())
 }
@@ -143,17 +145,30 @@ pub(super) enum Teacher<'a, 'b> {
     Standard,
     Matched(Matched),
     Frozen(&'a mut super::aware::Mixed<'b>),
+    Support { repeat: u64, effort: usize },
 }
+
+fn fixed(g: &Game, key: u64, sweeps: u64, work: &mut baseline::Work) -> Result<usize, String> {
+    let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, key);
+    plan.fixed = sweeps as usize;
+    baseline::select(g, plan, work, None)
+}
+
 pub(super) fn teach(
     out: &mut impl Write,
     i: usize,
     params: [u64; 5],
     teacher: Teacher<'_, '_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut paired = None;
     let (matched, mut mixed) = match teacher {
         Teacher::Standard => (None, None),
         Teacher::Matched(m) => (Some(m), None),
         Teacher::Frozen(m) => (None, Some(m)),
+        Teacher::Support { repeat, effort } => {
+            paired = Some(support::Pair::new(i, params, repeat, effort)?);
+            (None, None)
+        }
     };
     let [deal, stream, bids, cards, limit] = params;
     if !(1..=4096).contains(&bids)
@@ -206,9 +221,15 @@ pub(super) fn teach(
     } else {
         Game::deal(deal)
     };
+    if let Some(p) = &paired {
+        p.header(out, &game)?;
+    }
     let initial = mixed.as_ref().map(|m| m.left);
     let policy = Policy::RustA;
     for turn in 0..limit {
+        if paired.is_some() && !game.bidding() {
+            break;
+        }
         let Some(actor) = game.actor() else {
             break;
         };
@@ -223,6 +244,7 @@ pub(super) fn teach(
         let mut seed = "-".to_owned();
         let mut arm = "-";
         let mut effective = None;
+        let mut primary = None;
         budget::reset_visits();
         let action = if let [only] = legal.as_slice() {
             *only
@@ -242,14 +264,17 @@ pub(super) fn teach(
             } else if game.bidding() && matched.as_ref().is_some_and(|m| m.uniform) {
                 legal[StdRng::seed_from_u64(key).random_range(0..legal.len())]
             } else {
-                let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, key);
-                plan.fixed = if game.bidding() { bids } else { cards } as usize;
-                let mut search = || baseline::select(&game, plan, &mut work, None);
+                let sweeps = if game.bidding() { bids } else { cards };
+                let mut search = || fixed(&game, key, sweeps, &mut work);
                 let chosen = if let Some(m) = mixed.as_deref() {
                     arm = "A";
                     m.play(search)?
                 } else if let Some(m) = &matched {
                     crate::ordered::collect(m.effort, search).0?
+                } else if let Some(p) = &paired {
+                    let (action, paid) = p.measure(turn, "D", search)?;
+                    primary = Some(paid);
+                    action
                 } else {
                     search()?
                 };
@@ -289,11 +314,20 @@ pub(super) fn teach(
                 .checked_sub(budget::last_tree_visits())
                 .ok_or("mixed cap exceeded")?;
         }
-        if matched.is_some() {
+        if matched.is_some() || paired.is_some() {
             let [a, b, c, d] = game.voids;
             write!(out, " {a} {b} {c} {d}")?;
         }
         writeln!(out)?;
+        if let Some(p) = &mut paired {
+            p.repeat(
+                out,
+                turn,
+                &game,
+                &legal,
+                primary.map(|paid| (action, &work, paid)),
+            )?;
+        }
         game.step(action)?;
     }
     if let Some(m) = mixed {
@@ -310,6 +344,8 @@ pub(super) fn teach(
             game.contract().replace(' ', "_"),
             initial.unwrap() - m.left
         )?;
+    } else if let Some(p) = paired {
+        p.end(out, &game)?;
     } else if matched.is_some() {
         writeln!(
             out,
