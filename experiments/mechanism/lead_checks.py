@@ -149,13 +149,12 @@ def votes(rows, view, first):
             )
             uniform = 1 / legal
             check(
-                math.isclose(raw * size, int(h), rel_tol=1e-14)
-                and (
-                    smooth == uniform
-                    if raw == uniform
-                    else min(raw, uniform) < smooth < max(raw, uniform)
-                ),
+                math.isclose(raw * size, int(h), rel_tol=1e-14),
                 "Inconsistent physical support",
+            )
+            check(
+                math.isclose(2 * smooth - raw, uniform, rel_tol=1e-14),
+                "Inconsistent lead mixture",
             )
             check(
                 by_group.setdefault((legal, size, h), (smooth, raw)) == (smooth, raw),

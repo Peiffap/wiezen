@@ -143,6 +143,26 @@ def test_counted_controls(forced):
             checks.check_bank(view, keys, [*rows[:-1], " ".join(cost)])
 
 
+def test_all_misses_corrupted_together_and_voluntary_single_group():
+    view = dict(legal=13, forced=0)
+    rows = [
+        r.split()
+        for r in fake_bank(
+            dict(observation="a" * 16, prefix=[79, 30]), streams.bank_keys(0, 0)
+        )
+        if r.startswith("vote ")
+    ]
+    assert len(rows) == 64
+    for row in rows:
+        row[-2] = "0.01"
+    with pytest.raises(ValueError, match="lead mixture"):
+        checks.votes(rows, view, 0)
+    single = [
+        [*r[:4], "13", "1", "1", "0", "0", "0", str(1 / 13), str(1 / 13)] for r in rows
+    ]
+    assert checks.votes(single, view, 0)[:3] == (0, 0, [])
+
+
 def test_mixed_support_both_weight_summaries():
     view = dict(
         actor=1,
@@ -179,7 +199,7 @@ def test_mixed_support_both_weight_summaries():
         with pytest.raises(ValueError, match="moments"):
             checks.check_bank(view, keys, bad)
     bad = [
-        row.replace("0.5384615384615384", "0.216")
+        row.replace("0.5384615384615384", "0.5384615384615385")
         if row.startswith("vote 59 ")
         else row
         for row in rows
@@ -188,7 +208,7 @@ def test_mixed_support_both_weight_summaries():
         checks.check_bank(view, keys, bad)
     for wrong in ("0.5384615384615384 0.9", "0.01 1", "1 1"):
         bad = [row.replace("0.5384615384615384 1", wrong) for row in rows]
-        with pytest.raises(ValueError, match="physical support"):
+        with pytest.raises(ValueError, match="physical support|lead mixture"):
             checks.check_bank(view, keys, bad)
 
 

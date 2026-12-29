@@ -95,6 +95,9 @@ Each branch gets its own 64-proposal file even when the observed cards
 match. Identical realized leads require byte-identical results on the
 same repeat. The reader checks event and call keys, vote coverage, both
 zero-work controls, fallback, probability support and every visit charge.
+For every voluntary proposal, twice the smoothed factor minus the raw
+factor must equal the uniform physical probability within rounding error.
+Forced proposals retain unit factors.
 A constant emitted factor must preserve the baseline mass, owner and count
 distributions exactly. For varying factors the audit checks the shift and
 weight moments against the baseline using the values emitted by Rust.
