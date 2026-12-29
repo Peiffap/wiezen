@@ -272,22 +272,14 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
     ordered::meter::setup();
     let text = fs::read_to_string(env::var("WIEZEN_ORDERED_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_ORDERED_OUTPUT")?)?;
-    let mut cap = ordered::VisitCap::read()?;
-    read_rows(&text, &mut out, &mut cap)?;
+    ordered_rows(&text, &mut out)?;
     ordered::meter::finish();
-    std::io::Write::flush(&mut out)?;
-    cap.finish();
     Ok(())
 }
 
-fn ordered_rows(text: &str, out: impl std::io::Write) -> Result<(), Box<dyn std::error::Error>> {
-    read_rows(text, out, &mut ordered::VisitCap::default())
-}
-
-fn read_rows(
+fn ordered_rows(
     text: &str,
     mut out: impl std::io::Write,
-    cap: &mut ordered::VisitCap,
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
         ordered::meter::reset(index);
@@ -377,7 +369,7 @@ fn read_rows(
             });
             ordered::meter::begin(p);
             ordered::meter::set_actor();
-            let menu = cap.call(|| h.prices(i, game.hands[p as usize], settings))?;
+            let menu = h.prices(i, game.hands[p as usize], settings)?;
             let mut body = String::new();
             for r in &menu {
                 writeln!(
@@ -408,12 +400,9 @@ fn read_rows(
             }
             body
         } else if let Some(scope) = scope {
-            if cap.enabled() {
-                return Err("visit cap requires decision or actor rows".into());
-            }
             bank(&game, scope, count, bank_seed, settings, fixture.is_some())?
         } else {
-            let sweep = Sweep {
+            Sweep {
                 joined: matches!(kind, "joined" | "tricks"),
                 paired: matches!(kind, "paired" | "tricks"),
                 draws: count,
@@ -424,8 +413,8 @@ fn read_rows(
                 effort: next()?.parse()?,
                 inner_worlds: next()?.parse()?,
                 inner_width: next()?.parse()?,
-            };
-            cap.call(|| sweep.run(&game))?
+            }
+            .run(&game)?
         };
         if fields.next().is_some() {
             return Err("unexpected fields".into());

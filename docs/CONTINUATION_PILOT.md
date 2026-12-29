@@ -113,9 +113,9 @@ outputs and pins separate.
 | Completion seal | `82a45c42ed4d73e3b463e87453e68768c27e075bde57b9665028daa5585747b0` |
 | Scored report | `cc481a9e007f27ae101bc54a9e21dae79ba34770ebe3de892d6073a6ef388674` |
 
-## Next test of private replies
+## Follow-up on private replies
 
 The matched intervention left the responders' beliefs unchanged.
-The [private responder protocol](PRIVATE_RESPONDER.md) isolates whether
-earlier bids help the next simulated bidder judge the asker's strength
-and decide whether to join.
+In a [separate assessment](PRIVATE_RESPONDER.md), weighting the immediate
+responder's private draws by earlier bids increased join disagreement
+and worsened both estimates of the asker's strength. Keep ordinary replies.

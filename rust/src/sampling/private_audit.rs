@@ -1,6 +1,5 @@
 //! Test-only deterministic work and stream counters for fixed comparisons.
 use super::{Card, Hand};
-use crate::Bid;
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -14,8 +13,8 @@ pub(crate) struct Counts {
     pub bytes: usize,
     pub peak: usize,
 }
-#[derive(Default, Debug, PartialEq, Eq)]
-pub(crate) struct Digest(pub u64, pub u64);
+#[derive(Default)]
+struct Digest(u64, u64);
 impl Digest {
     fn add(&mut self, value: u64) {
         self.0 += 1;
@@ -24,62 +23,11 @@ impl Digest {
 }
 #[derive(Default)]
 struct Audit {
-    probe: Option<Probe>,
     by_kind: [Counts; 8],
     current: usize,
     tickets: Digest,
     deals: Digest,
     steps: Digest,
-}
-#[derive(Default)]
-pub(crate) struct Probe {
-    pub first_four: u64,
-    pub worlds: Digest,
-    pub events: Digest,
-    pub prices: Vec<(Bid, f64)>,
-    pub path: [Digest; 3],
-}
-
-fn inspect(f: impl FnOnce(&mut Probe)) {
-    update(|a| {
-        if let Some(p) = &mut a.probe {
-            f(p);
-        }
-    });
-}
-
-pub(crate) fn world(ticket: u64, hands: [Hand; 4], seats: [u64; 4]) {
-    inspect(|p| {
-        p.worlds.add(ticket);
-        for h in hands {
-            p.worlds.add(h.0);
-        }
-        for seed in seats {
-            p.worlds.add(seed);
-        }
-        if p.worlds.0 == 4 * 9 {
-            p.first_four = p.worlds.1;
-        }
-    });
-}
-
-pub(crate) fn event(index: usize, seat: u8, seed: u64) {
-    inspect(|p| {
-        p.events.add(index as u64);
-        p.events.add(seat.into());
-        p.events.add(seed);
-    });
-}
-
-pub(crate) fn price(bid: Bid, value: f64) {
-    inspect(|p| p.prices.push((bid, value)));
-}
-
-pub(crate) fn capture<T>(f: impl FnOnce() -> T) -> (T, Probe) {
-    let (result, a) = measure(Some(Probe::default()), f);
-    let mut probe = a.probe.unwrap();
-    probe.path = [a.tickets, a.deals, a.steps];
-    (result, probe)
 }
 thread_local! {
     static AUDIT:RefCell<Option<Audit>> = const {RefCell::new(None)};
@@ -130,18 +78,10 @@ pub(crate) fn ticket(width: u32, count: u128, word: u128, accepted: bool) {
         }
     });
 }
-fn measure<T>(probe: Option<Probe>, f: impl FnOnce() -> T) -> (T, Audit) {
-    assert!(AUDIT
-        .replace(Some(Audit {
-            probe,
-            ..Audit::default()
-        }))
-        .is_none());
-    let result = f();
-    (result, AUDIT.take().unwrap())
-}
 pub(crate) fn run<T>(label: &str, f: impl FnOnce() -> T) -> T {
-    let (result, a) = measure(None, f);
+    assert!(AUDIT.replace(Some(Audit::default())).is_none());
+    let result = f();
+    let a = AUDIT.take().unwrap();
     for (i, c) in a.by_kind.into_iter().enumerate() {
         if c.plans > 0 {
             println!("capacity {label} {i} {} {} {}", c.heap, c.bytes, c.peak);
