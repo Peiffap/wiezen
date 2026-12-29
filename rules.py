@@ -12,19 +12,6 @@ RANKS = tuple(getattr(codec, "RANKS", ()))
 DECK = frozenset(getattr(codec, "DECK", ()))
 ACES = frozenset(getattr(codec, "ACES", ()))
 HEARTS = tuple(getattr(codec, "HEARTS", ()))
-TARGETS = {
-    "Vraag alleen": 5,
-    "Vraag + meegaan": 8,
-    "Troel": 8,
-    "Troela": 9,
-    "High-heart variant": 9,
-    "Piccolo": 1,
-    "Miserie": 0,
-    "Miserie op tafel": 0,
-    "Solo": 13,
-    "Solo slim": 13,
-    **{f"Abondance {n}": n for n in range(9, 13)},
-}
 
 
 def _seats(*values):
@@ -74,14 +61,40 @@ def forced_card(hands, contract, declarer, partner):
     return codec.label(card)
 
 
-MULTI = {"Piccolo", "Miserie", "Miserie op tafel"}
-
-
 def _native():
     # strategy imports the display vocabulary above even for read-only archives.
     from strategy import require_native
 
     return require_native()
+
+
+def has_second_seat(game):
+    side = game.get("side")
+    return game.get("partner") is not None or (
+        isinstance(side, (list, tuple)) and len(side) == 2
+    )
+
+
+def contract_info(game):
+    """Use the recorded target when supplied, including zero and bare Abondance."""
+    target = game.get("target")
+    if target is not None and type(target) is not int:
+        raise ValueError("Expected an integer trick target")
+    return _native().contract_info(
+        game["contract"], target, joined=has_second_seat(game)
+    )
+
+
+def table_goal(game, *, read_only=False):
+    """Keep archived targets visible even with an unknown label or no engine."""
+    if not read_only and game.get("contract") not in (None, "Auction", "Redeal"):
+        try:
+            info = contract_info(game)
+        except (ValueError, RuntimeError, OverflowError):
+            pass
+        else:
+            return dict(target=info["target"], independent=info["independent"])
+    return dict(target=game.get("target"), independent=None)
 
 
 def bid_records(bids):

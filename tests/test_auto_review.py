@@ -813,3 +813,32 @@ def test_bidding_hands_use_the_restored_turn_even_after_exchange(monkeypatch):
     offline = coach.replay(game, [])
     assert offline["exchange"] == ("H2", 0)
     assert offline["bidding_hands"] is None and "S2" in offline["hands"][0]
+
+
+@pytest.mark.parametrize(
+    "label,target,canonical,side",
+    [
+        ("Abondance", 10, "Abondance 10", [0]),
+        ("Miserie", 0, "Miserie", [0, 1, 3]),
+        ("Piccolo", 1, "Piccolo", [2, 0]),
+        ("Vraag", 8, "Vraag + meegaan", [2, 0]),
+    ],
+)
+def test_play_only_record_keeps_contract_across_seat_rotation(
+    label, target, canonical, side
+):
+    game = dict(
+        review.manual_view(solo()),
+        bids=[],
+        contract=label,
+        target=target,
+        side=side,
+        trump="H" if target >= 8 else None,
+    )
+    for seat in (0, 1):
+        inputs = next(review.decisions(game, seat)).inputs
+        assert (inputs["contract"], inputs["target"]) == (canonical, target)
+        rotated = [(p - seat) % 4 for p in side]
+        assert inputs["declarer"] == rotated[0]
+        assert inputs["partner"] == (rotated[1] if target == 8 else None)
+        assert inputs["miserie_players"] == (rotated if target <= 1 else None)

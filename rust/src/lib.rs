@@ -193,37 +193,36 @@ impl ContractKind {
             .map_or(label, |(bid, _)| bid.trim_end())
     }
 
-    fn at_table(label: &str, partner: Option<PlayerId>) -> Result<Self, String> {
-        if partner.is_none() && label == "Vraag" {
-            Ok(Self::VraagAlone)
-        } else {
-            Self::parse(label)
-        }
-    }
-
-    fn validate_target(self, label: &str, target: u8) -> Result<(), String> {
-        let kind = self;
-        let target_ok = match kind {
-            ContractKind::VraagAlone => target == 5,
-            ContractKind::VraagWithPartner => target == 8,
-            ContractKind::Troel => target == 8,
-            ContractKind::Troela => target == 9,
-            ContractKind::Miserie | ContractKind::MiserieOnTable => target == 0,
-            ContractKind::Piccolo => target == 1,
-            ContractKind::Abondance => (9..=12).contains(&target),
-            ContractKind::Solo | ContractKind::SoloSlim => target == 13,
+    /// Resolve recorded labels against the same bids used at the table.
+    /// The short label "Vraag" depends on whether a partner joined.
+    fn resolve(label: &str, target: Option<u8>, joined: bool) -> Result<(Self, u8), String> {
+        let bid = match Self::bid_label(label) {
+            "Vraag alleen" | "Alleen" => BidAction::Vraag,
+            "Vraag + meegaan" => BidAction::Meegaan,
+            "Vraag" if joined => BidAction::Meegaan,
+            "High-heart variant" => BidAction::Troela,
+            "Open Miserie" => BidAction::MiserieOpTafel,
+            "Abondance" => {
+                let level = target.ok_or("Abondance requires a target")?;
+                let bid = BidAction::Abondance(level);
+                if !BidAction::ACTIONS.iter().any(|&(action, _)| action == bid) {
+                    return Err(format!("invalid target {level} for Abondance"));
+                }
+                bid
+            }
+            name => BidAction::parse(name)
+                .map_err(|_| format!("unsupported simulation contract: {label}"))?,
         };
-        if !target_ok {
-            return Err(format!("invalid target {target} for {}", kind.label()));
+        let (kind, goal) = bid
+            .contract()
+            .ok_or_else(|| format!("unsupported simulation contract: {label}"))?;
+        if let Some(value) = target.filter(|&value| value != goal) {
+            if kind == Self::Abondance {
+                return Err("Abondance target does not match bid label".into());
+            }
+            return Err(format!("invalid target {value} for {}", kind.label()));
         }
-        if self == Self::Abondance
-            && Self::bid_label(label)
-                .strip_prefix("Abondance ")
-                .is_some_and(|number| number.parse::<u8>() != Ok(target))
-        {
-            return Err("Abondance target does not match bid label".into());
-        }
-        Ok(())
+        Ok((kind, goal))
     }
 
     fn validate_partner(self, declarer: PlayerId, partner: Option<PlayerId>) -> Result<(), String> {
@@ -271,28 +270,18 @@ impl ContractKind {
         }
     }
 
-    fn parse(label: &str) -> Result<Self, String> {
-        match Self::bid_label(label) {
-            "Vraag alleen" | "Alleen" => Ok(Self::VraagAlone),
-            "Vraag + meegaan" | "Vraag" | "Meegaan" => Ok(Self::VraagWithPartner),
-            "Troel" => Ok(Self::Troel),
-            "Troela" | "High-heart variant" => Ok(Self::Troela),
-            "Miserie" => Ok(Self::Miserie),
-            "Miserie op tafel" | "Open Miserie" => Ok(Self::MiserieOnTable),
-            "Piccolo" => Ok(Self::Piccolo),
-            "Abondance" | "Abondance 9" | "Abondance 10" | "Abondance 11" | "Abondance 12" => {
-                Ok(Self::Abondance)
-            }
-            "Solo" => Ok(Self::Solo),
-            "Solo slim" => Ok(Self::SoloSlim),
-            _ => Err(format!("unsupported simulation contract: {label}")),
-        }
-    }
     fn is_partnership(self) -> bool {
         matches!(self, Self::VraagWithPartner | Self::Troel | Self::Troela)
     }
     fn independent(self) -> bool {
         matches!(self, Self::Miserie | Self::MiserieOnTable | Self::Piccolo)
+    }
+    fn display(self, target: u8) -> &'static str {
+        if self == Self::Abondance {
+            BidAction::Abondance(target).label()
+        } else {
+            self.label()
+        }
     }
     fn label(self) -> &'static str {
         match self {
@@ -545,7 +534,9 @@ mod tests {
     #[test]
     fn legacy_high_heart_label_maps_to_troela() {
         assert_eq!(
-            ContractKind::parse("High-heart variant").unwrap(),
+            ContractKind::resolve("High-heart variant", None, true)
+                .unwrap()
+                .0,
             ContractKind::Troela
         );
     }
@@ -621,6 +612,7 @@ struct ContractSpec {
     independent: [bool; 4],
 }
 impl ContractSpec {
+    #[cfg(test)]
     fn new(
         declarer: u8,
         partner: Option<u8>,
@@ -629,11 +621,26 @@ impl ContractSpec {
         trump: Option<Suit>,
         leader: u8,
     ) -> Result<Self, String> {
+        Self::from_bid(
+            declarer,
+            partner,
+            ContractKind::resolve(label, Some(target), partner.is_some())?,
+            trump,
+            leader,
+        )
+    }
+
+    fn from_bid(
+        declarer: u8,
+        partner: Option<u8>,
+        contract: (ContractKind, u8),
+        trump: Option<Suit>,
+        leader: u8,
+    ) -> Result<Self, String> {
         Self::from_prefix(
             PlayerId::try_from(declarer)?,
             partner.map(PlayerId::try_from).transpose()?,
-            label,
-            target,
+            contract,
             trump,
             PlayerId::try_from(leader)?,
             None,
@@ -648,16 +655,13 @@ impl ContractSpec {
     fn from_prefix(
         declarer: PlayerId,
         partner: Option<PlayerId>,
-        label: &str,
-        target: u8,
+        (kind, target): (ContractKind, u8),
         trump: Option<Suit>,
         opening_leader: PlayerId,
         first: Option<Card>,
         hand: Option<Hand>,
         players: Option<&[u8]>,
     ) -> Result<Self, String> {
-        let kind = ContractKind::at_table(label, partner)?;
-        kind.validate_target(label, target)?;
         kind.validate_partner(declarer, partner)?;
         let opening = if let Some(name) = kind.declaration() {
             if partner != Some(opening_leader) {
@@ -704,7 +708,8 @@ impl ContractSpec {
         if partner.is_some() {
             return Err("overcalled declaration must keep the partner anonymous".into());
         }
-        let label = ContractKind::parse(&name)?
+        let label = ContractKind::resolve(&name, None, true)?
+            .0
             .declaration()
             .ok_or("expected a declaration")?;
         Ok(Some((label, PlayerId::try_from(caller)?.0, None)))

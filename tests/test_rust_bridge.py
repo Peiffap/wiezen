@@ -297,6 +297,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         PAIRED_REVIEW=1,
         _loaded_stamp=wiezen_core._stamp(path),
         evaluate=lambda: None,
+        contract_info=lambda: None,
         legal_cards=lambda: None,
         trick_winner=lambda: None,
         replay_prefix=lambda: None,
@@ -396,9 +397,10 @@ def test_native_prefix_counts_only_complete_tricks_and_checks_history():
         replay([*records, (1, "HQ")])
 
 
-def test_same_version_without_card_rules_requires_rebuild(monkeypatch):
+@pytest.mark.parametrize("operation", ["replay_prefix", "contract_info"])
+def test_same_version_without_card_rules_requires_rebuild(monkeypatch, operation):
     core = strategy.require_native()
-    monkeypatch.delattr(core, "replay_prefix")
+    monkeypatch.delattr(core, operation)
     with pytest.raises(RuntimeError, match="uv sync"):
         strategy.legal_cards(["H2"], [], None)
 

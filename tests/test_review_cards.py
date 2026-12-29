@@ -14,7 +14,7 @@ import review_store
 
 def test_card_progress_tracks_requested_scope_and_manual_original(queue, monkeypatch):
     path, _, _ = queue
-    view = dict(exchanged(), players=["You", "A", "B", "C"], game_no=4)
+    view = dict(exchanged(), target=0, players=["You", "A", "B", "C"], game_no=4)
     review.enqueue(path, "first", view)
     review.enqueue(path, "second", dict(view, source="manual"))
     cards = review.cards(path)
@@ -135,3 +135,33 @@ def test_bot_names_and_malformed_neighbors(queue):
     cards = review.cards(path)
     assert list(cards) == ["ok"]
     assert cards["ok"]["players"] == ["You", "A", "B", "C"]
+
+
+def test_goals_use_compact_side_only_when_missing_and_never_rewrite_history(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "archive.db"
+    for key, side in (("alone", [0]), ("joined", [0, 1]), ("again", [1, 0])):
+        review.save(path, key, dict(redeal(), contract="Vraag", side=side))
+    review.save(path, "zero", dict(redeal(), contract="Miserie", target=0))
+    review.save(path, "recorded", dict(redeal(), contract="Abondance", target=11))
+    before = path.read_bytes()
+    lookups = []
+    goal = review.rules.table_goal
+
+    def observe(game):
+        lookups.append(game["contract"])
+        return goal(game)
+
+    monkeypatch.setattr(review.rules, "table_goal", observe)
+    cards = review.cards(path)
+    assert lookups == ["Vraag", "Vraag"]
+    assert {k: c["target"] for k, c in cards.items()} == dict(
+        alone=5, joined=8, again=8, zero=0, recorded=11
+    )
+    assert all("side" not in c and "partner" not in c for c in cards.values())
+    monkeypatch.setattr(review.strategy, "_rust_core", None)
+    offline = review.cards(path)
+    assert offline["alone"]["target"] is offline["joined"]["target"] is None
+    assert offline["zero"]["target"] == 0 and offline["recorded"]["target"] == 11
+    assert path.read_bytes() == before

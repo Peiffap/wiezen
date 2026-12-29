@@ -472,6 +472,7 @@ def _rotate(game, seat):
         turned=game["turned"],
         declaration=(declaration[0], rotate(declaration[1])) if declaration else None,
         contract=game["contract"],
+        target=game.get("target"),
         side=[rotate(p) for p in game.get("side", [])],
         trump=game.get("trump"),
         records=[(rotate(p), c) for p, c in game["records"]],
@@ -545,20 +546,21 @@ def decisions(game, seat=0):
         bids.append(bid)
 
     contract = game["contract"]
+    if phase == "Done" and contract != "Redeal":
+        info = rules.contract_info(game)
+        contract = info["contract"]
     partner = None
     if contract in ("Troel", "Troela"):
-        partner = records[0][0] if records else game["leader"]
+        partner = records[0][0] if records else game.get("leader")
     if not bids and phase == "Done" and contract != "Redeal":
         # Some manual logs only recorded play. Their side retains declarer order.
         side = game["side"]
         spec = dict(
             contract=contract,
-            target=rules.TARGETS[contract],
+            target=info["target"],
             declarer=side[0],
-            partner=side[1]
-            if contract in ("Vraag + meegaan", "Troel", "Troela")
-            else None,
-            miserie_players=side if contract in rules.MULTI and len(side) > 1 else None,
+            partner=side[1] if info["partnership"] else None,
+            miserie_players=side if info["independent"] and len(side) > 1 else None,
         )
     elif (
         phase == "Done"
@@ -901,6 +903,8 @@ def unjoined_asker(game):
 def cards(path):
     """Newest first. Count a decision once, after all required views land."""
     games = {}
+    # Older snapshots lack targets. Resolve each distinct label and side once per poll.
+    goals = {}
     for key, game in review_store.card_data(path).items():
         actors = game.pop("actors")
         bids = game["bids"] if game["bids"] is not None else []
@@ -936,7 +940,12 @@ def cards(path):
             players = ["You", *(b[0] for b in bots)]
         game["players"] = players
         games[key] = game
-        game["target"] = rules.TARGETS.get(game["contract"])
+        if game["target"] is None:
+            lookup = (game["contract"], rules.has_second_seat(game))
+            if lookup not in goals:
+                goals[lookup] = rules.table_goal(game)["target"]
+            game["target"] = goals[lookup]
+        del game["side"], game["partner"]
         available = game["fixed_available"] = (
             bool(game.pop("known")) or len(actors) == 52
         )

@@ -534,6 +534,7 @@ def manual_table(state, actor, *, bids=None, cards=()):
             13 - sum(p == seat for p, _ in state.played_records) for seat in range(4)
         ],
         contract=state.contract,
+        target=state.target,
         trump=state.trump,
     )
     if not bidding and not alone:

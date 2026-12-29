@@ -98,20 +98,21 @@ def engine_issue():
 
 def scoring_guide(game):
     """Derive payouts from the same table as the engine, including zero and sweeps."""
-    contract = game["contract"]
-    target = rules.TARGETS.get(contract)
-    if target is None:
-        return "No scoring guide is available for this recorded contract."
     if engine_issue():
         return "Rebuild the Rust extension to calculate the scoring guide."
-    if contract in rules.MULTI:
+    try:
+        info = rules.contract_info(game)
+    except (ValueError, OverflowError):
+        return "No scoring guide is available for this recorded contract."
+    contract, target = info["contract"], info["target"]
+    if info["independent"]:
         stake = strategy.contract_utility(contract, target, target, target)
         return (
             f"Each {contract} declarer must take exactly {target} trick{'s' if target != 1 else ''}. "
             f"Success earns {stake} points from each other seat. Failure pays {stake} to each. "
             "Add all declarers' settlements, including transfers between declarers."
         )
-    partnership = game.get("partner") is not None or len(game.get("side") or []) == 2
+    partnership = info["partnership"]
     subject = "The partners together" if partnership else "The declarer"
     goal = f"{subject} must take at least {target} tricks."
     if partnership:

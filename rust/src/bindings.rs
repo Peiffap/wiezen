@@ -57,8 +57,8 @@ impl PlayState {
         ContractSpec::from_prefix(
             declarer,
             partner,
-            &self.contract,
-            self.target,
+            ContractKind::resolve(&self.contract, Some(self.target), partner.is_some())
+                .map_err(PyValueError::new_err)?,
             trump,
             leader,
             self.played_records.first().map(|p| p.1),
@@ -821,9 +821,8 @@ pub(super) fn contract_utility_fast(
     side_tricks: u8,
     declarer_tricks: u8,
 ) -> PyResult<i32> {
-    let kind = ContractKind::parse(contract).map_err(PyValueError::new_err)?;
-    kind.validate_target(contract, target)
-        .map_err(PyValueError::new_err)?;
+    let (kind, _) =
+        ContractKind::resolve(contract, Some(target), true).map_err(PyValueError::new_err)?;
     if side_tricks > 13
         || declarer_tricks > side_tricks
         || (!kind.is_partnership() && side_tricks != declarer_tricks)
@@ -850,10 +849,9 @@ pub(super) fn score_game_fast(
         .transpose()
         .map_err(PyValueError::new_err)?;
     let won = rules_api::totals(tricks_won)?;
-    let kind = ContractKind::at_table(contract, partner).map_err(PyValueError::new_err)?;
-    kind.validate_partner(declarer, partner)
+    let (kind, _) = ContractKind::resolve(contract, Some(target), partner.is_some())
         .map_err(PyValueError::new_err)?;
-    kind.validate_target(contract, target)
+    kind.validate_partner(declarer, partner)
         .map_err(PyValueError::new_err)?;
     let mask =
         declarer_mask(kind, declarer, miserie_players.as_deref()).map_err(PyValueError::new_err)?;

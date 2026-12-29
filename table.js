@@ -44,7 +44,7 @@ function dealInfo(data, bidding, opening) {
   if (!bidding && Number.isInteger(data.target)) {
     const n = data.target;
     const target = n === 0 ? "No tricks" : n === 1 ? "Exactly 1 trick" : n === 13 ? "All 13 tricks" : `At least ${n} tricks`;
-    const side = data.side?.length > 1 ? (n <= 1 ? " each" : " together") : "";
+    const side = data.side?.length > 1 && data.independent != null ? (data.independent ? " each" : " together") : "";
     goal = `<span>Declarer goal <b>${target}${side}</b></span>`;
   }
   const turned = data.turned ? card(data.turned, "mini") : "card not recorded";
@@ -56,7 +56,7 @@ function team(data, p) {
   if (!data.side?.length) return "";
   const i = data.side.indexOf(p);
   if (i < 0) return "defense";
-  const separate = data.side.length > 1 && ["Piccolo", "Miserie", "Miserie op tafel"].includes(data.contract);
+  const separate = data.side.length > 1 && data.independent;
   return separate ? "solo" + i : "declarers";
 }
 
@@ -103,8 +103,8 @@ function felt(data, { actor, trick, calls, won, scores, current, label, action, 
     const names = data.side.map((p) =>
       separate ? `<span data-team="${team(data, p)}">${esc(data.names[p])}</span>` : esc(data.names[p]),
     );
-    const title = separate ? "Playing separately" : data.side.length > 1 ? "Declaring team" : "Declarer";
-    const legend = `<span data-team="${separate ? "" : "declarers"}">${title} · ${names.join(separate ? ", " : " + ")}</span><span data-team="defense">Defense</span>`;
+    const title = separate ? "Playing separately" : data.side.length === 1 ? "Declarer" : data.independent == null ? "Declarers" : "Declaring team";
+    const legend = `<span data-team="${separate ? "" : "declarers"}">${title} · ${names.join(data.independent === false ? " + " : ", ")}</span><span data-team="defense">Defense</span>`;
     footer = `<div class="teams">${legend}</div>` + (caption ? footer : "");
   }
   return `<div class="felt"><div class="layout">${data.names.map(seat).join("")}${center}</div>${footer}</div>`;
