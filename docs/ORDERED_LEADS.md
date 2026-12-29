@@ -3,6 +3,8 @@
 Use only synthetic Rust teacher records from the [ordered validation study](ORDERED_AUCTION_VALIDATION.md).
 Keep the original sample of first voluntary plays intact. A first choice with
 a card already on the table is a different decision from the opening lead.
+The [one-sweep proposal](LEAD_ONE_SWEEP.md) asks what the next seat can
+infer after observing the physical card.
 
 Run these from the root against the same completed snapshot. The first
 command verifies its aggregates and the second prints the lead analysis.
