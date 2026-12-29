@@ -4,6 +4,8 @@ Use the single already-identified synthetic d981000000000013 case after Vraag, P
 
 Next on 32 disjoint dc20 selection streams, paired A and v2 at the same frozen work allocation (A 100, v2 96). Interleave orders. On the first eight repeat at 400 and 384. Predeclare two additional independent 512-sweep all-action v2 review streams dc21. Summarize selected IDs, whether Pass survived, how often Misérie survived, estimated relative points on the fresh reviews, repeat error and changes in effective samples. Include every repeat even if the original mistake never recurs. This is a fixed-work diagnostic conditional on a single hand, so uncertainty across seeds addresses Monte Carlo noise only.
 
+**Archived diagnostic.** Run the command below from a clean checkout of
+[09ba8b2](https://github.com/Peiffap/wiezen/tree/09ba8b253f0a1a119f34dde4d905c68f7033244c0b2c05b8774c05818ff426a7).
 Use the panel and control folders from the
 [existing-data comparison](ORDERED_MECHANISM.md). Run at the same
 verified probe identity in a fresh directory, during an agreed slot.
