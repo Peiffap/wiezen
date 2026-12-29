@@ -577,10 +577,10 @@ def _rotate(game, seat):
     )
 
 
-def decisions(game, seat=0):
+def decisions(game, seat=0, *, display_only=False):
     """Recover one actor's hand and public prefix at each of their choices."""
     if seat:
-        for turn in decisions(_rotate(game, seat)):
+        for turn in decisions(_rotate(game, seat), display_only=display_only):
             yield replace(turn, actor=seat)
         return
     phase = game.get("phase", "Done")
@@ -692,6 +692,7 @@ def decisions(game, seat=0):
     turns = strategy.replay_cards(
         records,
         remaining,
+        display_only=display_only,
         trump=trump,
         open_hands=exposed,
         contract=contract,

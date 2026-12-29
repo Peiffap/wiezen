@@ -474,6 +474,9 @@ the current position and public evidence. `PublicCursor.before` exposes
 the legal cards and representative groups before consuming the recorded
 card. A pending live choice consumes no card. The cursor observes public
 declarations, refusals and exposed hands at their proper time.
+The viewer uses the same cursor for every seat. With `display_only=True`,
+card turns keep just the current trick and trump in `inputs` for coaching
+notes. Live advice and review workers still receive the full search inputs.
 
 Player view samples legal hidden deals. Actual deal builds a separate
 timeline of four remaining hand masks and supplies them to the same

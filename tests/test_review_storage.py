@@ -244,11 +244,12 @@ def test_completed_replay_reconstructs_each_seat_once(tmp_path, monkeypatch, arc
     decisions = review.decisions
     seats = []
 
-    def track(game, seat=0):
+    def track(game, seat=0, *, display_only=False):
         # Rotated seats also delegate to seat zero on their private view.
+        assert display_only
         if "source" in game:
             seats.append(seat)
-        return decisions(game, seat)
+        return decisions(game, seat, display_only=display_only)
 
     monkeypatch.setattr(review, "decisions", track)
     app = AppTest.from_string(

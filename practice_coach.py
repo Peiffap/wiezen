@@ -200,7 +200,11 @@ def replay(game, results, *, index=None, read_only=None):
         required = seat in review.automatic_seats(game)
         if required and len(estimates) != len(moves):
             complete = False
-        turns = [None] * len(moves) if read_only else review.decisions(game, seat)
+        turns = (
+            [None] * len(moves)
+            if read_only
+            else review.decisions(game, seat, display_only=True)
+        )
         for event, turn in zip(moves, turns, strict=True):
             i = event["turn"]
             saved = estimates[i] if i < len(estimates) else {}

@@ -536,7 +536,7 @@ def fixed_view(hands, actor, dealer, undo_exchange):
     return {(p - actor) % 4: h for p, h in enumerate(hands)}
 
 
-def replay_cards(records, hand, *, trump, open_hands, **context):
+def replay_cards(records, hand, *, trump, open_hands, display_only=False, **context):
     """Yield the actor's private hand and public prefix before each play.
 
     The caller rotates the acting seat to zero. A trailing (0, None) represents
@@ -556,6 +556,12 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
                 codec.card_id(card) if card is not None else None,
             )
             start = i + 1
+            # Coaching notes need the current trick and trump. Only searches
+            # need the complete prefix and formatted private and exposed hands.
+            trick = records[i - i % 4 : i]
+            if display_only:
+                yield i, card, frame, dict(trick=trick, trump=trump)
+                continue
             yield (
                 i,
                 card,
@@ -565,7 +571,7 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
                     hand=sorted(codec.labels(frame["hand"])),
                     played=sorted(codec.labels(frame["played"])),
                     played_records=records[:i],
-                    trick=records[i - i % 4 : i],
+                    trick=trick,
                     tricks_won=frame["won"],
                     seat=0,
                     leader=records[i - i % 4][0],
