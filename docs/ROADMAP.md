@@ -32,7 +32,7 @@ native parity checks, build attribution proposal and safe update procedure.
 | Auctions | `test_auction_tree.py` checks legal prefixes, negative declarations, overcalls, turn order, anonymous Troel, equal Abondance preference and the three-declarer limit. | Inner replies use bounded search and simplify later overcalls. |
 | Simulation | Rust unit tests, strategy smoke and conformance tests check conservation, legal plays, void timing, hidden ownership, replay and defender perspective. | They do not prove the sampling distribution for all partial positions. |
 | Native bridge | Fake bridge tests check dispatch. A built extension exercises real exports. Rust tests check fixed-hand validation and postgame access. | Matching a fixed set of results cannot establish playing strength. |
-| Review | Temporary databases and component tests cover private vs actual hands, forced moves, seat rotation, swaps, interrupted analysis, replay navigation, build-specific reuse and paired coaching checks. | Unknown hands can prevent actual-deal review. Gaps are estimates. |
+| Review | Temporary databases and component tests cover private vs actual hands, forced moves, seat rotation, swaps, interrupted analysis, replay navigation, explicit Play requests, model and build-specific reuse and paired coaching checks. | Unknown hands can prevent actual-deal review. Gaps are estimates. |
 | Experiments | Native matches use the same Rust Game and search as practice. Tests cover rotation, observations, duplicate scoring and reports. | Small integration runs cannot rank engines. |
 
 ## Current reference
@@ -98,3 +98,25 @@ Keep performance tuning and new gameplay variants separate from this baseline.
 4. Distinguish exchange actions from card plays by phase in neural
    data processing. Inspect closed Miserie exclusions in
    `rl/overnight.py` before restarting any training.
+
+## Shared public decision replay
+
+Native table tests already compare observations and legal actions after
+redrawing opponents (`table/game.rs`), and compare fingerprints and seeded
+choices on replayed position cases (`table/positions.rs`). The ordered
+auction probe compares historical menus across hidden redraws and auction
+suffixes. Python review tests cover exchanges, public exposure, anonymous
+partners, seat rotation and the separate fixed view.
+
+The remaining gap is a common Rust cursor for the public history **before**
+a selected action. Live advice, replay and a retried position should use
+the same observer hand, public auction and play prefix, partial exposures
+and legal groups. Extend the existing position and grouping code. Keep the
+fixed world separate. Reuse the saved records without adding a serializer.
+
+Verify this across the application boundary with two different legal hidden
+deals and continuations. Given the same hand and visible prefix, require
+identical observations, ordered legal groups and seeded fixed-work choices.
+Then change a visible action to check that the observation can diverge.
+Include a rotated observer, a pre-exchange bid, the first public lead and a
+partial trick. Check undo and replay against the same prefixes.
