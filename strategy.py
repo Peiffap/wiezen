@@ -585,8 +585,10 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
                     trump=trump,
                     voids={},
                     open_hands={
-                        seat: sorted(codec.labels(frame["public"][seat]))
-                        for seat in open_hands
+                        # A partial exposed hand stays as recorded. A turned
+                        # card can be public without belonging to this field.
+                        seat: sorted(codec.remaining(mask, frame["played"]))
+                        for seat, mask in initial.play.open_hands.items()
                     },
                 ),
             )
