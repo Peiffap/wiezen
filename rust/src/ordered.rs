@@ -6,6 +6,8 @@ mod measurements;
 #[cfg(all(test, feature = "rl"))]
 pub(crate) use measurements::*;
 
+pub(crate) const ID: &str = "ordered_outer_v2";
+
 /// Offline experiments may vary all five controls independently.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Settings {
@@ -104,22 +106,26 @@ impl History {
     /// A single actor sees its hypothetical auction hand and the prefix
     /// immediately before its move. A later lead cannot identify a partner.
     fn prices(&self, index: usize, hand: Hand, settings: Settings) -> Result<Vec<Price>, String> {
-        let first = self.0[0].prefix;
+        let Event {
+            actor,
+            prefix,
+            observed,
+        } = self.0[index];
+        // Deal samplers assign random tickets in seat order. Always give
+        // the historical bidder seat zero so an equivalent cyclic labeling
+        // draws the same hypothetical hands on the same event stream.
+        let prefix = prefix.relative_to(actor);
+        let first = self.0[0].prefix.relative_to(actor);
         let declaration = match first.bid.action {
             kind @ (BidAction::Troel | BidAction::Troela) => {
                 Some((kind.label(), first.primary.ok_or("missing caller")?, None))
             }
             _ => None,
         };
-        let Event {
-            actor,
-            prefix,
-            observed,
-        } = self.0[index];
         let seed = settings.seed
             ^ 0xc653_48ef_0125_9b71
             ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let mut bidder = Bidder::sample(actor, hand, prefix, declaration, seed, settings.worlds)?;
+        let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();
         if matches!(observed, Action::Bid(_)) {
             for bid in prefix.legal_bids() {
@@ -128,7 +134,7 @@ impl History {
             }
         } else {
             if prefix.next_bidder().is_some()
-                || prefix.primary != Some(actor)
+                || prefix.primary != Some(0)
                 || prefix.bid.action != BidAction::Vraag
             {
                 return Err("expected unjoined Vraag".into());

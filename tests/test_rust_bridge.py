@@ -375,8 +375,8 @@ def test_play_prefix_checks_python_seats_before_integer_conversion():
 
 def test_ordered_evidence_requires_the_opt_in_binary(monkeypatch):
     core = strategy.require_native()
-    assert core.ORDERED_AUCTION == "ordered_outer_v1"
-    monkeypatch.delattr(core, "ORDERED_AUCTION")
+    assert core.ORDERED_AUCTION == "ordered_outer_v2"
+    monkeypatch.setattr(core, "ORDERED_AUCTION", "ordered_outer_v1")
     with pytest.raises(RuntimeError, match="Rebuild for ordered"):
         strategy.auction_tree_advice(
             strategy.DECK[:13], dealer=3, turned_card="S2", ordered_auction=True

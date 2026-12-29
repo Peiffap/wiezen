@@ -114,7 +114,7 @@ def _evaluate(
     evaluate = native.evaluate
     options = {} if cancel is None else {"cancel": cancel}
     if ordered_auction:
-        if getattr(native, "ORDERED_AUCTION", None) != "ordered_outer_v1":
+        if getattr(native, "ORDERED_AUCTION", None) != "ordered_outer_v2":
             raise RuntimeError(
                 f"Rebuild for ordered auction evidence. {_BUILD_INSTRUCTIONS}"
             )

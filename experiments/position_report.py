@@ -44,6 +44,12 @@ METHODS = {
         "how likely each earlier choice was for its bidder. Skips the acting seat's own bids. "
         "Simulated replies use the reference policy.",
     ),
+    "ordered_outer_v2": (
+        "Experimental auction evidence v2",
+        "Uses the reference allocation with ordered evidence. Each historical bidder "
+        "prices its legal options as seat zero, independent of the table seat labels. "
+        "The acting seat's own bids supply no weight.",
+    ),
     "follow_count": (
         "Opponent model",
         "Uses the same bid evidence as inference. Seeing a particular card when following "
@@ -107,6 +113,7 @@ def method(engine, build):
         "inference",
         "follow_count",
         "ordered",
+        "ordered_outer_v2",
         "stratified",
     ):
         description += (
@@ -611,6 +618,7 @@ def _section(cases, reviews, confirmations, runs, specs):
                 "inference": "uniform",
                 "follow_count": "inference",
                 "ordered": "rust_a",
+                "ordered_outer_v2": "rust_a",
                 "stratified": "rust_a",
                 "stratified_ranks": "contract_ranks",
             }

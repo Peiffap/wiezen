@@ -86,7 +86,7 @@ this session for correction until you apply the score. That saves the
 record and queues the confirmed plays. Assist reviews go first. If a bot
 review is running, it finishes and saves its current estimate, then resumes
 after the waiting Assist games.
-You can start another deal immediately. Select **Review this deal** or pick
+You can start another deal immediately. In Play, select **Review this deal** or pick
 a game from **Saved deals**. **Review last deal** in Assist opens the most
 recent manual settlement in the session.
 
@@ -120,9 +120,9 @@ seats unchanged. **Resume review** retries interrupted work.
 
 Download a Markdown report or JSON for the selected game below the replay.
 Each file contains the estimates available when the view last updated.
-Player view and actual-deal hindsight are separate. A linked manual JSON
-export keeps the score log fields and adds `automatic_review` with the
-archive snapshot and estimates. Both formats may contain private cards
+Play and Assist use the same SQLite archive, replay and download formats.
+JSON includes the recorded deal, scores and selected results. Markdown
+separates player view from actual-deal hindsight. Both files may contain private cards
 and names. Check before sharing.
 
 Opening passes form a row. Each new offer starts
@@ -231,12 +231,9 @@ and leaves your deal in place.
    fresh advice explicitly. Review the pending result and apply the score
    to finish. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
-5. **Review a manual game.** Select it in **Review**. Older entries open
-   without writing to the archive. **Analyze this deal** queues a compatible
-   entry on request. Incomplete logs may only support a report.
-   **Original manual estimates** shows saved live advice and earlier manual
-   reports when present. New personal reviews use the shared replay above.
-   Return to the original review to download the earlier manual estimates.
+5. **Review a confirmed game.** Select **Review last deal** or open the
+   saved game in **Review**. Until you apply the score, return to **Assist**
+   to check the result or correct a card.
 
 [Table rules](docs/RULES.md) includes an auction diagram, IWWA scoring and
 the local Piccolo extension. Completed games are stored locally in

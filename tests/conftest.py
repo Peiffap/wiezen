@@ -32,12 +32,14 @@ def isolate_histories(request, tmp_path, monkeypatch):
 
 @pytest.fixture
 def review_report():
-    """Exercise the actual manual import, worker inputs and export projection."""
+    """Exercise Rust record validation, worker inputs and the shared export projection."""
     import game_review
     import practice_review
+    import strategy
 
     def report(record, *, seconds=0.1):
-        view = game_review.replay_view(record)
+        strategy.validate_recorded_game(record)
+        view = practice_review.manual_view(record)
         raw = []
         for i, turn in enumerate(practice_review.decisions(view)):
             budget = seconds if turn.card else 1

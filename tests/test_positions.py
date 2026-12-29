@@ -548,6 +548,7 @@ def test_ordered_allocation_and_empty_prefix_parity(prefix):
 
     for policy, control in [("ordered", "rust_a"), ("ordered_review", "review")]:
         result = run(policy)
+        assert result.pop("policy") == native.ORDERED_AUCTION == "ordered_outer_v2"
         assert [r[0] for r in result["actions"]] == legal
         assert len(result["comparisons"]) == len(legal)
         assert result["allocation"] == (
@@ -558,3 +559,35 @@ def test_ordered_allocation_and_empty_prefix_parity(prefix):
         if policy == "ordered_review":
             assert {r[2] for r in result["actions"]} == {16}
             assert result["full"] == 16 * (len(legal) - result["grouped"])
+
+
+@compiled
+def test_ordered_position_identity_is_explicit(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAYON_NUM_THREADS", "1")
+    monkeypatch.setattr(bench, "schedule", lambda: iter([("dev", "opening")]))
+    folder = tmp_path / "ordered"
+    bench.main(["generate", str(folder)])
+    args = [
+        "run",
+        str(folder),
+        "--engine",
+        "ordered",
+        "--fixed",
+        "2",
+        "--name",
+        "candidate",
+    ]
+    bench.main(args)
+    run = folder / "runs" / "candidate"
+    spec = json.loads((run / "settings.json").read_text())
+    row = json.loads((run / "results.jsonl").read_text())
+    assert (
+        spec["engine"]
+        == row["policy"]
+        == spec["build"]["ordered_auction"]
+        == "ordered_outer_v2"
+    )
+    assert spec["native"] == spec["build"]["native"]
+    monkeypatch.setattr(native, "ORDERED_AUCTION", "ordered_outer_v1")
+    with pytest.raises(SystemExit, match="Rebuild"):
+        bench.main(args)

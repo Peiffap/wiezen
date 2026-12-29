@@ -298,7 +298,7 @@ def _saved_reviews(key, snapshot, choices):
     return runs.get(selected), runs.get(snapshot["active"])
 
 
-def _personal_controls(key, snapshot, game, payload, choices, *, busy=False):
+def _personal_controls(key, snapshot, payload, choices, *, busy=False):
     bids = sum(e["kind"] == "bid" and e["seat"] == 0 for e in payload["events"])
     cards = sum(e["kind"] == "card" and e["seat"] == 0 for e in payload["events"])
     bots = any("position" in e for e in payload["events"])
@@ -341,7 +341,7 @@ def _personal_controls(key, snapshot, game, payload, choices, *, busy=False):
             f"{scope} · About {minutes} min {seconds} s before rechecks. "
             "Your previous reviews stay available. This leaves other seats unchanged."
         )
-        match = review.matching_run(snapshot, bid, play) if snapshot else None
+        match = review.matching_run(snapshot, bid, play)
         if match is not None and any(
             r["run"] == match and r["state"] == "done" for r in snapshot["runs"]
         ):
@@ -354,16 +354,14 @@ def _personal_controls(key, snapshot, game, payload, choices, *, busy=False):
                 choices[key] = match
                 st.rerun()
         elif st.button("Start personal review", type="primary"):
-            requested = review.request_review(
-                review.HISTORY, key, bid, play, view=None if snapshot else game
-            )
+            requested = review.request_review(review.HISTORY, key, bid, play)
             st.session_state.setdefault("requested_reviews", {})[key] = requested
             st.rerun()
 
 
 def _controls(key, snapshot, game, payload, choices):
-    status = snapshot["status"] if snapshot else ""
-    selected, job = _saved_reviews(key, snapshot, choices) if snapshot else (None, None)
+    status = snapshot["status"]
+    selected, job = _saved_reviews(key, snapshot, choices)
     if payload["read_only"]:
         return selected
     busy = status in ("queued", "running")
@@ -388,16 +386,13 @@ def _controls(key, snapshot, game, payload, choices):
         )
     try:
         if interrupted or (not status and not payload["complete"]):
-            resume = interrupted or (snapshot and snapshot["results"])
+            resume = interrupted or snapshot["results"]
             if st.button("Resume review" if resume else "Analyze this deal"):
-                if snapshot:
-                    review.resume(review.HISTORY, [key])
-                else:
-                    review.enqueue(review.HISTORY, key, game)
+                review.resume(review.HISTORY, [key])
                 if job and job["scope"] == "personal":
                     st.session_state.requested_reviews[key] = job["run"]
                 st.rerun()
-        _personal_controls(key, snapshot, game, payload, choices, busy=busy)
+        _personal_controls(key, snapshot, payload, choices, busy=busy)
     except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
         st.error(f"Could not start review. {exc}")
     return selected
@@ -408,7 +403,7 @@ def _viewer(key, snapshot, payload):
     state = st.session_state
     events = payload["events"]
     pending = False
-    if not snapshot or payload["read_only"] or not any("position" in e for e in events):
+    if payload["read_only"] or not any("position" in e for e in events):
         state.pop("position_ticket", None)
         viewer(data=payload, key="deal_replay")
         return False
@@ -472,35 +467,6 @@ def _viewer(key, snapshot, payload):
 archive = table_component("wiezen_archive", "archive", "archive")
 
 
-def _manual_card(record, *, pending=False):
-    """Metadata for JSON-only and unconfirmed games. No native replay needed."""
-    scores = record.get("score_changes")
-    card = dict(
-        source="manual",
-        game_no=record.get("game_no"),
-        date=record.get("date"),
-        players=record["players"],
-        contract=record["contract"],
-        trump=record.get("trump"),
-        target=record.get("target", rules.TARGETS.get(record["contract"])),
-        score=scores[0] if isinstance(scores, (list, tuple)) and scores else None,
-        status="pending" if pending else "",
-        done=0,
-        total=None,
-    )
-    if not pending:
-        try:
-            view = review.manual_view(record)
-            card.update(
-                total=review.automatic_turns(view),
-                fixed_available=review.fixed_available(view),
-                all_seats=len(review.automatic_seats(view)) == 4,
-            )
-        except (KeyError, TypeError, IndexError, ValueError, AttributeError):
-            pass  # An old score without a replay still has a downloadable log.
-    return card
-
-
 @st.fragment
 def _catalog():
     state = st.session_state
@@ -508,22 +474,12 @@ def _catalog():
         return
     games = review.cards(review.HISTORY)
     numbers = {k: i for i, k in enumerate(reversed(games), 1)}
-    pending = state.get("pending_manual")
-    cards = (
-        {pending["review_key"]: _manual_card(pending, pending=True)} if pending else {}
-    )
-    cards.update(games)
-    linked = dict(game_review.manual_entries(state.get("game_history", [])))
-    for k, index in linked.items():
-        if k not in cards:
-            cards[k] = _manual_card(state.game_history[index])
-        cards[k]["entry"] = index + 1
-    if not cards:
+    if not games:
         st.info("Finish a deal in Play or Assist to review it here.")
         return
     key = state.get("review_key")
-    if key not in cards:
-        key = state.review_key = next(iter(cards))
+    if key not in games:
+        key = state.review_key = next(iter(games))
     revision = state.get("review_revision", 0)
     identity = key, revision
     if state.get("archive_ticket", (None,))[0] != identity:
@@ -531,9 +487,7 @@ def _catalog():
     token = state.archive_ticket[1]
     result = archive(
         data=dict(
-            games=[
-                dict(game, key=k, number=numbers.get(k)) for k, game in cards.items()
-            ],
+            games=[dict(game, key=k, number=numbers[k]) for k, game in games.items()],
             selected=key,
             revision=revision,
             token=token,
@@ -544,7 +498,7 @@ def _catalog():
     click = result.select
     if isinstance(click, dict) and click.get("token") == token:
         target = click.get("key")
-        if isinstance(target, str) and target in cards and target != key:
+        if isinstance(target, str) and target in games and target != key:
             state.review_key = target
             st.rerun()
     if (
@@ -552,7 +506,7 @@ def _catalog():
         and not game_review.engine_issue()
     ):
         _poll(data=monotonic(), key="archive_poll", on_tick_change=lambda: None)
-    return key, numbers, linked
+    return key, numbers[key]
 
 
 def render():
@@ -561,20 +515,7 @@ def render():
     catalog = _catalog()
     if not catalog:
         return
-    key, numbers, linked = catalog
-    pending = state.get("pending_manual")
-    preview = pending is not None and key == pending["review_key"]
-    record = pending if preview else None
-    if key in linked:
-        record = state.game_history[linked[key]]
-    if preview:
-        stem = "wiezen-pending"
-    else:
-        stem = (
-            f"wiezen-game-{linked[key] + 1}"
-            if record
-            else f"wiezen-deal-{numbers[key]}"
-        )
+    key, number = catalog
 
     @st.fragment
     def library():
@@ -584,55 +525,27 @@ def render():
             or state.get("review_key") != key
         ):
             return
-        snapshot = None
-        personal = None
         issue = game_review.engine_issue()
         if issue:
             st.caption(
                 f"Read-only review. Dashes mark unavailable trick counts and winners. {issue}"
             )
-        if key in numbers:
-            snapshot = review.selected(review.HISTORY, key, choices.get(key))
-            game, results = snapshot["game"], snapshot["results"]
-            payload = replay(game, results, read_only=bool(issue))
-        else:
-            # Preview an old entry without changing either archive.
-            if issue:
-                game_review.legacy(stem, record)
-                return
-            try:
-                game = game_review.replay_view(record)
-                results = []
-                payload = replay(game, results, read_only=False)
-            except (
-                KeyError,
-                TypeError,
-                IndexError,
-                ValueError,
-                AttributeError,
-                RuntimeError,
-            ):
-                st.caption(
-                    "This manual log lacks the details needed for interactive replay."
-                )
-                game_review.legacy(stem, record)
-                return
-        if issue and record and record.get("tricks_won"):
-            payload["events"][-1]["won"] = record["tricks_won"]
-        if preview:
-            st.caption(
-                "Pending score · Return to Assist to correct a card or apply the score and start analysis."
-            )
-        else:
-            run = _controls(key, snapshot, game, payload, choices)
-            if run and run["scope"] == "personal" and run["state"] == "done":
-                personal = run
-
+        snapshot = review.selected(review.HISTORY, key, choices.get(key))
+        game, results = snapshot["game"], snapshot["results"]
+        payload = replay(game, results, read_only=bool(issue))
+        if issue and game.get("tricks_won"):
+            payload["events"][-1]["won"] = game["tricks_won"]
+        run = _controls(key, snapshot, game, payload, choices)
+        personal = (
+            run
+            if run and run["scope"] == "personal" and run["state"] == "done"
+            else None
+        )
         payload.update(
             key=sha256(key.encode()).hexdigest()[:20],
             revision=state.get("review_revision", 0),
         )
-        if not preview and game.get("source") != "manual" and payload["available"]:
+        if game.get("source") != "manual" and payload["available"]:
             st.caption(
                 "Automatic review covers your decisions. Select a bot bid or card for individual analysis."
             )
@@ -649,24 +562,16 @@ def render():
         )
 
         game_review.downloads(
-            stem,
-            record,
+            f"wiezen-deal-{number}",
             game,
             results,
             payload,
             run=personal,
             raw=snapshot["raw"] if personal else (),
         )
-        if (
-            not issue
-            and snapshot
-            and (pending_position or snapshot["status"] in ("queued", "running"))
+        if not issue and (
+            pending_position or snapshot["status"] in ("queued", "running")
         ):
             _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
     library()
-    if record and not preview:
-        try:
-            game_review.saved_estimates(record)
-        except (KeyError, TypeError, IndexError, ValueError, AttributeError) as exc:
-            st.warning(f"Could not display the original manual estimates. {exc}")

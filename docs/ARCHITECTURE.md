@@ -14,15 +14,13 @@ resolve the surviving contract's partner, exchange or exposed hands.
 Assist checkpoints the next seat, lead, trump, trick, counts, voids and advice log
 length before accepting each validated play. Undo restores those facts and
 increments the component revision. A different play clears the redo list.
-The pending result can be replayed in memory. Persist the score before
+The pending result stays in Assist. Persist the score before
 queuing its review so corrections cannot leave stale jobs. `live_advice.py`
 renders the ranked bids and legal plays. `practice_coach.py` selects the
 deal and saved review for replay and requests personal recalculations via
-the shared SQLite queue. `game_review.py` reads earlier manual estimates and
-builds Markdown and JSON downloads from the selected snapshot. It projects
-the personal run into `posthoc_auction`, `posthoc_analysis` and
-`review_settings` at download time. The manual log retains the original
-`auction_log`, `decision_log` and any previous deep review.
+the shared SQLite queue. `game_review.py` builds Markdown and JSON
+downloads from that snapshot for either table. A selected personal run
+adds `posthoc_auction`, `posthoc_analysis` and `review_settings` at download time.
 
 `rules.py` translates manual and stored records for the native rules.
 Before recording a play, Assist checks the proposed seat and card,
@@ -109,9 +107,7 @@ own partner if Troel survives.
 - `strategy.score_game` returns four seat deltas. For simultaneous Piccolo
   or either Miserie, `miserie_players` contains the two or three declarers,
   first bidder first, and `utility_per_opponent` is null.
-- `game_review.replay_view` validates the original manual record before
-  reducing it to a replay snapshot. Preserve the unmodified input for
-  legacy import IDs and downloads. `practice_review.decisions` rebuilds
+- `practice_review.decisions` rebuilds
   the public position at each decision. Open hands are public from the
   opening lead. The separately labelled hindsight ranking uses actual
   remaining hands whenever the saved deal determines every card. For shorter records validate that
@@ -181,8 +177,8 @@ public information are the only effects on the outer game.
   Python and Rust both reject partial scores with unresolved payouts.
   The live bidder skips decided suffixes and omits expected trick counts.
 - **Review.** Hindsight fixes the actual outer deal. Its actors still receive
-  only the evidence available at their turn. Automatic review and manual
-  export share `strategy.replay_cards`, reconstruct remaining hands from
+  only the evidence available at their turn. Automatic and personal
+  reviews share `strategy.replay_cards`, reconstruct remaining hands from
   the same prefix and run the same timed search per view.
 
 Before the first lead in open Miserie, enter all other open declarers' hands.
@@ -356,10 +352,7 @@ queries and estimate checkpoints in `practice_history.sqlite3`.
 `practice_review.py` owns the worker, job transitions, turn reconstruction
 and coaching rules. Its existing archive imports remain available to the
 app and offline tools. The store imports neither Streamlit nor the engine.
-Review combines the SQLite summaries and manual log in one selector.
-Manual records link by review ID or the earlier import hash of log index
-and reconstructed view. A log-only entry can be previewed in memory.
-Only an explicit analysis request queues that older entry. The selector
+Review lists saved SQLite deals from both tables. The selector
 preserves the archive numbers used by offline tools. Manual standings
 remain separate. Only after settlement may `completed_hands()` supply
 the remaining bot-table cards. The archive can contain private hands.
@@ -394,7 +387,7 @@ before publication leaves the previous selection readable. Retry skips
 completed estimates and can finish publication without another search.
 `selected` reads one transaction for the chosen results, original opponents,
 raw human rows, progress and settings. Pass `run=0` for the original
-review, including an empty original for an imported manual record.
+review.
 
 A bot position has a separate `position_jobs` claim under the same worker
 lock. Its run identifies the deal, actor, zero-based decision, relevant
@@ -412,8 +405,7 @@ omits new reviews. Older releases can read legacy results but cannot
 see versioned estimates or safely process their jobs. Keep a separate
 pre-upgrade backup for rollback and never share a queue across releases.
 
-The selector reads summary fields
-once and replay polls only the chosen deal. Replay checks for missing
+The selector polls automatic progress independently of the selected replay. Replay checks for missing
 estimates while reconstructing each seat's turns, using the worker's
 criteria for forced moves and actual-deal results. The archive is readable
 without Rust. Errors preserve completed work.
