@@ -62,8 +62,8 @@ def test_request_uses_seat_turn_and_clocks_and_rejects_stale_clicks(
         )
 
     initial = replay(app)
-    assert initial["events"][1]["position"]["seconds"] == 60
-    assert initial["events"][9]["position"]["seconds"] == 30
+    assert initial["events"][1]["position"]["seconds"] == 30
+    assert initial["events"][9]["position"]["seconds"] == 10
     app.slider(key="review_bid_seconds").set_value(7).run()
     app.slider(key="review_play_seconds").set_value(2).run()
     click(initial["token"], 9)
@@ -145,3 +145,26 @@ def test_sparse_bot_estimates_in_replay_and_download(
     position = replay(app)["events"][5]["position"]
     assert position["requestable"] and position["error"] == "failed"
     assert not calls
+
+
+def test_deeper_uses_the_displayed_view_and_ignores_equivalent_cards():
+    from practice_coach import _deeper
+
+    options = [
+        dict(representative=12),
+        dict(representative=12, paired=True, contender=True),
+    ]
+    event = dict(
+        seat=1,
+        turn=4,
+        analysis=dict(seconds=10, options=options, verdict="equivalent"),
+        fixed=dict(seconds=10, verdict="unresolved"),
+    )
+    snapshot = dict(provenance={(1, 4, i): dict(model="rust_a") for i in (0, 1)})
+    assert list(_deeper(event, snapshot)) == ["fixed"]
+    options.append(dict(representative=1, paired=True, contender=True))
+    assert _deeper(event, snapshot)["analysis"]["seconds"] == 20
+    event["analysis"].update(seconds=20, options=[], verdict="changed")
+    assert _deeper(event, snapshot)["analysis"]["seconds"] == 40
+    event["forced"] = True
+    assert not _deeper(event, snapshot)

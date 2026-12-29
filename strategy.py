@@ -16,7 +16,7 @@ _BUILD_INSTRUCTIONS = (
     "in the project root and restart the app."
 )
 _NATIVE_API_VERSION = 16
-REVIEW_CARD_SECONDS = 30
+REVIEW_CARD_SECONDS = 10
 
 _native_error = None
 try:

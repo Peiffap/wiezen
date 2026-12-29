@@ -106,8 +106,15 @@ analysis clocks and pending manual score in this session.
 **Play** saves each finished deal without starting analysis. Choose **Next
 deal** to skip review, **Review my moves** to analyze your own decisions or
 **Review all moves** to include the bots. Both requests use Rust A with up
-to 60 seconds per bid and 30 seconds per card per view. You can keep playing.
+to 30 seconds per bid and 10 seconds per card per view. You can keep playing.
 Open **Review** and select the saved game to replay it without starting analysis.
+
+If a comparison stays unresolved, the recheck changes its pick or another
+move is still in contention, choose **Deeper analysis** in Review. Only
+this decision runs again, with twice the displayed time per view. For
+example, a card can go from 10 to 20 to 40 seconds. Watch the current
+search's time bar and select earlier versions under **Individual moves**.
+Matching estimates are reused. Longer searches start fresh.
 
 **Assist** keeps a manual settlement available for correction until you
 apply the score. That saves the game and automatically queues every seat
@@ -207,7 +214,7 @@ reviews retain their initial and rechecked estimates.
   their own hand and public facts. The difference between the two views
   can help explain a good decision that went badly.
 
-Rust uses up to 60 seconds per bid and 30 seconds per card on your decisions
+Rust uses up to 30 seconds per bid and 10 seconds per card on your decisions
 in each available view by default. In **Assist**, the other seats follow at 5 seconds per bid and
 3 seconds per card when the hands are known. In a review, private cards
 of one suit share an estimate when no live rank separates them. For

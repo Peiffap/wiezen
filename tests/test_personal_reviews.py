@@ -68,7 +68,7 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source, archive)
     review.enqueue(review.HISTORY, "old", game)
     finish()
     first = review.selected(review.HISTORY, "old")["selected"]
-    second = review.request_review(review.HISTORY, "old", 10, 30)
+    second = review.request_review(review.HISTORY, "old", 15, 10)
     finish()
     app = AppTest.from_file(str(APP), default_timeout=15).run()
     action(app, "Save players and continue")
@@ -84,12 +84,12 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source, archive)
     app.selectbox(key="saved_review_old").select(first).run()
     assert downloads[-1]["run"] is None
     app.selectbox(key="saved_review_old").select(second).run()
-    app.slider(key="review_bid_seconds").set_value(60).run()
+    app.slider(key="review_bid_seconds").set_value(30).run()
     action(app, "Show saved review")
     assert app.selectbox(key="saved_review_old").value == first and calls == [
-        60,
         30,
         10,
+        15,
     ]
     app.slider(key="review_bid_seconds").set_value(29).run()
     app.slider(key="review_play_seconds").set_value(28).run()
@@ -132,4 +132,4 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source, archive)
     assert downloads[-1]["raw"] == selected["raw"]
     assert views[-1]["events"][0]["analysis"]["actual"] == 29
     assert len({(v["key"], v["revision"]) for v in views}) == 1
-    assert calls == [60, 30, 10, 29, 28]
+    assert calls == [30, 10, 15, 29, 28]

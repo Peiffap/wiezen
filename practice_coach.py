@@ -225,7 +225,7 @@ def replay(game, results, *, index=None, read_only=None):
             )
             if required and missing:
                 complete = False
-            if game.get("source") != "manual":
+            if game.get("source") != "manual" or saved:
                 event["position"] = dict(turn=i, missing=missing)
             if saved:
                 personal = saved.copy()
@@ -613,6 +613,39 @@ def _controls(key, snapshot, game, payload, choices):
     return selected
 
 
+def _deeper(event, snapshot):
+    """Offer the next depth only for an inconclusive, recorded comparison."""
+    if event.get("forced"):
+        return {}
+    offers = {}
+    for fixed, field in enumerate(("analysis", "fixed")):
+        result = event.get(field) or {}
+        seconds = result.get("seconds")
+        if type(seconds) is not int or not 0 < seconds < 2**31:
+            continue
+        options = result.get("options") or []
+        # Equivalent aliases of the best card are one choice.
+        top = options[0].get("representative") if options else None
+        close = any(
+            row.get("contender")
+            and row.get("paired")
+            and not row.get("exact")
+            and (top is None or row.get("representative") != top)
+            for row in options[1:]
+        )
+        if not (
+            close
+            or result.get("unresolved")
+            or result.get("verdict") in ("unresolved", "changed")
+        ):
+            continue
+        origin = snapshot["provenance"].get((event["seat"], event["turn"], fixed), {})
+        model = origin.get("model")
+        if model in MODELS:
+            offers[field] = dict(seconds=seconds * 2, model=model, label=MODELS[model])
+    return offers
+
+
 def _viewer(key, snapshot, payload):
     """Navigation stays local. Resolve clicks only against this saved replay."""
     state = st.session_state
@@ -637,9 +670,6 @@ def _viewer(key, snapshot, payload):
         model,
         state.position_choices.get(key),
     )
-    if state.get("position_ticket", (None,))[0] != identity:
-        state.position_ticket = identity, secrets.token_hex(12)
-    payload["token"] = state.position_ticket[1]
     build = review.engine_build()
     matches = review.matching_positions(snapshot, bid, play, model=model)
     selected = next(
@@ -681,13 +711,29 @@ def _viewer(key, snapshot, payload):
             saved=saved[clock] if saved else None,
             saved_model=_model(saved.get("model")) if saved else None,
             reuse=compatible,
-            requestable=not shown
+            requestable=snapshot["game"].get("source") != "manual"
+            and not shown
             and not active
             and snapshot["status"] not in ("queued", "running"),
         )
+        if active and job.get("stage"):
+            p.update(stage=job["stage"], elapsed=job["elapsed"])
+        if not active:
+            p["deeper"] = _deeper(event, snapshot)
         if status.startswith(("paused", "error")):
             p["error"] = status.partition(":")[2].strip() or "Try again."
 
+    # A click from a previous depth must never start the next one.
+    identity += (
+        [
+            (i, e["position"].get("deeper"))
+            for i, e in enumerate(events)
+            if "position" in e
+        ],
+    )
+    if state.get("position_ticket", (None,))[0] != identity:
+        state.position_ticket = identity, secrets.token_hex(12)
+    payload["token"] = state.position_ticket[1]
     click = viewer(
         data=payload, key="deal_replay", on_position_change=lambda: None
     ).position
@@ -695,17 +741,27 @@ def _viewer(key, snapshot, payload):
         index = click.get("index")
         if type(index) is int and 0 <= index < len(events):
             event = events[index]
-            if event.get("position", {}).get("requestable"):
+            position = event.get("position", {})
+            field = click.get("deeper")
+            offer = (
+                position.get("deeper", {}).get(field)
+                if isinstance(field, str)
+                else None
+            )
+            if offer or (field is None and position.get("requestable")):
+                options = dict(bid_seconds=bid, move_seconds=play, model=model)
+                if offer:
+                    clock = "bid_seconds" if event["kind"] == "bid" else "move_seconds"
+                    options.update(deeper=True, model=offer["model"])
+                    options[clock] = offer["seconds"]
                 state.pop("position_ticket")
                 try:
                     review.request_position(
                         review.HISTORY,
                         key,
                         event["seat"],
-                        event["position"]["turn"],
-                        bid_seconds=bid,
-                        move_seconds=play,
-                        model=model,
+                        position["turn"],
+                        **options,
                     )
                     state.reveal_position = key
                 except (

@@ -22,7 +22,7 @@ from review_store import pending as pending
 from review_store import save as save
 from review_store import status as status
 
-BID_SECONDS = 60
+BID_SECONDS = 30
 CARD_SECONDS = strategy.REVIEW_CARD_SECONDS
 OPPONENT_BID_SECONDS = 5
 OPPONENT_CARD_SECONDS = 3
@@ -132,6 +132,7 @@ def _next(db, *, urgent=False, manual_only=False):
 def _set_job(db, key, state, pid=None):
     # Deal keys are strings. An individual request is identified by its run ID.
     if isinstance(key, int):
+        db.execute("DELETE FROM position_progress WHERE run=?", (key,))
         db.execute(
             "UPDATE position_jobs SET state=?,pid=? WHERE run=?", (state, pid, key)
         )
@@ -202,7 +203,7 @@ def engine_build():
     return _digest(strategy.require_native().__file__)
 
 
-def _settings(bid_seconds, move_seconds, model="rust_a"):
+def _settings(bid_seconds, move_seconds, model="rust_a", *, deeper=False):
     if model not in MODELS:
         raise ValueError("Choose a supported review model")
     if (
@@ -210,11 +211,13 @@ def _settings(bid_seconds, move_seconds, model="rust_a"):
         and getattr(strategy.require_native(), "ORDERED_AUCTION", None) != model
     ):
         raise RuntimeError("Rebuild for ordered auction evidence")
+    if deeper and not getattr(strategy.require_native(), "EXTENDED_REVIEW", False):
+        raise RuntimeError("Rebuild the engine to enable deeper analysis.")
     if (
         type(bid_seconds) is not int
-        or not 1 <= bid_seconds <= 120
+        or not 1 <= bid_seconds <= (2**32 - 1 if deeper else 120)
         or type(move_seconds) is not int
-        or not 1 <= move_seconds <= 30
+        or not 1 <= move_seconds <= (2**32 - 1 if deeper else 30)
     ):
         raise ValueError("Choose 1–120 seconds per bid and 1–30 seconds per play")
     return dict(
@@ -416,8 +419,9 @@ def request_position(
     bid_seconds=BID_SECONDS,
     move_seconds=CARD_SECONDS,
     model="rust_a",
+    deeper=False,
 ):
-    """Queue both views of one recorded practice decision."""
+    """Queue a single decision using the same paired storage at every depth."""
     if (
         type(seat) is not int
         or seat not in range(4)
@@ -425,13 +429,17 @@ def request_position(
         or turn < 0
     ):
         raise ValueError("Select a seat and a recorded turn")
-    settings = dict(_settings(bid_seconds, move_seconds, model), seat=seat, turn=turn)
+    settings = dict(
+        _settings(bid_seconds, move_seconds, model, deeper=deeper), seat=seat, turn=turn
+    )
     with review_store.write(path) as db:
         row = db.execute("SELECT game FROM deals WHERE id=?", (key,)).fetchone()
         if not row:
             raise KeyError(key)
         game = json.loads(row[0])
-        if game.get("source") == "manual" or (seat and not fixed_available(game)):
+        if (game.get("source") == "manual" and not deeper) or (
+            seat and not fixed_available(game)
+        ):
             raise ValueError("Select a complete practice deal")
         decision = next(
             (t for i, t in enumerate(decisions(game, seat)) if i == turn), None
@@ -808,7 +816,9 @@ def _grade(turn, rows, previous=None):
     )
 
 
-def review(turn):
+def review(turn, *, progress=None):
+    if progress:
+        progress("Actual deal" if "fixed_hands" in turn.inputs else "Player view")
     seed = secrets.randbits(63)
     rows = _evaluate(turn, seed, turn.seconds)
     result, verdict = _grade(turn, rows)
@@ -821,6 +831,8 @@ def review(turn):
     if turn.forced:
         result["forced"] = True
     if verdict == "recheck":
+        if progress:
+            progress("Independent recheck")
         repeat = _evaluate(turn, secrets.randbits(63), turn.seconds)
         result["repeat"], verdict = _grade(turn, repeat, result["best"])
     result.update(verdict=verdict, flag=verdict == "revisit")
@@ -944,7 +956,13 @@ def review_deal(path, key):
                             game["records"], game.get("remaining")
                         )
                     turn = _fixed_turn(game, turn, positions)
-                result = review(turn)
+                if position:
+                    result = review(
+                        turn,
+                        progress=lambda stage: review_store.start_stage(db, key, stage),
+                    )
+                else:
+                    result = review(turn)
                 if not settings and "rows" in result:
                     # Only unversioned archives store the display projection.
                     result["options"] = _options(result.pop("rows"))

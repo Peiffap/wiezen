@@ -835,3 +835,26 @@ test("settlement shows separate exact goals, without guesses on read-only replay
   paint();
   assert.doesNotMatch(root.innerHTML, /contract-result/);
 });
+
+test("deeper analysis targets the current view once and reports each running stage", () => {
+  const {root, data, requests, paint, click} = fixture({token:"start"});
+  const deeper = {analysis:{seconds:60, label:"Rust A"}};
+  data.events[0].position = {deeper, total:2, requestable:false};
+  paint();
+  assert.match(root.innerHTML, /60s per view[\s\S]*Deeper analysis/);
+  click({mode:"fixed"});
+  assert.doesNotMatch(root.innerHTML, /Deeper analysis/);
+  const target = {position:"0", token:"start", deeper:"analysis"};
+  click(target);
+  assert.deepEqual(requests, []);
+  click({mode:"personal"});
+  click(target);
+  click(target);
+  assert.deepEqual(requests, [["position", {token:"start", index:0, deeper:"analysis"}]]);
+  data.token = "running";
+  data.events[0].position = {state:"running", done:0, seconds:60, elapsed:11, stage:"Independent recheck"};
+  paint();
+  assert.match(root.innerHTML, /<progress [^>]+max="60" value="11"/);
+  assert.match(root.innerHTML, /Independent recheck · 11s \/ 60s/);
+  assert.doesNotMatch(root.innerHTML, /Deeper analysis/);
+});

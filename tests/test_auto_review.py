@@ -488,7 +488,7 @@ def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
     )
     assert result["best"] == "C8" and result["gap"] == 0
     assert verdict == "equivalent"
-    assert turn.seconds == 30
+    assert turn.seconds == 10
 
 
 @pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
