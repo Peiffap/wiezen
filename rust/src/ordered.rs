@@ -105,7 +105,12 @@ impl Proposal<'_> {
 impl History {
     /// A single actor sees its hypothetical auction hand and the prefix
     /// immediately before its move. A later lead cannot identify a partner.
-    fn prices(&self, index: usize, hand: Hand, settings: Settings) -> Result<Vec<Price>, String> {
+    pub(super) fn prices(
+        &self,
+        index: usize,
+        hand: Hand,
+        settings: Settings,
+    ) -> Result<Vec<Price>, String> {
         let Event {
             actor,
             prefix,
@@ -143,6 +148,8 @@ impl History {
             menu.push(Price::new(Action::Decline, 0.));
         }
         settings.normalize(&mut menu);
+        #[cfg(all(test, feature = "rl"))]
+        crate::table::aware::transform(settings, &mut menu);
         Ok(menu)
     }
 
