@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-import game_history
 import game_review
 import practice_coach
 import practice_review as review
@@ -18,7 +17,6 @@ APP = Path(__file__).resolve().parents[1] / "app.py"
 
 def manual():
     return dict(
-        review_key="old",
         game_no=1,
         players=["You", "B", "C", "D"],
         dealer=3,
@@ -31,14 +29,6 @@ def manual():
         played_records=[[i, s + "2"] for i, s in enumerate("HCDS")],
         tricks_won=[1, 0, 0, 0],
         score_changes=[-21, 7, 7, 7],
-        posthoc_analysis=[
-            dict(
-                trick_number=1,
-                chosen_card="H2",
-                recommendations=[dict(card="H2", expected_score=77)],
-            )
-        ],
-        review_settings=dict(completed_utc="earlier", bid_seconds=12, move_seconds=5),
     )
 
 
@@ -50,10 +40,6 @@ def action(app, label):
 @pytest.mark.parametrize("source", ["manual", "practice"])
 def test_select_resume_and_publish_personal_review(monkeypatch, source):
     record = manual()
-    if source == "manual":
-        game_history.save_history(
-            [], [record, game_history.scoreboard_start(record["players"], 2)]
-        )
     game = dict(review.manual_view(record), source=source)
     downloads, views, calls = [], [], []
     fail = False
@@ -88,8 +74,6 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
         app.selectbox(key="saved_review_old").value == second
         and downloads[-1]["run"]["run"] == second
     )
-    if source == "manual":
-        assert any("77.00" in row.value for row in app.markdown)
     app.selectbox(key="saved_review_old").select(first).run()
     assert downloads[-1]["run"] is None
     app.selectbox(key="saved_review_old").select(second).run()
@@ -127,8 +111,3 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     assert views[-1]["events"][0]["analysis"]["actual"] == 29
     assert len({(v["key"], v["revision"]) for v in views}) == 1
     assert calls == [60, 30, 10, 30, 29, 30]
-    if source == "manual":
-        assert (
-            game_history.load_history()[0]["review_settings"]
-            == record["review_settings"]
-        )

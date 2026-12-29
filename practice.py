@@ -361,9 +361,6 @@ def undo_play():
     del state.decision_log[before.pop("decisions") :]
     state.update(**before, phase="play")
     state.play_revision += 1
-    state.pop("pending_manual", None)
-    if state.get("review_key") == state.manual_key:
-        state.pop("review_key")
 
 
 def validate_manual_card(state, actor, card):

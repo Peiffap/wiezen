@@ -59,8 +59,8 @@ Report any push failure immediately. Respect later requests to work locally.
   or use actual-deal estimates to grade a player's decision.
   Test the app build with Cargo feature `rl` as well as the base build.
 - `app.py` drives manual entry. Check legality before mutating session state.
-  `live_advice.py` renders live decisions. `game_review.py` reads earlier manual
-  reports and exports the selected game and review.
+  `live_advice.py` renders live decisions. `game_review.py` exports the selected
+  SQLite game and review for both tables.
   Require `strategy.require_native()` for both tables, scoring and simulations.
   Keep recorded results and downloads accessible without the engine.
   `rules.py` passes auction records and known cards to the Rust table rules.

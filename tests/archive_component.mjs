@@ -94,12 +94,8 @@ test("game numbers match exactly and older log identities use explicit fallbacks
   search("game 2");
   assert.equal(list.innerHTML.match(/class="deal"/g).length, 1);
   assert.match(list.innerHTML,/Game 2</);
-  Object.assign(data.games[1], {game_no:null, entry:12, number:null, total:null});
   Object.assign(data.games[0], {game_no:null, status:"", done:0});
   paint();
-  search("Entry 12");
-  assert.match(list.innerHTML,/Entry 12/);
-  assert.doesNotMatch(list.innerHTML,/null|undefined/);
   search("Deal #25");
   assert.match(list.innerHTML,/Deal #25/);
   assert.match(list.innerHTML,/Incomplete/);

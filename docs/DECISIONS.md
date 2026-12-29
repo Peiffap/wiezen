@@ -214,14 +214,13 @@ pass is visible even if the player beats the initial weights.
 
 Use one selector for Play (bots), Review (both tables) and Assist (manual).
 Keep the live tables and any pending score in session while browsing.
-Show each saved deal once, including earlier manual imports. Keep replay,
-exports and manual deep analysis on the same selection. Browsing older
-manual entries must leave both histories unchanged. Coaching flags belong
-to individual decisions.
+List only deals saved in SQLite, once per deal ID. Keep pending scores
+in Assist until confirmed. Replay, personal recalculation and downloads
+use the same selected snapshot for Play and Assist. Coaching flags
+belong to individual decisions.
 
-Store new personal reviews for both tables in SQLite through the shared
-review queue. Keep prior manual reports and live estimates in the original
-JSON log. Show the selected result in replay and project it into the
+Store personal reviews for both tables in SQLite through the shared
+review queue. Show the selected result in replay and project it into the
 existing Markdown and JSON downloads. Preserve earlier results while a
 recalculation runs or after a failure. A personal review changes only the
 human estimates. Keep automatic practice analysis to the human and
@@ -230,11 +229,8 @@ request using the selected review clock. Save both perspectives together
 for display across human reviews. Manual games retain their existing
 coverage of all seats with known hands.
 
-Remove the standalone Python `strategy.analyse_recorded_game` loop and
-its seed and progress callback interface. Use the shared review worker
-for analysis and report progress from committed estimates. Validate
-manual logs before import. Keep earlier reports available for download
-when the log lacks enough detail for a new review.
+Run all analysis through the shared review worker and report progress
+from committed estimates.
 
 In Assist, a terminal card creates a session-only preview. Applying the
 score confirms the result and queues analysis once. Until then the player
