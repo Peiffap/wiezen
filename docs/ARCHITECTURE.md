@@ -411,6 +411,14 @@ deals with usable public auction evidence. Both call the same Rust search.
 A build or policy mismatch pauses work. An older unversioned result has
 no inferred build identity.
 
+Rust `decision::Gap::assess` supplies the comparison for each native option.
+`decision::Review::grade` compares the recorded choice with the recommendation.
+Only a resolved player-view loss of at least the saved threshold on a human
+choice can request a second search. Both searches must support the same
+alternative for a revisit. The worker persists the final verdict and flag.
+Browsing and downloads read them unchanged, including flags from earlier
+versions that have no verdict. Presentation never initiates confirmation.
+
 Each `review_estimates` row contains one decision in one perspective.
 When scope expands or only one clock changes, `review_links` references
 already priced views directly by owner run, seat, turn and perspective.
