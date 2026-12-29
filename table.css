@@ -2,13 +2,28 @@
 #entry,
 #review,
 #table {
-  --jade: #09614e;
-  --muted: #526c66;
+  /* The Streamlit app sets color-scheme on its root. Inherit it across
+     the component boundary so the picker also updates mounted tables. */
+  --canvas: var(--st-background-color, light-dark(#ffffff, #0e1117));
+  --paper: color-mix(in srgb, var(--canvas) 22%, light-dark(#ffffff, #1d2b31));
+  --surface: color-mix(in srgb, var(--canvas) 30%, light-dark(#f4f5ef, #152126));
+  --ink: color-mix(in srgb, var(--st-text-color, CanvasText) 20%, light-dark(#112e29, #eaf5f3));
+  --muted: light-dark(#465f59, #b2c8c6);
+  --line: light-dark(#d5dfd9, #384b52);
+  --edge: light-dark(#70847a, #82999f);
+  --tint: light-dark(#e6ede7, #26363d);
+  --jade: light-dark(#09614e, #79dfbb);
+  --on-jade: light-dark(#ffffff, #082920);
+  --accent-hover: light-dark(#074639, #a5f2d4);
+  --highlight: light-dark(#e7f4ec, #153d34);
+  --hover: light-dark(#e2eee8, #21433b);
+  --chosen: light-dark(#fff4d6, #453517);
+  --warning: light-dark(#8f410a, #ffc78f);
+  --warn-bg: light-dark(#ffeacd, #4a2c1a);
+  --focus: light-dark(#945800, #ffd071);
   --gold: #f2c466;
-  --line: #d5dfd9;
-  --ink: #142f2b;
   color: var(--ink);
-  background: #f7f8f4;
+  background: var(--surface);
   padding: clamp(10px, 1.3vw, 20px);
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -87,8 +102,8 @@ small,
   font-size: 13px;
 }
 button {
-  border: 1px solid var(--line);
-  background: white;
+  border: 1px solid var(--edge);
+  background: var(--paper);
   color: var(--ink);
   cursor: pointer;
   padding: 7px 12px;
@@ -98,16 +113,18 @@ button {
 }
 button:hover:enabled {
   border-color: var(--jade);
-  background: #e2eee8;
+  background: var(--hover);
 }
 button:disabled {
-  opacity: 0.5;
+  color: var(--muted);
+  background: var(--tint);
+  border-color: var(--line);
   cursor: default;
 }
 button:focus-visible,
 summary:focus-visible,
 #review:focus-visible {
-  outline: 3px solid #d5982e;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 .workspace {
@@ -119,7 +136,7 @@ main {
   min-width: 0;
 }
 .felt {
-  background: radial-gradient(ellipse at 50% 35%, #236f58, #104637 70%, #0d3a31);
+  background: radial-gradient(ellipse at 50% 35%, light-dark(#1d624e, #154f42), light-dark(#104637, #0c362e) 70%, light-dark(#0d3a31, #092b26));
   color: white;
   border-radius: 14px;
   padding: 10px;
@@ -157,23 +174,23 @@ main {
 [data-team="solo0"] {
   --team: #97d8ff;
   --panel: #143f61;
-  --marker: #2377b0;
+  --marker: light-dark(#226ba0, var(--team));
 }
 [data-team="defense"] {
   --team: #ffbd94;
   --panel: #663625;
-  --marker: #bc5725;
+  --marker: light-dark(#b34b19, var(--team));
   --shape: 2px;
 }
 [data-team="solo1"] {
   --team: #debdff;
   --panel: #503473;
-  --marker: #8051b0;
+  --marker: light-dark(#8051b0, var(--team));
 }
 [data-team="solo2"] {
   --team: #9df0ce;
   --panel: #06483d;
-  --marker: #038262;
+  --marker: light-dark(#047356, var(--team));
 }
 .seat[data-team]:not([data-team=""]) {
   background: var(--panel);
@@ -268,7 +285,7 @@ sup {
 }
 .card {
   box-shadow: 0 1px 5px #09291e20;
-  border: 1px solid #ccd7d3;
+  border: 1px solid var(--line);
   display: inline-flex;
   align-items: center;
   flex-direction: column;
@@ -287,20 +304,20 @@ sup {
     serif;
 }
 [data-suit="H"] {
-  --suit: #bd2345;
-  --wash: #fff3f5;
+  --suit: light-dark(#bd2345, #ff96aa);
+  --wash: light-dark(#fff3f5, #412531);
 }
 [data-suit="C"] {
-  --suit: #087047;
-  --wash: #edf9f1;
+  --suit: light-dark(#087047, #73e6b2);
+  --wash: light-dark(#edf9f1, #153b32);
 }
 [data-suit="D"] {
-  --suit: #185cb6;
-  --wash: #eff6ff;
+  --suit: light-dark(#185cb6, #92c5ff);
+  --wash: light-dark(#eff6ff, #192f49);
 }
 [data-suit="S"] {
-  --suit: #172433;
-  --wash: #f4f4f6;
+  --suit: light-dark(#172433, #edf1fa);
+  --wash: light-dark(#f4f4f6, #2c3542);
 }
 .card,
 .suit {
@@ -310,18 +327,19 @@ sup {
   background: var(--wash);
 }
 .played .card {
+  border-color: light-dark(var(--line), var(--suit));
   width: 48px;
   height: 66px;
   font-size: 23px;
 }
 .card.current {
-  border-color: #b77400;
+  border-color: var(--focus);
   box-shadow: 0 0 0 2px var(--gold);
-  background: #fff4d6;
+  background: var(--chosen);
 }
 .card.best {
   border-color: var(--jade);
-  background: #e2f8ee;
+  background: var(--highlight);
   box-shadow: 0 0 0 1px var(--jade);
 }
 .mini {
@@ -366,22 +384,22 @@ aside,
 .moves {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: white;
+  background: var(--paper);
   padding: 14px;
   min-width: 0;
 }
 .badge {
   font-size: 12px;
   font-weight: 650;
-  background: #e6f4eb;
-  color: #09614e;
+  background: var(--highlight);
+  color: var(--jade);
   padding: 3px 8px;
   border-radius: 5px;
 }
 .warn {
-  color: #8f410a;
-  background: #ffeacd;
-  border-color: #f1ce95;
+  color: var(--warning);
+  background: var(--warn-bg);
+  border-color: var(--warning);
 }
 aside small,
 .graph small {
@@ -408,7 +426,7 @@ th {
 th {
   position: sticky;
   top: 0;
-  background: #f4f6f2;
+  background: var(--surface);
   color: var(--muted);
   font-weight: 550;
 }
@@ -418,7 +436,7 @@ th:first-child {
 }
 .chosen {
   font-weight: 650;
-  background: #fff4d6;
+  background: var(--chosen);
 }
 .hand .suit-start {
   margin-left: clamp(6px, 1cqw, 12px);
@@ -489,14 +507,14 @@ th:first-child {
   touch-action: manipulation;
 }
 .suit-row .card.selected {
-  color: white;
+  color: light-dark(#ffffff, #07141c);
   border-color: var(--suit);
   background: var(--suit);
 }
 .suit-row .space {
   border-radius: 6px;
-  background: #e9eee9;
+  background: var(--tint);
 }
 .suit-row .card:hover:enabled {
-  box-shadow: 0 0 0 2px var(--gold);
+  box-shadow: 0 0 0 2px var(--focus);
 }
