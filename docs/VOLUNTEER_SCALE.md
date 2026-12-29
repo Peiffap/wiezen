@@ -1,5 +1,7 @@
 # Does a sharper bid model correct overprediction?
 
+> Run the archived `experiments.mechanism` commands from [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments).
+
 Freeze before generation. This is one independent development check of
 an existing hypothesis, separate from [the depth study](VOLUNTEER_CALIBRATION.md).
 At four worlds and width two, compare the current softmax scale of two

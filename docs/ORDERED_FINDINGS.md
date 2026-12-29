@@ -1,5 +1,7 @@
 # What did the earlier bids buy?
 
+> Run the archived `experiments.mechanism` commands from [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments).
+
 **Keep Rust A as reference.** Bidder-relative ordered evidence improved
 forecasts of suit length and high-card strength during play. It also
 left fewer samples for choosing a card. Two decision groups failed

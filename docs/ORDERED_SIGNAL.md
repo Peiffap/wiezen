@@ -1,5 +1,7 @@
 # Matched hidden worlds
 
+> Run the archived `experiments.mechanism` commands from [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments).
+
 The [decision protocol](ORDERED_MECHANISM.md) and engine-side
 [experiment](EVIDENCE_MECHANISM.md) set the interpretation. Only the
 native ignored tests sample hands, choose actions, price bids and play
