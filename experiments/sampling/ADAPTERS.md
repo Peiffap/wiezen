@@ -15,12 +15,16 @@ The benchmark harness copies the selected adapter into
 `rust/src/table/sampler_adapter.rs` alongside `sampler_bench.rs` and
 `sampler_fixtures.rs` from the common driver and discovery modules.
 Register the adapter as a test-only `pub(crate)` module so the counted
-hooks can reach it. Only the counted build uses `--cfg sampler_counted`,
+hooks can reach it. For outer and private, apply the harness's common
+`search.patch` first in every build to remove test-only ordered telemetry
+and restore production `Trials` storage. Skip that patch for picker.
+
+Only the counted build uses `--cfg sampler_counted`,
 `counted.rs` alongside the adapter and the matching `*-counted.patch`
-files. Apply the pair patch first with `git apply` at the archive root.
+files. Apply the pair's counted patch with `git apply` at the archive root.
 For outer only, apply the corresponding before or after patch second.
 The two extra patches observe the old recursive counts and the new stored
-splits respectively. Heap and timing builds take no patches.
+splits respectively. Heap and timing builds omit all counter patches.
 
 Set `COUNTED` to each resulting counted test executable in turn. Run the
 following before comparing any panel output.
