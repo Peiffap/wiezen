@@ -8,14 +8,16 @@ Record product decisions in [decisions](docs/DECISIONS.md).
 
 ## Compatibility and breaking changes
 
-Keep one implementation of the current rules. Check actual callers before
-maintaining an older path. Prefer a small fixture or a pinned historical
-revision when reproducing an old result.
+The compatibility boundary for code is this repository. Change internal
+interfaces freely and fix every caller, test, script and document in the
+same change. Do not retain a shim or ask for approval for hypothetical
+external users. Check both ends of native calls and reject stale binaries
+clearly. Pin historical experiments to their original revisions.
 
-Before making a breaking change, tell Gilles what will stop working, which
-users, data or tools it affects, and the cost of the available options.
-Recommend a choice and wait for his decision on that change unless he has
-already made it. Continue independent work in the meantime.
+Keep the user's saved data, downloads and active games safe. Surface
+changes to agreed rules or user-visible behavior that need a product
+decision. Permission to break a code interface does not authorize data
+loss or an unsafe restart.
 
 ## Git checkpoints
 
@@ -35,7 +37,10 @@ Report any push failure immediately. Respect later requests to work locally.
 - Treat `wiezen_game_history.json` and `practice_history.sqlite3` as personal
   data. Never modify, delete or commit either unless the user specifically requests it. Tests must use temporary
   history paths. Preserve existing `tournament_results/` and the active
-  `.venv`. Give experiments fresh output paths.
+  `.venv`. Give experiments fresh output paths. Check in
+  the code, configuration and reproduction steps for tools and studies we
+  run. Use portable paths and synthetic fixtures. Keep machine-specific
+  settings, generated results and personal data out of Git.
 - `WIEZEN_DATA_DIR` can select an existing data directory outside the
   checkout. Keep development and tests separate from the playing directory.
   Point test subprocesses at temporary data, including review workers.
@@ -63,7 +68,7 @@ For each engine change, identify the Rust entry point in the PR and show
 that affected callers agree on a fixed synthetic position. Test the actual
 native code. When promoting an experiment, remove any superseded decision
 path and keep historical reproduction pinned to its original revision.
-Follow the compatibility process above for public interface changes.
+Check all in-repository callers together.
 
 ## Implementation
 

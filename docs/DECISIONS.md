@@ -221,6 +221,11 @@ must rank playing alone against a redeal. Streamlit can format those
 ranked rows. A report can independently check their recorded values
 without feeding an adjustment back into play.
 
+The supported code consumers are the ones in this repository. Migrate
+them together instead of keeping parallel APIs. Commit reusable experiment
+code and its invocation. Preserve historical runs by pinning the code and
+data versions. This policy does not change stored games or exports.
+
 ## Native card representation
 
 Use Rust's existing Card and Hand for all numeric conversion. Keep the
