@@ -14,14 +14,17 @@ def specification(cohort, index):
     return (block << 48) + index, ((block + 1) << 48) + 256 * index, bid, card, 200
 
 
-def select(steps):
+def select(steps, *, partnership=False):
     """Select first qualifying views in chronological order without outcome filters."""
     found = set()
+    partners = {}
     void = False
     lead = None
     for step in steps:
         phase = step["phase"]
         tags = []
+        if partnership and phase == "bid" and step["choice"] in (53, 54):
+            partners[step["actor"]] = "asker" if step["choice"] == 53 else "volunteer"
         if step["groups"] > 1:
             if phase == "bid" and len(step["prefix"]) >= 2:
                 tags = ["later"]
@@ -32,6 +35,12 @@ def select(steps):
                 tags = ["early" if n < 16 else "middle" if n < 32 else "late"]
                 if void:
                     tags.append("void")
+                if (
+                    partnership
+                    and step["contract"] == "Vraag + meegaan"
+                    and step["actor"] in partners
+                ):
+                    tags.append("partner-" + partners[step["actor"]])
         tags = [k for k in tags if k not in found]
         if tags:
             found.update(tags)
@@ -58,11 +67,17 @@ def replay(lines, cohort, start, count, view):
         if kind == "end":
             check(values == ["Done"] and steps, "Truncated trajectory")
             counts = Counter(row["phase"] for row in steps)
+            partnership = cohort == "deeper" or start + index >= 16
+            joined = steps[-1]["contract"] == "Vraag + meegaan"
+            if joined:
+                check(counts["play"] == 52, "Truncated joined deal")
             games.append(
                 dict(
                     seed=seed,
                     cohort=cohort,
                     turns=len(steps),
+                    partnership=partnership,
+                    joined=joined,
                     **counts,
                     forced=sum(len(row["legal"]) == 1 for row in steps),
                     contracted=sum(
@@ -71,7 +86,7 @@ def replay(lines, cohort, start, count, view):
                     redeal=not counts["play"],
                 )
             )
-            cases.extend(select(steps))
+            cases.extend(select(steps, partnership=partnership))
             index += 1
             steps = []
             prefix = []

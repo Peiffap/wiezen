@@ -21,6 +21,8 @@ METRICS = (
     "partner_bias",
 )
 NAMES = {
+    "partner-asker": "First asker turn",
+    "partner-volunteer": "First volunteer turn",
     "later": "Later bidding",
     "alone": "Unjoined Vraag",
     "early": "First voluntary play",
@@ -125,10 +127,92 @@ def summarize(stage, raw, cases):
     )
 
 
-def report(raw, games):
+def partner_views(deals, roots, cases):
+    eligible = [d for d in deals if d.get("partnership")]
+    joined = sum(d["joined"] for d in eligible)
+    views = []
+    for role in ("asker", "volunteer"):
+        first = [cases[r["id"]] for r in roots if "partner-" + role in r["stages"]]
+        check(
+            len({c["seed"] for c in first}) == len(first) <= joined,
+            "Duplicate or unexpected partner turn",
+        )
+        check(all(c["observer"] in (role, None) for c in first), "Mismatched observer")
+        for lead in ("opening", "later lead", "following"):
+
+            def position(c):
+                if c["played"] == 0:
+                    return "opening"
+                return "following" if c["played"] % 4 else "later lead"
+
+            group = [c for c in first if position(c) == lead]
+            views.append(
+                dict(
+                    role=role,
+                    lead=lead,
+                    views=len(group),
+                    metrics=owner_summary(group, partner=True),
+                )
+            )
+    return dict(eligible=len(eligible), joined=joined, views=views)
+
+
+def review_summary(rows):
+    if not rows:
+        return None
+    rates = (
+        "change",
+        "gain",
+        "loss_a",
+        "loss_b",
+        "opposed",
+        "risk",
+        "teacher_match",
+        "favorite_flip",
+        "repeat_a",
+        "repeat_b",
+    )
+    values = estimate((r["seed"], [r[k] for k in rates]) for r in rows)
+    stats = {
+        key: {
+            col: values[col][i] if values[col] is not None else None
+            for col in ("mean", "low", "high")
+        }
+        for i, key in enumerate(rates)
+    }
+    visits = [sum(r["visits"][i] for r in rows) for i in range(2)]
+    return dict(
+        roots=len(rows),
+        deals=values["n"],
+        metrics=stats,
+        visits=visits,
+        full=[sum(r["full"][i] for r in rows) for i in range(2)],
+        evidence_visits=sum(r["evidence_visits"] for r in rows),
+    )
+
+
+def report(raw, games, prices=()):
     cases = {r["id"]: compact(r) for r in raw}
     check(len(cases) == len(raw), "Duplicate observation")
     check(len({r["seed"] for r in games}) == len(games), "Duplicate trajectory")
+    for r in prices:
+        view = cases[r["id"]]
+        arm = r["arm"]
+        reports = view.setdefault("reviews", {})
+        check(
+            arm in ("A", "B")
+            and arm not in reports
+            and str(r["seed"]) == view["seed"]
+            and r["stage"] == view["stages"][0],
+            "Unmatched or duplicate review",
+        )
+        reports[arm] = dict(
+            r,
+            seed=str(r["seed"]),
+            names=[
+                [action_name(i, view["phase"]) for i in pair] for pair in r["choices"]
+            ],
+        )
     panels = {}
     for cohort in ("natural", "deeper", "stress", "preflight"):
         roots = [r for r in raw if r["cohort"] == cohort]
@@ -144,14 +228,32 @@ def report(raw, games):
         if cohort in ("natural", "deeper"):
             stages = [
                 s
-                for s in ("later", "alone", "early", "middle", "late", "void")
+                for s in (
+                    "later",
+                    "alone",
+                    "early",
+                    "middle",
+                    "late",
+                    "void",
+                    "partner-asker",
+                    "partner-volunteer",
+                )
                 if s in stages
             ]
         rows = [
             summarize(s, [r for r in roots if s in r["stages"]], cases) for s in stages
         ]
+        for row in rows:
+            subset = [cases[r["id"]] for r in roots if row["stage"] == r["stages"][0]]
+            row["reviews"] = {
+                arm: review_summary(
+                    [v["reviews"][arm] for v in subset if arm in v.get("reviews", {})]
+                )
+                for arm in ("A", "B")
+            }
         panels[cohort] = dict(
             stages=rows,
+            partnership=partner_views(deals, roots, cases),
             roots=len(roots),
             eligible=len({r["seed"] for r in roots}),
             games=len(deals),

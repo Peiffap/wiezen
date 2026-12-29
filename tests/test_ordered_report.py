@@ -71,3 +71,39 @@ def test_display_round_trip_preserves_adjacent_u64_seeds_and_separate_partner_vi
     assert roles["asker"]["partner_bias"]["n"] == 1
     assert roles["volunteer"]["partner_bias"]["mean"][2] == 1
     assert roles["asker"]["partner_bias"]["mean"][2] == -1
+
+
+def test_held_choices_have_one_price_per_arm_and_role():
+    games = [dict(cohort="natural", seed=13, partnership=True, joined=True)]
+    row = fixture()
+    row["stages"] = ["middle", "partner-asker"]
+    row["played"] = 17
+    for b in row["banks"]:
+        b["observer"] = "asker"
+    price = dict(
+        id="one",
+        arm="A",
+        seed=13,
+        stage="middle",
+        choices=[[14, 14], [14, 14]],
+        change=0,
+        gain=0,
+        loss_a=0.5,
+        loss_b=0.5,
+        opposed=0,
+        risk=0,
+        teacher_match=0.5,
+        favorite_flip=1,
+        repeat_a=0,
+        repeat_b=0,
+        visits=[500, 800],
+        full=[22, 22],
+        evidence_visits=300,
+    )
+    d = report([row], games, [price])
+    panel = d["panels"]["natural"]
+    assert sum(r["views"] for r in panel["partnership"]["views"]) == 1
+    assert panel["stages"][0]["reviews"]["A"]["metrics"]["gain"]["mean"] == 0
+    assert panel["stages"][1]["reviews"]["A"] is None
+    with pytest.raises(ValueError, match="duplicate review"):
+        report([row], games, [price, price])

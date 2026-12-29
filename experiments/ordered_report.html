@@ -76,16 +76,27 @@ function draw(){
   return [esc(s.name),role,bias.n,num(bias.mean[0]),num(bias.mean[2]),interval(bias),num(m.partner_mae.mean[0]),num(m.partner_mae.mean[2])];
  }));
  if(roles.length)html+='<article><h2>Reading a Vraag partner</h2><p class="small">Remaining partner trumps from each actor’s private view. Negative bias means underestimating the partner. MAE is mean absolute error in cards. Includes views with uncertain trumps only.</p><div class="scroll">'+table(['Stage','Observer','Deals','Bias A','Bias ordered','Δ bias [95%]','MAE A','MAE ordered'],roles)+'</div></article>';
+ const z=p?.partnership;
+ if(phase==='play'&&z?.eligible){
+  const cells=z.views.map(v=>{const b=v.metrics.partner_bias;return [v.role,v.lead,v.views,b?.n??0,num(b?.mean[0]),num(b?.mean[2]),interval(b)]});
+  html+='<article><h2>First voluntary partner turns</h2><p class="small">'+z.joined+' standing joined games in '+z.eligible+' separately enrolled deals. Includes losses. Turns without uncertain trumps are excluded from the scored count. Each seat can appear once per joined deal.</p><div class="scroll">'+table(['Observer','Position','Turns','Scored','Bias A','Bias ordered','Δ bias [95%]'],cells)+'</div></article>';
+ }
  $('summary').innerHTML=html;
  if($('toggle'))$('toggle').onclick=()=>{mode=mode==='plot'?'table':'plot';draw()};
- $('quality').innerHTML='';
+ const reviews=rows.flatMap(s=>Object.entries(s.reviews||{}).filter(([,r])=>r).map(([arm,r])=>{
+  const m=r.metrics,lo=m.gain.low,hi=m.gain.high,range=lo==null?'—':'['+sign(lo)+', '+sign(hi)+']';
+  return [esc(s.name),arm==='A'?'Rust A':'Ordered',r.deals,pct(m.change.mean),sign(m.gain.mean),range,pct(m.favorite_flip.mean),pct(m.teacher_match.mean)];
+ }));
+ const work=rows.filter(s=>s.reviews?.A).map(s=>{const r=s.reviews.A;return [esc(s.name),r.roots,...r.visits.map(n=>num(n/1e6,1)),pct(r.evidence_visits/r.visits[1]),...r.full.map(n=>n.toLocaleString())]});
+ $('quality').innerHTML=reviews.length?'<article><h2>Do different choices earn more?</h2><p class="small">Two matched selection streams at 96 sweeps. Each reviewer prices all actions twice at 512 sweeps on separate samples. Gain is the ordered choice minus the Rust A choice, in expected seat points. Agreements count as zero. Each reviewer may favor its own model.</p><div class="scroll">'+table(['Stage','Reviewer','Deals','Changed','Gain','95% interval','Reviewer flip','Teacher match'],reviews)+'</div><p class="small">Reviewer flip counts changes in the top action across repeat reviews. Teacher match compares those favorites with the recorded action group.</p><h3>Selection work</h3><div class="scroll">'+table(['Stage','Roots','A visits (M)','Ordered (M)','Evidence share','A evaluations','Ordered evaluations'],work)+'</div><p class="small">Counts include both selection streams, with aliases charged once. Work is measured under a shared host and cannot establish speed.</p></article>':'';
+
  list();
 }
 function list(){
  const q=$('query').value.toLowerCase();
  filtered=data.cases.filter(r=>r.cohort===$('panel').value&&(r.phase==='play'?'play':'bid')===phase&&[r.id,r.seed,r.observer,r.history,r.contract,...r.stages].join(' ').toLowerCase().includes(q));
  $('match').textContent=filtered.length+' decisions · seats are numbered 1–4 · change is in nats';
- $('list').innerHTML=table(['Study ID','Stage','Seat','Contract','Public bids','Cards','Log change','Ordered ESS'],filtered.map(r=>[esc(r.id),esc(r.stages.join(', ')),r.actor+1,esc(r.contract),esc(r.history||'No bids'),r.cards,sign(r.B.log-r.A.log),pct(r.B.support)]));
+ $('list').innerHTML=table(['Study ID','Stage','Seat','Contract','Public bids','Cards','Log change','Ordered ESS','A → ordered, both streams'],filtered.map(r=>[esc(r.id),esc(r.stages.join(', ')),r.actor+1,esc(r.contract),esc(r.history||'No bids'),r.cards,sign(r.B.log-r.A.log),pct(r.B.support),esc((r.reviews?.A||r.reviews?.B)?.names.map(x=>x.join(' → ')).join(' · ')||'—')]));
 }
 $('panel').onchange=draw;
 $('query').oninput=list;

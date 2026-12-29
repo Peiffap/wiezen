@@ -110,3 +110,18 @@ as a sensitivity check of the source of the observations. These deals are
 independent, so differences between cohorts combine sampling variation and
 teacher effects. Neither teacher has been demonstrated to match a 60/10
 second player.
+
+### Additional joined partnership diagnostic
+
+After inspecting the first 16 natural deals, freeze a separate joined-only
+diagnostic on **subsequent** natural indices 16–511 and deeper indices
+0–31. Keep all standing joined games, including losses. Select each
+partner's own first voluntary turn, identified from the recorded Vraag
+and Meegaan seats, whether or not either appears in the main stage sample.
+Reuse a bank for identical observations. Keep existing stage definitions
+and primary review selection unchanged. Record missing turns, total games,
+opening lead and later trick position, role, number of earlier plays,
+and availability of uncertain trumps. Report signed and absolute error
+in expected remaining partner trumps by observer and lead status. Use
+only public facts and that observer's private information for prediction.
+Never select by estimated strength, realized trick count or result.
