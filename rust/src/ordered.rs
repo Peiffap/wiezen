@@ -34,7 +34,7 @@ impl Settings {
         Ok(())
     }
 
-    fn normalize(self, menu: &mut [Price]) {
+    pub(crate) fn normalize(self, menu: &mut [Price]) {
         let best = menu
             .iter()
             .map(|p| p.points)
@@ -66,7 +66,7 @@ pub(super) struct Price {
 }
 
 impl Price {
-    fn new(action: Action, points: f64) -> Self {
+    pub(crate) fn new(action: Action, points: f64) -> Self {
         Self {
             action,
             points,
