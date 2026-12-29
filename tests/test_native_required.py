@@ -195,7 +195,7 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
     app.run()
     assert not app.exception and not app.error and not app.button and not app.slider
     assert any("Read-only review" in c.value for c in app.caption)
-    assert app.selectbox[1].value == run
+    assert app.selectbox(key="saved_review_saved").value == run
     events = views[-1]["events"]
     assert events[4]["label"] == "Unjoined Vraag"
     assert events[5]["analysis"]["options"][0]["ev"] == 2
@@ -211,7 +211,7 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
         assert data["decision_log"] == record["decision_log"]
     markdown = files["text/markdown"]()
     assert "Unjoined Vraag" in markdown and "H2" in markdown and "-9" in markdown
-    app.selectbox[1].select(0).run()
+    app.selectbox(key="saved_review_saved").select(0).run()
     assert not app.exception and "posthoc_analysis" not in json.loads(
         files["application/json"]()
     )

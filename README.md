@@ -90,6 +90,17 @@ You can start another deal immediately. Select **Review this deal** or pick
 a game from **Saved deals**. **Review last deal** in Assist opens the most
 recent manual settlement in the session.
 
+Search the cards by **Play** or **Assist**, player, contract, suit, trick
+target, date or game number. Try `assist solo hearts` or `game 12`.
+Accents and capitalization are optional. **Show selected** returns to the
+open game after browsing other pages. The table game number can repeat
+after a scoreboard reset. The archive number (#) distinguishes saved deals.
+
+The progress bar counts decisions with every required view saved. It covers
+your decisions in Play and all seats in Assist when all hands are available.
+If only your hand is known, it counts your player view alone. Personal
+recalculations and individual bot requests leave this count unchanged.
+
 In **Play**, automatic review covers your own decisions. Select a bot bid
 or card in the move list to see any saved estimates. With all four hands
 recorded, **Analyze this position** requests just that decision in both

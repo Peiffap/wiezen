@@ -259,7 +259,8 @@ def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
 @pytest.mark.parametrize("destination", ["Play", "Assist"])
-def test_late_review_refresh_cannot_replace_the_live_table(destination):
+@pytest.mark.parametrize("poll", ["archive_poll", "review_poll"])
+def test_late_review_refresh_cannot_replace_the_live_table(destination, archive, poll):
     from streamlit.testing.v1.element_tree import parse_tree_from_messages
 
     review.enqueue(review.HISTORY, "waiting", deal())
@@ -272,7 +273,7 @@ def test_late_review_refresh_cannot_replace_the_live_table(destination):
     tick = next(
         m.delta.fragment_id
         for m in app._last_run_msgs
-        if "keep playing" in m.delta.new_element.markdown.body
+        if m.delta.new_element.bidi_component.id.endswith(poll)
     )
     storage = app._fragment_storage
     refresh = storage.lookup(tick)
@@ -295,12 +296,14 @@ def test_late_review_refresh_cannot_replace_the_live_table(destination):
     assert not app.get("download_button")
     assert not any("keep playing" in c.value for c in app.caption)
     app.segmented_control[0].select("Review").run()
-    assert not app.exception and app.selectbox(key="review_key").value == "waiting"
+    assert not app.exception and archive(app)["selected"] == "waiting"
     assert any("keep playing" in c.value for c in app.caption)
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
-def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypatch):
+def test_review_screen_preserves_table_and_opens_flagged_deal(
+    tmp_path, monkeypatch, archive
+):
     path = tmp_path / "practice.db"
     monkeypatch.setattr(review, "HISTORY", path)
     monkeypatch.setattr(review, "_evaluate", lambda *_: raw(estimates()))
@@ -316,7 +319,7 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypa
     import practice_coach
 
     key = app.session_state["review_key"]
-    assert app.selectbox(key="review_key").value == key
+    assert archive(app)["selected"] == key
     first = practice_coach.replay(*review.history(path)[key])["events"][0]
     assert first["analysis"]["flag"]
     app.segmented_control(key="practice_page").select("Play").run()
@@ -325,7 +328,9 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(tmp_path, monkeypa
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
-def test_finished_table_saves_once_and_links_to_that_deal(tmp_path, monkeypatch):
+def test_finished_table_saves_once_and_links_to_that_deal(
+    tmp_path, monkeypatch, archive
+):
     path = tmp_path / "local.db"
     monkeypatch.setattr(review, "HISTORY", path)
     table = _wiezen_core.PracticeTable(0, 3, [("rust_a", 200, 500, None)] * 3)
@@ -339,7 +344,7 @@ def test_finished_table_saves_once_and_links_to_that_deal(tmp_path, monkeypatch)
     app.query_params["mode"] = "practice"
     app.session_state["practice_match"] = dict(
         table=table,
-        number=1,
+        number=14,
         totals=[0] * 4,
         key="test",
         picks=[("Rust · full rollouts", 200, 500)] * 3,
@@ -350,6 +355,10 @@ def test_finished_table_saves_once_and_links_to_that_deal(tmp_path, monkeypatch)
     assert not app.exception
     assert not any(b.label == "Analyze this deal" for b in app.button)
     assert review.status(path) == {app.session_state["review_key"]: "queued"}
+    selected = archive(app)
+    assert selected["games"][0]["game_no"] == 14
+    assert selected["games"][0]["number"] == 1
+    assert selected["games"][0]["key"] == selected["selected"]
     game = next(iter(review.history(path).values()))[0]
     assert review.fixed_available(game)
     assert (
@@ -490,3 +499,34 @@ def test_live_hint_groups_explicit_matches_only_on_the_human_turn(monkeypatch):
         app.run()
         assert not app.exception and not app.success and not app.dataframe
     assert len(calls) == 1
+
+
+def test_archive_progress_refresh_preserves_replay_and_rejects_stale_clicks(
+    archive, component_click, monkeypatch
+):
+    for source in ("manual", "practice"):
+        review.enqueue(review.HISTORY, source, deal(source=source))
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["mode"] = "review"
+    app.run()
+    original = archive(app)
+    assert original["selected"] == "practice"
+    assert [g["status"] for g in original["games"]] == ["queued", "queued"]
+    assert archive(app, "manual")["selected"] == "manual"
+    component_click(
+        app, "wiezen_archive", "select", dict(token=original["token"], key="practice")
+    )
+    assert archive(app)["selected"] == "manual"
+
+    def forbidden(*args):
+        pytest.fail("A progress poll loaded replay estimates")
+
+    monkeypatch.setattr(review, "selected", forbidden)
+    tick = next(
+        m.delta.fragment_id
+        for m in app._last_run_msgs
+        if m.delta.new_element.bidi_component.id.endswith("archive_poll")
+    )
+    app._run(fragment_id=tick)
+    assert not app.exception and not app.error
+    assert archive(app)["selected"] == "manual"

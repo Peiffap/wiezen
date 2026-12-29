@@ -294,7 +294,7 @@ practice_coach.render()
     return AppTest.from_string(script.replace("GAMES", repr([game(), game()]))).run()
 
 
-def test_log_only_personal_request_uses_selected_deal_and_clocks(monkeypatch):
+def test_log_only_personal_request_uses_selected_deal_and_clocks(monkeypatch, archive):
     calls = []
 
     def request(path, key, bid, move, *, view):
@@ -305,9 +305,9 @@ def test_log_only_personal_request_uses_selected_deal_and_clocks(monkeypatch):
     app = _app()
     assert not app.exception and not calls
     assert len(app.get("download_button")) == 2
-    assert "Entry 2" in app.selectbox[0].options[0]
+    assert archive(app)["games"][0]["entry"] == 2
     key = list(game_review.manual_entries([game()]))[0][0]
-    app.selectbox[0].select(key).run()
+    archive(app, key)
     app.slider[0].set_value(118)
     app.slider[1].set_value(27)
     next(b for b in app.button if b.label == "Start personal review").click().run()
@@ -350,7 +350,7 @@ def test_short_deep_review_uses_only_recorded_turns(review_report):
     assert "## Full-deal hindsight" not in report
 
 
-def test_shared_archive_links_imports_and_only_queues_on_request(monkeypatch):
+def test_shared_archive_links_imports_and_only_queues_on_request(monkeypatch, archive):
     import hashlib
 
     first = practice_review.manual_view(game())
@@ -361,21 +361,21 @@ def test_shared_archive_links_imports_and_only_queues_on_request(monkeypatch):
     practice_review.save(practice_review.HISTORY, key, first)
     app = _app()
     assert not app.exception
-    saved = app.selectbox(key="review_key")
-    assert len(app.selectbox) == 1 and len(saved.options) == 2
-    assert saved.value == key
+    saved = archive(app)
+    assert not app.selectbox and len(saved["games"]) == 2
+    assert saved["selected"] == key
     assert len(app.get("download_button")) == 2
     newer = next(
-        k for k, index, _ in game_review.manual_entries([game(), game()]) if index == 1
+        k for k, index in game_review.manual_entries([game(), game()]) if index == 1
     )
-    saved.select(newer).run()
+    archive(app, newer)
     assert len(app.get("download_button")) == 2 and not app.exception
     assert list(practice_review.summaries(practice_review.HISTORY)) == [key]
     assert not practice_review.status(practice_review.HISTORY)
     next(b for b in app.button if b.label == "Analyze this deal").click().run()
     assert not app.exception
     assert practice_review.status(practice_review.HISTORY) == {newer: "queued"}
-    assert len(app.selectbox[0].options) == 2 and app.selectbox[0].value == newer
+    assert len(archive(app)["games"]) == 2 and archive(app)["selected"] == newer
     assert app.session_state["game_history"] == [game(), game()]
 
 

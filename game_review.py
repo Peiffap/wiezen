@@ -609,8 +609,7 @@ def manual_entries(history):
                 )
             except (KeyError, TypeError, IndexError, ValueError, AttributeError):
                 pass  # Older logs can still have live advice and an export.
-        label = f"Manual · Game {game.get('game_no', index + 1)} · {game['contract']} · {names[game['declarer']]} · Entry {index + 1}"
-        yield key or f"log-{index}", index, label
+        yield key or f"log-{index}", index
 
 
 def saved_estimates(game):

@@ -86,7 +86,6 @@ def open_deal(key):
     state = st.session_state
     state.practice_page = "Review"
     state.review_key = key
-    state.last_review_key = key
     state.review_revision = state.get("review_revision", 0) + 1
 
 
@@ -471,41 +470,100 @@ def _viewer(key, snapshot, payload):
     return pending
 
 
+archive = table_component("wiezen_archive", "archive", "archive")
+
+
+def _manual_card(record, *, pending=False):
+    """Metadata for JSON-only and unconfirmed games. No native replay needed."""
+    scores = record.get("score_changes")
+    card = dict(
+        source="manual",
+        game_no=record.get("game_no"),
+        date=record.get("date"),
+        players=record["players"],
+        contract=record["contract"],
+        trump=record.get("trump"),
+        target=record.get("target", rules.TARGETS.get(record["contract"])),
+        score=scores[0] if isinstance(scores, (list, tuple)) and scores else None,
+        status="pending" if pending else "",
+        done=0,
+        total=None,
+    )
+    if not pending:
+        try:
+            view = review.manual_view(record)
+            card.update(
+                total=review.automatic_turns(view),
+                fixed_available=review.fixed_available(view),
+                all_seats=len(review.automatic_seats(view)) == 4,
+            )
+        except (KeyError, TypeError, IndexError, ValueError, AttributeError):
+            pass  # An old score without a replay still has a downloadable log.
+    return card
+
+
+@st.fragment
+def _catalog():
+    state = st.session_state
+    if state.get("practice_page", "Review") != "Review":
+        return
+    games = review.cards(review.HISTORY)
+    numbers = {k: i for i, k in enumerate(reversed(games), 1)}
+    pending = state.get("pending_manual")
+    cards = (
+        {pending["review_key"]: _manual_card(pending, pending=True)} if pending else {}
+    )
+    cards.update(games)
+    linked = dict(game_review.manual_entries(state.get("game_history", [])))
+    for k, index in linked.items():
+        if k not in cards:
+            cards[k] = _manual_card(state.game_history[index])
+        cards[k]["entry"] = index + 1
+    if not cards:
+        st.info("Finish a deal in Play or Assist to review it here.")
+        return
+    key = state.get("review_key")
+    if key not in cards:
+        key = state.review_key = next(iter(cards))
+    revision = state.get("review_revision", 0)
+    identity = key, revision
+    if state.get("archive_ticket", (None,))[0] != identity:
+        state.archive_ticket = identity, secrets.token_hex(12)
+    token = state.archive_ticket[1]
+    result = archive(
+        data=dict(
+            games=[
+                dict(game, key=k, number=numbers.get(k)) for k, game in cards.items()
+            ],
+            selected=key,
+            revision=revision,
+            token=token,
+        ),
+        key="review_archive",
+        on_select_change=lambda: None,
+    )
+    click = result.select
+    if isinstance(click, dict) and click.get("token") == token:
+        target = click.get("key")
+        if isinstance(target, str) and target in cards and target != key:
+            state.review_key = target
+            st.rerun()
+    if (
+        any(c["status"] in ("queued", "running") for c in games.values())
+        and not game_review.engine_issue()
+    ):
+        _poll(data=monotonic(), key="archive_poll", on_tick_change=lambda: None)
+    return key, numbers, linked
+
+
 def render():
     state = st.session_state
     choices = state.setdefault("saved_review_choices", {})
-
-    # Keep the selector out of the polling fragment. Its labels only depend
-    # on the immutable deal, never on a background estimate.
-    games = review.summaries(review.HISTORY)
-    labels = {}
-    numbers = {k: i for i, k in enumerate(reversed(games), 1)}
-    for k, (date, source, contract, score) in games.items():
-        stamp = date[:19].replace("T", " ")
-        labels[k] = (
-            f"#{numbers[k]} · {stamp} · {source.title()} · {contract} · {score:+} pts"
-        )
-    linked = {}
-    for k, index, label in game_review.manual_entries(state.get("game_history", [])):
-        linked[k] = index
-        labels.setdefault(k, label)
-    pending = state.get("pending_manual")
-    if pending:
-        labels = {
-            pending[
-                "review_key"
-            ]: f"Pending · Manual · Game {pending['game_no']} · {pending['contract']}",
-            **labels,
-        }
-    if not labels:
-        st.info("Finish a deal in Play or Assist to review it here.")
+    catalog = _catalog()
+    if not catalog:
         return
-    if "review_key" not in state and state.get("last_review_key") in labels:
-        state.review_key = state.last_review_key
-    key = st.selectbox(
-        "Saved deals", list(labels), format_func=labels.get, key="review_key"
-    )
-    state.last_review_key = key
+    key, numbers, linked = catalog
+    pending = state.get("pending_manual")
     preview = pending is not None and key == pending["review_key"]
     record = pending if preview else None
     if key in linked:
@@ -534,7 +592,7 @@ def render():
             st.caption(
                 f"Read-only review. Dashes mark unavailable trick counts and winners. {issue}"
             )
-        if key in games:
+        if key in numbers:
             snapshot = review.selected(review.HISTORY, key, choices.get(key))
             game, results = snapshot["game"], snapshot["results"]
             payload = replay(game, results, read_only=bool(issue))
