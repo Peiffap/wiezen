@@ -9,7 +9,6 @@ from statistics import mean, stdev
 
 import numpy as np
 
-import rules
 import strategy
 from experiments.ordered_measure import check
 from experiments.ordered_study.downside import downside
@@ -142,12 +141,13 @@ def calibration(rows):
 
 
 def actual(games, source):
+    joined = strategy.require_native().contract_info("Vraag + meegaan")
     out = {}
     for i, (g, line) in enumerate(zip(games, source.splitlines(), strict=True)):
         tag, k, kind, *fields = line.split()
         check((tag, int(k)) == ("actual", i), "Unmatched settlement")
         contract = g["contract"].replace("_", " ")
-        if contract != "Vraag + meegaan":
+        if contract != joined["contract"]:
             check(kind == "other" and not fields, "Unexpected standing pair")
             continue
         asker, partner, *won = map(int, fields)
@@ -159,7 +159,7 @@ def actual(games, source):
             "Invalid partner record",
         )
         settlement = strategy.score_game(
-            contract, rules.TARGETS[contract], won, asker, partner
+            contract, joined["target"], won, asker, partner
         )
         out[id_key(g)] = dict(
             asker=asker,
