@@ -43,3 +43,27 @@ def test_hybrid_normalization_and_terminal_returns():
             assert min(abs(target * 30 - score) for score in scores) < 1e-4
     with pytest.raises(ValueError, match="invalid policy"):
         native.rl_hybrid(lambda *_: ([], 0.0), 1, 15, 2, True)
+
+
+def test_bidding_evidence_uses_global_action_ids(tmp_path, monkeypatch, capsys):
+    import io
+    import sys
+
+    from bid_likelihood import run
+    from safetensors.torch import save_file
+
+    model = Residual()
+    with torch.no_grad():
+        model.policy[-1].weight.zero_()
+        model.policy[-1].bias.zero_()
+        model.policy[-1].bias[53] = torch.log(torch.tensor(3.0))
+    path = tmp_path / "policy.safetensors"
+    save_file(model.state_dict(), path)
+    # Same action, different menu positions. Also test the opposite action.
+    monkeypatch.setattr(
+        sys, "stdin", io.StringIO("3\n53 2 52 53 5\n53 2 53 52 4\n52 2 53 52 1\n")
+    )
+    run(path)
+    assert list(map(float, capsys.readouterr().out.split())) == pytest.approx(
+        [0.75, 0.75, 0.25]
+    )

@@ -19,11 +19,14 @@ def run(path):
         for _ in range(int(header)):
             a, n, *ids = map(int, input().split())
             menu = ids[:n]
-            chosen.append(menu.index(a))
+            assert a in menu
+            chosen.append(a)
             rows.append((ids[n:], menu, [0.0] * n, 0.0))
         x, mask, _, _ = tensors(rows)
         logits, _ = net(x, mask)
         p = logits.softmax(1)[range(len(rows)), chosen]
+        if not (torch.isfinite(p).all() and (p > 0).all()):
+            raise ValueError("Invalid observed bid probability")
         print(*p.tolist(), flush=True)
 
 
