@@ -387,7 +387,7 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
-def test_finished_table_saves_once_and_links_to_that_deal(
+def test_finished_table_saves_once_and_opens_from_library(
     tmp_path, monkeypatch, archive
 ):
     path = tmp_path / "local.db"
@@ -410,7 +410,9 @@ def test_finished_table_saves_once_and_links_to_that_deal(
     )
     app.run().run()
     assert not app.exception and len(review.cards(path)) == 1
-    next(b for b in app.button if b.label == "Review this deal").click().run()
+    assert not any(b.label == "Review this deal" for b in app.button)
+    app.segmented_control[0].select("Review").run()
+    archive(app, next(iter(review.cards(path))))
     assert not app.exception
     assert review.status(path) == {} and not review.pending(path)
     key = app.session_state["review_key"]

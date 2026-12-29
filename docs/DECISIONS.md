@@ -277,7 +277,10 @@ review queue. Show the selected result in replay and project it into the
 existing Markdown and JSON downloads. Preserve earlier results while a
 recalculation runs or after a failure. A personal review changes only the
 human estimates. Saving or browsing a Play game never requests a review.
-Offer individual decisions, my moves or everyone. Reuse existing work
+Play offers analysis for my moves or everyone. Open saved deals and
+request individual decisions in Review. In Play and replay, distinguish
+who took the trick from which side made the contract. Show separate
+outcomes for independent declarers alongside the native seat totals. Reuse existing work
 only for the same deal, actor, decision, perspective, model, engine build,
 policy and effective clock. Keep all earlier versions selectable. Rust A
 remains the default. Ordered auction evidence is an explicit experiment.

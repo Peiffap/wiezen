@@ -319,3 +319,40 @@ test("the live badge names the table and keeps session identity separate from th
   const assist = fixture({ manual: true, session_id: 14, number: 2 });
   assert.match(assist.html, /data-wiezen="manual">Assist · Session 14</);
 });
+
+test("the trick taker and the declaring partnership can be on opposite teams", () => {
+  const values = {
+    phase: "Done", actor: null, contract: "Vraag + meegaan",
+    independent: false, target: 8, side: [0, 2], leader: 1,
+    records: [[0,"C3"], [1,"CA"], [2,"C4"], [3,"C5"]],
+    scores: [4,-4,4,-4], won: [6,2,4,1],
+  };
+  const { html } = fixture(values);
+  assert.match(html, /Final trick · Left won · Defense · Left \+ Right/);
+  assert.match(html, /Vraag \+ meegaan<\/strong><div>You \+ Across · <b>Made/);
+  assert.match(html, /10 tricks · target 8 · 2 overtricks/);
+  assert.match(html, /You scored \+4 this deal/);
+  const lost = fixture({ ...values, leader: 2, won: [4,4,2,3], scores: [-8,8,-8,8] }).html;
+  assert.match(lost, /Across won · Declaring team · You \+ Across/);
+  assert.match(lost, /Failed.*6 tricks · target 8 · 2 short/);
+  assert.doesNotMatch(lost, /overtrick/);
+  const live = fixture({ ...values, phase:"Play", actor: 2, leader: 2, scores:null, won:[0,0,1,0] }).html;
+  assert.match(live, /Last trick · Across won · Declaring team · You \+ Across/);
+  assert.doesNotMatch(live, /contract-result/);
+});
+
+test("show actual tricks only for early settlement and separate exact goals", () => {
+  const done = { phase: "Done", actor:null, scores:[3,-1,-1,-1], side:[0], independent:false };
+  const alone = fixture({ ...done, contract:"Vraag alleen", target:5, won:[6,2,2,3] }).html;
+  assert.match(alone, /6 tricks · target 5 · 1 overtrick</);
+  const early = fixture({ ...done, contract:"Abondance 9", target:9, won:[9,0,0,1] }).html;
+  assert.match(early, /Made.*9 tricks · target 9.*Settled after 10 of 13/);
+  const exact = fixture({
+    ...done, contract:"Piccolo", side:[0,1], independent:true, target:1,
+    won:[1,2,7,3], scores:[16,-16,0,0],
+  }).html;
+  assert.match(exact, /You · <b>Made<\/b><br>1 trick · goal exactly 1/);
+  assert.match(exact, /Left · <b>Failed<\/b><br>2 tricks · goal exactly 1/);
+  assert.doesNotMatch(exact, /overtrick|together/);
+  assert.doesNotMatch(fixture({ ...done, contract:"Redeal", side:[],scores:[0,0,0,0] }).html, /contract-result/);
+});

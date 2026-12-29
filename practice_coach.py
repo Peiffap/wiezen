@@ -445,44 +445,38 @@ def after_play(key, match):
         _notice(
             "requested", f"{SCOPES[match['requested']]} · Open Review for progress."
         )
-    else:
-        st.caption(
-            "Saved. Next deal starts without requesting a review. Choose Rust A here or open Review for more settings."
-        )
+        return
+    st.caption("Saved in Review. Analyze moves below or start the next deal.")
     with st.container(horizontal=True):
-        if not match.get("requested"):
-            for scope, label in (
-                ("personal", "Review my moves"),
-                ("everyone", "Review all moves"),
+        for scope, label in (
+            ("personal", "Review my moves"),
+            ("everyone", "Review all moves"),
+        ):
+            if st.button(
+                label,
+                key=f"{key}_{scope}",
+                help=(
+                    f"Rust A · up to {review.BID_SECONDS}s per bid and {review.CARD_SECONDS}s per play, per view. "
+                    + (
+                        "Includes the three bots."
+                        if scope == "everyone"
+                        else "Your decisions only."
+                    )
+                ),
             ):
-                if st.button(
-                    label,
-                    key=f"{key}_{scope}",
-                    help=(
-                        f"Rust A · up to {review.BID_SECONDS}s per bid and {review.CARD_SECONDS}s per play, per view. "
-                        + (
-                            "Includes the three bots."
-                            if scope == "everyone"
-                            else "Your decisions only."
-                        )
-                    ),
-                ):
-                    try:
-                        _request(
-                            key,
-                            scope,
-                            review.BID_SECONDS,
-                            review.CARD_SECONDS,
-                            "rust_a",
-                        )
-                    except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
-                        st.error(f"Could not start review. {exc}")
-                    else:
-                        match["requested"] = scope
-                        st.rerun()
-        st.button(
-            "Review this deal", key=f"open_{key}", on_click=open_deal, args=(key,)
-        )
+                try:
+                    _request(
+                        key,
+                        scope,
+                        review.BID_SECONDS,
+                        review.CARD_SECONDS,
+                        "rust_a",
+                    )
+                except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
+                    st.error(f"Could not start review. {exc}")
+                else:
+                    match["requested"] = scope
+                    st.rerun()
 
 
 def _settings(key, snapshot, payload, selected, choices, busy):
@@ -744,7 +738,7 @@ def _catalog():
             game["status"] = ""
             if not game["done"]:
                 game.update(scope=None, total=0)
-    # Direct links from Play and Assist arrive with just a saved key.
+    # Direct links from Assist arrive with just a saved key.
     if "review_key" in state:
         if state.review_key in games:
             state.review_number = games[state.review_key]["number"]
