@@ -2,9 +2,9 @@
 
 The [assessment plan](VRAAG_ASSESSMENT.md) fixes the population, work
 limits and later comparisons. The source review covers the forecast
-stage only. Registration and launch remain disabled until a separate
-checkpoint pins the verified executable, synthetic manifest and exclusion
-inventory. Use the archived [pilot instructions](VRAAG_COUPLING_COST.md)
+stage only. The independently checked pins below identify the materials.
+Registration and collection each require separate approval.
+Use the archived [pilot instructions](VRAAG_COUPLING_COST.md)
 at `82f3c51` for the older cost-only experiment.
 
 ## Before registration
@@ -58,7 +58,7 @@ that cannot change. Retain the stop record, failed work, unknown costs
 and all partial files on failure. Never retry a failed collection.
 
 The reader checks every ordinal, absolute event, menu, direct trace,
-orientation and work record. For full blocks, invert the permutation
+orientation and work record. For full blocks it inverts the permutation
 to check for repeated independent index sequences even when the words
 change. It recomputes mass and effective sample
 size from emitted log weights, checks distributions in absolute seat
@@ -86,3 +86,61 @@ scoring. Future calibration must retain feasible owner probabilities
 of zero, count every feasible seat-card prediction by stratum and
 show empty bins with zero denominators. Only replay determines hard
 feasibility. No assessment request, label or score belongs in Git.
+
+## Archived launch and readback
+
+The exclusion audit at `7c9be36` matched all 759 paths, 43,702 distinct
+large request and library keys, 883 sampler streams and 3,785 synthetic
+slots. These sets can overlap. It retained every earlier reservation
+including 226,640 dd60 slots. The inventory reader uses only archived
+requests, metadata and reservation formulas.
+
+| Record | SHA-256 |
+|---|---|
+| Inventory | `aa28ece8617d25b2943e1bf21093e5ca826baabebea1abbf98439728dae0ae83` |
+| 1,359,840 slots in reservation order | `0df25d16124b2123faad78ad023e09937529f13bf2494d6caa97f36f7d94b189` |
+
+These commands correspond to three separately reviewed steps.
+For registration, use the reviewed clean harness with the inventory
+pin in source, the original compiler record and binary in `NEW`, and
+a fresh absolute `ROOT` outside the repository. Check the harness commit
+and status before each step. The earlier inventory audit revision is
+insufficient for registration.
+
+```sh
+test "$(git rev-parse HEAD)" = "$HARNESS"
+test -z "$(git status --porcelain)"
+nice -n 15 uv run --no-sync python -m experiments.mechanism.vraag_assessment freeze \
+  "$ROOT" "$NEW/probe" "$INVENTORY" \
+  aa28ece8617d25b2943e1bf21093e5ca826baabebea1abbf98439728dae0ae83
+```
+
+Record the resulting freeze digest. Require independent confirmation
+of the digest, all 576 ordered requests and the exact binary before a
+separate launch decision. On launch approval only, start one serial
+worker and share `ROOT/index.html`. Use the approved digest, not a hash
+taken from an unchecked directory.
+
+```sh
+nice -n 15 uv run --no-sync python -m experiments.mechanism.vraag_assessment run \
+  "$ROOT" "$FREEZE_SHA"
+```
+
+On clean exit, give reviewers the exact completion and ledger digests.
+For readback keep the original directory in place because the native
+manifests record absolute paths. Restore the exact clean harness given
+by `probe.json` and compare against the reviewed commit. The audit never
+invokes the executable. Verify the independently supplied completion
+digest both before and after readback.
+
+```sh
+test "$(git rev-parse HEAD)" = "$HARNESS"
+test -z "$(git status --porcelain)"
+printf '%s  %s\n' "$COMPLETE_SHA" "$ROOT/complete.json" | shasum -a 256 -c -
+nice -n 15 uv run --no-sync python -m experiments.mechanism.vraag_assessment audit \
+  "$ROOT" "$FREEZE_SHA"
+printf '%s  %s\n' "$COMPLETE_SHA" "$ROOT/complete.json" | shasum -a 256 -c -
+```
+
+Stop on any discrepancy. An incomplete collection remains in place for
+failure review only. Never invoke `run` to verify an archive.

@@ -24,10 +24,9 @@ from . import vraag_controls as controls
 from . import vraag_panel as panel
 
 # Require separate review of the native build, control pack and exclusions.
-# No source-only checkout can freeze a study or invoke the probe.
 SOURCE = "c75d564920ddf5c29000a7a3f59cebac1c52ea57c0c8c56c8baeb489196df747"
 PROBE = "2a9dfffdf7cc2d2727396bcc9826fee56704ff74c449aa2b8b8ca8a8e27bfbd6"
-EXCLUSIONS = None
+EXCLUSIONS = "aa28ece8617d25b2943e1bf21093e5ca826baabebea1abbf98439728dae0ae83"
 LIMIT = panel.LIMIT
 COMPILER = "07d48ab705248172ffbfbfbfafb9df9197454d36f22940158cb6ab38a0b6788b"
 
