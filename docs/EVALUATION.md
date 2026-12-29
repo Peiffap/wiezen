@@ -405,6 +405,9 @@ uv run --no-sync python -m experiments.positions report "$D"
   clock and controls the maximum number of draws. Forced and resolved
   situations can use less. Check decisions, values and counts for parity.
 
+See the [paired choice design](PAIRED_CHOICES.md) for reusing frozen
+reviews and retaining exact agreements when a full review is absent.
+
 ### Reading the dashboard
 
 The top row explains each player and its clock. A **full rollout**
