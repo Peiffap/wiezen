@@ -210,3 +210,48 @@ def test_release_caption_uses_serving_revision_even_in_read_only_review(monkeypa
     monkeypatch.delenv("WIEZEN_REVISION")
     app.run()
     assert all(revision not in c.value for c in app.sidebar.caption)
+
+
+def test_sparse_exchange_without_engine_keeps_play_and_saved_bid(monkeypatch, archive):
+    import practice_coach
+
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    path = practice_review.HISTORY
+    practice_review.save(
+        path,
+        "swap",
+        dict(
+            phase="Done",
+            source="manual",
+            dealer=3,
+            contract="Miserie",
+            declaration=None,
+            bids=[(0, "Pass", None), (3, "Miserie", None)],
+            turned="S2",
+            exchange=("H2", 0),
+            side=[3],
+            scores=[6, 6, 6, -18],
+            hand=["H" + r for r in "3 4 5 6 7 8 9 10 J Q K A".split()],
+            records=[(0, "S2"), (1, "C2"), (2, "D2"), (3, "H2")],
+            auction_log=[
+                dict(
+                    phase="auction",
+                    bid_index=0,
+                    advice=[dict(action="Pass", expected_score=1, samples=8)],
+                )
+            ],
+        ),
+    )
+    before = path.read_bytes()
+    views = []
+    monkeypatch.setattr(practice_coach, "viewer", lambda data, key: views.append(data))
+    app = AppTest.from_file(str(APP), default_timeout=20)
+    app.query_params["mode"] = "review"
+    app.run()
+    archive(app, "swap")
+    assert not app.exception and len(app.get("download_button")) == 2
+    data = views[-1]
+    assert data["read_only"] and data["bidding_hands"] is None
+    assert data["exchange"] and "S2" in data["hands"][0]
+    assert data["events"][0]["live"]["options"][0]["ev"] == 1
+    assert path.read_bytes() == before

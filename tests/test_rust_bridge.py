@@ -300,6 +300,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         legal_cards=lambda: None,
         trick_winner=lambda: None,
         replay_prefix=lambda: None,
+        grade_review=lambda: None,
         PublicCursor=type("PublicCursor", (), {"coordinates": lambda: None}),
         payouts_fixed=lambda: None,
         auction_view=lambda: None,
@@ -319,6 +320,10 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
     monkeypatch.setattr(wiezen_core, "_wiezen_core", core)
     monkeypatch.setattr(strategy, "_rust_core", core)
     assert strategy.require_native() is core
+    with monkeypatch.context() as missing:
+        missing.delattr(core, "grade_review")
+        with pytest.raises(RuntimeError, match="uv sync"):
+            strategy.require_native()
     core.AUCTION_POLICY = "paired_screen_v1"
     with pytest.raises(RuntimeError, match="Rebuild.*uv sync"):
         strategy.require_native()

@@ -309,6 +309,8 @@ impl ContractKind {
         }
     }
 }
+const ACES: u64 = (1 << 12) | (1 << 25) | (1 << 38) | (1 << 51);
+
 /// A hand is a set of cards represented by one 64-bit word.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Hand(u64);
@@ -331,7 +333,7 @@ impl Hand {
         }
     }
     fn declaration(self) -> Option<&'static str> {
-        match self.cards().filter(|c| c.rank == Rank::Ace).count() {
+        match (self.0 & ACES).count_ones() {
             3 => Some("Troel"),
             4 => Some("Troela"),
             _ => None,
@@ -592,6 +594,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::contract_utility_fast, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::evaluate, m)?)?;
+    m.add_function(wrap_pyfunction!(bindings::grade_review, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::score_game_fast, m)?)?;
     Ok(())
 }

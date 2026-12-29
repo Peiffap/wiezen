@@ -21,6 +21,10 @@ clang -fobjc-arc -framework AppKit -framework WebKit tests/ui/snapshot.m -o "$ou
 "$out/snapshot" "$out/retry.html" "$out/retry-phone" 390 950
 "$out/snapshot" "$out/answer.html" "$out/answer" 1100 1210
 "$out/snapshot" "$out/answer.html" "$out/answer-phone" 390 2030
+"$out/snapshot" "$out/exchange.html" "$out/exchange" 1100 565
+"$out/snapshot" "$out/exchange.html" "$out/exchange-phone" 390 720
+"$out/snapshot" "$out/marks.html" "$out/marks" 1100 1140
+"$out/snapshot" "$out/marks.html" "$out/marks-phone" 390 1960
 "$out/snapshot" "$out/archive.html" "$out/archive" 390 850
 "$out/snapshot" "$out/assist.html" "$out/assist" 390 360
 ```

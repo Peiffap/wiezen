@@ -52,6 +52,7 @@ def require_native():
         "legal_cards",
         "trick_winner",
         "replay_prefix",
+        "grade_review",
         "PublicCursor",
         "payouts_fixed",
         "auction_view",
@@ -577,7 +578,21 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
 
 
 def review_comparison(row, best):
-    """Describe uncertainty against the recommendation on common draws only."""
+    """Read the recorded comparison, including archives predating native labels."""
+    if "paired" in row and "unresolved" in row:
+        return {
+            key: row.get(key)
+            for key in (
+                "paired_gap",
+                "paired_samples",
+                "paired_se",
+                "paired_stage",
+                "paired",
+                "contender",
+                "unresolved",
+            )
+        }
+    # Legacy display only. Never feed an inferred comparison back into grading.
     same = row is best or (
         row.get("representative") is not None
         and row["representative"] == best.get("representative")

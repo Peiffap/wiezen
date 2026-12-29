@@ -258,7 +258,24 @@ do
   export WIEZEN_AWARE_OUTPUT="$dir/$mode.out"
   nice -n 10 "$TEST" --ignored --exact table::aware::frozen_auction \
     --test-threads=1 --nocapture 2>"$dir/$mode.log" || exit 1
-  grep -v '^work ' "$dir/$mode.out" > "$dir/$mode.decisions"
+  awk -v start="$WIEZEN_AWARE_CAP" '
+    BEGIN { left=start }
+    $1=="work" {
+      left-=$2+$15
+      if (left!=$16 || $4>$2) exit 1
+      print $1,$2-$4,$3,$5,$7,$9,$11,$12,$13,$14,$15
+      n++
+      next
+    }
+    $1=="done" {
+      if ($2!=n || n==0 || $3!=left) exit 1
+      print $1,$2
+      done++
+      next
+    }
+    { print }
+    END { if (done!=1) exit 1 }
+  ' "$dir/$mode.out" > "$dir/$mode.decisions" || exit 1
   cmp "$dir/off.decisions" "$dir/$mode.decisions" || exit 1
 done
 cmp "$dir/off.out" "$dir/verify.out"
@@ -275,3 +292,44 @@ and compare total and inner visits separately. Require all visits
 outside inner pricing to match. The cap still covers each whole run.
 Reject incomplete files. A reduction in visits alone does not measure
 throughput or peak process memory.
+
+### Paired pre-integration check
+
+Use the engine at `54abd79519f3d8732e018ec700cfada8f35d3b6e420d06e9b653cad1899b10e0`.
+The release test executable SHA-256 was
+`5613ff97359a7eabbf2f28427f7b28249305b8aa80a82f8a48ac07780b2e88ea`.
+Five focused tests passed. The smoke used the three cases above and
+a visit cap of 20,000,000 per invocation. Repeat the commands with fresh
+directories for G1 and G2, setting WIEZEN_AWARE_PARENT to the respective
+G0 and G1 files below. Clear WIEZEN_AWARE_REUSE between commands.
+These two tiny parent files came from the earlier mixed teacher smoke
+at `2f9c842`, test executable SHA-256
+`9896751d4cdcc75b6792c60c251f0eb4db9bf0475fd42e07bf95749507cfc7e7`.
+
+| Fit file | frozen_auction arm | Input row | Parent |
+|---|---|---|---|
+| fit0.out | G0 | `10 - 10000 20000 2 2` | None |
+| fit1.out | G1 | `11 - 11000 21000 2 2` | fit0.out |
+
+| Model | Inner events | Without support | Reused menus | Visits off | Visits on |
+|---|---:|---:|---:|---:|---:|
+| G0 | 3,054 | 3,054 | 1,158 | 2,056,738 | 1,277,078 |
+| G1 | 3,100 | 1,946 | 1,168 | 2,062,878 | 1,276,890 |
+| G2 | 2,872 | 1,860 | 1,132 | 1,929,750 | 1,169,870 |
+
+The ordinary and recompute files matched byte for byte. All 3,458
+hits agreed on every action, price bit, probability bit and support flag.
+Reusing those entries skipped 88,186 individual action prices. Across
+nine decisions the visit total fell from 6,049,366 to 3,723,838. Inner
+work accounted for the entire difference. All decisions, paired gaps,
+sample counts, backoffs, branch counts and proxy outputs matched.
+The first comparison incorrectly included the remaining visit budget
+as a decision field. The command above now reconciles that field
+separately on every row and on completion.
+
+Peak live entry payload was 443,444 bytes in a single sweep. Extra
+allocations and copying may offset the saved work. Only one synthetic
+deal is represented, with three scripted prefixes at low effort. Keep
+this path test-only until measuring memory and time on a separate
+coordinated sample. These nine decisions establish no performance or
+playing-strength bound.

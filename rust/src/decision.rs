@@ -541,11 +541,100 @@ impl Gap {
         }
     }
 
+    /// Exact alternatives need no draws. Aliases compare a move with itself.
+    /// A standalone difference is descriptive only and never supports coaching.
+    pub fn assess(mut self, same: bool, exact: bool) -> Assessment {
+        if same {
+            self.points = Some(0.);
+            self.se = Some(0.);
+            self.contender = true;
+        }
+        let paired = self.points.is_some() && (same || exact || self.samples > 0);
+        Assessment {
+            gap: self,
+            paired,
+            unresolved: !same && (!paired || self.contender || self.se.is_none()),
+        }
+    }
+
     pub fn margin(se: Option<f64>, ess: f64, swing: f64) -> f64 {
         // Stress with unseen mass p such that (1-p)^ESS is 1%. This
         // guards zero variance, without claiming simultaneous coverage.
         3.25 * se.unwrap_or(f64::INFINITY) + swing * (100f64.ln() / ess).exp_m1()
     }
+}
+
+pub(super) struct Assessment {
+    pub gap: Gap,
+    pub paired: bool,
+    pub unresolved: bool,
+}
+
+pub(super) struct Review<'a> {
+    pub best: &'a str,
+    pub chosen: &'a str,
+    pub equivalent: bool,
+    pub actor: u8,
+    pub forced: bool,
+    pub fixed: bool,
+    pub threshold: f64,
+    pub previous: Option<&'a str>,
+}
+
+impl Review<'_> {
+    pub fn grade(&self, gap: Gap, exact: bool) -> (Assessment, &'static str) {
+        let top = self.best == self.chosen;
+        let assessment = gap.assess(top || self.equivalent, exact);
+        let clear = gap.points.is_some_and(|v| v >= self.threshold);
+        let verdict = if self.forced {
+            "forced"
+        } else if self.previous.is_some_and(|best| best != self.best) {
+            "changed"
+        } else if top {
+            "top"
+        } else if self.equivalent {
+            "equivalent"
+        } else if assessment.unresolved {
+            "unresolved"
+        } else if self.actor != 0 || self.fixed || !clear {
+            "alternative"
+        } else if self.previous.is_none() {
+            "recheck"
+        } else {
+            "revisit"
+        };
+        (assessment, verdict)
+    }
+}
+
+#[test]
+fn confirmation_requires_supported_agreement_in_player_view() {
+    let mut review = Review {
+        best: "Vraag",
+        chosen: "Pass",
+        equivalent: false,
+        actor: 0,
+        forced: false,
+        fixed: false,
+        threshold: 0.5,
+        previous: None,
+    };
+    let mut gap = Gap::exact(0.5);
+    assert_eq!(review.grade(gap, false).1, "unresolved");
+    assert_eq!(review.grade(gap, true).1, "recheck");
+    gap.samples = 32;
+    review.previous = Some("Piccolo");
+    assert_eq!(review.grade(gap, false).1, "changed");
+    review.previous = Some("Vraag");
+    assert_eq!(review.grade(gap, false).1, "revisit");
+    gap.contender = true;
+    assert_eq!(review.grade(gap, false).1, "unresolved");
+    review.previous = None;
+    review.equivalent = true;
+    let (a, verdict) = review.grade(gap, false);
+    assert_eq!(verdict, "equivalent");
+    assert_eq!(a.gap.points, Some(0.));
+    assert!(!a.unresolved);
 }
 
 #[derive(Default)]

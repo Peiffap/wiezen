@@ -263,12 +263,12 @@ impl Game {
         }
     }
 
-    pub(super) fn sample(&self, rng: &mut StdRng) -> Result<Self, String> {
+    pub(super) fn private_draws(&self) -> Result<sampling::PrivateDraws, String> {
         let actor = self.actor().ok_or("cannot sample a settled deal")?;
         let mut known = self.public;
         known[actor as usize] = self.hands[actor as usize];
         let opening = self.spec.and_then(|s| s.forced_opening).map(|o| o.card);
-        let hands = sampling::private_draw(
+        sampling::PrivateDraws::new(
             known,
             self.played,
             self.voids,
@@ -276,10 +276,12 @@ impl Game {
             opening,
             true,
             self.exchange,
-            rng,
-        )?;
+        )
+    }
+
+    pub(super) fn sample(&self, rng: &mut StdRng) -> Result<Self, String> {
         Ok(Self {
-            hands,
+            hands: self.private_draws()?.draw(rng)?,
             ..self.clone()
         })
     }

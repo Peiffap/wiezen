@@ -301,7 +301,7 @@ pub(super) fn finish_rows(
         ] {
             row.set_item(key, 0)?;
         }
-        comparison(&row, redeal.gap)?;
+        review_comparison(&row, redeal.gap, redeal.first, true)?;
         rows.insert(usize::from(!redeal.first), row.unbind());
     }
     Ok(rows)
@@ -331,6 +331,94 @@ pub(super) fn comparison(row: &Bound<'_, PyDict>, gap: decision::Gap) -> PyResul
     row.set_item("paired_samples", gap.samples)?;
     row.set_item("paired_stage", gap.stage)?;
     row.set_item("contender", gap.contender)
+}
+
+fn review_comparison(
+    row: &Bound<'_, PyDict>,
+    gap: decision::Gap,
+    same: bool,
+    exact: bool,
+) -> PyResult<()> {
+    let a = gap.assess(same, exact);
+    comparison(row, a.gap)?;
+    row.set_item("paired", a.paired)?;
+    row.set_item("unresolved", a.unresolved)
+}
+
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+pub(super) struct ReviewRow {
+    expected_score: f64,
+    #[pyo3(default)]
+    representative: Option<String>,
+    #[pyo3(default)]
+    paired_gap: Option<f64>,
+    #[pyo3(default)]
+    paired_se: Option<f64>,
+    #[pyo3(default)]
+    paired_samples: u64,
+    #[pyo3(default)]
+    paired_stage: Option<String>,
+    #[pyo3(default)]
+    exact: bool,
+    #[pyo3(default = true)]
+    contender: bool,
+}
+
+/// Only two rows cross back from the review worker. Labels are opaque action
+/// identities, including the suit of a bid. No card or hand parsing here.
+#[pyfunction]
+#[pyo3(signature=(best, played, *, actor, forced, fixed, threshold, previous=None))]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn grade_review<'py>(
+    py: Python<'py>,
+    best: (String, ReviewRow),
+    played: (String, ReviewRow),
+    actor: u8,
+    forced: bool,
+    fixed: bool,
+    threshold: f64,
+    previous: Option<&str>,
+) -> PyResult<(Bound<'py, PyDict>, &'static str)> {
+    let (best_name, top) = best;
+    let (chosen, row) = played;
+    let review = decision::Review {
+        best: &best_name,
+        chosen: &chosen,
+        equivalent: row.representative.is_some() && row.representative == top.representative,
+        actor,
+        forced,
+        fixed,
+        threshold,
+        previous,
+    };
+    let gap = decision::Gap {
+        points: row.paired_gap,
+        se: row.paired_se,
+        samples: row.paired_samples,
+        contender: row.contender,
+        ..Default::default()
+    };
+    let (assessment, verdict) = review.grade(gap, row.exact);
+    let result = PyDict::new(py);
+    result.set_item("best", if review.equivalent { chosen } else { best_name })?;
+    result.set_item("actual", row.expected_score)?;
+    result.set_item("preferred", top.expected_score)?;
+    result.set_item("initial", false)?;
+    result.set_item("paired", assessment.paired)?;
+    result.set_item("paired_samples", gap.samples)?;
+    result.set_item("paired_stage", row.paired_stage)?;
+    result.set_item("paired_se", assessment.gap.se)?;
+    result.set_item("unresolved", assessment.unresolved)?;
+    result.set_item(
+        "gap",
+        if assessment.paired {
+            assessment.gap.points.unwrap()
+        } else {
+            top.expected_score - row.expected_score
+        },
+    )?;
+    Ok((result, verdict))
 }
 
 fn bids(
@@ -454,7 +542,8 @@ pub(super) fn bid_rows(
     let alone = redeal.is_some();
     let rows = results
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
             let st = r.stats;
             let played = r.played;
             let positive = st.wins_w / st.sum_w;
@@ -495,7 +584,12 @@ pub(super) fn bid_rows(
             row.set_item("confirmed", r.finalist)?;
             row.set_item("confirmation_samples", r.confirmed_count)?;
             row.set_item("evaluated_samples", r.initial_count + r.confirmed_count)?;
-            comparison(&row, r.gap)?;
+            review_comparison(
+                &row,
+                r.gap,
+                i == 0 && !redeal.is_some_and(|r| r.first),
+                false,
+            )?;
             Ok(row.unbind())
         })
         .collect::<PyResult<_>>()?;
@@ -694,7 +788,12 @@ pub(super) fn card_rows<'py, T: IntoPyObject<'py>>(
             )?;
             row.set_item("card", card(r.card))?;
             row.set_item("expected_value", spec.export_value(seat, r.points))?;
-            comparison(&row, r.gap)?;
+            review_comparison(
+                &row,
+                r.gap,
+                r.alias.unwrap_or(r.card) == results[0].card,
+                r.samples == 0,
+            )?;
             row.set_item(
                 "success_probability",
                 if declaring || multi {

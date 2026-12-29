@@ -275,6 +275,22 @@ The Rust sampler counts
 per-suit allocations with multinomial weights. Each branch is chosen in
 proportion to its number of completions. The unconstrained sampling helpers
 also support synthetic positions where no declaration phase took place.
+
+When a void is known, the outer sampler prepares cumulative completion
+counts once per position. Branches may share a suffix only if suit, remaining
+suit counts and seat capacities agree. The void masks belong to the plan.
+Actual card identities stay on each branch. The draw path only reads this
+table. Without voids the sampler skips it entirely. Manual validation and
+the Assist picker use the same branch and suit constraints but stop at
+the first feasible completion. They skip card materialization, retain
+only impossible suffixes during the check and cannot draw from a partial plan.
+
+Run `cargo test --release --locked --manifest-path rust/Cargo.toml constrained_sampling_streams -- --nocapture`
+to compare with the seeded hands and RNG state frozen at `73afc04` and
+inspect row and split counts. Split bytes exclude the map and its allocator.
+For throughput checks measure setup, one draw and amortized repeated draws
+separately, then include all work in a matched decision benchmark.
+
 Reference card search gives compatible deals equal weight. In the
 reference auction, each opponent re-evaluates their observed action from the proposed
 hand and public prefix using four private draws. A deal receives weight
@@ -353,9 +369,9 @@ Practice scores are session-local. The ordinary wheel includes the Rust
 
 `review_store.py` owns SQLite transactions, snapshot encoding, archive
 queries and estimate checkpoints in `practice_history.sqlite3`.
-`practice_review.py` owns the worker, job transitions, turn reconstruction
-and coaching rules. Its existing archive imports remain available to the
-app and offline tools. The store imports neither Streamlit nor the engine.
+`practice_review.py` runs the worker, schedules jobs and supplies each
+recorded turn to Rust. Rust owns the legal menu, estimates and coaching
+verdict. The store imports neither Streamlit nor the engine.
 Review lists saved SQLite deals from both tables. The selector
 preserves the archive numbers used by offline tools. Manual standings
 remain separate. Only after settlement may `completed_hands()` supply
@@ -395,6 +411,14 @@ deals with usable public auction evidence. Both call the same Rust search.
 A build or policy mismatch pauses work. An older unversioned result has
 no inferred build identity.
 
+Rust `decision::Gap::assess` supplies the comparison for each native option.
+`decision::Review::grade` compares the recorded choice with the recommendation.
+Only a resolved player-view loss of at least the saved threshold on a human
+choice can request a second search. Both searches must support the same
+alternative for a revisit. The worker persists the final verdict and flag.
+Browsing and downloads read them unchanged, including flags from earlier
+versions that have no verdict. Presentation never initiates confirmation.
+
 Each `review_estimates` row contains one decision in one perspective.
 When scope expands or only one clock changes, `review_links` references
 already priced views directly by owner run, seat, turn and perspective.
@@ -433,9 +457,15 @@ separate. Clicking the row label selects its first event. A bid or card
 selects that exact event.
 
 For each actor, rotate the seat to zero and restore the pre-exchange hand
-for bidding. Replay only the observed prefix, including public declarations,
-refusals and exposed hands at their proper time. Player view samples legal
-hidden deals. Actual deal supplies all four remaining hands to the same
+for bidding. Replay uses that same restored hand for bid retries. A missing
+original stays unavailable. During play, `search::Cursor` holds one hand,
+the current position and public evidence. `PublicCursor.before` exposes
+the legal cards and representative groups before consuming the recorded
+card. A pending live choice consumes no card. The cursor observes public
+declarations, refusals and exposed hands at their proper time.
+
+Player view samples legal hidden deals. Actual deal builds a separate
+timeline of four remaining hand masks and supplies them to the same
 Rust search, with a fresh continuation for each trial. Its future actors
 still make private decisions. Both views report personal expected points
 and the chance of a positive settlement. Whether a bid stands and whether
