@@ -105,6 +105,21 @@ pub(crate) struct Bidder {
 }
 
 impl Bidder {
+    #[cfg(all(test, feature = "rl"))]
+    pub(crate) fn proposals(&self) -> impl Iterator<Item = ([Hand; 4], f64)> + '_ {
+        self.worlds.iter().map(|w| (w.hands, w.weight))
+    }
+
+    #[cfg(all(test, feature = "rl"))]
+    pub(crate) fn transfer_weights(&mut self, source: &Self) {
+        assert_eq!(self.seat, source.seat);
+        assert_eq!(self.worlds.len(), source.worlds.len());
+        assert!(self.scores.is_empty() && self.heard.is_none());
+        for (dest, from) in self.worlds.iter_mut().zip(&source.worlds) {
+            dest.weight = from.weight;
+        }
+    }
+
     pub(crate) fn condition(&mut self, belief: &Belief) -> Result<(), String> {
         #[cfg(all(test, feature = "rl"))]
         if aware::active() {
@@ -182,8 +197,11 @@ impl Bidder {
                 seeds: {
                     let a: [u64; 4] = seeds.random();
                     #[cfg(all(test, feature = "rl"))]
-                    for v in a {
-                        ordered::meter::ticket(v);
+                    {
+                        sampling::private_audit::world(ticket, hands, a);
+                        for v in a {
+                            ordered::meter::ticket(v);
+                        }
                     }
                     a
                 },
@@ -465,6 +483,8 @@ impl Bidder {
             } else {
                 self.price(state, bid, width)?
             };
+            #[cfg(all(test, feature = "rl"))]
+            sampling::private_audit::price(bid, candidate);
             if observed == Some(bid) {
                 observed_value = candidate;
             }
