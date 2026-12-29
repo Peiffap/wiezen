@@ -155,7 +155,7 @@ def test_modes_resume_independently_and_retain_settings_on_each_deal(store):
     assert play.game_no == 2 and play.dealer == 0
     assert play.scores(play.players) == [75, -25, -25, -25]
     assert play == review.archive_play("p", view, play, picks)
-    assert review.status(store) == {"m": "queued", "p": "queued"}
+    assert review.status(store) == {"m": "queued"}
     assert scoreboard.load(store, "practice") == play
     assert scoreboard.load(store) == manual
     assert play.setup["checkpoints"] == ["frozen"] * 3
@@ -195,7 +195,7 @@ def test_play_starts_on_first_save_and_manual_redeal_after_reset_is_stale(store)
         review.archive_manual("late", dict(redeal(), source="manual"), old)
     assert scoreboard.load(store) == current
     assert scoreboard.load(store, "practice") == play
-    assert review.status(store) == {"play": "queued"}
+    assert review.status(store) == {}
 
 
 def test_stale_game_and_malformed_earlier_deal_cannot_corrupt_a_session(store):

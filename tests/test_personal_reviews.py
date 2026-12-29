@@ -82,9 +82,9 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
         60,
         30,
         10,
-        30,
     ]
     app.slider(key="review_bid_seconds").set_value(29).run()
+    app.slider(key="review_play_seconds").set_value(7).run()
     action(app, "Start personal review")
     assert not any(b.label == "Start personal review" for b in app.button)
     assert any("0 of 2" in c.value for c in app.caption)
@@ -110,4 +110,4 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     assert downloads[-1]["raw"] == selected["raw"]
     assert views[-1]["events"][0]["analysis"]["actual"] == 29
     assert len({(v["key"], v["revision"]) for v in views}) == 1
-    assert calls == [60, 30, 10, 30, 29, 30]
+    assert calls == [60, 30, 10, 29, 7]

@@ -88,7 +88,7 @@ def _archive(key, view, board, picks):
     """Commit the deal, session progress and automatic job under one lock."""
     with review_store.write(HISTORY) as db:
         board, inserted = scoreboard.record(db, key, view, board, picks)
-        if not inserted:
+        if not inserted or board.source == "practice":
             return board
         try:
             settings = _settings(BID_SECONDS, CARD_SECONDS)
@@ -151,8 +151,17 @@ def _start(db, path):
             os.kill(pid, 0)
         except ProcessLookupError:
             _set_job(db, key, "queued")
-        else:
-            return
+            running = None
+    # Retire automatic Play jobs even if a different worker owns the queue.
+    # An explicit retry is durable and never depends on which tab starts us.
+    db.execute("""UPDATE jobs SET state='paused: Previous automatic Play review'
+               WHERE state='queued' AND requested=0 AND id IN (
+                 SELECT d.id FROM deals d LEFT JOIN review_runs r
+                 ON r.id=d.id AND r.current=1
+                 WHERE CASE WHEN json_valid(d.game) THEN d.game->>'source' IS NOT 'manual' END
+                   AND (r.run IS NULL OR r.scope='all'))""")
+    if running:
+        return
     key = _next(db)
     if key is not None:
         try:
@@ -172,6 +181,7 @@ def _start(db, path):
 
 # Bump for changes to review policy that do not change the native binary.
 POLICY = "reference-focus-v1"
+MODELS = ("rust_a", "ordered_outer_v2")
 
 
 @cache
@@ -185,7 +195,14 @@ def engine_build():
     return _digest(strategy.require_native().__file__)
 
 
-def _settings(bid_seconds, move_seconds):
+def _settings(bid_seconds, move_seconds, model="rust_a"):
+    if model not in MODELS:
+        raise ValueError("Choose a supported review model")
+    if (
+        model != "rust_a"
+        and getattr(strategy.require_native(), "ORDERED_AUCTION", None) != model
+    ):
+        raise RuntimeError("Rebuild for ordered auction evidence")
     if (
         type(bid_seconds) is not int
         or not 1 <= bid_seconds <= 120
@@ -198,53 +215,90 @@ def _settings(bid_seconds, move_seconds):
         move_seconds=move_seconds,
         build=engine_build(),
         policy=POLICY,
+        model=model,
         confirmation_gap=MIN_GAP,
         opponent_bid_seconds=OPPONENT_BID_SECONDS,
         opponent_move_seconds=OPPONENT_CARD_SECONDS,
     )
 
 
-def matching_run(snapshot, bid_seconds, move_seconds):
-    settings = _settings(bid_seconds, move_seconds)
+def _clock(game, seat, turn):
+    count = sum(p == seat for p, *_ in game["bids"]) + (unjoined_asker(game) == seat)
+    return "bid_seconds" if turn < count else "move_seconds"
+
+
+def matching_positions(snapshot, bid_seconds, move_seconds, *, model="rust_a"):
+    settings = _settings(bid_seconds, move_seconds, model)
+    game = snapshot["game"]
+    needed = {0, 1} if fixed_available(game) else {0}
+    matched = {}
+    for old in snapshot["coverage"].values():
+        for seat, turn, fixed in old["views"]:
+            if review_store.compatible(old, settings, _clock(game, seat, turn), seat):
+                matched.setdefault((seat, turn), set()).add(fixed)
+    return {pair for pair, views in matched.items() if views >= needed}
+
+
+def matching_run(
+    snapshot, bid_seconds, move_seconds, *, scope="personal", model="rust_a"
+):
+    settings = _settings(bid_seconds, move_seconds, model)
     return next(
         (
             r["run"]
             for r in snapshot["runs"]
-            if all(r[k] == v for k, v in settings.items())
+            if (scope == "personal" or r["scope"] == "everyone")
+            and all(r[k] == v for k, v in settings.items())
         ),
         None,
     )
 
 
-def request_review(path, key, bid_seconds, move_seconds):
-    """Reuse a completed personal result or queue only its missing estimates."""
-    settings = _settings(bid_seconds, move_seconds)
+def request_review(
+    path, key, bid_seconds, move_seconds, *, scope="personal", model="rust_a"
+):
+    """Queue only the missing views for the requested model and seats."""
+    if scope not in ("personal", "everyone"):
+        raise ValueError("Choose my moves or everyone")
+    settings = _settings(bid_seconds, move_seconds, model)
     with review_store.write(path) as db:
-        if not db.execute("SELECT 1 FROM deals WHERE id=?", (key,)).fetchone():
+        row = db.execute("SELECT game FROM deals WHERE id=?", (key,)).fetchone()
+        if not row:
             raise KeyError(key)
-        run = review_store.request(db, key, settings, "personal")
+        if scope == "everyone" and not fixed_available(json.loads(row[0])):
+            raise ValueError("Reviewing all players requires all hands")
+        if scope == "everyone":
+            settings["everyone"] = True
+        run = review_store.request(db, key, settings, scope)
         _start(db, path)
         return run
 
 
 def request_position(
-    path, key, seat, turn, *, bid_seconds=BID_SECONDS, move_seconds=CARD_SECONDS
+    path,
+    key,
+    seat,
+    turn,
+    *,
+    bid_seconds=BID_SECONDS,
+    move_seconds=CARD_SECONDS,
+    model="rust_a",
 ):
-    """Queue both views of exactly one saved practice bot decision."""
+    """Queue both views of one recorded practice decision."""
     if (
         type(seat) is not int
-        or seat not in (1, 2, 3)
+        or seat not in range(4)
         or type(turn) is not int
         or turn < 0
     ):
-        raise ValueError("Select a bot seat and a recorded turn")
-    settings = dict(_settings(bid_seconds, move_seconds), seat=seat, turn=turn)
+        raise ValueError("Select a seat and a recorded turn")
+    settings = dict(_settings(bid_seconds, move_seconds, model), seat=seat, turn=turn)
     with review_store.write(path) as db:
         row = db.execute("SELECT game FROM deals WHERE id=?", (key,)).fetchone()
         if not row:
             raise KeyError(key)
         game = json.loads(row[0])
-        if game.get("source") == "manual" or not fixed_available(game):
+        if game.get("source") == "manual" or (seat and not fixed_available(game)):
             raise ValueError("Select a complete practice deal")
         decision = next(
             (t for i, t in enumerate(decisions(game, seat)) if i == turn), None
@@ -253,6 +307,8 @@ def request_position(
             raise ValueError("No such recorded turn")
         clock = "move_seconds" if decision.card else "bid_seconds"
         run = review_store.request_position(db, key, settings, clock)
+        review_store.reuse(db, key, run, lambda *_: clock)
+        review_store.finish_saved_position(db, run, 2 if fixed_available(game) else 1)
         _start(db, path)
         return run
 
@@ -293,6 +349,7 @@ def resume(path, keys):
                 _queue_original(db, key)
             elif job[0].startswith(("error:", "paused:")):
                 db.execute("UPDATE jobs SET state='queued',pid=NULL WHERE id=?", (key,))
+            db.execute("UPDATE jobs SET requested=1 WHERE id=?", (key,))
         _start(db, path)
 
 
@@ -702,7 +759,8 @@ def _check_build(settings):
     except (OSError, RuntimeError) as exc:
         raise BuildMismatch(str(exc)) from exc
     if (
-        settings["policy"] != POLICY
+        settings.get("model", "rust_a") not in MODELS
+        or settings["policy"] != POLICY
         or settings["build"] != current_build
         or settings["confirmation_gap"] != MIN_GAP
     ):
@@ -719,6 +777,8 @@ def review_deal(path, key):
         position = settings and settings["scope"] == "position"
         if position:
             seats = (settings["seat"],)
+        elif settings and settings["scope"] == "everyone":
+            seats = range(4)
         elif settings and settings["scope"] == "personal":
             seats = (0,)
         else:
@@ -743,9 +803,15 @@ def review_deal(path, key):
                     turn = replace(
                         turn,
                         budget=settings[
-                            "opponent_" + clock if seat and not position else clock
+                            "opponent_" + clock
+                            if seat and settings["scope"] == "all"
+                            else clock
                         ],
                     )
+                    if settings.get("model") == "ordered_outer_v2":
+                        turn = replace(
+                            turn, inputs=dict(turn.inputs, ordered_auction=True)
+                        )
                 if fixed:
                     if positions is None:
                         positions = strategy.review_positions(
@@ -766,6 +832,7 @@ def review_deal(path, key):
         key,
         updates,
         original_settings=lambda: _settings(BID_SECONDS, CARD_SECONDS),
+        clock_for=_clock,
     )
     return paused or conflict
 
@@ -849,13 +916,21 @@ def cards(path):
         available = game["fixed_available"] = (
             bool(game.pop("known")) or len(actors) == 52
         )
-        game["all_seats"] = available and game["source"] == "manual"
+        game["all_seats"] = available and (
+            game["source"] == "manual" or game["scope"] == "everyone"
+        )
         actors.extend(p for p, *_ in game["bids"])
         asker = unjoined_asker(game)
         if asker is not None:
             actors.append(asker)
         del game["bids"]
         views = game.pop("views")
+        if game["scope"] == "position":
+            game["done"], game["total"] = game.pop("position_counts")
+            continue
+        if not game["scope"] and game["source"] == "practice":
+            game["done"] = game["total"] = 0
+            continue
         game["done"] = game["total"] = 0
         for seat in range(4 if game["all_seats"] else 1):
             count = actors.count(seat)
@@ -867,11 +942,18 @@ def cards(path):
     return games
 
 
-def selected(path, key, run=None):
+def selected(path, key, run=None, *, include_positions=True):
     """Project the same committed estimates for replay and lossless exports."""
-    snapshot = review_store.selected(path, key, run)
+    snapshot = review_store.selected(
+        path, key, run, include_positions=include_positions
+    )
     game, human = snapshot["game"], snapshot["results"]
     snapshot["raw"] = _project(game, human)
+    if not fixed_available(game):
+        for position in snapshot["positions"].values():
+            position["total"] = 1
+            for saved in position["saved"]:
+                saved["total"] = 1
     if not snapshot["runs"]:
         return snapshot
     available = fixed_available(game)
@@ -879,7 +961,9 @@ def selected(path, key, run=None):
     for r in snapshot["runs"]:
         r["fixed_deal"] = available
         all_seats = r["all_seats"] = (
-            len(automatic_seats(game)) == 4 and r["scope"] == "all"
+            r["scope"] == "everyone"
+            or len(automatic_seats(game)) == 4
+            and r["scope"] == "all"
         )
         count = sum(all_seats or p == 0 for p, *_ in (*game["bids"], *game["records"]))
         if asker is not None and (all_seats or asker == 0):

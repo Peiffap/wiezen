@@ -12,7 +12,7 @@ import practice_review as review
 import review_store
 
 
-def test_card_progress_counts_complete_original_turns_only(queue, monkeypatch):
+def test_card_progress_tracks_requested_scope_and_manual_original(queue, monkeypatch):
     path, _, _ = queue
     view = dict(exchanged(), players=["You", "A", "B", "C"], game_no=4)
     review.enqueue(path, "first", view)
@@ -23,6 +23,7 @@ def test_card_progress_counts_complete_original_turns_only(queue, monkeypatch):
         date=cards["first"]["date"],
         source="practice",
         players=view["players"],
+        scope="all",
         opponents=[],
         session_id=None,
         game_no=4,
@@ -65,19 +66,19 @@ def test_card_progress_counts_complete_original_turns_only(queue, monkeypatch):
 
     monkeypatch.setattr(review_store.json, "loads", compact)
     cards = review.cards(path)
-    assert cards["first"]["done"] == 2
+    assert cards["first"]["scope"] == "all" and cards["first"]["done"] == 2
     assert cards["first"]["status"] == "error: timeout"
     assert cards["second"]["done"] == cards["second"]["total"] == 11
 
 
-def test_personal_and_position_only_have_no_automatic_progress(queue):
+def test_personal_progress_excludes_extra_positions(queue):
     path, _, _ = queue
     review.save(path, "first", redeal())
     review.request_review(path, "first", 5, 3)
     review.request_position(path, "first", 1, 0)
-    for _ in range(2):
+    for count, status in enumerate(("running", "done")):
         card = review.cards(path)["first"]
-        assert card["status"] == "" and card["done"] == 0 and card["total"] == 1
+        assert card["status"] == status and card["done"] == count and card["total"] == 1
         review._worker(path)
 
 
