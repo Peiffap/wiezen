@@ -133,9 +133,18 @@ for that move alone. Requests reuse estimates from the same model, engine
 build and applicable clock. Browsing, changing settings and switching views
 start no searches. **Resume review** retries interrupted work.
 
-Use **Saved review** to switch between completed versions. Turn off
-**Include individual reviews** to see a version without later single-move
-results. The replay stays on the same move as results arrive.
+**Review history** opens a completed game review on its own. **Individual
+moves** can add the latest saved moves, one specific earlier run or none.
+Switching versions keeps the replay on the same move. The history picker
+shows when each run finished. Each estimate shows its own model, effective
+clock and generation time when recorded. A reused estimate can be older
+than the run that includes it.
+
+In **Player view**, **At play** shows the recorded hint or bot estimate
+separately from later analysis. Expand **Recorded at play** for saved
+alternatives and search details. Displayed advice may differ from the move
+actually played. Missing, skipped and cancelled estimates stay unavailable.
+**Actual deal** shows hindsight separately.
 
 Download a Markdown report or JSON for the selected game below the replay.
 Each file contains the estimates available when the view last updated.

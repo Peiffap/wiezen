@@ -85,7 +85,7 @@ def provenance(seconds, *, automatic=False, displayed=True):
     settings = dict(seconds=seconds, automatic=automatic, displayed=displayed)
     try:
         settings["build"] = practice_review.engine_build()
-    except OSError:
+    except (OSError, RuntimeError):
         # A missing on-disk binary should not discard a completed answer.
         pass
     return dict(model="rust_a", settings=settings, generated_utc=generated)
