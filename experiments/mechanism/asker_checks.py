@@ -15,15 +15,9 @@ from .asker_panel import requests, screens, seal
 from .askers import openings
 
 
-def volunteer(c, rows):
-    header(c, rows)
-    summary = rows[-1]
-    check(
-        len(summary) == 4 and summary[:2] == ["volunteer", str(c["actor"])],
-        "Missing volunteer",
-    )
+def price_menu(c, rows):
     menu = {}
-    for tag, seat, a, ev, prob in rows[1:-1]:
+    for tag, seat, a, ev, prob in rows:
         check(
             tag == "price"
             and int(seat) == c["actor"]
@@ -36,6 +30,17 @@ def volunteer(c, rows):
         list(menu) == c["legal"] and isclose(sum(p for _, p in menu.values()), 1),
         "Incomplete menu",
     )
+    return menu
+
+
+def volunteer(c, rows):
+    header(c, rows)
+    summary = rows[-1]
+    check(
+        len(summary) == 4 and summary[:2] == ["volunteer", str(c["actor"])],
+        "Missing volunteer",
+    )
+    menu = price_menu(c, rows[1:-1])
     p, m = map(float, summary[2:])
     check(
         menu[54][1] == p

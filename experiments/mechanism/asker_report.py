@@ -38,12 +38,12 @@ def strata(rows):
     return by
 
 
-def discrimination(rows):
+def ranks(rows, keys):
     """Average comparisons inside ordered pairs of distinct original hands."""
     clusters = sorted({r["cluster"] for r in rows})
     n = len(clusters)
     counts = np.zeros((n, n))
-    wins = np.zeros((2, n, n))
+    wins = np.zeros((len(keys), n, n))
     for group in strata(rows).values():
         for yes in group:
             if not yes["joined"]:
@@ -54,7 +54,7 @@ def discrimination(rows):
                 if i == j or no["joined"]:
                     continue
                 counts[i, j] += 1
-                for a, key in enumerate(("p", "margin")):
+                for a, key in enumerate(keys):
                     wins[a, i, j] += (yes[key] > no[key]) + 0.5 * (yes[key] == no[key])
     i, j = np.nonzero(counts)
     if not len(i):
@@ -76,14 +76,21 @@ def discrimination(rows):
         pairs=len(i),
         comparisons=int(counts.sum()),
         clusters=len(set(i) | set(j)),
-        probability_margin=rates.mean(axis=1).tolist(),
+        rates=rates.mean(axis=1).tolist(),
         valid=len(draws),
         ci=np.quantile(draws, [0.025, 0.975], axis=0).tolist() if len(draws) else None,
         omit=[loo.min(axis=0).tolist(), loo.max(axis=0).tolist()] if len(loo) else None,
     )
 
 
-def calibration(rows):
+def discrimination(rows):
+    result = ranks(rows, ("p", "margin"))
+    if result:
+        result["probability_margin"] = result.pop("rates")
+    return result
+
+
+def probability_scores(rows):
     if not rows:
         return None
     menus = []
@@ -117,12 +124,10 @@ def calibration(rows):
         r["log_delta"] = r["p_log"] - r["base_log"]
         r["brier_delta"] = r["p_brier"] - r["base_brier"]
         r["p_sd"] = stdev(r["ps"])
-        r["margin_sd"] = stdev(r["ms"])
     names = (
         "p",
         "joined",
         "p_sd",
-        "margin_sd",
         "single_log",
         "single_brier",
         "p_log",
@@ -136,9 +141,20 @@ def calibration(rows):
         n=len(rows),
         menus=menus,
         unsupported=sum(r["unsupported"] for r in rows),
-        rank=discrimination(rows),
         **{k: interval(rows, lambda r: r[k]) for k in names},
     )
+
+
+def calibration(rows):
+    scores = probability_scores(rows)
+    if scores:
+        for r in rows:
+            r["margin_sd"] = stdev(r["ms"])
+        scores.update(
+            rank=discrimination(rows),
+            margin_sd=interval(rows, lambda r: r["margin_sd"]),
+        )
+    return scores
 
 
 def actual(games, source):

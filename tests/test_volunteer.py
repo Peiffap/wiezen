@@ -45,3 +45,64 @@ def test_replay_work_gate(monkeypatch):
     rows = [dict(choice=54, draws=192, visits=201)]
     with pytest.raises(ValueError, match="parity"):
         v.validate(rows, ["case 0 Auction a"], True)
+
+
+def test_meter_charges_once_and_matches_full_menu():
+    from experiments.mechanism.volunteer_checks import priced
+
+    view = dict(actor=0, turn=1, legal=[54, 52], phase="bid", observation="abc")
+    block = [
+        line.split()
+        for line in ["case 0 Auction abc", "price 0 54 2 0.6", "price 0 52 0 0.4"]
+    ]
+    records = [
+        dict(
+            call="0",
+            event="1",
+            proved="0",
+            status="actor",
+            observed="-",
+            observer="0",
+            actor="0",
+            worlds="4",
+            action=a,
+            points=ev,
+            probability=p,
+            visits="100",
+            iv="60",
+            av="30",
+        )
+        for _, _, a, ev, p in block[1:]
+    ]
+    assert priced(view, block, records, 4) == dict(p=0.6, visits=200)
+    with pytest.raises(ValueError, match="meter"):
+        priced(view, block, records, 16)
+    records[1]["visits"] = "89"
+    with pytest.raises(ValueError, match="meter"):
+        priced(view, block, records, 4)
+
+
+def test_repeat_loss_and_support():
+    from experiments.mechanism.volunteer_report import losses, summary, table
+
+    r = losses([0, 1, 1], 1)
+    assert r["floor"] == pytest.approx(1 / 3)
+    assert r["single_brier"] == pytest.approx(1 / 3)
+    assert r["p_brier"] == pytest.approx(1 / 9)
+    games, offers = v.panel(fixture(2), v.teachers()[:2])
+    for c in offers:
+        c["actor_repeats"] = [dict(choice=a, visits=10) for a in [54, 52, 54]]
+        c["four"] = [dict(p=p, visits=2) for p in [0.2, 0.4, 0.6]]
+        c["sixteen"] = [dict(p=0.4, visits=8) for _ in range(3)]
+    result = summary(games, offers)
+    assert result["total"] == 2 * 457 + 2 * 357 + 12 * 20
+    assert result["stats"]["delta"]["p_brier"]["mean"] == pytest.approx(0)
+    assert result["stats"]["delta"]["single_brier"]["mean"] < 0
+    assert result["stats"]["arms"]["four"]["excess"]["mean"] < 0
+    assert result["stats"]["rank"] is None
+    assert "Insufficient cross-hand" in "\n".join(table(result))
+    offers[0]["choice"] = 54
+    ranked = summary(games, offers)
+    assert ranked["stats"]["rank"]["rates"] == [0.5, 0.5, 0.5]
+    assert "Matched rank" in "\n".join(table(ranked))
+    assert "No eligible decisions" in "\n".join(table(summary(games, [])))

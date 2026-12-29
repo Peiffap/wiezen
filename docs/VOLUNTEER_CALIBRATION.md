@@ -53,3 +53,51 @@ this floor from mean-forecast Brier loss without clipping. The original
 parity replay supplies no additional labels. Report sparse positives and
 failed support explicitly. This measures bounded Rust A behavior on
 reached offers. It cannot establish human response rates or points won.
+
+## Offline verification
+
+After the generation seal appears, use a fresh REPORT directory. The
+reader only checks existing files. It reconciles the complete teacher
+trajectories and selection, command streams, binary, harness, output
+digests and every inclusive visit record against the paired or actor
+output. A failed gate invalidates the run. The report includes all
+matched offers and a JSON summary for independent inspection.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.volunteer_report "$ROOT" "$REPORT"
+```
+
+## Observed response frequencies
+
+Generation at 16ae7a0 reproduced 170 of 170 original searches exactly.
+105 of 144 hands opened Vraag. On the first 64 such hands the teacher
+joined 7 times and made 163 other choices. The first, second and third
+responder joined 1/64, 3/57 and 3/49 times. Fresh actor repeats joined
+8, 6 and 9 times. Charging every stage gives 23,425,171,708 visits.
+
+| Equal-hand estimate | Four worlds | Sixteen worlds | Rust A repeats |
+|---|---:|---:|---:|
+| Join probability | .1261 | .0904 | .0512 |
+| Within-view probability SD | .1001 | .0417 | .0241 |
+| Single-call Brier | .0466 | .0276 | .0243 |
+| Three-call mean Brier | .0320 | .0251 | .0150 |
+| Mean Brier less noise floor | .0181 | .0112 | .0012 |
+| Same-menu rank | .9835 | 1.0000 | .9917 |
+| Tree visits per call | 3,628 | 14,511 | 18,658,754 |
+
+The original label rate was .0547 [.0182, .1016] under equal hand
+weighting. The two pricing depths overpredicted it by .0715
+[.0451, .0960] and .0357 [.0047, .0609]. The actor noise floor
+was .0139 [.0035, .0278]. The three-repeat actor forecast itself is
+noisy. Rank comparisons used 363 ordered hand pairs, with bootstrap
+support on 9,998 of 10,000 resamples. A sample with seven joins
+cannot establish perfect discrimination. Resampling the observed
+hands cannot introduce a missing inversion at sixteen worlds.
+
+Sixteen worlds improved single-call Brier by .0189 [.0060, .0308]
+at about four times the pricing work. With three calls averaged,
+the paired Brier change was −.0069 [−.0168, +.0043] and log score
+changed by +.0272 [+.0016, +.0504]. Depth reduces noise but leaves
+systematic overprediction on this panel. Keep Rust A. Any change
+to the model still needs independent decision evidence after charging
+for its extra work.
