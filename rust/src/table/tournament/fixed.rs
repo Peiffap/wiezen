@@ -1,14 +1,15 @@
 //! Synthetic duplicate checks only. All rotations pay for every decision.
 use super::{play_match, seats, valid_mask, Counters, Decision, Game, Phase, Player, Policy, Work};
-use crate::table::{baseline, game::DECLINE, ordered_fixtures::fixed, positions};
+use crate::table::{baseline, game::DECLINE, ledger::Ledger, ordered_fixtures::fixed, positions};
 use crate::{budget, ordered, Card};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
+
+mod wire;
 
 struct Budget {
     bids: u64,
     cards: u64,
-    limit: u64,
-    spent: u64,
+    ledger: Ledger,
 }
 
 // One entry per non-forced decision in the ordinary match trace, including
@@ -37,6 +38,13 @@ struct Rotation {
     calls: Vec<Call>,
 }
 
+#[derive(Debug)]
+struct Stopped {
+    reason: String,
+    trace: Vec<Decision>,
+    calls: Vec<Call>,
+}
+
 impl Budget {
     fn decide(
         &mut self,
@@ -47,21 +55,16 @@ impl Budget {
         w: &mut Work,
     ) -> Result<(Call, u64), String> {
         let sweeps = if g.bidding() { self.bids } else { self.cards };
-        if !(1..=4096).contains(&sweeps) || self.spent >= self.limit {
-            return Err("invalid or exhausted fixed budget".into());
-        }
         let draws = w.auction.draws + w.draws;
         let confirmations = w.auction.confirmations;
         // A request builds no outer Budget. Reset here so its private
         // continuations are charged once, without the previous call.
-        budget::reset_visits();
-        let result = fixed(g, key, sweeps, w);
-        let visits = budget::last_tree_visits();
-        self.spent = self.spent.checked_add(visits).ok_or("visit overflow")?;
-        if self.spent > self.limit {
-            return Err(format!("visit cap exceeded by {}", self.spent - self.limit));
-        }
-        let selected = result?;
+        let (selected, visits) = self.ledger.measure(|| {
+            budget::reset_visits();
+            let result = fixed(g, key, sweeps, w);
+            let visits = budget::last_tree_visits();
+            (result.map(|action| (action, visits)), visits)
+        })?;
         assert!(w.auction.adaptive && !w.fixed_outer);
         let call = Call {
             key,
@@ -84,22 +87,35 @@ impl Budget {
         Ok((call, visits))
     }
 
-    fn rotation(&mut self, game: Game, seed: u64, mask: u8) -> Result<Rotation, String> {
-        let ordered = Player::timed(Policy::named("ordered")?, (0, 0));
+    fn rotation(&mut self, game: Game, seed: u64, mask: u8) -> Result<Rotation, Stopped> {
+        let ordered = Player::timed(Policy::named("ordered").unwrap(), (0, 0));
         let reference = Player::timed(Policy::RustA, (0, 0));
         let mut calls = Vec::new();
-        let ((contract, scores, visits, _), counters, mut trace) = play_match(
+        let mut trace = Vec::new();
+        let result = play_match(
             game,
             seed,
             seats(mask, &ordered, &reference),
-            true,
+            Some(&mut trace),
             |player, g, legal, key, work| {
-                let (call, count) = self.decide(player, g, legal, key, work)?;
+                let (call, count) = self
+                    .decide(player, g, legal, key, work)
+                    .map_err(|why| format!("{} {key} {why}", g.actor().unwrap()))?;
                 let action = call.executed;
                 calls.push(call);
                 Ok((action, count))
             },
-        )?;
+        );
+        let ((contract, scores, visits, _), counters) = match result {
+            Ok(done) => done,
+            Err(reason) => {
+                return Err(Stopped {
+                    reason,
+                    trace,
+                    calls,
+                })
+            }
+        };
         for row in &mut trace {
             row.3 = 0; // No elapsed-time measurement in the comparison.
         }
@@ -115,52 +131,21 @@ impl Budget {
     }
 }
 
-#[derive(Debug)]
-struct Board {
-    id: u64,
-    seed: u64,
-    dealer: u8,
-    turned: u8,
-    declaration: crate::search::Declaration<'static>,
-    games: Vec<Rotation>,
-}
-
 // Accept the supplied rl.rotations schedule. Complementary pairs put
 // each policy on every hand twice. The first and last masks share seat 0.
-fn board(cost: &mut Budget, id: u64, seed: u64, masks: [u8; 4]) -> Result<Board, String> {
+fn validate(masks: [u8; 4]) -> Result<(), String> {
     let [a, b, c, d] = masks;
     if !masks.into_iter().all(valid_mask) || a ^ c != 15 || b ^ d != 15 || a & d != 1 {
         return Err("invalid duplicate schedule".into());
     }
-    let game = Game::deal(seed);
-    let games = masks
-        .into_iter()
-        .enumerate()
-        .map(|(i, mask)| {
-            cost.rotation(game.clone(), seed, mask).map_err(|why| {
-                format!(
-                    "board {id} seed {seed} rotation {i} mask {mask} spent {}: {why}",
-                    cost.spent
-                )
-            })
-        })
-        .collect::<Result<_, _>>()?;
-    Ok(Board {
-        id,
-        seed,
-        dealer: game.auction.dealer,
-        turned: game.auction.turned.index(),
-        declaration: game.declaration,
-        games,
-    })
+    Ok(())
 }
 
 fn budget() -> Budget {
     Budget {
         bids: 2,
         cards: 1,
-        limit: u64::MAX,
-        spent: 0,
+        ledger: Ledger::default(),
     }
 }
 
@@ -230,32 +215,36 @@ fn verify(mut game: Game, seed: u64, r: &Rotation) {
 
 #[test]
 fn complete_duplicate_repeats_and_charges_every_rotation() {
+    let board = |cost: &mut Budget, id, masks| {
+        let mut games = Vec::new();
+        wire::board(cost, id, 0, masks, 0, &mut std::io::sink(), |game| {
+            games.push(game)
+        })
+        .unwrap();
+        games
+    };
     assert_eq!(ordered::ID, "ordered_outer_v2");
     // Board 0 and board 5 use the same masks in reverse order. Reuse
     // the deal here solely to test order independence.
     let masks = [3, 6, 12, 9];
     let mut cost = budget();
     for bad in [[3, 6, 9, 12], [3, 3, 12, 12], [1, 6, 14, 9]] {
-        assert!(board(&mut cost, 0, 0, bad).is_err());
+        assert!(validate(bad).is_err());
     }
-    assert_eq!(cost.spent, 0);
-    let first = board(&mut cost, 0, 0, masks).unwrap();
-    let original = Game::deal(first.seed);
-    assert_eq!(first.id, 0);
-    assert_eq!(first.dealer, original.auction.dealer);
-    assert_eq!(first.turned, original.auction.turned.index());
-    assert!(first.declaration.is_none());
-    assert_eq!(first.games.len(), 4);
-    for (i, game) in first.games.iter().enumerate() {
+    assert_eq!(cost.ledger.used, 0);
+    let first = board(&mut cost, 0, masks);
+    let original = Game::deal(0);
+    assert!(original.declaration.is_none());
+    assert_eq!(first.len(), 4);
+    for (i, game) in first.iter().enumerate() {
         assert_eq!(game.mask, masks[i]);
-        verify(original.clone(), first.seed, game);
+        verify(original.clone(), 0, game);
     }
-    let total: u64 = first.games.iter().flat_map(|g| g.visits).sum();
-    assert_eq!(cost.spent, total);
+    let total: u64 = first.iter().flat_map(|g| g.visits).sum();
+    assert_eq!(cost.ledger.used, total);
     // The ordinary teacher must reproduce the Rust A opener independently
     // when given the tournament key for that exact deal.
     let ordinary = first
-        .games
         .iter()
         .find(|r| r.calls[0].policy == "rust_a")
         .unwrap();
@@ -263,7 +252,7 @@ fn complete_duplicate_repeats_and_charges_every_rotation() {
     crate::table::ordered_fixtures::teach(
         &mut output,
         0,
-        [first.seed, ordinary.calls[0].key, cost.bids, cost.cards, 1],
+        [0, ordinary.calls[0].key, cost.bids, cost.cards, 1],
         crate::table::ordered_fixtures::Teacher::Standard,
     )
     .unwrap();
@@ -274,21 +263,26 @@ fn complete_duplicate_repeats_and_charges_every_rotation() {
     assert_eq!(row[4], ordinary.calls[0].observation);
     assert_eq!(row[8], ordinary.trace[0].1.to_string());
     assert_eq!(row[9], ordinary.trace[0].4.to_string());
-    let mut second = board(&mut cost, 5, 0, [9, 12, 6, 3]).unwrap();
-    second.games.reverse();
-    assert_eq!(first.games, second.games);
-    assert_eq!(cost.spent, 2 * total);
-    let opening = first.games[0].trace[0].4;
+    let mut second = board(&mut cost, 5, [9, 12, 6, 3]);
+    second.reverse();
+    assert_eq!(first, second);
+    assert_eq!(cost.ledger.used, 2 * total);
+    let opening = first[0].trace[0].4;
     assert!(opening > 1);
-    let mut capped = Budget {
-        limit: opening - 1,
-        ..budget()
-    };
-    let error = board(&mut capped, 0, 0, masks).unwrap_err();
-    assert_eq!(capped.spent, opening);
-    assert!(error.contains("board 0 seed 0 rotation 0 mask 3"));
-    assert!(error.contains("turn 0 seat"));
-    assert!(error.ends_with("visit cap exceeded by 1"));
+    let mut capped = budget();
+    capped.ledger.limit = Some(opening - 1);
+    let error = wire::board(&mut capped, 0, 0, masks, 0, &mut std::io::sink(), drop)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(capped.ledger.used, opening);
+    let game = &first[0];
+    assert_eq!(
+        error,
+        format!(
+            "stopped 0 0 0 {} {} {opening} {opening} 1 overrun",
+            game.trace[0].0, game.calls[0].key
+        )
+    );
 }
 
 #[test]
@@ -350,8 +344,8 @@ fn public_prefix_controls_are_separate_from_duplicate_games() {
         budget::record_visits(1 << 50);
         let r = cost.rotation(game.clone(), seed, 3).unwrap();
         verify(game, seed, &r);
-        assert!(cost.spent < 1 << 50);
-        assert_eq!(cost.spent, r.visits.iter().sum::<u64>());
+        assert!(cost.ledger.used < 1 << 50);
+        assert_eq!(cost.ledger.used, r.visits.iter().sum::<u64>());
         match seed {
             0 => assert_eq!(r.trace[0].6, "exchange"),
             1 => assert_eq!((r.trace[0].2, r.trace[0].4), (1, 0)),
@@ -369,6 +363,53 @@ fn public_prefix_controls_are_separate_from_duplicate_games() {
         assert_eq!(r.contract, "Redeal");
         assert_eq!(r.scores, [0.; 4]);
         assert!(r.trace.is_empty());
-        assert_eq!(cost.spent, 0);
+        assert_eq!(cost.ledger.used, 0);
     }
+}
+
+#[test]
+fn profiles_use_the_actual_screen_confirmation_and_play_widths() {
+    let opening = Game::deal(0);
+    let alone = positions::replay(0, &[53, 52, 52, 52]).unwrap();
+    let play = positions::replay(15, &[79, 30]).unwrap();
+    for (bids, cards) in [(16, 4), (32, 8)] {
+        let mut cost = Budget {
+            bids,
+            cards,
+            ..budget()
+        };
+        for mode in [0, 9] {
+            let player = Player::timed(Policy::duel(mode, None).unwrap(), (0, 0));
+            for (game, expected) in [
+                (&opening, (bids / 2, bids / 2)),
+                (&alone, (bids, 0)),
+                (&play, (cards, 0)),
+            ] {
+                assert!(game.legal().len() > 1);
+                let mut w = player.policy.work();
+                let (call, _) = cost
+                    .decide(&player, game, &game.legal(), 810, &mut w)
+                    .unwrap();
+                assert_eq!((call.draws, call.confirmations), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn exhausted_balance_allows_the_forced_final_trick() {
+    let mut game = positions::replay(1, &[52; 4]).unwrap();
+    while game.records.len() < 48 {
+        game.step(game.legal()[0]).unwrap();
+    }
+    let mut cost = budget();
+    cost.ledger = Ledger {
+        limit: Some(1),
+        used: 1,
+    };
+    let done = cost.rotation(game.clone(), 1, 3).unwrap();
+    assert_eq!(done.trace.len(), 4);
+    assert!(done.calls.is_empty());
+    verify(game, 1, &done);
+    assert_eq!(cost.ledger.used, 1);
 }

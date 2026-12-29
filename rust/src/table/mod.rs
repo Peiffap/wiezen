@@ -6,6 +6,8 @@ mod baseline;
 mod benchmark;
 mod game;
 #[cfg(test)]
+mod ledger;
+#[cfg(test)]
 mod mechanism;
 mod neural;
 #[cfg(test)]

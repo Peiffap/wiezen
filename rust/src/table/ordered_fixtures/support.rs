@@ -3,7 +3,11 @@ use super::{
     baseline, bid_id, budget, fixed, positions, seat, teach, Fixture, Game, Phase, Policy, Teacher,
     Write,
 };
-use crate::{ordered, table::ordered_probe::mix, Bid, BidAction};
+use crate::{
+    ordered,
+    table::{ledger::Ledger, ordered_probe::mix},
+    Bid, BidAction,
+};
 use std::{collections::HashSet, env, fs};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -15,12 +19,6 @@ fn vraag(g: &Game) -> usize {
         action: BidAction::Vraag,
         trump: Some(g.auction.turned.suit),
     })
-}
-
-#[derive(Default)]
-pub(in crate::table) struct Ledger {
-    limit: Option<u64>,
-    used: u64,
 }
 
 pub(super) struct Pair<'a> {
@@ -91,35 +89,13 @@ impl<'a> Pair<'a> {
         search: impl FnOnce() -> std::result::Result<usize, String>,
     ) -> Result<(usize, Paid)> {
         let case = self.case;
-        if self
-            .ledger
-            .limit
-            .is_some_and(|limit| self.ledger.used >= limit)
-        {
-            return Err(format!(
-                "stopped {case} {turn} {arm} 0 {} 0 exhausted",
-                self.ledger.used
-            )
-            .into());
-        }
-        let (result, counts, tickets) =
-            ordered::meter::measured(|| ordered::collect(self.effort, search).0);
-        let visits = counts[0];
-        let used = self
-            .ledger
-            .used
-            .checked_add(visits)
-            .ok_or("visit overflow")?;
-        self.ledger.used = used;
-        let excess = used.saturating_sub(self.ledger.limit.unwrap_or(u64::MAX));
-        if excess != 0 {
-            return Err(
-                format!("stopped {case} {turn} {arm} {visits} {used} {excess} overrun").into(),
-            );
-        }
-        let action = result
-            .map_err(|why| format!("stopped {case} {turn} {arm} {visits} {used} 0 failed {why}"))?;
-        Ok((action, (counts, tickets)))
+        self.ledger
+            .measure(|| {
+                let (result, counts, tickets) =
+                    ordered::meter::measured(|| ordered::collect(self.effort, search).0);
+                (result.map(|action| (action, (counts, tickets))), counts[0])
+            })
+            .map_err(|why| format!("stopped {case} {turn} {arm} {why}").into())
     }
 
     fn record(
