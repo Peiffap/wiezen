@@ -9,6 +9,9 @@ pub(crate) struct Counts {
     pub considered: u64,
     pub splits: u64,
     pub attempts: u64,
+    pub heap: usize,
+    pub bytes: usize,
+    pub peak: usize,
 }
 #[derive(Default)]
 struct Digest(u64, u64);
@@ -81,6 +84,7 @@ pub(crate) fn run<T>(label: &str, f: impl FnOnce() -> T) -> T {
     let a = AUDIT.take().unwrap();
     for (i, c) in a.by_kind.into_iter().enumerate() {
         if c.plans > 0 {
+            println!("capacity {label} {i} {} {} {}", c.heap, c.bytes, c.peak);
             println!(
                 "plan {label} {i} {} {} {} {} {}",
                 c.plans, c.draws, c.considered, c.splits, c.attempts

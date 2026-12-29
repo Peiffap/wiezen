@@ -29,3 +29,21 @@ three ordered checksums include ticket width, bound, raw word and
 acceptance, all four private hand masks in seat order, and actor plus
 card at each private tree step. Only aggregate counts and checksums
 are emitted. Keep counter runs separate from speed measurements.
+
+Use `c279af1` for the unprepared control. The ten scenarios and both
+policies made 31,296 private draws, including 2,880 with an identified
+lead and partner. The 48 anonymous Troela draws considered 528 branches
+before capacity checks. A public void required repeated partition
+enumeration even on ordinary hands. These counts motivate moving the
+work shared by repeated draws outside each local loop.
+
+The candidate keeps each actor's fixed facts, partition counts and
+cumulative weights only within its search. For each draw, visit the
+same positive partitions in order and take the same reservoir tickets.
+The first partition has no ticket. The usual subset draws, rejection
+limit, pre-exchange ace limits and exact fallback are unchanged.
+The new capacity lines give the number of plans that allocated extra
+splits, total final capacity bytes and the largest single final capacity
+for extra splits. These figures exclude inline fields, allocator overhead,
+reallocation traffic and stack usage. Compare complete reports after
+excluding plan and capacity lines and test runner boilerplate.

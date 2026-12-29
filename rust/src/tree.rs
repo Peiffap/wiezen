@@ -126,8 +126,6 @@ pub(super) struct Ranks {
     pub declared: bool,
 }
 
-const ACES: u64 = (1 << 12) | (1 << 25) | (1 << 38) | (1 << 51);
-
 impl Ranks {
     pub fn new(strict: bool, public: u64, declared: bool) -> Self {
         Self {

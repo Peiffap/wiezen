@@ -122,19 +122,19 @@ impl Bidder {
         }
         let mut seeds = StdRng::seed_from_u64(seed);
         let mut worlds = Vec::with_capacity(count);
+        let draws = sampling::PrivateDraws::new(
+            public,
+            [Hand::default(); 4],
+            [0; 4],
+            declaration,
+            None,
+            true,
+            None,
+        )?;
         for _ in 0..count {
             search::check_time()?;
             let mut rng = StdRng::seed_from_u64(seeds.random());
-            let hands = sampling::private_draw(
-                public,
-                [Hand::default(); 4],
-                [0; 4],
-                declaration,
-                None,
-                true,
-                None,
-                &mut rng,
-            )?;
+            let hands = draws.draw(&mut rng)?;
             worlds.push(World {
                 weight: 1.,
                 hands,
