@@ -17,14 +17,20 @@ CASE = dict(
 )
 
 
-def fixture():
+def fixture(accepted=False):
     rows = ["case 0 Play abc"]
     for i, p in enumerate([0.25, 0.75]):
         rows.append(f"event {i} 0 0 53 own 0 0 0 0 53 52")
-        for j, act in enumerate([54, 52, 52], 1):
+        for j, act in enumerate([52 if accepted else 54, 52, 52], 1):
             q = p if j == 1 else 1
-            menu = f"54:0:{p} 52:0:{1 - p}" if j == 1 else "52:0:1"
+            menu = (
+                f"{act}:0:{p} {54 if accepted else 52}:0:{1 - p}"
+                if j == 1
+                else "52:0:1"
+            )
             rows.append(f"event {i} {j} {j} {act} include a {math.log(q)} 4 35 {menu}")
+        if accepted:
+            rows.append(f"event {i} 4 0 80 own 0 0 0 0 80 81")
         rows.append(f"world {i} h{i} 0 {math.log(p) / math.sqrt(3)} 0 0 12 105")
     rows.append("support 0 2 2")
     for arm in "AUB":
@@ -97,3 +103,16 @@ def test_invalid_labels_and_deal_weighting():
     row = estimate([(9, 1), (9, 3), (10, 8)])
     assert row == dict(n=2, mean=5.0, low=2.0, high=8.0)
     assert estimate([(9, 2)])["low"] is None
+
+
+def test_observers_unjoined_acceptance_must_belong_to_public_asker():
+    case = dict(CASE, prefix=[53, 52, 52, 52, 80], contract="Vraag alleen")
+    rows = fixture(accepted=True)
+    f = bank(case, next(blocks(rows)), 2)
+    truth = labels(case, next(blocks([s.replace("1:54", "1:52") for s in replay()])))
+    assert score(case, f, truth)["cards"] == 2
+    for wrong in ([], [(1, 80)], [(0, 80), (0, 80)]):
+        with pytest.raises(ValueError, match="actor"):
+            score(case, dict(f, events=f["events"][:-1] + wrong), truth)
+    with pytest.raises(ValueError, match="acceptance"):
+        score(case, f, dict(truth, events=truth["events"] + [(1, 80)]))

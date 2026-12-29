@@ -225,11 +225,19 @@ def bank(case, block, count, exponent=0.5):
 def score(case, forecast, label):
     """Equal weight per uncertain card. The floor is for reporting only."""
     truth = label["truth"]
-    expected = [e for e in forecast["events"] if e[1] != 80]
+    # Standalone acceptance is outside the saved auction. It is always
+    # the asker's choice, even when the observer now occupies that seat.
+    events = label["events"]
+    expected = [(p, a) for p, a in events if a != 80]
+    if 80 in bids(case):
+        askers = [p for p, a in expected if a == 53]
+        check(len(askers) == 1, "Missing unique Vraag asker")
+        expected.append((askers[0], 80))
     check(
-        expected == [e for e in label["events"] if e[1] != 80],
-        "Event order differs from replay",
+        events == expected or events == [e for e in expected if e[1] != 80],
+        "Wrong acceptance actor in labels",
     )
+    check(forecast["events"] == expected, "Event order or actor differs from replay")
     cards = [c for c in truth if label["feasible"][c].bit_count() > 1]
     result = dict(
         cards=len(cards),
