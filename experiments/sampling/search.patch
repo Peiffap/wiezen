@@ -1,0 +1,110 @@
+diff --git a/rust/src/auction.rs b/rust/src/auction.rs
+--- a/rust/src/auction.rs
++++ b/rust/src/auction.rs
+@@ -8,18 +8,5 @@ type Standing = (Bid, Option<u8>, [bool; 4]);
+ #[derive(Default)]
+-struct Trials(
+-    Vec<(ContractSpec, [Hand; 4], search::Tree)>,
+-    #[cfg(all(test, feature = "rl"))] usize,
+-);
++struct Trials(Vec<(ContractSpec, [Hand; 4], search::Tree)>);
+ impl Trials {
+     fn points(&mut self, seat: u8, state: AuctionState, hands: [Hand; 4]) -> Result<f64, String> {
+-        // Offline price convergence can use more worlds than a single
+-        // bounded tree supports. Keep reuse capped, not the sample size.
+-        #[cfg(all(test, feature = "rl"))]
+-        {
+-            if self.1 == budget::MAX_EFFORT {
+-                self.0.clear();
+-                self.1 = 0;
+-            }
+-            self.1 += 1;
+-        }
+         let spec = state
+@@ -115,4 +102,2 @@ impl Bidder {
+     ) -> Result<Self, String> {
+-        #[cfg(all(test, feature = "rl"))]
+-        crate::ordered::count_worlds(count);
+         let mut public = [Hand::default(); 4];
+@@ -391,4 +376,2 @@ pub(super) fn evidence_weight(
+     }
+-    #[cfg(all(test, feature = "rl"))]
+-    let start = ordered::snapshot();
+     let mut rng = StdRng::seed_from_u64(seed ^ 0x3f122b82);
+@@ -401,4 +384,2 @@ pub(super) fn evidence_weight(
+     }
+-    #[cfg(all(test, feature = "rl"))]
+-    ordered::charge(start, true, history.len() as u64);
+     Ok((log_weight / history.len() as f64).exp())
+@@ -755,14 +736,2 @@ pub(super) fn evaluate(
+                     };
+-                    #[cfg(all(test, feature = "rl"))]
+-                    if !alone && roots[i].action == BidAction::Vraag {
+-                        ordered::trace(|t| {
+-                            let branch = match spec.map(|s| s.kind) {
+-                                Some(ContractKind::VraagWithPartner) => 0,
+-                                Some(ContractKind::VraagAlone) => 1,
+-                                None => 2,
+-                                _ => 3,
+-                            };
+-                            t.vraag[usize::from(confirmation.is_some())][branch] += 1;
+-                        });
+-                    }
+                     if let Some(spec) = spec {
+@@ -790,4 +759,2 @@ pub(super) fn evaluate(
+                         };
+-                        #[cfg(all(test, feature = "rl"))]
+-                        ordered::trace(|t| t.pending[i] = ordered::Joined::from_play(spec, won));
+                         let value = score_for_seat(won, spec, 0)?;
+@@ -823,13 +790,2 @@ pub(super) fn evaluate(
+             for (i, value, stands) in result {
+-                #[cfg(all(test, feature = "rl"))]
+-                ordered::trace(|t| {
+-                    t.samples.push(ordered::Sample {
+-                        confirm: confirmation.is_some(),
+-                        index: i,
+-                        points: value,
+-                        weight,
+-                        stands,
+-                        joined: t.pending[i].take(),
+-                    })
+-                });
+                 let (stats, standing) = match &mut confirmation {
+diff --git a/rust/src/budget.rs b/rust/src/budget.rs
+--- a/rust/src/budget.rs
++++ b/rust/src/budget.rs
+@@ -117,6 +117,2 @@ impl Plan<'_> {
+             clock.remaining = Some(self.fixed);
+-            #[cfg(all(test, feature = "rl"))]
+-            if let Some(effort) = crate::ordered::effort() {
+-                clock.effort = effort;
+-            }
+         }
+diff --git a/rust/src/decision.rs b/rust/src/decision.rs
+--- a/rust/src/decision.rs
++++ b/rust/src/decision.rs
+@@ -295,13 +295,2 @@ pub(super) fn cards(
+                 let points = estimates[i].record(position, totals, weight)?;
+-                #[cfg(all(test, feature = "rl"))]
+-                ordered::trace(|t| {
+-                    t.samples.push(ordered::Sample {
+-                        confirm: false,
+-                        index: i,
+-                        points,
+-                        weight,
+-                        stands: false,
+-                        joined: ordered::Joined::from_play(position.spec, totals),
+-                    })
+-                });
+                 values[k] = (i, points, false);
+diff --git a/rust/src/search.rs b/rust/src/search.rs
+--- a/rust/src/search.rs
++++ b/rust/src/search.rs
+@@ -206,2 +206,3 @@ impl Evidence<'_> {
+             #[cfg(all(test, feature = "rl"))]
++            #[cfg(any())]
+             crate::ordered::trace(|t| t.card_draws += 1);
+@@ -319,2 +320,3 @@ pub(crate) fn request(
+         #[cfg(all(test, feature = "rl"))]
++        #[cfg(any())]
+         crate::ordered::trace(|t| t.exchange_draws += 1);

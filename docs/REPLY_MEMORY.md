@@ -24,7 +24,7 @@ mkdir "$LOGS"
 git rev-parse HEAD > "$LOGS/harness"
 git archive "$pin" rust rust-toolchain.toml | tar -xf - -C "$LOGS"
 git -C "$LOGS" apply "$PWD/experiments/private_heap.patch"
-cp experiments/private_heap.rs "$LOGS/rust/src/table/private_heap.rs"
+cp experiments/{heap_meter,private_heap}.rs "$LOGS/rust/src/table/"
 uv run --no-sync python -m experiments.reply_panel "$LIBRARY" "$PANEL"
 export MEM_CASES="$PANEL/cases"
 (cd "$PANEL" && shasum -a 256 -c <<'DIGESTS'

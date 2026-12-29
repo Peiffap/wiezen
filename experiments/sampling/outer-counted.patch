@@ -1,0 +1,40 @@
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -406,5 +406,10 @@
+         if sampler.total == 0 {
+             return Err("no hidden deals satisfy known cards, voids and declaration".into());
+         }
++        #[cfg(sampler_counted)]
++        crate::table::sampler_adapter::plan(
++            sampler.total,
++            sampler.branches.iter().map(|b| (b.weight, b.fixed)),
++        );
+         Ok(sampler)
+     }
+@@ -526,3 +531,10 @@
+-    fn assign(&self, mut draw: u128, indexed: bool, rng: &mut StdRng) -> Result<[Hand; 4], String> {
++    fn assign(&self, rank: u128, indexed: bool, rng: &mut StdRng) -> Result<[Hand; 4], String> {
++        let hands = self.assign_inner(rank, indexed, rng)?;
++        #[cfg(sampler_counted)]
++        crate::table::sampler_adapter::draw(rank, indexed, hands);
++        Ok(hands)
++    }
++
++    fn assign_inner(&self, mut draw: u128, indexed: bool, rng: &mut StdRng) -> Result<[Hand; 4], String> {
+         for b in &self.branches {
+             if draw >= b.weight {
+diff --git a/rust/src/seeded.rs b/rust/src/seeded.rs
+--- a/rust/src/seeded.rs
++++ b/rust/src/seeded.rs
+@@ -16,4 +16,10 @@
+             loop {
+                 let (low, high) = rng.random::<$word>().carrying_mul(count, 0);
++                #[cfg(sampler_counted)]
++                if <$word>::BITS == 128 {
++                    crate::table::sampler_adapter::ticket(
++                        count as u128, low as u128, high as u128, low < limit,
++                    );
++                }
+                 if low < limit {
+                     return high;
