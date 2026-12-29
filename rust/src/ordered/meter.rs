@@ -55,6 +55,9 @@ pub fn begin(obs: u8) {
 pub fn cut() -> bool {
     SKIP.get()
 }
+pub(super) fn active() -> bool {
+    ENABLED.get()
+}
 #[derive(Copy, Clone, Default)]
 pub struct Tally([u64; 12]);
 pub fn add(i: usize, n: u64) {
@@ -108,6 +111,7 @@ pub fn capture(start: (u64, u64, u64, Tally)) -> Tally {
     let mut t = COST.take();
     t.0[0] = budget::last_tree_visits() - start.0;
     t.0[11] = worlds() - start.1;
+    pools::nested(t.0[5], t.0[9]);
     t
 }
 pub fn init() {
@@ -176,9 +180,13 @@ pub fn exact(actor: u8, hand: Hand, prefix: AuctionState, bid: Bid) -> Result<Op
     }
 }
 
+pub(super) fn mix_ticket(digest: u64, n: u64) -> u64 {
+    (digest ^ n).wrapping_mul(0x100000001b3)
+}
+
 pub fn ticket(n: u64) {
     if ENABLED.get() {
-        DIGEST.set((DIGEST.get() ^ n).wrapping_mul(0x100000001b3));
+        DIGEST.set(mix_ticket(DIGEST.get(), n));
     }
 }
 

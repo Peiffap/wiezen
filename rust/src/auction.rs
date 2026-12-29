@@ -39,6 +39,8 @@ impl Trials {
             .iter()
             .position(|(s, v, _)| *s == spec && *v == exposed)
             .unwrap_or_else(|| {
+                #[cfg(all(test, feature = "rl"))]
+                ordered::pools::tree_start();
                 let ranks = state
                     .ranks
                     .exposed(&exposed, spec.forced_opening.map(|p| p.card));
@@ -105,6 +107,21 @@ pub(crate) struct Bidder {
 }
 
 impl Bidder {
+    /// Partition an already priced, unweighted actor bank in draw order.
+    #[cfg(all(test, feature = "rl"))]
+    pub(crate) fn take_block(&mut self, draws: &[ordered::pools::Draw]) -> Self {
+        assert!(!self.reusable && !self.bounded && self.scores.is_empty() && self.heard.is_none());
+        let worlds = self.worlds.drain(..draws.len()).collect::<Vec<_>>();
+        for (world, expected) in worlds.iter().zip(draws) {
+            assert!(
+                world.weight == 1.
+                    && world.hands == expected.hands
+                    && world.seeds == expected.seeds
+            );
+        }
+        Self::from_worlds(self.seat, worlds)
+    }
+
     pub(crate) fn condition(&mut self, belief: &Belief) -> Result<(), String> {
         #[cfg(all(test, feature = "rl"))]
         if aware::active() {
@@ -152,7 +169,10 @@ impl Bidder {
         count: usize,
     ) -> Result<Self, String> {
         #[cfg(all(test, feature = "rl"))]
-        crate::ordered::count_worlds(count);
+        {
+            crate::ordered::count_worlds(count);
+            ordered::pools::sample();
+        }
         let mut public = [Hand::default(); 4];
         public[seat as usize] = hand;
         if seat != state.dealer {
@@ -188,8 +208,14 @@ impl Bidder {
                     a
                 },
             });
+            #[cfg(all(test, feature = "rl"))]
+            ordered::pools::draw(seat, seed, ticket, hands, worlds.last().unwrap().seeds);
         }
-        Ok(Self {
+        Ok(Self::from_worlds(seat, worlds))
+    }
+
+    fn from_worlds(seat: u8, worlds: Vec<World>) -> Self {
+        Self {
             seat,
             worlds,
             #[cfg(all(test, feature = "rl"))]
@@ -197,7 +223,7 @@ impl Bidder {
             scores: Vec::new(),
             reusable: false,
             bounded: false,
-        })
+        }
     }
 
     /// The value of actually playing the standing contract. The unjoined

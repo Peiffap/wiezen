@@ -300,7 +300,7 @@ fn ordered_rows(
             "outer" => Some(Scope::Outer),
             "inner" => Some(Scope::Inner),
             "fixed" => Some(Scope::Fixed),
-            "sweep" | "joined" | "paired" | "tricks" | "actor" | "volunteer" => None,
+            "sweep" | "joined" | "paired" | "tricks" | "actor" | "volunteer" | "pools" => None,
             _ => return Err("unknown scope".into()),
         };
         let count = next()?.parse()?;
@@ -341,14 +341,14 @@ fn ordered_rows(
             game.phase,
             positions::fingerprint(&game)
         )?;
-        let result = if matches!(kind, "actor" | "volunteer") {
+        let result = if matches!(kind, "actor" | "volunteer" | "pools") {
             settings.validate()?;
             if !game.bidding() || count != 1 {
                 return Err("expected one pre-action bidding view".into());
             }
             let p = game.actor().unwrap();
             let mut h = history(&game)?;
-            let observed = if volunteer {
+            let observed = if volunteer || kind == "pools" {
                 Action::Bid(
                     game.auction
                         .legal_bids()
@@ -369,6 +369,18 @@ fn ordered_rows(
             });
             ordered::meter::begin(p);
             ordered::meter::set_actor();
+            if kind == "pools" {
+                if fixture.is_some()
+                    || game.phase != Phase::Auction
+                    || bank_seed == settings.seed
+                    || fields.next().is_some()
+                {
+                    return Err("expected a bare responder and independent pools seeds".into());
+                }
+                let body = ordered::pools::compare(&h, i, game.hands[p as usize], settings)?;
+                writeln!(out, "{body}verified {index}")?;
+                continue;
+            }
             let menu = h.prices(i, game.hands[p as usize], settings)?;
             let mut body = String::new();
             for r in &menu {
@@ -1747,4 +1759,69 @@ fn matched_tricks_preserve_paired_choices_and_keep_settlement_separate() {
     );
     assert!(settled("0@5@171@180", &path).is_err());
     assert_eq!(settled(token, &[53, 52, 52, 52, DECLINE]).unwrap(), "other");
+}
+
+#[test]
+fn pooled_prices_match_ordinary_calls_and_preserve_every_offer() {
+    fn run(input: &str) -> Result<String, Box<dyn std::error::Error>> {
+        let mut out = Vec::new();
+        ordered_rows(input, &mut out)?;
+        Ok(String::from_utf8(out)?)
+    }
+    let mut conversion_changed = false;
+    let mut reset_changed = false;
+    for prefix in ["53", "53,52", "53,52,52"] {
+        let pooled = format!("0 {prefix} pools 1 800 900 16 2 2 0.05 0.5");
+        let text = run(&pooled).unwrap();
+        assert_eq!(text, run(&pooled).unwrap());
+        assert_ne!(text, run(&pooled.replace("900", "901")).unwrap());
+        let lines: Vec<_> = text.lines().collect();
+        let normal =
+            |n: usize| run(&format!("0 {prefix} actor 1 800 900 {n} 2 2 0.05 0.5")).unwrap();
+        let a = normal(4);
+        let b = normal(16);
+        let n = a.lines().count() - 1;
+        assert_eq!(lines.len(), 9 + 7 * n);
+        assert_eq!(lines[0], a.lines().next().unwrap());
+        assert_eq!(lines.last(), Some(&"verified 0"));
+        for (row, (tag, offset, worlds)) in lines[1..8].iter().zip([
+            ("block", 0, 16),
+            ("block", 0, 4),
+            ("block", 4, 4),
+            ("block", 8, 4),
+            ("block", 12, 4),
+            ("control", 0, 4),
+            ("control", 0, 16),
+        ]) {
+            let f = row.split_whitespace().collect::<Vec<_>>();
+            assert_eq!(f.len(), 11);
+            assert!(row.starts_with(&format!("{tag} {offset} {worlds} ")));
+            let nested: usize = f[4].parse().unwrap();
+            assert!(nested > 0 && nested.is_multiple_of(2));
+            assert_eq!(
+                f[9].parse::<usize>().unwrap(),
+                nested / 2 + usize::from(tag == "control" || worlds == 16)
+            );
+            assert_eq!(f[10], "0");
+        }
+        for (i, (x, y)) in a.lines().skip(1).zip(b.lines().skip(1)).enumerate() {
+            let row = |arm: usize| lines[8 + arm * n + i];
+            assert_eq!(row(0), y.replacen("price", "forecast continuous", 1));
+            assert_eq!(row(1), x.replacen("price", "forecast block0", 1));
+            let prices = |arm| row(arm).split_whitespace().skip(4).collect::<Vec<_>>();
+            assert_eq!(prices(5)[0], prices(6)[0]);
+            conversion_changed |= prices(5)[1] != prices(6)[1];
+            reset_changed |= prices(0)[0] != prices(5)[0];
+        }
+    }
+    assert!(conversion_changed && reset_changed);
+    for bad in [
+        "0 - pools 1 800 900 16",
+        "0 53 pools 1 800 800 16",
+        "0 53 pools 1 800 900 4",
+        "0@5@171 53 pools 1 800 900 16",
+        "0 53,54 pools 1 800 900 16",
+    ] {
+        assert!(run(&format!("{bad} 2 2 0.05 0.5")).is_err());
+    }
 }
