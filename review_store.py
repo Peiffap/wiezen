@@ -670,10 +670,10 @@ def _positions(db, deal, key, *, include_positions, position_runs, owners):
         return positions
     condition = """e.run IN (r.run,p.prior) AND e.seat=json_extract(r.settings,'$.seat')
                        AND e.turn=json_extract(r.settings,'$.turn')"""
-    query = f"""SELECT run,settings,state,completed_utc,{_counts(db, condition)}
+    query = f"""SELECT run,settings,state,completed_utc,prior,{_counts(db, condition)}
                FROM review_runs r JOIN position_jobs p USING(run)"""
-    published = {}
-    for run, encoded, state, completed, count in db.execute(
+    sources = []
+    for run, encoded, state, completed, prior, count in db.execute(
         query + " WHERE id=? ORDER BY requested DESC,run DESC", (key,)
     ):
         data = json.loads(encoded)
@@ -685,7 +685,7 @@ def _positions(db, deal, key, *, include_positions, position_runs, owners):
         current = positions.setdefault(pair, dict(**summary, published=None, saved=[]))
         if completed:
             current["saved"].append(summary)
-        if not completed or pair in published:
+        if not completed or current["published"] is not None:
             continue
         if pair in requested:
             if type(requested[pair]) is not int or requested[pair] != run:
@@ -693,20 +693,23 @@ def _positions(db, deal, key, *, include_positions, position_runs, owners):
             del requested[pair]
         elif not include_positions:
             continue
-        published[pair] = run
+        sources.append((run, run, *pair))
+        if prior is not None and prior != run:
+            sources.append((run, prior, *pair))
         current["published"] = summary
     if requested:
         raise ValueError("No completed position for this deal, seat and turn")
-    if published:
+    if sources:
         game, rows = deal
-        placeholders = ",".join("?" for _ in published)
-        for source, seat, turn, fixed, value in db.execute(
-            f"""SELECT e.run,seat,turn,fixed,result FROM position_jobs p
-                 JOIN review_runs r USING(run) JOIN {_values(db)} e
-                 ON e.run IN (p.run,p.prior) AND e.seat=json_extract(settings,'$.seat')
-                 AND e.turn=json_extract(settings,'$.turn')
-                 WHERE r.run IN ({placeholders}) ORDER BY r.run, fixed""",
-            tuple(published.values()),
+        # Direct keys reach both primary indexes in review_values. Joining the
+        # union to position_jobs here can scan every deal for each overlay.
+        placeholders = ",".join("(?,?,?,?)" for _ in sources)
+        for _, source, seat, turn, fixed, value in db.execute(
+            f"""WITH wanted(published,run,seat,turn) AS (VALUES {placeholders})
+                SELECT published,run,seat,turn,fixed,result
+                FROM wanted JOIN {_values(db)} USING(run,seat,turn)
+                ORDER BY published,fixed""",
+            tuple(value for source in sources for value in source),
         ):
             owners[seat, turn, fixed] = source
             if not fixed:

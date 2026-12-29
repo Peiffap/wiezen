@@ -217,7 +217,16 @@ impl History {
             meter::proposal(proposal, index, event);
             if let Some(hands) = original.filter(|_| event.actor != proposal.observer) {
                 let hand = hands[event.actor as usize];
+                #[cfg(not(all(test, feature = "rl")))]
                 let menu = self.prices(index, hand, settings)?;
+                #[cfg(all(test, feature = "rl"))]
+                let menu = crate::table::aware::reuse::prices(
+                    self,
+                    index,
+                    proposal.observer,
+                    hand,
+                    settings,
+                )?;
                 let p = menu
                     .iter()
                     .find(|r| r.action == event.observed)
@@ -275,6 +284,8 @@ impl Config {
 impl Model {
     pub fn weight(&self, proposal: Proposal, root: bool) -> Result<f64, String> {
         let settings = if root {
+            #[cfg(all(test, feature = "rl"))]
+            crate::table::aware::reuse::sweep();
             self.config.outer
         } else if let Some(inner) = self.config.inner {
             inner

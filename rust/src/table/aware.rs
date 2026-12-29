@@ -1,4 +1,5 @@
 //! Offline frozen-generation auction test. No fitting in a search.
+pub(crate) mod reuse;
 use super::{
     baseline,
     game::{Game, Phase},
@@ -94,15 +95,17 @@ pub(crate) fn check() -> Result<(), String> {
     }
 }
 
+fn forecast_count(stage: usize, unsupported: bool) {
+    let mut x = EXTRA.get();
+    x.calls[stage] += 1;
+    x.unsupported[stage] += u64::from(unsupported);
+    EXTRA.set(x);
+}
 pub(crate) fn transform(s: Settings, menu: &mut [Price]) {
     MODEL.with_borrow(|m| {
         if let Some(m) = m {
             let (support, _) = m.predict(s.worlds, menu);
-            let mut x = EXTRA.get();
-            let stage = usize::from(s.worlds == 1);
-            x.calls[stage] += 1;
-            x.unsupported[stage] += u64::from(support == 0);
-            EXTRA.set(x);
+            forecast_count(usize::from(s.worlds == 1), support == 0);
         }
     });
 }
@@ -422,13 +425,15 @@ fn run(arm: &str, input: &Path, output: &Path, parent: Option<&Path>, mut left: 
         );
         assert!(!seen.contains(&deal) && !streams.contains(&stream) && !streams.contains(&proxy));
         let g = case.game();
-        let result = measure(
-            &g,
-            case.settings(),
-            arm.starts_with('G').then_some(&model),
-            worlds,
-            left,
-        )
+        let result = reuse::trial(i, || {
+            measure(
+                &g,
+                case.settings(),
+                arm.starts_with('G').then_some(&model),
+                worlds,
+                left,
+            )
+        })
         .unwrap();
         left = left.checked_sub(result.visits).unwrap();
         let a = result.choice;
