@@ -45,3 +45,16 @@ Use a fresh destination outside the repository.
 ```sh
 RAYON_NUM_THREADS=1 nice -n 15 uv run --no-sync python -m experiments.ordered_study.controls "$STUDY" "$DESTINATION"
 ```
+
+## Supplemental replay after an unsupported pair
+
+At 3c707c4 block 3 yielded zero eligible play pairs. Both scripts
+still had one voluntary bid before play. The native position view
+returned Auction and different actors. No probability estimates were
+produced for that block. Keep its missing result and use a separate
+fresh block 4 for the completed histories. Its pairs are
+`52,53,54,52,52` and `52,52,53,52,52,54`. Rust confirms the same
+opening actor, physical menu and contract. The two partnership roles
+are reversed. Run the above command with a new destination and
+`--group previous_pass` for this supplemental cohort only. No
+estimate is pooled with the original groups.

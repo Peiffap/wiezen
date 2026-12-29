@@ -47,3 +47,41 @@ def test_require_matching_world_order_and_count_owner_shift_once():
     assert compare(a, b) == (0.25, 0.25)
     with pytest.raises(ValueError, match="banks"):
         compare(a, dict(b, keys=["y", "x"]))
+
+
+def test_completed_previous_pass_pair_uses_a_separate_block():
+    from experiments.ordered_study.controls import fixtures
+
+    class Views:
+        def position_view(self, seed, p):
+            assert p in ([52, 53, 54, 52, 52], [52, 52, 53, 52, 52, 54])
+            return p, 3, [4, 6], "play", "C", 0, "view"
+
+    rows = list(fixtures(Views(), "previous_pass"))
+    assert len(rows) == 32
+    assert {row["seed"] for row in rows} == {
+        (0xDC10 << 48) + 1024 + i for i in range(16)
+    }
+
+
+def test_supplemental_histories_reach_matching_native_opening_play():
+    from experiments.ordered_study.controls import PAIRS
+    from wiezen_core import _wiezen_core as native
+
+    seed = (0xDC10 << 48) + 1024
+    first, second = [native.position_view(seed, p) for p in PAIRS["previous_pass"]]
+    assert first[1:6] == second[1:6]
+    assert first[3:6] == ("play", "Vraag + meegaan", 0)
+    assert first[6] != second[6]
+    inputs = []
+    for prefix, *_, obs in (first, second):
+        row = native.position_search(
+            seed, prefix, obs, "rust_a", 1, 35, fixed=1, profile=native.SearchProfile()
+        )
+        inputs.append(
+            {
+                k: row[k]
+                for k in ("dealer", "turned", "declaration", "hand", "representatives")
+            }
+        )
+    assert inputs[0] == inputs[1]

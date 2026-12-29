@@ -16,17 +16,23 @@ PAIRS = {
     "opening": [[]],
     "reopened": [[53, 54, 52, 52], [52, 53, 52, 52, 54]],
     "displaced": [[72, 64, 52, 52, 52], [52, 64, 52, 52, 52]],
-    "previous_pass": [[52, 53, 54, 52], [52, 52, 53, 52, 54]],
+    "previous_pass": [[52, 53, 54, 52, 52], [52, 52, 53, 52, 52, 54]],
     "swap_void": [[52, *SUFFIX], [53, *SUFFIX]],
 }
 
 
-def fixtures(native):
-    for i, (name, prefixes) in enumerate(PAIRS.items()):
+BLOCKS = {"opening": 0, "reopened": 1, "displaced": 2, "previous_pass": 4}
+
+
+def fixtures(native, only=None):
+    for name, prefixes in PAIRS.items():
+        if only and only != name:
+            continue
+        i = BLOCKS.get(name)
         quota = 1 if name == "swap_void" else 16
         seeds = (
             [15866181487226585088]
-            if quota == 1
+            if name == "swap_void"
             else range((0xDC10 << 48) + i * 256, (0xDC10 << 48) + (i + 1) * 256)
         )
         used = 0
@@ -127,7 +133,7 @@ def analyze(cases, raw):
         )
 
 
-def launch(study, dest):
+def launch(study, dest, only=None):
     from wiezen_core import _wiezen_core as native
 
     info = json.loads((study / "probe.json").read_text())
@@ -137,7 +143,7 @@ def launch(study, dest):
         "Mismatched study executable",
     )
     init(dest, study / "probe", info["revision"], native)
-    cases = list(fixtures(native))
+    cases = list(fixtures(native, only))
     check(cases, "No eligible fixtures")
     lines(dest / "panel.jsonl", cases)
     path = run(dest, dest, "labels", map(position, cases))
@@ -164,6 +170,7 @@ def launch(study, dest):
                 if k != "id"
             }
             for group in PAIRS
+            if not only or group == only
         },
     )
 
@@ -172,5 +179,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("study", type=Path)
     p.add_argument("destination", type=Path)
+    p.add_argument("--group", choices=list(PAIRS))
     args = p.parse_args()
-    launch(args.study, args.destination)
+    launch(args.study, args.destination, args.group)
