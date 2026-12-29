@@ -29,6 +29,15 @@ struct Menu {
     starts: Vec<usize>,
 }
 
+pub(super) trait Predictor {
+    fn policy_value(&self, x: &[usize], legal: &[usize]) -> Result<(Vec<f32>, f32), String>;
+}
+impl Predictor for Net {
+    fn policy_value(&self, x: &[usize], legal: &[usize]) -> Result<(Vec<f32>, f32), String> {
+        Ok(self.predict(x, legal))
+    }
+}
+
 impl Menu {
     fn new(game: &Game, legal: &[usize]) -> Self {
         if game.phase == Phase::Play && legal.len() > 1 {
@@ -61,15 +70,20 @@ impl Menu {
             .map(move |(i, &start)| start..self.starts.get(i + 1).copied().unwrap_or(n))
     }
 
-    fn predict(&self, model: &Net, x: &[usize], legal: &[usize]) -> (Vec<f32>, f32) {
-        let (mut prior, value) = model.predict(x, legal);
+    fn predict(
+        &self,
+        model: &impl Predictor,
+        x: &[usize],
+        legal: &[usize],
+    ) -> Result<(Vec<f32>, f32), String> {
+        let (mut prior, value) = model.policy_value(x, legal)?;
         if self.cards.is_some() {
             for (i, range) in self.ranges(legal.len()).enumerate() {
                 prior[i] = prior[range].iter().sum();
             }
             prior.truncate(self.starts.len());
         }
-        (prior, value)
+        Ok((prior, value))
     }
 
     fn execute(&self, legal: &[usize], class: usize, seed: u64) -> usize {
@@ -195,7 +209,7 @@ impl Decision {
 pub(super) fn search(
     game: &Game,
     legal: &[usize],
-    model: &Net,
+    model: &impl Predictor,
     (rng, seed): (&mut StdRng, u64),
     trials: u32,
     deadline: Option<Instant>,
@@ -203,7 +217,7 @@ pub(super) fn search(
 ) -> Result<Decision, String> {
     let seat = game.actor().ok_or("search after settlement")?;
     let menu = Menu::new(game, legal);
-    let mut root = Node::new(menu.predict(model, &game.features(), legal));
+    let mut root = Node::new(menu.predict(model, &game.features(), legal)?);
     match exploration {
         Exploration::Off => {}
         Exploration::Standard => root.explore(rng, None),
@@ -240,7 +254,7 @@ pub(super) fn search(
                 let class = if forced {
                     0
                 } else {
-                    let (policy, _) = replies.predict(model, &world.features(), &actions);
+                    let (policy, _) = replies.predict(model, &world.features(), &actions)?;
                     draw(&policy, rng)
                 };
                 let reply_seed = seed
@@ -259,7 +273,7 @@ pub(super) fn search(
                     path.push((id, j));
                     actions[replies.index(j)]
                 } else {
-                    let leaf = Node::new(replies.predict(model, &key.0, &actions));
+                    let leaf = Node::new(replies.predict(model, &key.0, &actions)?);
                     let value = leaf.value;
                     if nodes.len() < 16384 {
                         index.insert(key, nodes.len());
@@ -341,7 +355,7 @@ mod tests {
         let legal = g.legal();
         let net = model(0.);
         let menu = Menu::new(&g, &legal);
-        let (prior, _) = menu.predict(&net, &g.features(), &legal);
+        let (prior, _) = menu.predict(&net, &g.features(), &legal).unwrap();
         // Flat per-card logits give the three-card spade group 3/13.
         assert_eq!(prior.len(), 10);
         assert!((prior[9] - 3. / 13.).abs() < 1e-6);

@@ -467,3 +467,50 @@ For the 64-unit network the Rust forward pass uses a fixed-size stack buffer
 for hidden activations. All other widths still use a dynamically sized
 buffer. Both paths share the same sparse input accumulation, masked policy
 and seat value. The PyTorch parity test covers both widths.
+
+## Residual pilot (offline only)
+
+The trial uses a smaller [AlphaZero-style residual network](https://arxiv.org/pdf/1911.08265#page=14).
+It keeps the known rules and the existing observer search. The 4 × 13
+grid represents suits and ranks. Thirteen card planes and sixteen broadcast
+context channels feed four two-convolution residual blocks of width 40.
+Separate heads predict the masked policy and a bounded seat value in
+units of 30 points. The value range is ±150 points. Suit augmentation
+preserves hearts. A rectangular grid gives suits artificial neighbours,
+so check generalization on unseen deals and track the bidding errors.
+
+Start with demonstrations, then train against both the learner and a
+frozen player, following [bridge imitation and policy iteration](https://arxiv.org/abs/2011.14124).
+Use terminal seat returns as the learning signal, related to
+[Monte Carlo training in DouDizhu](https://proceedings.mlr.press/v139/zha21a.html).
+The searched archive contains selected actions and payouts. It cannot
+provide unrecorded search visit distributions or counterfactual values.
+Rust distributes the selected class over equivalent physical cards and
+checks the entire legal trace and four final scores. Fresh games supply
+learner search distributions at its own turns. Keep hidden cards out of
+the network, including during simulated replies.
+
+Run from the root with a new directory. Each line in games.txt is one
+synthetic deal seed, four absolute final scores and the physical action
+IDs in order. Use the 32/8 mixed-table archive in original order.
+Keep each board's four rotations together. The first 306 deals train
+the model and the remaining 102 measure transfer. These are development
+data from earlier work. Do not select training duration on their results.
+
+```sh
+rl/.venv/bin/python rl/hybrid.py games.txt OUTPUT
+rl/.venv/bin/python rl/hybrid.py match OUTPUT 24
+```
+
+The first checkpoint uses 600 updates of 128 examples. Each of four
+subsequent generations freezes its network for eight self-play and
+eight mixed games, with 4 trials for cards and 16 for bids. Rust A
+uses 16 bidding and 4 play sweeps. Each of 12 updates per generation
+takes 64 demonstrations, 32 self-play examples and 32 learner examples
+against Rust A. Oversample bid positions within each source. Compare
+cross-entropy and absolute seat error on the same held-out observations.
+Then pair checkpoints on fresh deals against Rust A. Treat all four
+rotations as one observation. Count redeals and report uncertainty.
+This pilot tests feasibility. More updates and extra data are confounded,
+and model strengths have different search budgets. These checkpoints
+require the separate training driver and cannot be loaded by Practice.
