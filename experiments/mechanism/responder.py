@@ -1,4 +1,4 @@
-"""Freeze, collect and audit a capped private responder pilot without inspecting losses."""
+"""Freeze, collect and audit capped private responder panels without inspecting losses."""
 
 import argparse
 import json
@@ -39,6 +39,9 @@ class Design:
 
 
 PILOT = Design(0xDCE0, 16, 8, 4_000_000_000)
+ASSESS = Design(0xDCF0, 144, 64, 36_000_000_000)
+PILOT_FREEZE = "9afd01f44b0472d173bfa7229fd2ec60b3f25264fcacbd85cea4850d9903d949"
+PILOT_LEDGER = "aeafe59357c260adac34b5e129ff695f96afc91a7596833ce556a1070c3ef1bf"
 
 PREVIOUS = "bfc147f03d81a2f330f72c7deeaf5e91348c7dc821db38ced57e8d5740cc94bc"
 LEDGER = "a8ac156ec23cccf365ac4851355a3148afdcdc734280b8a735f8290a6d0df709"
@@ -93,7 +96,7 @@ def exclusions(library, files, design=PILOT):
     return dict(library=digest(library), files=hashes, distinct=len(keys))
 
 
-def inventory(previous, samplers, library, files):
+def inventory(previous, samplers, library, files, design=PILOT):
     check(
         digest(previous / "freeze.json") == PREVIOUS
         and digest(previous / "ledger.jsonl") == LEDGER,
@@ -107,7 +110,7 @@ def inventory(previous, samplers, library, files):
         path = previous / entry["name"] / name
         check(digest(path) == entry["hashes"][name], "Changed prior input")
         previous_inputs.append(path)
-    excluded = exclusions(library, [*files, *previous_inputs])
+    excluded = exclusions(library, [*files, *previous_inputs], design)
     required = Counter(plan["excluded"]["files"]) + Counter(
         digest(p) for p in previous_inputs
     )
@@ -146,25 +149,63 @@ def inventory(previous, samplers, library, files):
     return excluded
 
 
-def requests(offers):
+def pilot_inputs(pilot):
+    """Reuse only prior requests, binary and file identities. Never load pilot predictions."""
+    check(
+        digest(pilot / "freeze.json") == PILOT_FREEZE
+        and digest(pilot / "ledger.jsonl") == PILOT_LEDGER,
+        "Wrong pilot",
+    )
+    (plan,) = read(pilot / "freeze.json")
+    inputs = []
+    for entry in read(pilot / "ledger.jsonl"):
+        (name,) = [k for k in entry["hashes"] if k.endswith(".in")]
+        src = pilot / entry["name"] / name
+        check(digest(src) == entry["hashes"][name], "Changed pilot input")
+        inputs.append(src)
+    check(len(inputs) == 6, "Incomplete pilot")
+    return plan, inputs
+
+
+def assessment(root, pilot, previous, samplers, library, files):
+    plan, inputs = pilot_inputs(pilot)
+    old = plan["excluded"]
+    excluded = inventory(previous, samplers, library, [*files, *inputs], ASSESS)
+    required = Counter(old["files"]) + Counter(digest(p) for p in inputs)
+    check(not required - Counter(excluded["files"]), "Missing pilot exclusions")
+    excluded.update(
+        pilot=PILOT_FREEZE, pilot_ledger=PILOT_LEDGER, preflight=old["preflight"]
+    )
+    probe = plan["probe"]
+    return freeze(
+        root, pilot / "probe", probe["revision"], probe["sha"], excluded, ASSESS
+    )
+
+
+def requests(offers, design=PILOT):
     if not offers:
         return
     for i, stage in enumerate(("parity", "label-0", "label-1", "label-2")):
-        yield stage, [volunteer.selection(c, PILOT.base + 1 + i) for c in offers]
-    yield "replies", reply_requests(offers)
+        yield stage, [volunteer.selection(c, design.base + 1 + i) for c in offers]
+    if design == PILOT:
+        yield "replies", reply_requests(offers, design, 0)
+    else:
+        for i in range(3):
+            yield f"replies-{i}", reply_requests(offers, design, i)
 
 
-def reply_requests(offers):
+def reply_requests(offers, design, repeat):
     rows = []
     for c in offers:
         keys = [
-            volunteer.key(PILOT.base + k, c["cluster"], c["turn"]) for k in (5, 8, 11)
+            volunteer.key(design.base + k + repeat, c["cluster"], c["turn"])
+            for k in (5, 8, 11)
         ]
         rows.append(" ".join((position(c), *map(str, keys))))
     return rows
 
 
-def freeze(root, probe, source, sha, excluded):
+def freeze(root, probe, source, sha, excluded, design=PILOT):
     check(
         re.fullmatch("[0-9a-f]{64}", source) and digest(probe) == sha,
         "Wrong native pin",
@@ -183,7 +224,7 @@ def freeze(root, probe, source, sha, excluded):
     put(root / "probe.json", info)
     put(
         root / "freeze.json",
-        dict(probe=info, excluded=excluded, design=asdict(PILOT), inputs=PILOT.jobs),
+        dict(probe=info, excluded=excluded, design=asdict(design), inputs=design.jobs),
     )
     return digest(root / "freeze.json")
 
@@ -283,8 +324,12 @@ def work(name, path, offers, design=PILOT):
             offers,
         )
 
-    if name == "replies":
-        return (*costs_by_arm(offers, rows, reply_requests(offers)), offers)
+    if name.startswith("replies"):
+        repeat = int(name.split("-")[1]) if "-" in name else 0
+        return (
+            *costs_by_arm(offers, rows, reply_requests(offers, design, repeat)),
+            offers,
+        )
     return (
         [r["visits"] for r in volunteer.validate(offers, rows, name == "parity")],
         {},
@@ -296,13 +341,13 @@ def progress(root, stage, entries, cap):
     used = sum(r["spent"] for r in entries)
     page = root / "index.tmp"
     page.write_text(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Wiezen · Private responder pilot</title>
+<title>Wiezen · Private responder budget</title>
 <style>body{{margin:8% auto;padding:1rem;max-width:42rem;font:17px/1.6 system-ui;color:#18323a}}progress{{width:100%;accent-color:#086859}}td,th{{text-align:right;padding:.25rem 1rem}}td:first-child,th:first-child{{text-align:left}}</style>
 <h1>Private responder costs</h1><p>{stage} · {stamp()}</p>
 <progress max="{cap}" value="{used}"></progress><p>{used:,} of {cap:,} visits charged through {len(entries)} completed stages.</p>
 <table><tr><th>Stage</th><th>Requests</th><th>Tree visits</th></tr>
 {"".join(f"<tr><td>{r['name']}</td><td>{r['rows']}</td><td>{r['spent']:,}</td></tr>" for r in entries)}
-</table><p>Each update follows a whole stage. Only support and work are reported. This pilot is excluded from scoring.</p>
+</table><p>Each update follows a whole stage. Only support and work are reported. Labels and forecasts stay separate until verification.</p>
 <a href="ledger.jsonl">Download ledger</a>""")
     page.replace(root / "index.html")
 
@@ -313,7 +358,14 @@ def execute(root, pin, *, audit=False):
     info = plan["probe"]
     design = Design(**plan["design"])
     check(
-        design == PILOT
+        (
+            design == PILOT
+            or (
+                design == ASSESS
+                and plan["excluded"].get("pilot") == PILOT_FREEZE
+                and plan["excluded"].get("pilot_ledger") == PILOT_LEDGER
+            )
+        )
         and plan["inputs"] == design.jobs
         and read(root / "probe.json") == [info]
         and digest(root / "probe") == info["sha"]
@@ -331,7 +383,9 @@ def execute(root, pin, *, audit=False):
     def stage(name, commands, offers):
         nonlocal left
         check(left > 0, "Visit cap exhausted")
-        kind = {"auctions": "teacher", "replies": "replies"}.get(name, "bank")
+        kind = "teacher" if name == "auctions" else "bank"
+        if name.startswith("replies"):
+            kind = "replies"
         folder = root / name
         if not audit:
             progress(root, "Started " + name, entries, design.cap)
@@ -405,7 +459,7 @@ def execute(root, pin, *, audit=False):
 
     try:
         offers = stage("auctions", design.jobs, [])
-        for name, commands in requests(offers):
+        for name, commands in requests(offers, design):
             stage(name, commands, offers)
     except BaseException:
         if not audit:
@@ -446,6 +500,13 @@ if __name__ == "__main__":
     b.add_argument("previous", type=Path)
     b.add_argument("samplers", nargs=3, type=Path)
     b.add_argument("inputs", nargs="+", type=Path)
+    b = modes.add_parser("freeze-assessment")
+    b.add_argument("root", type=Path)
+    b.add_argument("pilot", type=Path)
+    b.add_argument("library", type=Path)
+    b.add_argument("previous", type=Path)
+    b.add_argument("samplers", nargs=3, type=Path)
+    b.add_argument("inputs", nargs="+", type=Path)
     for name in ("run", "audit"):
         b = modes.add_parser(name)
         b.add_argument("root", type=Path)
@@ -455,7 +516,18 @@ if __name__ == "__main__":
         print(json.dumps(preflight(args.smoke), indent=2))
         raise SystemExit
     root = args.root.resolve()
-    if args.mode == "freeze":
+    if args.mode == "freeze-assessment":
+        print(
+            assessment(
+                root,
+                args.pilot,
+                args.previous,
+                args.samplers,
+                args.library,
+                args.inputs,
+            )
+        )
+    elif args.mode == "freeze":
         excluded = inventory(
             args.previous,
             args.samplers,

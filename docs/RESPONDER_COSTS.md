@@ -66,3 +66,54 @@ scorer calls and scored events separately. Report cost tails and support
 from ledger.jsonl, including all auction exits and any shortfall.
 Use no pilot outcomes to choose an assessment size or method. A later
 assessment needs its own fresh inventory, freeze and resource approval.
+
+## Registered assessment on fresh hands
+
+The separate pilot used 2,837,196,856 of four billion visits, including
+5,785,932 for the paired reply calls. It had 21 offers across eight
+retained opening hands. A 144-deal projection with 168 offers costs
+24.09 billion visits at those stage means. At 192 offers the mean
+projection is 25.86 billion and substituting the observed maximum for
+every stage gives 34.49 billion. These scenarios do not bound future costs.
+
+Freeze **144 consecutive dcf0 deals, up to 64 opening Vraag hands**.
+Keep every exit, every eligible offer and any shortfall. After exact
+192-sweep parity, collect three independent 192-sweep responses at each
+retained view, then three matched forecasts. Each forecast includes
+all four arms at both efforts. Offsets 5/8/b, 6/9/c and 7/a/d belong
+to streams 0, 1 and 2. A single 36-billion-visit ceiling covers all eight
+processes. No refill, replacements or scoring after a partial run.
+
+Keep the six pilot request files in the exclusion set and recheck all
+prior inventory entries, including the three preflight inputs, against
+dcf0–dcff and companion namespaces. Use the same library, historical
+study, sampler roots and Bash array as above. PILOT points to the
+completed pilot directory, SMOKE to its preflight directory. Choose
+a fresh ROOT. The harness verifies the original probe against the pilot
+freeze before copying it. Only the six pilot input files and the
+identification records are needed from that run.
+
+```bash
+uv run --no-sync python -m experiments.mechanism.responder freeze-assessment \
+    "$ROOT" "$PILOT" "$LIBRARY" "$PREVIOUS" "$OUTER" "$PRIVATE" "$PICKER" \
+    "${prior[@]}" "$SMOKE"/*.in
+```
+
+Obtain an independent freeze review and a separate slot before using
+the same run and audit commands with the new FREEZE digest. Verify all
+input and output hashes and the final balance before any release of
+the native strength labels. This runner cannot request those labels.
+A separate reader must check the seal before scoring.
+
+Apply the [decision rule](PRIVATE_RESPONDER.md#decision-rule) unchanged.
+For descriptive uncertainty resample whole opening hands with replacement
+10,000 times from seed 0xdcfe000000000000, keeping all offers, efforts,
+streams and teacher labels of a hand together. This statistical seed is
+outside the native request offsets. Average each individual forecast loss
+over streams, then offers, then openers. Report all nine independent
+stream by teacher pairings separately. Use the actor’s absolute seat
+and ordinal offer within the recorded auction for breakdowns. Compare
+margins only within identical ordered prefixes and legal menus, report
+support including missing classes and keep neutral and adverse cases.
+Use the asker's original turned-suit count and high-card points for
+separate unnormalized ranked probability scores. No production change.

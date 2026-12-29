@@ -64,7 +64,7 @@ def test_failed_accounting(row):
         pilot.charge(row + "\n1 passed;", 10)
 
 
-def fake_panel(tmp_path, monkeypatch):
+def fake_panel(tmp_path, monkeypatch, design=pilot.PILOT):
     root = tmp_path / "panel"
     probe = tmp_path / "native"
     probe.write_text("test executable placeholder")
@@ -73,12 +73,20 @@ def fake_panel(tmp_path, monkeypatch):
         "check_output",
         lambda cmd, **kw: "a" * 64 if cmd[1] == "rev-parse" else "",
     )
-    pin = pilot.freeze(root, probe, "b" * 64, pilot.digest(probe), {})
+    pin = pilot.freeze(
+        root,
+        probe,
+        "b" * 64,
+        pilot.digest(probe),
+        dict(pilot=pilot.PILOT_FREEZE, pilot_ledger=pilot.PILOT_LEDGER),
+        design,
+    )
     return root, pin
 
 
-def test_process_balance_replay_and_seal(monkeypatch, tmp_path):
-    root, pin = fake_panel(tmp_path, monkeypatch)
+@pytest.mark.parametrize("plan,stages", [(pilot.PILOT, 6), (pilot.ASSESS, 8)])
+def test_process_balance_replay_and_seal(monkeypatch, tmp_path, plan, stages):
+    root, pin = fake_panel(tmp_path, monkeypatch, plan)
     balances = []
 
     def invoke(cmd, env, stdout, **kwargs):
@@ -92,23 +100,33 @@ def test_process_balance_replay_and_seal(monkeypatch, tmp_path):
         assert (
             cmd[2]
             == pilot.CAPPED_DRIVERS[
-                "teacher" if teacher else "replies" if len(balances) == 6 else "bank"
+                "teacher" if teacher else "replies" if len(balances) >= 6 else "bank"
             ]
         )
-        cost = 16 if teacher else 1
+        cost = plan.deals if teacher else 1
         print(f"charged {cost} {available - cost}\n1 passed;", file=stdout)
 
     monkeypatch.setattr(subprocess, "run", invoke)
-    offer = dict(cluster=0, turn=1, prefix=[53], seed=0xDCE0 << 48)
+    offer = dict(cluster=0, turn=1, prefix=[53], seed=plan.base << 48)
     monkeypatch.setattr(
         pilot,
         "work",
-        lambda stage, *_: ([1] * (16 if stage == "auctions" else 1), {}, [offer]),
+        lambda stage, *_: (
+            [1] * (plan.deals if stage == "auctions" else 1),
+            {},
+            [offer],
+        ),
     )
     summary = pilot.execute(root, pin)
-    assert balances == [pilot.PILOT.cap - x for x in [0, 16, 17, 18, 19, 20]]
-    assert summary["visits"] == 21 and pilot.execute(root, pin, audit=True) == summary
-    assert len(balances) == 6
+    assert balances == [
+        plan.cap,
+        *[plan.cap - plan.deals - i for i in range(stages - 1)],
+    ]
+    assert (
+        summary["visits"] == plan.deals + stages - 1
+        and pilot.execute(root, pin, audit=True) == summary
+    )
+    assert len(balances) == stages
     with pytest.raises(FileExistsError):
         pilot.execute(root, pin)
     (root / "label-1" / "bank.out").write_text("different")
@@ -302,3 +320,78 @@ def test_scored_worlds_need_no_tree_visits():
     assert totals == [0]
     assert detail["4-conditioned"]["score_worlds"] == 16
     assert detail["8-independent"]["events"] == 8
+
+
+def test_assessment_disjoint_repeats_and_companions():
+    plan = pilot.ASSESS
+    assert (plan.deals, plan.limit, plan.cap) == (144, 64, 36_000_000_000)
+    assert len(set(plan.jobs)) == 144 and set(plan.jobs).isdisjoint(pilot.PILOT.jobs)
+    offers = []
+    for i, job in enumerate(plan.jobs):
+        d, s, *args = map(int, job.split())
+        assert d == (0xDCF0 << 48) + i and s == (0xDCF1 << 48) + i * 256
+        assert args == [192, 0, 256]
+        offers.append(dict(seed=d, cluster=i, turn=3, prefix=[53, 52, 52]))
+    stages = dict(pilot.requests(offers, plan))
+    assert list(stages) == [
+        "parity",
+        "label-0",
+        "label-1",
+        "label-2",
+        "replies-0",
+        "replies-1",
+        "replies-2",
+    ]
+    for i in range(len(offers)):
+        keys = []
+        for j, (name, commands) in enumerate(stages.items()):
+            fields = commands[i].split()
+            assert fields[:2] == [str(offers[i]["seed"]), "53,52,52"]
+            if name.startswith("replies"):
+                triple = list(map(int, fields[2:]))
+                assert triple == [
+                    ((0xDCF1 + j + d) << 48) + 256 * i + 3 for d in (0, 3, 6)
+                ]
+                keys += triple
+            else:
+                a, b = map(int, fields[4:6])
+                assert a ^ pilot.XOR == b
+                keys.append(a)
+        assert sorted(keys) == [
+            (tag << 48) + i * 256 + 3 for tag in range(0xDCF1, 0xDCFE)
+        ]
+
+
+def test_pilot_input_identity_and_no_predictions(tmp_path, monkeypatch):
+    prior = tmp_path / "freeze.json"
+    lines(prior, [{"excluded": {}}])
+    ledger = tmp_path / "ledger.jsonl"
+    entries = []
+    for i in range(6):
+        path = tmp_path / str(i)
+        path.mkdir()
+        data = path / "a.in"
+        data.write_text(str(i))
+        entries.append(
+            dict(name=str(i), hashes={"a.in": pilot.digest(data), "a.out": "no access"})
+        )
+    lines(ledger, entries)
+    monkeypatch.setattr(pilot, "PILOT_FREEZE", pilot.digest(prior))
+    monkeypatch.setattr(pilot, "PILOT_LEDGER", pilot.digest(ledger))
+    assert len(pilot.pilot_inputs(tmp_path)[1]) == 6
+    data.write_text("changed")
+    with pytest.raises(ValueError, match="Changed pilot"):
+        pilot.pilot_inputs(tmp_path)
+
+
+@pytest.mark.parametrize("mask", [0, pilot.XOR])
+def test_assessment_excludes_all_pilot_and_prior_inputs(tmp_path, monkeypatch, mask):
+    library = tmp_path / "library"
+    lines(library, [{"seed": i} for i in range(3048)])
+    monkeypatch.setattr(pilot, "LIBRARY", pilot.digest(library))
+    source = tmp_path / "pilot.in"
+    lines(source, pilot.PILOT.jobs)
+    assert pilot.exclusions(library, [source], pilot.ASSESS)["distinct"] == 3080
+    source.write_text(str((0xDCF0 << 48) ^ mask))
+    with pytest.raises(ValueError, match="collision"):
+        pilot.exclusions(library, [source], pilot.ASSESS)
