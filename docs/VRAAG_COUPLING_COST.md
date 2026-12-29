@@ -1,11 +1,16 @@
 # Cost and exposure proposal for four-world Vraag pricing
 
-**Registration proposal only.** The [coupling design](VRAAG_COUPLING.md)
+**Archived pilot.** Use a clean checkout of
+[`82f3c51`](https://github.com/Peiffap/wiezen/tree/82f3c518070903bc85cc94236c0eb607e3311e6a0854b282f11b08379ec7764b)
+for every command below. The [assessment registration](VRAAG_REGISTRATION.md)
+uses a different driver and a fresh namespace. See the [pilot results
+and seals](VRAAG_ASSESSMENT.md#what-the-pilot-established).
+
+The [coupling design](VRAAG_COUPLING.md)
 keeps the ordinary Rust A price and compares two ways of choosing between
 a legal private deal and its rank-reversed counterpart. The pilot measures
 how many hands the intervention can affect and how much work it costs.
-It cannot establish a variance reduction. No requests, seed inventory,
-executable or data are frozen here. Keep the playing policy unchanged.
+It cannot establish a variance reduction. The playing policy is unchanged.
 
 ## Pilot decision
 

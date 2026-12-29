@@ -54,7 +54,7 @@ def init(root, probe, source, native):
 
 CAPPED_DRIVERS = {
     "mechanism": "table::ordered_fixtures::mechanism_teacher",
-    "bank": "table::ordered_probe::vraag::cost",
+    "bank": "table::ordered_probe::vraag::assessment",
 }
 
 

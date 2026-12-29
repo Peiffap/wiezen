@@ -1,27 +1,77 @@
-"""Public teacher prefixes and provisional streams for the Vraag cost pilot."""
+"""Public teacher prefixes and provisional streams for the Vraag assessment."""
 
 from collections import Counter
+from typing import NamedTuple
 
 from experiments.ordered_measure import check
 
 from . import panel
 
-LIMIT = 6_000_000_000
-HANDS, REDRAWS, REPEATS, PROPOSALS = 16, 2, 4, 128
+LIMIT = 36_000_000_000
+REDRAWS, REPEATS, PROPOSALS = 2, 4, 128
 POSITIONS = (5, 6, 4, 7)
-BASE = 0xDD60
 MASK = (1 << 64) - 1
 GOLDEN = 0x9E3779B97F4A7C15
 ALIAS = 0x72616E6B706C6179
 
 
-def key(word, offset):
-    check(0 <= word <= 10 and 0 <= offset < 1 << 48, "Vraag stream overflow")
-    return ((BASE + word) << 48) + offset
+class Design(NamedTuple):
+    base: int
+    hands: int
+
+    def key(self, word, offset):
+        check(0 <= word <= 10 and 0 <= offset < 1 << 48, "Vraag stream overflow")
+        return ((self.base + word) << 48) + offset
+
+    def seeds(self, v, r):
+        check(
+            0 <= v < 3 * self.hands * REDRAWS and 0 <= r < REPEATS, "Invalid bank index"
+        )
+        first = 8 * (REPEATS * v + r)
+        return (
+            self.key(4, v),
+            self.key(5 + r, v),
+            self.key(9, first),
+            self.key(10, first),
+        )
+
+    def reservation(self):
+        """Include every skipped slot. The zero offsets already contain the roots."""
+        for frame in range(self.hands * REDRAWS):
+            i, redraw = divmod(frame, REDRAWS)
+            if redraw == 0:
+                yield self.key(0, i)
+            yield self.key(1, frame)
+            for j in range(256):
+                yield self.key(2, 256 * frame + j)
+            for j in range(53):
+                card = self.key(3, 256 * frame + j)
+                yield card
+                if j < 52:
+                    yield card ^ ALIAS
+            for v in range(3 * frame, 3 * frame + 3):
+                for r in range(REPEATS):
+                    bank, price, perm, iid = self.seeds(v, r)
+                    for q in range(PROPOSALS):
+                        if r == 0:
+                            yield (bank + q * GOLDEN) & MASK
+                        root = price ^ (q * GOLDEN & MASK)
+                        yield root
+                        yield root ^ 0x3F122B82
+                    for j in range(256):
+                        yield event_key(price, j)
+                    for b in range(8):
+                        yield perm + b
+                        yield iid + b
+
+
+PILOT = Design(0xDD60, 16)
+STUDY = Design(0xDD70, 96)
 
 
 def designs():
-    for frame in range(HANDS * REDRAWS):
+    key = STUDY.key
+    for frame in range(STUDY.hands * REDRAWS):
         i, redraw = divmod(frame, REDRAWS)
         token = f"{key(0, i)}@{POSITIONS[i % 4]}@{key(1, frame)}"
         bid, play = key(2, 256 * frame), key(3, 256 * frame)
@@ -42,51 +92,15 @@ def slot(view):
     return 3 * frame + list(panel.GENERATORS).index(view["generator"])
 
 
-def seeds(v, r):
-    check(0 <= v < 3 * HANDS * REDRAWS and 0 <= r < REPEATS, "Invalid bank index")
-    first = 8 * (REPEATS * v + r)
-    return key(4, v), key(5 + r, v), key(9, first), key(10, first)
-
-
 def event_key(price, j):
     return price ^ 0xC65348EF01259B71 ^ (j * GOLDEN & MASK)
-
-
-def reservation():
-    """Include every skipped slot. The zero offsets already contain the roots."""
-    for frame in range(HANDS * REDRAWS):
-        i, redraw = divmod(frame, REDRAWS)
-        if redraw == 0:
-            yield key(0, i)
-        yield key(1, frame)
-        for j in range(256):
-            yield key(2, 256 * frame + j)
-        for j in range(53):
-            card = key(3, 256 * frame + j)
-            yield card
-            if j < 52:
-                yield card ^ ALIAS
-        for v in range(3 * frame, 3 * frame + 3):
-            for r in range(REPEATS):
-                bank, price, perm, iid = seeds(v, r)
-                for q in range(PROPOSALS):
-                    if r == 0:
-                        yield (bank + q * GOLDEN) & MASK
-                    root = price ^ (q * GOLDEN & MASK)
-                    yield root
-                    yield root ^ 0x3F122B82
-                for j in range(256):
-                    yield event_key(price, j)
-                for b in range(8):
-                    yield perm + b
-                    yield iid + b
 
 
 def requests(views):
     for c in views:
         for r in range(REPEATS):
             yield f"{panel.position(c)} {PROPOSALS} " + " ".join(
-                map(str, seeds(slot(c), r))
+                map(str, STUDY.seeds(slot(c), r))
             )
 
 
@@ -132,7 +146,9 @@ def trajectories(text):
                 check(step["visits"] == 0, "Charged skipped teacher")
             prefix += (step["choice"],)
     check(
-        len(games) == 96 and len(support) == 12 and set(support.values()) == {8},
+        len(games) == STUDY.hands * REDRAWS * 3
+        and len(support) == 12
+        and set(support.values()) == {STUDY.hands * REDRAWS // 4},
         "Missing teacher",
     )
     views = [v for v in selected if "later" in v["stages"]]

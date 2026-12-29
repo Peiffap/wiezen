@@ -15,6 +15,14 @@ LABELS = "c30e7234fa93bd998e021f57edd0932023515f476b9e17ba9d526005f5dc7efe"
 REPLAY = "048ff21995f394d9e207b1f68712ad5954c584e82721cc96b33c25e15e9a9e8e"
 
 
+PILOT_INVENTORY = "58e2d947884308528fba7aba9e3c220c948271d6366b608e401347c81fb640b5"
+PILOT_COMPLETE = "42626d39c65c6ee1bebea1f80c50f45ec848445449268cf631be18e726f8da82"
+PILOT_KEYS = dict(
+    count=226640,
+    sha256="2853cd7deed1ddadf6dc3ed93b9f60f3f7ce365deb7c77a2dbf21924c6d6c717",
+)
+
+
 def reservation_id(keys):
     seen = set()
     h = hashlib.sha256()
@@ -112,8 +120,50 @@ def control_keys(paths, panel):
                 yield iid + b
 
 
+def pilot_requests(root, reconstructed):
+    """Use only the two request files and metadata bound by the #212 seal."""
+    from experiments.ordered_measure import check
+    from experiments.ordered_study.files import read
+    from rl.measurement import digest
+
+    check(digest(root / "complete.json") == PILOT_COMPLETE, "Wrong Vraag pilot")
+    (done,) = read(root / "complete.json")
+    check(
+        done["passed"]
+        and digest(root / "ledger.jsonl") == done["ledger"]
+        and digest(root / "freeze.json") == done["freeze"]
+        and read(root / "freeze.json")[0]["inventory"]
+        == digest(root / "inventory.json")
+        == PILOT_INVENTORY
+        and read(root / "inventory.json") == [reconstructed],
+        "Changed Vraag pilot inventory or ledger",
+    )
+    paths = []
+    for kind, entry in zip(
+        ("mechanism", "bank"), read(root / "ledger.jsonl"), strict=True
+    ):
+        name = kind + ".in"
+        path = root / kind / name
+        check(
+            entry["kind"] == kind and digest(path) == entry["hashes"][name],
+            "Changed Vraag pilot input",
+        )
+        paths.append(path)
+    return paths
+
+
 def inventory(
-    archive, base, lead, paths, library, responders, pilot, samplers, controls
+    archive,
+    base,
+    lead,
+    paths,
+    library,
+    responders,
+    pilot,
+    samplers,
+    controls,
+    vraag,
+    assessment,
 ):
     h = archived_reader(archive)
     import experiments.mechanism
@@ -129,7 +179,10 @@ def inventory(
     from experiments.mechanism import vraag_panel as panel
 
     check(
-        [f.read_text() for f in controls] == [s for _, s in vraag_controls.inputs()],
+        [f.read_text() for f in controls]
+        == [s for _, s in vraag_controls.inputs(pilot=True)]
+        and [f.read_text() for f in assessment]
+        == [s for _, s in vraag_controls.inputs()],
         "Invalid synthetic requests",
     )
     old, extra = requests(base)
@@ -166,7 +219,7 @@ def inventory(
     prior = actual | sampled | synthetic
     check(
         not any(
-            panel.BASE <= (seed ^ mask) >> 48 < panel.BASE + 16
+            panel.PILOT.base <= (seed ^ mask) >> 48 < panel.PILOT.base + 16
             for seed in prior
             for mask in (0, panel.ALIAS, h.V2)
         ),
@@ -192,9 +245,10 @@ def inventory(
         "Changed dd40 or dd50 reservation",
     )
     reserved.update(prior)
-    new = h.record(panel.reservation(), set(), reserved)
-    check(new["count"] == 226640, "Incomplete pilot reservation")
-    return dict(
+    dd60 = set()
+    new = h.record(panel.PILOT.reservation(), dd60, reserved)
+    check(new == PILOT_KEYS, "Incomplete pilot reservation")
+    reconstructed = dict(
         archive=ARCHIVE,
         previous=INVENTORY,
         complete=COMPLETE,
@@ -213,6 +267,43 @@ def inventory(
         reserved=new,
     )
 
+    later = pilot_requests(vraag, reconstructed)
+    added = later + assessment
+    check(
+        len({p.resolve() for p in added}) == len(added)
+        and not {p.resolve() for p in added} & {p.resolve() for p in inputs},
+        "Duplicate assessment input",
+    )
+    for path in added:
+        actual.update(h.historical_keys(path))
+    synthetic.update(control_keys(assessment, panel))
+    reserved.update(dd60)
+    reserved.update(actual)
+    reserved.update(synthetic)
+    check(
+        not any(
+            panel.STUDY.base <= (seed ^ mask) >> 48 < panel.STUDY.base + 16
+            for seed in actual | sampled | synthetic
+            for mask in (0, panel.ALIAS, h.V2)
+        ),
+        "Used assessment namespace",
+    )
+    study = h.record(panel.STUDY.reservation(), set(), reserved)
+    check(study["count"] == 1359840, "Incomplete assessment reservation")
+    return dict(
+        reconstructed,
+        pilot=PILOT_COMPLETE,
+        pilot_inventory=PILOT_INVENTORY,
+        dd60=new,
+        reserved=study,
+        distinct=len(actual),
+        synthetic_streams=len(synthetic),
+        files=sorted(reconstructed["files"] + list(map(digest, added))),
+        pilot_requests=list(map(digest, later)),
+        pilot_controls=reconstructed["controls"],
+        controls=list(map(digest, assessment)),
+    )
+
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
@@ -220,6 +311,8 @@ if __name__ == "__main__":
         p.add_argument(name, type=Path)
     p.add_argument("samplers", type=Path, nargs=3)
     p.add_argument("controls", type=Path, nargs=5)
+    p.add_argument("vraag", type=Path)
+    p.add_argument("assessment", type=Path, nargs=5)
     args = p.parse_args()
     if not sys.flags.isolated:
         os.execv(sys.executable, [sys.executable, "-I", "-B", __file__, *sys.argv[1:]])
