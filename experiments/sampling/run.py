@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -16,6 +17,11 @@ from experiments.sampling.audit import require
 from rl.measurement import digest
 
 BLOCKS = 8
+PROFILE = "table::ordered_probe::private_profile"
+BUFFER_VIEWS = {
+    "smoke": "d864ac2d82c5c915f65a4574648430f23ac2148002d6cebb2656021765b027ea",
+    "counted": "c93fd3fc2b5788b17bc7e0fad7dae6eb51ae8ccdc7f4c08cb41e9a3e41ce4734",
+}
 
 
 def native(
@@ -26,6 +32,8 @@ def native(
         k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ
     }
     env.update(RAYON_NUM_THREADS="1", RUST_TEST_THREADS="1", OMP_NUM_THREADS="1")
+    if test == PROFILE:
+        cmd += ["--exact", "--ignored", "--show-output"]
     if test.startswith("sampling::tests::"):
         cmd += ["--exact", "--show-output"]
     if suite or test.endswith("count_known_allocations"):
@@ -83,8 +91,18 @@ def checks(root, kind, side, out, pair):
             out,
             f"{side}-check-{i}",
             test,
-            expected=2 if pair != "private" and test.endswith("::fixtures") else 1,
+            expected=2
+            if pair not in ("private", "buffer") and test.endswith("::fixtures")
+            else 1,
         )
+
+
+def profiles(root, out):
+    rows = []
+    for side in build.SIDES:
+        native(root, "counted", side, out, side + "-profile", PROFILE)
+        rows.append(audit.profile((out / (side + "-profile.log")).read_text()))
+    require(rows[0] == rows[1], "Different private profile streams or results")
 
 
 def output_hashes(folder):
@@ -109,6 +127,8 @@ def reference(folder, pin, pair, suite, revision):
         (meta["pair"], meta["stage"], meta["harness"]) == (pair, "counted", revision),
         "Expected counted run",
     )
+    if pair == "buffer":
+        check_views(folder, "counted")
     views, support = audit.panel(folder / "before.views", pair)
     require(meta["support"] == support, "Changed support")
     return views, audit.read(
@@ -171,11 +191,26 @@ def display(out, start, state):
     tmp.replace(out / "index.html")
 
 
+def check_views(folder, stage):
+    for side in build.SIDES:
+        require(
+            digest(folder / (side + ".views")) == BUFFER_VIEWS[stage],
+            "Changed private fixtures",
+        )
+
+
 def stage(a):
     out = a.out.resolve()
     root = a.root.resolve()
     revision = build.harness()
     kind = "counted" if a.stage in ("smoke", "controls") else a.stage
+    if a.pair == "buffer":
+        require(kind != "plain", "No buffer clock panel")
+        if a.stage in BUFFER_VIEWS:
+            require(
+                a.views and digest(a.views) == BUFFER_VIEWS[a.stage],
+                "Supply pinned private views",
+            )
     require(not out.is_relative_to(Path.cwd()), "Save evidence outside Git")
     builds = build.verify(root, a.pair, kind, a.pins, revision)
     suites = ["micro"] if a.pair == "picker" else ["micro", "search"]
@@ -191,6 +226,8 @@ def stage(a):
     if a.stage == "controls":
         for side in build.SIDES:
             checks(root, kind, side, out, a.pair)
+        if a.pair == "buffer":
+            profiles(root, out)
     elif kind == "plain":
         require(
             a.suite in suites and a.block in range(BLOCKS),
@@ -223,7 +260,9 @@ def stage(a):
     else:
         for side in build.SIDES:
             checks(root, kind, side, out, a.pair)
-            if kind == "counted":
+            if kind == "counted" and a.pair == "buffer":
+                shutil.copyfile(a.views, out / (side + ".views"))
+            elif kind == "counted":
                 native(
                     root,
                     kind,
@@ -234,6 +273,8 @@ def stage(a):
                     suite="smoke" if a.stage == "smoke" else "discover",
                 )
         if kind == "counted":
+            if a.pair == "buffer":
+                check_views(out, a.stage)
             path = out / "before.views"
             require(
                 path.read_bytes() == (out / "after.views").read_bytes(),
@@ -255,6 +296,8 @@ def stage(a):
                 rows.append(audit.read(out / label, views, a.pair, kind, suite))
                 counters[side] = sorted(rows[-1][0]["data"])
             audit.compare(*rows, refs[suite][1] if kind == "heap" else None)
+            if a.pair == "buffer":
+                audit.buffer_parity(kind, *rows)
         meta["metrics"] = counters
     if kind in ("heap", "plain"):
         sealed(folder, a.seal)
@@ -280,6 +323,7 @@ if __name__ == "__main__":
         p.add_argument("stage", choices=(*build.KINDS, "smoke", "controls"))
         p.add_argument("pins", nargs=2)
         p.add_argument("out", type=Path)
+        p.add_argument("--views", type=Path)
         p.add_argument("--counted", type=Path)
         p.add_argument("--seal")
         p.add_argument("--suite", choices=["micro", "search"])
