@@ -713,6 +713,90 @@ def test_public_cursor_hides_changed_opponents_until_their_play():
         }
 
 
+def test_unsettled_replay_matches_first_native_sweep():
+    # Seed 13. Piccolo, three passes, H9 led by seat 3. Seat 0 follows suit.
+    native = strategy.require_native()
+    prefix = [55, 52, 52, 52, 7]
+    _, actor, legal, phase, contract, played, fingerprint = native.position_view(
+        13, prefix
+    )
+    assert (actor, phase, contract, played) == (0, "play", "Piccolo", 1)
+    profile = native.SearchProfile()
+    table = native.position_search(
+        13, prefix, fingerprint, "rust_a", 1, 4, fixed=1, profile=profile
+    )
+    game = dict(
+        phase="Play",
+        actor=0,
+        dealer=2,
+        turned="C5",
+        declaration=None,
+        contract="Piccolo",
+        side=[3],
+        trump=None,
+        exchange=None,
+        refused=[],
+        bids=[(3, "Piccolo", None), *((seat, "Pass", None) for seat in range(3))],
+        hand="H3 H5 H6 H7 HK C8 CJ D6 D9 DQ S3 S8 SA".split(),
+        records=[(3, "H9")],
+    )
+    pending = review.live_turn(game)
+    obs = pending.inputs
+    assert obs["hand"] == sorted(table["hand"])
+    assert obs["seat"] == actor and obs["leader"] == obs["declarer"] == 3
+    assert obs["dealer"] == table["dealer"] and obs["turned_card"] == table["turned"]
+    assert obs["declaration"] is table["declaration"] is None
+    assert [(b["seat"], b["action"], b["trump"]) for b in obs["bids"]] == game["bids"]
+    assert obs["played_records"] == obs["trick"] == [(3, "H9")]
+    assert obs["tricks_won"] == [0] * 4 and obs["open_hands"] == {}
+    assert pending.public == (0, 0, strategy.codec.mask(["C5"]), 0)
+    assert pending.groups == tuple(zip(legal, table["representatives"], strict=True))
+    # H5, H6 and H7 contract to H5. H4 and the unplayed H10 separate the other hearts.
+    assert pending.groups == ((1, 1), (3, 3), (4, 3), (5, 3), (11, 11))
+
+    # The next two seats hold different hearts in these two legal continuations.
+    # HK wins both. The other plays must first become visible on the next lead.
+    def turns(left, across):
+        after = dict(
+            game,
+            hand=[c for c in game["hand"] if c != "HK"],
+            records=[*game["records"], (0, "HK"), (1, left), (2, across)],
+        )
+        return [t for t in review.decisions(after) if t.card]
+
+    first, following = turns("H10", "H2")
+    other, changed = turns("H2", "H10")
+    assert first == other and first.inputs == pending.inputs
+    assert first.groups == pending.groups and first.chosen == "HK"
+    assert following.inputs["played_records"][2:] == [(1, "H10"), (2, "H2")]
+    assert changed.inputs["played_records"][2:] == [(1, "H2"), (2, "H10")]
+
+    def first_draw(trace):
+        labels, frames = trace.read()
+        # Profiling serializes complete sweeps. Ignore clocks and later draws.
+        return labels, [(n, ev, visits) for n, _, ev, _, _, visits in frames[0][2]]
+
+    labels, estimates = first_draw(profile)
+    assert labels == ["H3", "H5", "H6", "H7", "HK"]
+    assert [ev for _, ev, _ in estimates] == [5, -5, -5, -5, 5]
+    assert [n for n, _, _ in estimates] == [1] * 5
+    searched = [
+        card for card, (_, _, visits) in zip(labels, estimates, strict=True) if visits
+    ]
+    assert searched == ["H3", "H5", "HK"]
+    for turn in (pending, first):
+        trace = native.SearchProfile()
+        strategy.recommend(
+            **turn.inputs,
+            samples=1,
+            seed=4,
+            focus=turn.chosen,
+            time_budget_seconds=0.15,
+            profile=trace,
+        )
+        assert first_draw(trace) == (labels, estimates)
+
+
 def test_bidding_hands_use_the_restored_turn_even_after_exchange(monkeypatch):
     game = exchanged()
     payload = coach.replay(game, [])
