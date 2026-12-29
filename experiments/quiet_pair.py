@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from experiments.fixed_build import A, capture, pins
+from experiments.fixed_build import HARNESS_REV, STUDIES, capture, pins
 from rl.measurement import digest
 
 PANEL = Path(__file__).resolve().parents[1] / "docs/fixed_development.txt"
@@ -66,17 +66,18 @@ def sample(group, log):
 
 def verify(harness, builds):
     if (
-        capture("git", "-C", harness, "rev-parse", "HEAD") != A
+        capture("git", "-C", harness, "rev-parse", "HEAD") != HARNESS_REV
         or capture("git", "-C", harness, "status", "--porcelain")
         or digest(harness / "experiments/fixed_pair.py") != HARNESS
     ):
-        raise ValueError("Wrong baseline checkout")
+        raise ValueError("Wrong harness checkout")
     for rev, binary, sha in builds:
         if digest(binary) != sha:
             raise ValueError("Changed extension " + rev)
 
 
-def progress(output, start, state):
+def progress(output, start, state, builds):
+    baseline, candidate = [revision[:7] for revision, _, _ in builds]
     path = output / "pair/pairs.jsonl"
     count = path.read_bytes().count(b"\n") if path.exists() else 0
     elapsed = time.monotonic() - start
@@ -90,7 +91,7 @@ def progress(output, start, state):
     draft.write_text(f"""<!doctype html><meta charset="utf-8"><title>Fixed-work comparison</title>
 <style>body{{margin:10% auto;max-width:48rem;padding:1rem;font:18px system-ui;color:#122844}}
 progress{{width:100%;height:2rem;accent-color:#147565}}</style>
-<h1>Rust A · before #27 versus after #29</h1>
+<h1>Rust A · {baseline} versus {candidate}</h1>
 <p id="state">{state} · {count:,} / 2,816 pairs{eta}</p>
 <progress max="2816" value="{count}"></progress>
 <p>128 development decisions per round · {count // 128} / 22 rounds finished · 32 draws per search</p>
@@ -137,7 +138,7 @@ def launch(harness, library, builds, output):
         sample(None, log)
         print("Guard passed. Starting one serial comparison.", flush=True)
         start = time.monotonic()
-        progress(output, start, "Running")
+        progress(output, start, "Running", builds)
         with subprocess.Popen(
             cmd,
             cwd=harness,
@@ -157,12 +158,12 @@ def launch(harness, library, builds, output):
                         child.wait(timeout=5)
                     except subprocess.TimeoutExpired:
                         sample(child.pid, log)
-                        progress(output, start, "Running")
+                        progress(output, start, "Running", builds)
                 if child.returncode:
                     raise ValueError("Runner failed")
                 sample(child.pid, log)
             except BaseException:
-                progress(output, start, "Invalidated")
+                progress(output, start, "Invalidated", builds)
                 raise
             finally:
                 # The child has a dedicated session. Never signal unrelated workers.
@@ -180,7 +181,7 @@ def launch(harness, library, builds, output):
         )
     )
 
-    progress(output, start, "Finished · audit required")
+    progress(output, start, "Finished · audit required", builds)
 
 
 if __name__ == "__main__":
@@ -188,6 +189,17 @@ if __name__ == "__main__":
 
     for name in ("builds", "library", "output"):
         p.add_argument(name, type=Path)
+    p.add_argument("--study", choices=STUDIES, default="27-29")
+    p.add_argument(
+        "--harness", type=Path, help="Clean 7e7ad87 checkout with its own .venv"
+    )
     a = p.parse_args()
+    if a.study == "31" and not a.harness:
+        p.error("Study 31 requires a separate --harness at 7e7ad87")
     root = a.builds.resolve()
-    launch(root / "A", a.library.resolve(), pins(root), a.output.resolve())
+    launch(
+        (a.harness or root / "A").resolve(),
+        a.library.resolve(),
+        pins(root, a.study),
+        a.output.resolve(),
+    )

@@ -61,3 +61,37 @@ unchanged beside the original builds (sibling directory named `builds`).
 Use `--parity-only` on the audit command to check each recorded pair
 against the planned order, original builds and earlier repeats. This
 path always withholds timing. Never stitch together interrupted runs.
+
+## Separate private tree comparison for #31
+
+Use new dedicated copies for A at 34cd65f and B at 327d0e8. The only
+intervening change in #30 was documentation. Keep the clean measurement
+checkout at 7e7ad87 in HARNESS, including its own Python environment.
+The first experiment's baseline checkout can supply HARNESS read-only.
+Choose a fresh parent outside Git, including a new builds directory.
+Run each step separately after coordination. Keep build, cool-down and
+timing slots distinct. No prior measurements enter this comparison.
+
+```sh
+uv run --no-sync python -m experiments.fixed_build --study 31 "$PARENT/builds"
+# Verify both manifests and host conditions before the reserved slot.
+uv run --no-sync python -m experiments.quiet_pair --study 31 --harness "$HARNESS" "$PARENT/builds" "$LIBRARY" "$PARENT/run"
+uv run --no-sync python -m experiments.fixed_audit --study 31 "$LIBRARY" "$PARENT/run"
+```
+
+All guard thresholds, draws, ordered IDs, repeats, parity gates and
+primary intervals above apply. The default commands still reproduce
+the original #27–29 comparison. An interrupted run requires the same
+study argument with `--parity-only`.
+
+For play, also report 54 cases with 21–52 cards remaining, 11 with
+11–20 and seven with 1–10. Count cards still to be played from the
+recorded pre-action position. Report the 18 late cases together as
+an overlapping summary. For each band the exploratory case interval
+resamples within ordinary and constructed sources. The timing interval
+still resamples paired blocks. For the shortest seven give each case's
+mean B minus A milliseconds per decision and the throughput change
+without that case. Flag reversals across orders or case exclusions.
+These seven positions contain six to nine remaining cards and cannot
+establish an effect across all endgames. Created record bytes, retained
+capacity and peak memory are separate from throughput.

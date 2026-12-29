@@ -1,4 +1,4 @@
-"""Audit the cumulative 27–29 development comparison, including warmup parity."""
+"""Audit a pinned fixed-work development comparison, including warmup parity."""
 
 import argparse
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.fixed_build import A, B
+from experiments.fixed_build import HARNESS_REV, STUDIES
 from experiments.position_data import read
 from experiments.quiet_pair import LIBRARY, panel
 from rl.measurement import digest
@@ -79,13 +79,13 @@ def gain(ms):
     return 100 * (ms[..., 0] / ms[..., 1] - 1)
 
 
-def bootstrap(times, cases, rng):
+def bootstrap(times, cases, rng, *, by_source=False):
     # Each pair of adjacent rounds includes both orders for every case.
     blocks = times.reshape(-1, 2, len(cases), 2).sum(axis=(1, 2))
     case_totals = times.sum(axis=0)
     cells = defaultdict(list)
     for i, c in enumerate(cases):
-        cells[cell(c)].append(i)
+        cells[c["source"] if by_source else cell(c)].append(i)
     time_samples = blocks[rng.integers(len(blocks), size=(10000, len(blocks)))].sum(
         axis=1
     )
@@ -96,7 +96,7 @@ def bootstrap(times, cases, rng):
     return [np.percentile(gain(x), [2.5, 97.5]).tolist() for x in (time_samples, mix)]
 
 
-def phase(rows, cases, rng):
+def phase(rows, cases, rng, *, by_source=False, per_case=False):
     by_id = {c["id"]: c for c in cases}
     pairs = [p for p in rows if p["id"] in by_id and p["repeat"] >= 2]
 
@@ -118,8 +118,8 @@ def phase(rows, cases, rng):
         key: sum(p["A"][key] for p in pairs)
         for key in ("draws", "visits", "full", "confirmations", "eliminated", "grouped")
     }
-    timing, mix = bootstrap(matrix, cases, rng)
-    return dict(
+    timing, mix = bootstrap(matrix, cases, rng, by_source=by_source)
+    report = dict(
         cases=len(cases),
         pairs=len(pairs),
         seconds=seconds.tolist(),
@@ -135,9 +135,40 @@ def phase(rows, cases, rng):
         source=source,
         wall=gain(times("wall_ms").sum(axis=0)),
     )
+    if per_case:
+        report["per_case"] = {
+            c["id"]: dict(
+                delta_ms=(t[1] - t[0]) / len(matrix),
+                leave_one_out_pct=gain(totals - t),
+            )
+            for c, t in zip(cases, matrix.sum(axis=0), strict=True)
+        }
+    return report
 
 
-def inspect(library, folder, hashes):
+def play_bands(rows, cases, rng):
+    """Late bands are nested in play. Resample whole cases within source."""
+    play = [c for c in cases if c["phase"] == "play"]
+    bands = {}
+    for lo, hi, count, ordinary in (
+        (21, 52, 54, 24),
+        (11, 20, 11, 8),
+        (1, 10, 7, 4),
+        (1, 20, 18, 12),
+    ):
+        subset = [c for c in play if lo <= 52 - c["played"] <= hi]
+        if (
+            len(subset) != count
+            or sum(c["source"] == "ordinary" for c in subset) != ordinary
+        ):
+            raise ValueError("Unexpected play band")
+        bands[f"{lo}-{hi}"] = phase(
+            rows, subset, rng, by_source=True, per_case=hi == 10
+        )
+    return bands
+
+
+def inspect(library, folder, hashes, study):
     ids = panel(library)
     data = read(library / "cases.jsonl")
     cases = [data[i] for i in ids]
@@ -153,7 +184,9 @@ def inspect(library, folder, hashes):
         or len(set(c["seed"] for c in cases)) != 128
     ):
         raise ValueError("Unexpected panel settings")
-    for arm, rev in zip("AB", (A, B), strict=True):
+    if set(hashes) != set(STUDIES[study]) or len(set(hashes.values())) != 2:
+        raise ValueError("Unexpected study revisions")
+    for arm, rev in zip("AB", STUDIES[study], strict=True):
         m = settings["builds"][arm]
         if (
             m["checkout"],
@@ -164,7 +197,16 @@ def inspect(library, folder, hashes):
             m["native"],
             m["rayon"],
             m["python"],
-        ) != (A, False, "clockwise_reopen_v1", 14, rev, hashes[rev], "1", "3.15.3"):
+        ) != (
+            HARNESS_REV,
+            False,
+            "clockwise_reopen_v1",
+            14,
+            rev,
+            hashes[rev],
+            "1",
+            "3.15.3",
+        ):
             raise ValueError("Build mismatch")
     rows = [
         json.loads(line) for line in (root / "pairs.jsonl").read_text().splitlines()
@@ -172,16 +214,16 @@ def inspect(library, folder, hashes):
     return cases, rows
 
 
-def parity_only(library, folder):
+def parity_only(library, folder, study="27-29"):
     """Report only fixed-work agreement for an interrupted prefix of the panel."""
     from experiments.fixed_build import pins
 
     hashes = {}
-    for rev, binary, sha in pins(folder.parent / "builds"):
+    for rev, binary, sha in pins(folder.parent / "builds", study):
         if digest(binary) != sha:
             raise ValueError("Changed extension")
         hashes[rev] = sha
-    cases, rows = inspect(library, folder, hashes)
+    cases, rows = inspect(library, folder, hashes, study)
     if not 0 < len(rows) <= 22 * len(cases):
         raise ValueError("Invalid pair count")
     check_pairs(rows, cases)
@@ -194,7 +236,7 @@ def parity_only(library, folder):
     )
 
 
-def analyze(library, folder):
+def analyze(library, folder, study="27-29"):
     root = folder / "pair"
     verified = json.loads((folder / "verified.json").read_text())
     hashes = verified["builds"]
@@ -204,10 +246,10 @@ def analyze(library, folder):
         or verified["load"] != digest(folder / "load.jsonl")
     ):
         raise ValueError("Changed outputs after quiet run")
-    cases, rows = inspect(library, folder, hashes)
+    cases, rows = inspect(library, folder, hashes, study)
     validate(rows, cases)
     rng = np.random.default_rng(20261230)
-    return dict(
+    report = dict(
         digest=digest(root / "pairs.jsonl"),
         verified_pairs=len(rows),
         phases={
@@ -215,13 +257,23 @@ def analyze(library, folder):
             for k in ("bid", "alone", "play", "all")
         },
     )
+    if study == "31":
+        report.update(
+            study=study, builds=hashes, play_bands=play_bands(rows, cases, rng)
+        )
+    return report
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("library", type=Path)
     p.add_argument("folder", type=Path)
+    p.add_argument("--study", choices=STUDIES, default="27-29")
     p.add_argument("--parity-only", action="store_true")
     args = p.parse_args()
     reader = parity_only if args.parity_only else analyze
-    print(json.dumps(reader(args.library, args.folder), indent=2, allow_nan=False))
+    print(
+        json.dumps(
+            reader(args.library, args.folder, args.study), indent=2, allow_nan=False
+        )
+    )
