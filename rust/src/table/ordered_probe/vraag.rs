@@ -1,4 +1,5 @@
-//! Cost-only controls for docs/VRAAG_COUPLING.md. No arm emits prices or forecasts.
+//! Paired synthetic controls for docs/VRAAG_ASSESSMENT.md.
+//! The pilot emits work only. Neither driver reads or emits owner labels.
 use super::*;
 use crate::{ordered::VisitCap, seeded, Bid, BidAction, ACES};
 use std::cell::RefCell;
@@ -254,8 +255,15 @@ fn block(perm: u64, index: u64) -> Block {
     Block { balanced, iid }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Output {
+    Cost,
+    Assessment,
+}
+
 pub(super) struct Case<'a> {
     index: usize,
+    output: Output,
     cap: &'a mut VisitCap,
     blocks: Vec<Block>,
     total: u64,
@@ -308,7 +316,7 @@ impl Case<'_> {
         settings: Settings,
         price_a: impl Fn() -> Result<f64, String>,
         out: &mut String,
-    ) -> Result<(), String> {
+    ) -> Result<Option<[f64; 4]>, String> {
         let case = self.index;
         let obs = p.observer;
         let k = target(h, obs).map(|(_, k)| k);
@@ -337,6 +345,9 @@ impl Case<'_> {
         })?;
         iid.check(&a)?;
         balanced.check(&a)?;
+        if iid.flips == balanced.flips && iid != balanced {
+            return Err("changed price or path with equal orientation".into());
+        }
         let arms = [("A", &a), ("I", &iid), ("C", &balanced), ("B", &b)];
         let mut actors = 0;
         let n = included(h, obs).count();
@@ -374,7 +385,13 @@ impl Case<'_> {
             self.total += t.visits;
             t.emit(out, case, i, name);
         }
-        Ok(())
+        if self.output == Output::Cost {
+            return Ok(None);
+        }
+        let logs = arms.map(|(_, t)| f64::from_bits(t.log));
+        let [a, iid, c, b] = logs;
+        writeln!(out, "weight {case} {i} {a} {iid} {c} {b}").unwrap();
+        Ok(Some(logs))
     }
 }
 
@@ -382,6 +399,7 @@ fn rows(
     text: &str,
     out: &mut impl std::io::Write,
     cap: &mut VisitCap,
+    output: Output,
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
         let fields: Vec<_> = line.split_whitespace().collect();
@@ -403,7 +421,9 @@ fn rows(
         let perm = perm.parse::<u64>()?;
         let iid = iid.parse::<u64>()?;
         let mut keys = std::collections::HashSet::new();
-        if ids.len() > 256
+        // A singleton aggregate would disclose the entire sampled proposal.
+        if (output == Output::Assessment && count < 2)
+            || ids.len() > 256
             || !(1..=128).contains(&count)
             || g.phase != Phase::Auction
             || g.exchange.is_some()
@@ -431,6 +451,7 @@ fn rows(
             .collect();
         let mut case = Case {
             index,
+            output,
             cap,
             blocks,
             total: 0,
@@ -457,11 +478,21 @@ fn rows(
 #[test]
 #[ignore = "explicit cost-only controls in docs/VRAAG_COUPLING.md"]
 fn cost() -> Result<(), Box<dyn std::error::Error>> {
+    run(Output::Cost)
+}
+
+#[test]
+#[ignore = "explicit synthetic forecasts in docs/VRAAG_ASSESSMENT.md"]
+fn assessment() -> Result<(), Box<dyn std::error::Error>> {
+    run(Output::Assessment)
+}
+
+fn run(output: Output) -> Result<(), Box<dyn std::error::Error>> {
     use std::{env, fs, io::Write};
     let text = fs::read_to_string(env::var("WIEZEN_ORDERED_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_ORDERED_OUTPUT")?)?;
     let mut cap = VisitCap::read()?;
-    rows(&text, &mut out, &mut cap)?;
+    rows(&text, &mut out, &mut cap, output)?;
     out.flush()?;
     cap.finish();
     Ok(())
@@ -599,6 +630,7 @@ fn balanced_words_ties_and_partial_prefixes() {
     let run = |n| {
         let mut c = Case {
             index: 0,
+            output: Output::Cost,
             cap: &mut VisitCap::default(),
             blocks: vec![block(71, 81)],
             total: 0,
@@ -609,24 +641,13 @@ fn balanced_words_ties_and_partial_prefixes() {
     assert!(run(16).starts_with(&run(7)));
 }
 
-#[test]
-fn plain_exact_and_short_debits_match_shared_bank() {
-    let input = "0@6@171 53 1 501 601 701 801\n0@4@171 53,52 2 502 602 711 811";
-    let mut plain = Vec::new();
-    rows(input, &mut plain, &mut VisitCap::default()).unwrap();
-    let text = std::str::from_utf8(&plain).unwrap();
-    let visits = text
-        .lines()
-        .filter(|s| s.starts_with("arm "))
-        .map(|s| s.split_whitespace().nth(5).unwrap().parse::<u64>().unwrap())
-        .sum::<u64>();
-    assert!(visits > 1);
+fn ordinary_two_proposals() -> String {
     let g = Fixture::parse("0@4@171")
         .unwrap()
         .unwrap()
         .replay(&[53, 52])
         .unwrap();
-    let regular = bank(
+    bank(
         &g,
         Scope::Outer,
         2,
@@ -637,7 +658,22 @@ fn plain_exact_and_short_debits_match_shared_bank() {
         },
         true,
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn plain_exact_and_short_debits_match_shared_bank() {
+    let input = "0@6@171 53 1 501 601 701 801\n0@4@171 53,52 2 502 602 711 811";
+    let mut plain = Vec::new();
+    rows(input, &mut plain, &mut VisitCap::default(), Output::Cost).unwrap();
+    let text = std::str::from_utf8(&plain).unwrap();
+    let visits = text
+        .lines()
+        .filter(|s| s.starts_with("arm "))
+        .map(|s| s.split_whitespace().nth(5).unwrap().parse::<u64>().unwrap())
+        .sum::<u64>();
+    assert!(visits > 1);
+    let regular = ordinary_two_proposals();
     let lines = |s: &str| {
         s.lines()
             .map(|l| l.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
@@ -668,7 +704,7 @@ fn plain_exact_and_short_debits_match_shared_bank() {
             used: 0,
         };
         let mut out = Vec::new();
-        let result = rows(input, &mut out, &mut cap);
+        let result = rows(input, &mut out, &mut cap, Output::Cost);
         assert_eq!(cap.used, visits);
         if limit == visits {
             result.unwrap();
@@ -678,4 +714,105 @@ fn plain_exact_and_short_debits_match_shared_bank() {
         }
     }
     assert!(!active());
+}
+
+#[test]
+fn assessment_matches_ordinary_forecasts_and_pilot_work() {
+    let input = "0@4@171 53,52 2 502 602 711 811";
+    let mut pilot = Vec::new();
+    rows(input, &mut pilot, &mut VisitCap::default(), Output::Cost).unwrap();
+    let pilot = String::from_utf8(pilot).unwrap();
+    let visits = pilot
+        .split_whitespace()
+        .next_back()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    let mut forecast = Vec::new();
+    let mut cap = VisitCap {
+        limit: Some(visits),
+        used: 0,
+    };
+    rows(input, &mut forecast, &mut cap, Output::Assessment).unwrap();
+    assert_eq!(cap.used, visits);
+    let text = String::from_utf8(forecast).unwrap();
+    let work = text.lines().filter(|line| {
+        matches!(
+            line.split_whitespace().next(),
+            Some("case" | "event" | "row" | "arm" | "end")
+        )
+    });
+    assert!(work.eq(pilot.lines()));
+
+    let ordinary = ordinary_two_proposals();
+    let mut weights = text.lines().filter(|s| s.starts_with("weight "));
+    for world in ordinary.lines().filter(|s| s.starts_with("world ")) {
+        let w: Vec<_> = world.split_whitespace().collect();
+        let row: Vec<_> = weights.next().unwrap().split_whitespace().collect();
+        assert_eq!((row[2], row[3], row[6]), (w[1], w[3], w[4]));
+    }
+    assert!(weights.next().is_none());
+    for arm in ["A", "B", "U"] {
+        assert_eq!(summary(&text, arm), summary(&ordinary, arm));
+    }
+    cap.limit = Some(visits - 1);
+    cap.used = 0;
+    let mut short = Vec::new();
+    assert!(rows(input, &mut short, &mut cap, Output::Assessment).is_err());
+    assert_eq!(cap.used, visits);
+    assert!(!String::from_utf8(short).unwrap().contains("mass "));
+}
+
+fn summary<'a>(text: &'a str, arm: &str) -> Vec<(&'a str, &'a str)> {
+    text.lines()
+        .filter_map(|line| {
+            let (tag, rest) = line.split_once(' ')?;
+            let (name, data) = rest.split_once(' ')?;
+            (matches!(tag, "mass" | "owner" | "forecast") && name == arm).then_some((tag, data))
+        })
+        .collect()
+}
+
+#[test]
+fn assessment_keeps_no_target_and_hidden_redraw_identities() {
+    let forecast = |token, count| {
+        let mut buf = Vec::new();
+        rows(
+            &format!("{token} 53 {count} 501 601 701 801"),
+            &mut buf,
+            &mut VisitCap::default(),
+            Output::Assessment,
+        )?;
+        Ok::<_, Box<dyn std::error::Error>>(String::from_utf8(buf)?)
+    };
+    assert!(forecast("0@6@171", 1).is_err());
+    let text = forecast("0@6@171", 2).unwrap();
+    assert_eq!(text, forecast("0@6@171@199", 2).unwrap());
+    let a = summary(&text, "A");
+    for arm in ["I", "C"] {
+        assert_eq!(a, summary(&text, arm));
+    }
+    for line in text.lines().filter(|s| s.starts_with("weight ")) {
+        let w: Vec<_> = line.split_whitespace().collect();
+        assert_eq!((w[3], w[3]), (w[4], w[5]));
+    }
+    for arm in ["A", "I", "C", "B", "U"] {
+        let block = summary(&text, arm);
+        // Seat 1's hand and the dealer's turned card are known. With two
+        // proposals at least one of the other three seats has zero mass.
+        let owners = block.iter().filter(|s| s.0 == "owner");
+        assert_eq!(owners.clone().count(), 38);
+        for (_, line) in owners {
+            let p: Vec<f64> = line
+                .split_whitespace()
+                .skip(1)
+                .map(|p| p.parse().unwrap())
+                .collect();
+            assert_eq!(p.len(), 4);
+            assert_eq!(p[1], 0.);
+            assert!(p.iter().filter(|&&x| x == 0.).count() >= 2);
+            assert!((p.iter().sum::<f64>() - 1.).abs() < 1e-12);
+        }
+        assert_eq!(block.iter().filter(|s| s.0 == "forecast").count(), 6);
+    }
 }

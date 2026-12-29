@@ -149,7 +149,7 @@ fn bank_work(
     bank_seed: u64,
     settings: Settings,
     matched: bool,
-    mut cost: Option<&mut vraag::Case<'_>>,
+    mut vraag: Option<&mut vraag::Case<'_>>,
 ) -> Result<String, String> {
     settings.validate()?;
     if !(1..=4096).contains(&count)
@@ -173,6 +173,8 @@ fn bank_work(
     let mut deals = Vec::new();
     let mut control = Vec::new();
     let mut candidate = Vec::new();
+    let mut independent = Vec::new();
+    let mut balanced = Vec::new();
     let mut support = std::collections::HashSet::new();
     for i in 0..count {
         let offset = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -204,8 +206,17 @@ fn bank_work(
             )
             .map(f64::ln)
         };
-        if let Some(case) = &mut cost {
-            case.row(i, &history, proposal, settings, price_a, &mut out)?;
+        if let Some(case) = &mut vraag {
+            if let Some([a, iid, c, b]) =
+                case.row(i, &history, proposal, settings, price_a, &mut out)?
+            {
+                deals.push(hands);
+                support.insert(hands.map(|h| h.0));
+                control.push(a);
+                independent.push(iid);
+                balanced.push(c);
+                candidate.push(b);
+            }
             continue;
         }
         let before = (ordered::worlds(), budget::last_tree_visits());
@@ -273,7 +284,7 @@ fn bank_work(
         control.push(a);
         candidate.push(b);
     }
-    if cost.is_some() {
+    if deals.is_empty() {
         return Ok(out);
     }
     writeln!(out, "support {observer} {count} {}", support.len()).unwrap();
@@ -285,11 +296,22 @@ fn bank_work(
     } else {
         vec![]
     };
-    for (arm, log) in [("A", control), ("U", vec![0.; count]), ("B", candidate)] {
-        let weights = summarize(&mut out, arm, &deals, &known, &log);
+    let unit = vec![0.; count];
+    let mut emit = |arm: &str, log: &[f64]| {
+        let weights = summarize(&mut out, arm, &deals, &known, log);
         if !facts.is_empty() {
             mechanism::forecasts(&mut out, arm, observer, &facts, &weights);
         }
+    };
+    emit("A", &control);
+    if vraag.is_some() {
+        emit("I", &independent);
+        emit("C", &balanced);
+        emit("B", &candidate);
+        emit("U", &unit);
+    } else {
+        emit("U", &unit);
+        emit("B", &candidate);
     }
     Ok(out)
 }

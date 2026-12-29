@@ -1,6 +1,6 @@
 # Assessing four-world Vraag pricing on fresh hands
 
-**Design only.** Can balancing the orientations of private draws reduce
+**Assessment proposal.** Can balancing the orientations of private draws reduce
 variance in normalized owner probabilities by more than 10% against
 **both** ordinary pricing and independent orientation at comparable work?
 Keep Rust A and opt-in v2 unchanged. The [coupling design](VRAAG_COUPLING.md)
@@ -139,8 +139,8 @@ ratios by generator, position and exposure, unavailable at zero A.
 ## Independent release gates
 
 1. Freeze reviewed sources, compiler, binary, inventory, request order,
-   synthetic checks and budget. The existing cost probe emits no forecasts.
-   A future test-only Rust extension must reuse each price in the same
+   synthetic checks and budget. The pilot probe emits no forecasts.
+   The [test-only Rust driver](#native-forecast-records) reuses each price in the same
    pass with `ordered_probe::summarize` and `mechanism::forecasts`.
    Preserve mass, squared mass, zero counts, effective sample size (ESS),
    aggregate owner vectors and strength distributions. Never export sampled
@@ -221,3 +221,45 @@ fresh hands, matched total search work including pruning and confirmation,
 and preserved shallow first-play and strong after-void losses. Engine
 owns the test probe and bench owns registration and reporting. Retire
 temporary paths together at decision and retain the evidence pins.
+
+## Native forecast records
+
+The ignored Rust test `table::ordered_probe::vraag::assessment` shares
+the [pilot request, trace and debit format](VRAAG_COUPLING.md#cost-only-rust-interface).
+Keep `table::ordered_probe::vraag::cost` for cost-only controls. The
+assessment accepts 2–128 proposals so it never reports a singleton
+draw as an aggregate. Study requests require 128. It adds these records
+to the pilot output.
+
+- After each ordinal's four arm rows, emit
+  `weight case q logA logI logC logB`. These are unnormalized natural
+  log weights from the four charged calls, in round-trip decimal. U
+  has implicit log weight zero. Equal flips within the A family require
+  identical logs, prices, traces and work.
+- Before `end`, emit `support observer count unique`. Count distinct
+  absolute four-hand proposals. Require the same number of distinct
+  deal digests. Follow with the ordinary bank summaries in A, I, C, B,
+  U order. All seats are absolute.
+- `mass arm shift sum squares max_share ESS finite zeros` uses the
+  largest log as shift. The sum and sum of squares use shifted weights.
+  The last two counts refer to finite and zero shifted weights.
+- `owner arm card p0 p1 p2 p3` covers each remaining unknown card in
+  native index order. Keep all four coordinates. Only the separately
+  verified replay mask can rule out an owner. A feasible owner with
+  zero sampled mass stays in the calibration denominator and its truth
+  still contributes to loss and raw zero counts. Report the number of
+  feasible seat-card predictions in every bin, including empty strata.
+- `forecast arm seat T 0:p … 13:p` and
+  `forecast arm seat H 0:p … 37:p` give original turned length and
+  high-card distributions in seat order, skipping the observer.
+  No label input or output belongs to this driver.
+
+For a separately cleared synthetic preflight, use the [pilot control
+sequence](VRAAG_COUPLING.md#cost-only-rust-interface) and unchanged
+teacher. Select the assessment test for all four bank files and use
+proposal counts 2, 16, 2 in their existing row order. Preserve the
+pricing and schedule offsets, plain, exact-cap and one-short records,
+seven non-ignored Vraag checks and separate fallback test. Retain the
+[37-file layout](VRAAG_COUPLING_COST.md#read-only-checks) under a fresh
+manifest. The archived cost manifest remains pinned to the original
+binary and requests.
