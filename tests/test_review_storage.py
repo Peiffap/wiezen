@@ -38,7 +38,7 @@ def test_each_checkpoint_is_an_immutable_row_not_a_snapshot_rewrite(
     tmp_path, monkeypatch
 ):
     path = tmp_path / "reviews.db"
-    review.save(path, "one", redeal())
+    review.save(path, "one", dict(redeal(), source="manual"))
     monkeypatch.setattr(review, "review", estimate)
     with closing(sqlite3.connect(path)) as db:
         snapshot = db.execute("SELECT game, results FROM deals").fetchone()
@@ -80,7 +80,7 @@ def test_resume_adds_only_missing_estimates_to_an_old_database(tmp_path, monkeyp
     review.review_deal(path, "game")
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT game,results FROM deals").fetchone() == legacy
-        assert db.execute("SELECT count(*) FROM estimates").fetchone() == (5,)
+        assert db.execute("SELECT count(*) FROM estimates").fetchone() == (1,)
     game, human = review.history(path)["game"]
     assert human == [{"old": 0, "fixed": {"seat": 0, "fixed_deal": True}}]
     assert game["others"][1] == [{"old": 1, "fixed": {"old": 2}}]
@@ -107,7 +107,7 @@ def test_selector_skips_unneeded_estimates(tmp_path, monkeypatch):
     path = tmp_path / "reviews.db"
     monkeypatch.setattr(review, "review", estimate)
     for key in ["older", "newer"]:
-        review.save(path, key, redeal())
+        review.save(path, key, dict(redeal(), source="manual"))
         review.review_deal(path, key)
     # A broken opponent checkpoint elsewhere must not affect the selected
     # deal or the selector labels.

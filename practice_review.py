@@ -568,6 +568,11 @@ def fixed_available(game):
     return game.get("remaining") is not None or len(game["records"]) == 52
 
 
+def automatic_seats(game):
+    """Practice grades only the human, even when resuming older all-seat jobs."""
+    return range(4 if game.get("source") == "manual" and fixed_available(game) else 1)
+
+
 def _fixed_turn(game, turn):
     exchange = game["exchange"]
     fixed = strategy.review_hands(
@@ -604,29 +609,32 @@ def _updates(game, seat, results):
             yield i, True, _fixed_turn(game, turn)
 
 
+def _check_build(settings):
+    try:
+        current_build = engine_build()
+    except (OSError, RuntimeError) as exc:
+        raise BuildMismatch(str(exc)) from exc
+    if (
+        settings["policy"] != POLICY
+        or settings["build"] != current_build
+        or settings["confirmation_gap"] != MIN_GAP
+    ):
+        raise BuildMismatch("This review needs its original engine and review policy.")
+
+
 def review_deal(path, key):
     """Return whether a practice review paused for a queued manual deal."""
     paused = False
 
     def updates(game, human, db, settings):
         nonlocal paused
-        if settings:
-            try:
-                current_build = engine_build()
-            except (OSError, RuntimeError) as exc:
-                raise BuildMismatch(str(exc)) from exc
-            if (
-                settings["policy"] != POLICY
-                or settings["build"] != current_build
-                or settings["confirmation_gap"] != MIN_GAP
-            ):
-                raise BuildMismatch(
-                    "This review needs its original engine and review policy."
-                )
-        opponents = fixed_available(game) and (
-            not settings or settings["scope"] == "all"
+        checked = False
+        seats = (
+            automatic_seats(game)
+            if not settings or settings["scope"] == "all"
+            else (0,)
         )
-        for seat in range(4) if opponents else (0,):
+        for seat in seats:
             prior = game.get("others", {}).get(seat, []) if seat else human
             for index, fixed, turn in _updates(game, seat, prior):
                 # The previous estimate is committed before the iterator advances.
@@ -637,6 +645,11 @@ def review_deal(path, key):
                     paused = True
                     return
                 if settings:
+                    # An interrupted all-seat practice run can already be
+                    # complete. Check the build only when new work is needed.
+                    if not checked:
+                        _check_build(settings)
+                        checked = True
                     clock = "move_seconds" if turn.card else "bid_seconds"
                     turn = replace(
                         turn, budget=settings["opponent_" + clock if seat else clock]
@@ -650,7 +663,12 @@ def review_deal(path, key):
                         del result["rows"]
                 yield seat, index, fixed, result
 
-    conflict = review_store.checkpoint(path, key, updates)
+    conflict = review_store.checkpoint(
+        path,
+        key,
+        updates,
+        original_settings=lambda: _settings(BID_SECONDS, CARD_SECONDS),
+    )
     return paused or conflict
 
 
@@ -685,6 +703,12 @@ def unjoined_asker(game):
     return None
 
 
+def automatic_turns(game):
+    seats = automatic_seats(game)
+    total = sum(p in seats for p, *_ in (*game["bids"], *game["records"]))
+    return total + int(unjoined_asker(game) in seats)
+
+
 def selected(path, key, run=None):
     """Project the same committed estimates for replay and lossless exports."""
     snapshot = review_store.selected(path, key, run)
@@ -696,7 +720,9 @@ def selected(path, key, run=None):
     asker = unjoined_asker(game)
     for r in snapshot["runs"]:
         r["fixed_deal"] = available
-        all_seats = available and r["scope"] == "all"
+        all_seats = r["all_seats"] = (
+            len(automatic_seats(game)) == 4 and r["scope"] == "all"
+        )
         count = sum(all_seats or p == 0 for p, *_ in (*game["bids"], *game["records"]))
         if asker is not None and (all_seats or asker == 0):
             count += 1

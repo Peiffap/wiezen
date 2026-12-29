@@ -49,9 +49,9 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
     assert len(launches) == 1
     review._worker(path)
     first = review.selected(path, "deal")
-    assert len(calls) == 8
+    assert len(calls) == 2 and all(call[0] == 0 for call in calls)
     assert first["selected"] == original == review.matching_run(first, 60, 30)
-    assert first["runs"][0]["done"] == first["runs"][0]["total"] == 8
+    assert first["runs"][0]["done"] == first["runs"][0]["total"] == 2
     assert first["raw"][0]["rows"][0]["effective_samples"] == 7.5
     assert first["results"][0]["options"][0]["effective_samples"] == 7.5
     assert first["runs"][0]["policy"] == review.POLICY
@@ -65,14 +65,14 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
     selected = review.selected(path, "deal")
     assert selected["active"] is None
     assert selected["selected"] == again
-    assert selected["game"]["others"] == first["game"]["others"]
+    assert "others" not in selected["game"] and "others" not in first["game"]
     assert selected["results"][0]["fixed"]["actual"] == 4
     assert review.selected(path, "deal", 0)["results"] == first["results"]
     assert review.request_review(path, "deal", 60, 30) == original
     assert review.request_review(path, "deal", 4, 2) == again
-    assert len(launches) == 2 and len(calls) == 10
+    assert len(launches) == 2 and len(calls) == 4
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT COUNT(*) FROM review_estimates").fetchone() == (10,)
+        assert db.execute("SELECT COUNT(*) FROM review_estimates").fetchone() == (4,)
         assert not db.execute(
             "SELECT 1 FROM review_estimates WHERE json_type(result,'$.options') IS NOT NULL"
         ).fetchone()
@@ -163,7 +163,7 @@ def test_interrupted_automatic_opponents_resume_after_personal_publication(
     queue, monkeypatch
 ):
     path, _, calls = queue
-    review.enqueue(path, "deal", redeal())
+    review.enqueue(path, "deal", dict(redeal(), source="manual"))
     evaluate = review._evaluate
 
     def interrupt(turn, *args):
@@ -318,3 +318,51 @@ def test_saved_progress_counts_each_completed_perspective(queue, monkeypatch):
     result = review.selected(path, "solo")
     assert result["runs"][0]["done"] == 26
     assert len(result["raw"]) == 13
+
+
+def test_dead_old_worker_leaves_partial_bot_untouched_and_finishes_human_scope(
+    queue, monkeypatch
+):
+    path, launches, calls = queue
+    review.enqueue(path, "old", redeal())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE jobs SET pid=91234")
+        db.executemany(
+            "INSERT INTO review_estimates VALUES(1,?,0,?,?)",
+            [(0, 0, '{"saved":1}'), (0, 1, '{"saved":2}'), (1, 0, '{"saved":3}')],
+        )
+
+    def dead(pid, signal):
+        assert pid == 91234 and signal == 0
+        raise ProcessLookupError
+
+    monkeypatch.setattr(review.os, "kill", dead)
+    monkeypatch.setattr(review, "engine_build", lambda: "new")
+    review.resume(path, [])
+    review._worker(path)
+    snap = review.selected(path, "old")
+    assert len(launches) == 2 and not calls
+    assert snap["status"] == "done"
+    (run,) = snap["runs"]
+    assert run["build"] == "engine-A" and not run["all_seats"]
+    assert run["done"] == run["total"] == 2
+    assert snap["results"] == [dict(saved=1, fixed=dict(saved=2))]
+    assert snap["game"]["others"] == {1: [dict(saved=3)]}
+    assert review.automatic_turns(snap["game"]) == 1
+    assert review.matching_run(snap, 60, 30) is None
+
+
+def test_legacy_empty_job_gets_version_but_partial_never_inherits_current_build(queue):
+    path, _, calls = queue
+    for key in ("empty", "partial"):
+        review.save(path, key, redeal())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO jobs(id,state) SELECT id,'queued' FROM deals")
+        db.execute("""UPDATE deals SET results='[{"saved":1}]' WHERE id='partial'""")
+    review.resume(path, [])
+    review._worker(path)
+    (run,) = review.selected(path, "empty")["runs"]
+    assert run["scope"] == "all" and run["build"] == "engine-A" and run["done"] == 2
+    old = review.selected(path, "partial")
+    assert old["runs"] == [] and old["results"][0]["saved"] == 1
+    assert len(calls) == 3 and all(seat == 0 for seat, *_ in calls)

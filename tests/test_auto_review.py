@@ -579,7 +579,7 @@ def test_manual_arrivals_yield_only_at_durable_practice_checkpoints(
             assert states["bot"] == "queued"
             assert review.load_deal(path, "bot")[1] == [{"actual": 1, "options": []}]
             review.enqueue(path, "another", manual)
-        elif step == ("bot", 1, "Bid 2", False):
+        elif step == ("bot", 0, "Bid 5", False):
             review.enqueue(path, "late", manual)
         return {"actual": len(calls), "options": []}
 
@@ -597,8 +597,8 @@ def test_manual_arrivals_yield_only_at_durable_practice_checkpoints(
     ]
     assert calls[5][1:] == (0, "Bid 1", True)
     late = next(i for i, step in enumerate(calls) if step[0] == "late")
-    assert calls[late - 1] == ("bot", 1, "Bid 2", False)
-    assert calls[late + 2] == ("bot", 1, "Bid 2", True)
+    assert calls[late - 1] == ("bot", 0, "Bid 5", False)
+    assert calls[late + 2] == ("bot", 0, "Bid 5", True)
     order = [key for key, *_ in calls]
     assert order[order.index("other bot") :] == ["other bot"] * order.count("bot")
     assert set(review.status(path).values()) == {"done"}
