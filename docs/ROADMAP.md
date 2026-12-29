@@ -117,7 +117,7 @@ different failure modes.
   once the changed cards appear. This fixture uses a settled payout.
 - `test_auto_review.py` also covers seat rotation and pre-exchange bidding
   hands. `test_rust_bridge.py` checks trick boundaries and malformed seats.
-
-For changes to these boundaries, keep public and fixed inputs separate.
-A useful additional check is an unsettled sampled position with identical
-fixed-work results through both the app and native table entry points.
+- `test_unsettled_replay_matches_first_native_sweep` compares
+  a partial Piccolo trick in the native table, live advice and replay.
+  Keep the legal groups, estimates and tree visits identical on the first
+  shared draw. Later clock-dependent sweeps are outside this comparison.
