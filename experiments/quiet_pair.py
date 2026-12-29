@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import time
+from math import isfinite
 from pathlib import Path
 
 from experiments.fixed_build import HARNESS_REV, STUDIES, capture, pins
@@ -47,10 +48,37 @@ def health(thermal, processes, group):
             )
         ):
             raise ValueError("Competing job")
-        loads.append(float(cpu))
+        value = float(cpu)
+        if not isfinite(value) or value < 0:
+            raise ValueError("Invalid process CPU")
+        loads.append(value)
     if not loads:
         raise ValueError("Missing process list")
     return dict(max_cpu=max(loads), sum_cpu=round(sum(loads), 2))
+
+
+def quiet(reading):
+    """Apply the same strict limits to live and recorded aggregate loads."""
+    if not isinstance(reading, dict):
+        return False
+    peak, total = reading.get("max_cpu"), reading.get("sum_cpu")
+    return (
+        type(peak) in (int, float)
+        and type(total) in (int, float)
+        and 0 <= peak < 25
+        and peak <= total < 60
+    )
+
+
+def check_load(folder):
+    # Three cooldown samples, one just before launch and one at exit.
+    count = 0
+    with (folder / "load.jsonl").open() as log:
+        for count, line in enumerate(log, 1):
+            if not quiet(json.loads(line)):
+                raise ValueError("Invalid or contested load sample")
+    if count < 5:
+        raise ValueError("Incomplete load log")
 
 
 def sample(group, log):
@@ -60,7 +88,7 @@ def sample(group, log):
         group,
     )
     print(json.dumps(dict(time=time.time(), **reading)), file=log, flush=True)
-    if reading["max_cpu"] >= 25 or reading["sum_cpu"] >= 60:
+    if not quiet(reading):
         raise ValueError("Material background load")
 
 

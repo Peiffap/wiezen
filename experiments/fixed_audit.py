@@ -10,7 +10,7 @@ import numpy as np
 
 from experiments.fixed_build import HARNESS_REV, STUDIES
 from experiments.position_data import read
-from experiments.quiet_pair import LIBRARY, panel
+from experiments.quiet_pair import LIBRARY, check_load, panel
 from rl.measurement import digest
 
 
@@ -249,6 +249,7 @@ def analyze(library, folder, study="27-29"):
         or verified["load"] != digest(folder / "load.jsonl")
     ):
         raise ValueError("Changed outputs after quiet run")
+    check_load(folder)
     cases, rows = inspect(library, folder, hashes, study)
     validate(rows, cases)
     rng = np.random.default_rng(20261230)

@@ -122,12 +122,7 @@ def check_saved(out, plan):
     identity(settings.pop("workers"), plan)
     if settings != plan:
         raise ValueError("Runner identity changed")
-    samples = read(out / "load.jsonl")
-    if len(samples) < 5 or any(
-        not (0 <= s["max_cpu"] < 25 and s["max_cpu"] <= s["sum_cpu"] < 60)
-        for s in samples
-    ):
-        raise ValueError("Missing or contested load samples")
+    quiet_pair.check_load(out)
 
 
 def launch(root, pin, out):
