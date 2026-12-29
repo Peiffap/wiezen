@@ -127,6 +127,15 @@ outcomes directly from Rust, preserving unavailable branches.
   after a changed policy made the same choice. The first different
   action must come from the changed seat at a legal opportunity. When it
   never gets one, require identical complete games and payoffs.
+- At fixed deal, repeat and assigned asker, require identical 10 games
+  and absolute settlements for all three responder assignments. Only
+  the sender has changed, and it cannot see which ordinary seat is
+  designated as listener. The three assigned responders therefore earn
+  the other three seats' deltas once each. By zero sum their mean is
+  **−⅓ of the assigned asker's delta**. This identity survives averaging
+  over askers and repeats within a deal. In 00 each absolute seat fills
+  each role equally often, so both role means are zero. Check the
+  individual vectors before the means, including deals without an ask.
 - Keep hand-independent and imposed-action controls outside the four
   voluntary cells. Retain failure keys and partial charges. Release
   only complete paired records to the independent payoff audit.
