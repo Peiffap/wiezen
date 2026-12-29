@@ -4,6 +4,8 @@ use super::*;
 use crate::table::aware;
 
 #[cfg(all(test, feature = "rl"))]
+pub(crate) mod convention;
+#[cfg(all(test, feature = "rl"))]
 mod nested_pass;
 
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
@@ -133,6 +135,11 @@ impl Bidder {
             w.weight = belief.proposal_weight(&w.hands, self.seat, false, &[Hand(0); 4], None)?;
             sum += w.weight;
         }
+        self.normalize(sum);
+        Ok(())
+    }
+
+    fn normalize(&mut self, sum: f64) {
         // All draws are available here. Avoid a rounded reciprocal
         // for a constant likelihood, keeping informative prices intact.
         let first = self.worlds[0].weight;
@@ -141,7 +148,6 @@ impl Bidder {
         for w in &mut self.worlds {
             w.weight = if constant { 1. } else { w.weight * scale };
         }
-        Ok(())
     }
 
     fn new(
@@ -542,6 +548,8 @@ pub(super) fn evidence_weight(
 /// Counters cover accepted sweeps only.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
+    #[cfg(all(test, feature = "rl"))]
+    pub convention: convention::Profile,
     pub belief: Option<Belief>,
     pub adaptive: bool,
     pub bounded: bool,
@@ -646,6 +654,8 @@ fn finalists(roots: &[Bid], stats: &[OnlineStats], survivors: &[usize]) -> Vec<u
 /// each actor's stream before visiting any roots so evaluation order, hidden
 /// cards and the decisions made by other bidders never select its seed.
 struct Replies<'a> {
+    #[cfg(all(test, feature = "rl"))]
+    expect_signal: bool,
     belief: Option<Belief>,
     declaration: Declaration<'a>,
     seeds: [u64; 4],
@@ -664,8 +674,18 @@ impl<'a> Replies<'a> {
             seeds,
             belief: None,
             bidders: std::array::from_fn(|_| None),
+            #[cfg(all(test, feature = "rl"))]
+            expect_signal: false,
             bounded: false,
         }
+    }
+
+    fn respond(&mut self, seat: u8, hand: Hand, state: AuctionState) -> Result<Bid, String> {
+        #[cfg(all(test, feature = "rl"))]
+        if self.expect_signal && state.bid.action == BidAction::Vraag && state.primary == Some(0) {
+            return convention::response(self, seat, hand, state);
+        }
+        self.bidder(seat, hand, state)?.choose(state)
     }
 
     fn bidder(&mut self, seat: u8, hand: Hand, state: AuctionState) -> Result<&mut Bidder, String> {
@@ -706,7 +726,7 @@ fn remaining_bids(
     while let Some(p) = state.next_bidder() {
         let hand = deal[p as usize];
         search::check_time()?;
-        let bid = replies.bidder(p, hand, state)?.choose(state)?;
+        let bid = replies.respond(p, hand, state)?;
         if let Some(b) = &mut replies.belief {
             b.bid(state, p, bid);
         }
@@ -871,6 +891,12 @@ pub(super) fn evaluate(
                     Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
                     None => evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?,
                 };
+                #[cfg(all(test, feature = "rl"))]
+                let weight = if work.convention.listen {
+                    weight * convention::signal(0, state, deal)?
+                } else {
+                    weight
+                };
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
                 let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
                 let play_seed = streams.random();
@@ -882,6 +908,11 @@ pub(super) fn evaluate(
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
+                        #[cfg(all(test, feature = "rl"))]
+                        {
+                            reply.expect_signal =
+                                work.convention.anticipate && roots[i].action == BidAction::Vraag;
+                        }
                         reply.bounded = work.bounded;
                         reply.belief = continuation.cloned();
                         #[cfg(all(test, feature = "rl"))]
