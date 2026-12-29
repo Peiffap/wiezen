@@ -89,6 +89,7 @@ def open_deal(key):
     state = st.session_state
     state.practice_page = "Review"
     state.review_key = key
+    state.pop("review_number", None)
     state.review_revision = state.get("review_revision", 0) + 1
 
 
@@ -215,14 +216,13 @@ def replay(game, results, *, index=None, read_only=None):
                 if bidding_hands is not None and i == 0 and not turn.card:
                     bidding_hands[seat] = turn.inputs["hand"]
                 event.update(context=turn.context, forced=turn.forced)
-                if required and any(review.missing_estimates(turn, saved, available)):
-                    complete = False
+            missing = turn is not None and any(
+                review.missing_estimates(turn, saved, available)
+            )
+            if required and missing:
+                complete = False
             if game.get("source") != "manual":
-                event["position"] = dict(
-                    turn=i,
-                    missing=turn is not None
-                    and any(review.missing_estimates(turn, saved, available)),
-                )
+                event["position"] = dict(turn=i, missing=missing)
             if saved:
                 personal = saved.copy()
                 event["fixed"] = personal.pop("fixed", None)
@@ -730,22 +730,29 @@ archive = table_component("wiezen_archive", "archive", "archive")
 @st.fragment
 def _catalog():
     state = st.session_state
-    if state.get("practice_page", "Review") != "Review" or "review_key" in state:
+    if state.get("practice_page", "Review") != "Review" or "review_number" in state:
         return
     games = review.cards(review.HISTORY)
-    for game in games.values():
+    # Number valid games oldest first. Appending a deal cannot renumber a selection.
+    for number, (key, game) in enumerate(reversed(games.items()), 1):
+        game.update(key=key, number=number)
         if game["status"] == SKIPPED_PLAY:
             game["status"] = ""
             if not game["done"]:
                 game.update(scope=None, total=0)
-    numbers = {k: i for i, k in enumerate(reversed(games), 1)}
+    # Direct links from Play and Assist arrive with just a saved key.
+    if "review_key" in state:
+        if state.review_key in games:
+            state.review_number = games[state.review_key]["number"]
+            return
+        _back_to_games()
     if not games:
         st.info("Finish a deal in Play or Assist to review it here.")
         return
     token = state.setdefault("archive_ticket", secrets.token_hex(12))
     result = archive(
         data=dict(
-            games=[dict(game, key=k, number=numbers[k]) for k, game in games.items()],
+            games=list(games.values()),
             place=state.get("archive_place", {}),
             token=token,
         ),
@@ -763,6 +770,7 @@ def _catalog():
                 offset=click.get("offset"),
             )
             state.review_key = target
+            state.review_number = games[target]["number"]
             state.pop("archive_ticket", None)
             st.rerun()
     if (
@@ -798,6 +806,7 @@ def _standings():
 
 def _back_to_games():
     st.session_state.pop("review_key", None)
+    st.session_state.pop("review_number", None)
     st.session_state.pop("position_ticket", None)
 
 
@@ -807,19 +816,14 @@ def render():
     # from the other screen must never land on a button or a different poll.
     home = st.container()
     detail = st.container()
-    key = state.get("review_key")
-    if key is not None:
-        games = review.cards(review.HISTORY)
-        if key not in games:
-            _back_to_games()
-            key = None
-    if key is None:
+    if "review_number" not in state:
         with home:
             _catalog()
-            _standings()
-        return
+            if "review_key" not in state:
+                _standings()
+                return
     state.pop("archive_ticket", None)
-    number = list(reversed(games)).index(key) + 1
+    key, number = state.review_key, state.review_number
     choices = state.setdefault("saved_review_choices", {})
 
     @st.fragment
@@ -842,7 +846,13 @@ def render():
         filters = {} if version == -1 else dict(include_positions=False)
         if pair is not None:
             filters["position_runs"] = {pair: version}
-        snapshot = review.selected(review.HISTORY, key, choices.get(key), **filters)
+        try:
+            snapshot = review.selected(review.HISTORY, key, choices.get(key), **filters)
+        except KeyError as exc:
+            if exc.args != (key,):
+                raise
+            _back_to_games()
+            st.rerun()
         game, results = snapshot["game"], snapshot["results"]
         overlays = [
             dict(
