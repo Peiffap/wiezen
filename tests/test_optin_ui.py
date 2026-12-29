@@ -112,3 +112,23 @@ def test_expand_and_switch_model_without_duplicate_work(monkeypatch, component_c
     assert replay(app)["events"][1]["position"]["reuse"]
     assert not review.pending(path)
     assert len(calls) == 10
+
+
+def test_skipped_automatic_play_is_quiet_but_real_errors_still_warn(archive):
+    path = review.HISTORY
+    review.save(path, "old", redeal())
+    with review_store.write(path) as db:
+        db.execute(
+            "INSERT INTO jobs(id,state) VALUES('old','paused: Previous automatic Play review')"
+        )
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["mode"] = "review"
+    app.run()
+    assert not app.exception and not app.warning
+    assert any("optional" in c.value for c in app.caption)
+    assert archive(app)["games"][0]["status"] == ""
+    assert not review.pending(path)
+    with review_store.write(path) as db:
+        db.execute("UPDATE jobs SET state='error: Disk full'")
+    app.run()
+    assert any("Disk full" in w.value for w in app.warning)
