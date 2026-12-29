@@ -1646,8 +1646,8 @@ fn ordered_streams_keep_shared_outcomes_and_confirmation_offsets() {
                     .unwrap()
                     .split_whitespace()
                     .collect();
-                assert_eq!(fields[6], draws.div_ceil(2).to_string());
-                assert_eq!(fields[7], (draws / 2).to_string());
+                assert_eq!(fields[7], draws.div_ceil(2).to_string());
+                assert_eq!(fields[8], (draws / 2).to_string());
             }
         }
         let fixed = Sweep {
