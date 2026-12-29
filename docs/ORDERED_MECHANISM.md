@@ -132,3 +132,51 @@ streams per action. Report point gain and losses separately. The second
 reviewer measures robustness to reviewer choice. It is not v2. These
 already inspected cases are diagnostic only. They cannot establish
 the causal mechanism or satisfy the fresh assessment.
+
+### Reproduce the existing-data comparison
+
+Use an existing [depth study](ORDERED_DEVELOPMENT.md) with its original
+probe and all corresponding review folders. Set `ROOT` to a new directory,
+`DEPTH` and `REVIEWS` to the source directories. Keep outputs outside Git.
+Use a coordinated single-worker slot. Both choices use the same Rust build.
+
+```sh
+export RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+nice -n 15 uv run --no-sync python -m experiments.ordered_study.assessment "$ROOT" "$DEPTH" "$REVIEWS"
+uv run --no-sync python -m experiments.ordered_study.downside "$ROOT"
+```
+
+The first check used the #72 executable with the mixture pilot hook
+disabled, digest `ff86f17de150`. Both 512-sweep reviewers used the
+earlier `4c5d2fe` probe. This is a fixed-work comparison against a
+pinned reference, separate from the API 16 mechanism study.
+
+| Prior panel | Views / deals | Visits v2 / A | A reviewer gain [95%] | Earlier B reviewer gain [95%] |
+|---|---:|---:|---:|---:|
+| Natural | 60 / 20 | 1.007 | −0.378 [−1.087, +0.003] | −0.314 [−0.896, −0.001] |
+| Deeper teacher | 24 / 8 | 1.006 | −0.035 [−0.060, −0.009] | −0.032 [−0.062, −0.008] |
+
+One natural deal dominates. At `d981000000000013`, after Vraag and
+Piccolo, v2 chose Misérie once and Pass once. A passed on both streams.
+Both reviewers preferred Pass on both evaluation streams. Misérie cost
+13.33 points under A and 11.00 under earlier B. Dropping that entire
+deal gives means of −0.048 and −0.041. Keep the case in the estimate.
+One-sided lower bounds on the full natural panel are −1.035 and −0.856.
+The deeper panel gives −0.055 and −0.057 but has only eight deals.
+V2 spent 13% and 26% more visits in late play respectively. Within
+5% work imbalance, 57 natural and 22 deeper views remain with A gains
+of −0.378 and −0.027. These samples do not settle the switch.
+
+### Additional signal check
+
+Before testing the new hands, also freeze a conditional value diagnostic.
+For a repeated observer hand, match auction phase, legal menu, hard
+constraints and the same available physical context. Estimate relative
+action values on other hidden draws, first ignoring the exact prefix,
+then retaining draws with the same ordered bids. Score the prediction
+of differences against the final legal action on independent continuation
+streams of the omitted draw. Average squared errors across alternatives.
+Use only contexts with support in both groups and variation in prefixes.
+Report eligibility. No candidate choice, hindsight winner or selection on
+a large measured gain enters this check. Interpret absence of matches as
+missing information about signal.
