@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
@@ -81,6 +82,12 @@ def archive_manual(key, view, board):
 def archive_play(key, view, board, picks):
     if view.get("source", "practice") != "practice":
         raise ValueError("Expected a Play game")
+    if view.get("bot_decisions"):
+        try:
+            view = dict(view, bot_build=engine_build())
+        except (OSError, RuntimeError):
+            # A build replacement must not lose a completed game.
+            pass
     return _archive(key, view, board, picks)
 
 
@@ -248,7 +255,7 @@ def matching_run(
             r["run"]
             for r in snapshot["runs"]
             if (scope == "personal" or r["scope"] == "everyone")
-            and all(r[k] == v for k, v in settings.items())
+            and all(r.get(k) == v for k, v in settings.items())
         ),
         None,
     )
@@ -646,7 +653,7 @@ def _options(rows):
                 exact=row.get("exact"),
                 elapsed_ms=row.get("elapsed_ms"),
                 tree_visits=row.get("tree_visits"),
-                samples=row["samples"],
+                samples=row.get("samples"),
                 initial=row.get("initial_score"),
                 confirmed=row.get("confirmed"),
                 stands=row.get("stands_probability"),
@@ -690,7 +697,12 @@ def review(turn):
     options = _options(rows)
     result = compare(options, turn.chosen)
     result.update(
-        options=options, rows=rows, seed=seed, seconds=turn.seconds, flag=False
+        options=options,
+        rows=rows,
+        seed=seed,
+        seconds=turn.seconds,
+        flag=False,
+        generated_utc=datetime.now(UTC).isoformat(),
     )
     if turn.forced:
         result["forced"] = True
@@ -942,13 +954,128 @@ def cards(path):
     return games
 
 
-def selected(path, key, run=None, *, include_positions=True):
+def _provenance(snapshot):
+    """Report the producer of a reused view, not the date it was reselected."""
+    game = snapshot["game"]
+    owners = snapshot.pop("owners")
+    result = {}
+    for seat, rows in {0: snapshot["results"], **game.get("others", {})}.items():
+        for turn, row in enumerate(rows):
+            for fixed, view in ((False, row), (True, row.get("fixed"))):
+                if not view or not fixed and view.keys() == {"fixed"}:
+                    continue
+                key = seat, turn, fixed
+                run = owners.get(key)
+                source = snapshot["coverage"].get(run, {})
+                result[key] = dict(
+                    run=run,
+                    seconds=view.get("seconds"),
+                    generated_utc=view.get("generated_utc"),
+                    **{k: source.get(k) for k in ("model", "policy", "build", "scope")},
+                )
+    return result
+
+
+def _at_play(game):
+    """Join captured public advice to recorded decisions without replay or inference."""
+    if not any(
+        game.get(k) for k in ("auction_log", "decision_log", "at_play", "bot_decisions")
+    ):
+        return {}
+    events = {}
+    turns = [0] * 4
+
+    def event(phase, index, actor, chosen):
+        events[phase, index] = actor, turns[actor], chosen
+        turns[actor] += 1
+
+    for i, (actor, name, trump) in enumerate(game["bids"]):
+        event("auction", i, actor, bid_label(dict(action=name, trump=trump)))
+    asker = unjoined_asker(game)
+    if asker is not None:
+        event("ask_alone", len(game["bids"]), asker, game["contract"])
+    human_cards = {}
+    for i, (actor, card) in enumerate(game["records"]):
+        event("play", i, actor, card)
+        if actor == 0:
+            human_cards[card] = i
+
+    result = {}
+
+    def capture(entry, actor, phase, index, rows):
+        match = events.get((phase, index))
+        if not match or match[0] != actor:
+            return
+        _, turn, chosen = match
+        if entry.get("chosen", entry.get("chosen_card", chosen)) != chosen:
+            return
+        options = entry.get("options")
+        if not options and not rows and entry.get("expected_score") is None:
+            return
+        settings = dict(entry.get("settings") or {})
+        generated = entry.get("generated_utc")
+        model = entry.get("model")
+        if actor:
+            model = entry.get("policy") or entry.get("engine")
+            settings.update(
+                {
+                    k: entry[k]
+                    for k in (
+                        "engine",
+                        "policy",
+                        "card_ms",
+                        "bid_ms",
+                        "elapsed_ms",
+                        "tree_visits",
+                    )
+                    if k in entry
+                }
+            )
+            settings["build"] = game.get("bot_build")
+            checkpoints = game.get("setup", {}).get("checkpoints") or ()
+            if len(checkpoints) >= actor:
+                settings["checkpoint"] = checkpoints[actor - 1]
+            ms = entry.get("card_ms" if phase == "play" else "bid_ms")
+            if ms is not None:
+                settings["seconds"] = ms / 1000
+            if entry.get("generated_ms") is not None:
+                generated = datetime.fromtimestamp(
+                    entry["generated_ms"] / 1000, UTC
+                ).isoformat()
+        result[actor, turn] = dict(
+            actor=actor,
+            phase=phase,
+            index=index,
+            chosen=chosen,
+            model=model,
+            settings=settings,
+            generated_utc=generated,
+            options=options or _options(rows or []),
+            expected_score=entry.get("expected_score"),
+            positive_probability=entry.get("positive_probability"),
+        )
+
+    for e in game.get("auction_log") or ():
+        capture(e, 0, e.get("phase"), e.get("bid_index"), e.get("advice"))
+    for e in game.get("decision_log") or ():
+        index = e.get("play_index", human_cards.get(e.get("chosen_card")))
+        capture(e, 0, "play", index, e.get("recommendations"))
+    for e in game.get("at_play") or ():
+        capture(e, 0, e["phase"], e["index"], None)
+    for e in game.get("bot_decisions") or ():
+        capture(e, e["seat"], e["phase"], e["index"], e.get("rows"))
+    return result
+
+
+def selected(path, key, run=None, *, include_positions=True, position_runs=None):
     """Project the same committed estimates for replay and lossless exports."""
     snapshot = review_store.selected(
-        path, key, run, include_positions=include_positions
+        path, key, run, include_positions=include_positions, position_runs=position_runs
     )
     game, human = snapshot["game"], snapshot["results"]
     snapshot["raw"] = _project(game, human)
+    snapshot["at_play"] = _at_play(game)
+    snapshot["provenance"] = _provenance(snapshot)
     if not fixed_available(game):
         for position in snapshot["positions"].values():
             position["total"] = 1

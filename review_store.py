@@ -43,6 +43,9 @@ def snapshot(view, picks):
         "refused",
         "scores",
         "remaining",
+        "at_play",
+        "bot_decisions",
+        "bot_build",
         *ASSIST_FIELDS,
     )
     game = {k: view[k] for k in fields if k in view}
@@ -422,7 +425,7 @@ def _runs(db, key, status, *, manual):
         return []
     return [
         dict(
-            **{"model": "rust_a", **json.loads(settings)},
+            **{"model": None, **json.loads(settings)},
             run=run,
             scope=scope,
             completed_utc=completed,
@@ -448,7 +451,7 @@ def _estimates(db, run, *, opponents_only=False):
         yield seat, turn, fixed, json.loads(value)
 
 
-def selected(path, key, run=None, *, include_positions=True):
+def selected(path, key, run=None, *, include_positions=True, position_runs=None):
     """Read the published player review and original opponents together."""
     if not Path(path).exists():
         raise KeyError(key)
@@ -466,28 +469,51 @@ def selected(path, key, run=None, *, include_positions=True):
             ),
             original,
         )
+        if run is not None and type(run) is not int:
+            raise ValueError("Invalid review ID")
         choice = published if run is None else run or original
         if choice != original and not any(
             r["run"] == choice and r["completed_utc"] for r in runs
         ):
             raise ValueError("No completed review for this deal and selection")
-        if original:
+        owners = {}
+        everyone = any(r["run"] == choice and r["scope"] == "everyone" for r in runs)
+        if everyone:
+            game.pop("others", None)
+        elif original:
             for row in _estimates(db, original, opponents_only=choice != original):
                 _add((game, human), *row)
+                owners[row[:3]] = original
         if choice != original:
-            if any(r["run"] == choice and r["scope"] == "everyone" for r in runs):
-                game.pop("others", None)
             human = []
             for row in _estimates(db, choice):
                 _add((game, human), *row)
+                owners[row[:3]] = choice
         active = next(
             (r["run"] for r in runs if not r["completed_utc"] and r["current"]),
             None,
         )
         positions = _positions(
-            db, {key: (game, human)}, key, include_positions=include_positions
+            db,
+            {key: (game, human)},
+            key,
+            include_positions=include_positions,
+            position_runs=position_runs,
+            owners=owners,
         )
+        # Reused checkpoints retain their producing run, even if a later
+        # request selected a different scope or unused clock.
+        if owners and _has(db, "review_links"):
+            for version, seat, turn, fixed, owner in db.execute(
+                """SELECT run,seat,turn,fixed,owner FROM review_links
+                   JOIN review_runs USING(run) WHERE id=?""",
+                (key,),
+            ):
+                pair = seat, turn, fixed
+                if owners.get(pair) == version:
+                    owners[pair] = owner
         return dict(
+            owners=owners,
             positions=positions,
             coverage=coverage(db, key) if _has(db, "review_runs") else {},
             game=game,
@@ -679,10 +705,15 @@ def finish_saved_position(db, run, required):
         publish(db, run)
 
 
-def _positions(db, games, key=None, *, include_positions=True):
+def _positions(
+    db, games, key=None, *, include_positions=True, position_runs=None, owners=None
+):
     """Overlay only a complete pair. Keep the last pair visible during a retry."""
     positions = {}
+    requested = dict(position_runs or {})
     if not _has(db, "position_jobs"):
+        if requested:
+            raise ValueError("No saved positions for this deal")
         return positions
     where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
     # Read status separately from the estimate bodies. Bulk history has the
@@ -696,7 +727,7 @@ def _positions(db, games, key=None, *, include_positions=True):
         query + where + " ORDER BY requested DESC,run DESC", args
     ):
         data = json.loads(encoded)
-        data.setdefault("model", "rust_a")
+        data.setdefault("model", None)
         pair = data["seat"], data["turn"]
         summary = dict(
             **data, run=run, state=state, completed_utc=completed, done=count, total=2
@@ -707,21 +738,35 @@ def _positions(db, games, key=None, *, include_positions=True):
             )
             if completed:
                 current["saved"].append(summary)
-        if include_positions and completed and (deal, pair) not in published:
-            published[deal, pair] = run
-            if key is not None:
-                current["published"] = summary
+        if not completed or (deal, pair) in published:
+            continue
+        if pair in requested:
+            if type(requested[pair]) is not int or requested[pair] != run:
+                continue
+            del requested[pair]
+        elif not include_positions:
+            continue
+        published[deal, pair] = run
+        if key is not None:
+            current["published"] = summary
+    if requested:
+        raise ValueError("No completed position for this deal, seat and turn")
     if published:
-        query = f"""SELECT id,r.run,seat,turn,fixed,result FROM position_jobs p
+        if key is not None:
+            where += " AND r.run IN (" + ",".join("?" for _ in published) + ")"
+            args += tuple(published.values())
+        query = f"""SELECT id,r.run,e.run,seat,turn,fixed,result FROM position_jobs p
                  JOIN review_runs r USING(run) JOIN {_values(db)} e
                  ON e.run IN (p.run,p.prior) AND e.seat=json_extract(settings,'$.seat')
                  AND e.turn=json_extract(settings,'$.turn') AND completed_utc IS NOT NULL"""
-        for deal, run, seat, turn, fixed, value in db.execute(
+        for deal, run, source, seat, turn, fixed, value in db.execute(
             query + where + " ORDER BY r.run, fixed", args
         ):
             if published.get((deal, (seat, turn))) != run:
                 continue
             game, rows = games[deal]
+            if owners is not None:
+                owners[seat, turn, fixed] = source
             if not fixed:
                 # A replacement must never inherit an older nested fixed estimate.
                 old = game.get("others", {}).get(seat, []) if seat else rows
