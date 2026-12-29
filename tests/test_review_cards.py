@@ -125,6 +125,35 @@ def test_inline_legacy_sparse_and_forced_without_an_engine(tmp_path):
     assert review.cards(path)["legacy"]["done"] == 2
 
 
+def test_large_catalog_before_review_links(tmp_path, monkeypatch):
+    path = tmp_path / "reviews.db"
+    with review_store.write(path) as db:
+        db.executescript("DROP VIEW review_values; DROP TABLE review_links;")
+    assert review.cards(path) == {}
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executemany(
+            "INSERT INTO deals(id,game) VALUES(?,?)",
+            ((str(i), json.dumps(redeal())) for i in range(1025)),
+        )
+        db.executescript("""
+            INSERT INTO review_runs SELECT rowid,id,'{}','personal',1,NULL FROM deals;
+            INSERT INTO review_estimates SELECT run,0,0,0,'{}' FROM review_runs;
+            INSERT INTO review_estimates SELECT run,0,0,1,'{}' FROM review_runs WHERE run%2;
+        """)
+    connect = sqlite3.connect
+
+    def limited(*args):
+        db = connect(*args)
+        db.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 16)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", limited)
+    before = path.read_bytes()
+    cards = review.cards(path)
+    assert [c["done"] for c in cards.values()] == [1, 0] * 512 + [1]
+    assert path.read_bytes() == before
+
+
 def test_response_projection_is_local_to_one_catalog_read(tmp_path, monkeypatch):
     path = tmp_path / "archive.db"
 

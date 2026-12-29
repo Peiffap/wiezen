@@ -234,7 +234,7 @@ def card_data(path):
                 scope=None,
             )
         if _has(db, "review_runs"):
-            shown = {}
+            views_by_run = {}
             for key, run, scope, current, completed in db.execute(
                 """SELECT id,run,scope,current,completed_utc FROM review_runs
                    WHERE scope='all' OR current=1 ORDER BY current DESC"""
@@ -244,20 +244,22 @@ def card_data(path):
                 game = games[key]
                 if game["source"] == "manual" and scope != "all":
                     continue
-                if key in shown:
+                if game["scope"] is not None:
                     continue
-                shown[key] = run
+                views_by_run[run] = game["views"]
                 game["scope"] = scope
                 if completed:
                     game["status"] = "done"
                 elif not current:
                     game["status"] = "paused: superseded"
-            for key, run, seat, turn, fixed in db.execute(
-                f"""SELECT id,run,seat,turn,fixed FROM review_runs
-                   JOIN {_values(db)} USING(run) WHERE scope='all' OR current=1"""
+            # Seek only the displayed runs in both arms of review_values.
+            # One bound array keeps the query independent of SQLite's variable limit.
+            for run, seat, turn, fixed in db.execute(
+                f"""SELECT run,seat,turn,fixed FROM {_values(db)}
+                    WHERE run IN (SELECT value FROM json_each(?))""",
+                (json.dumps(list(views_by_run)),),
             ):
-                if shown.get(key) == run:
-                    games[key]["views"].add((seat, turn, fixed))
+                views_by_run[run].add((seat, turn, fixed))
             if _has(db, "position_jobs"):
                 for key, state, done, total in db.execute("""WITH latest AS (
                      SELECT id,state,row_number() OVER (PARTITION BY id,settings->>'seat',settings->>'turn'
@@ -267,7 +269,7 @@ def card_data(path):
                           WHEN sum(state='queued') THEN 'queued'
                           ELSE min(CASE WHEN state!='done' THEN state END) END,
                           sum(state='done'),count(*) FROM latest WHERE priority=1 GROUP BY id"""):
-                    if key in games and key not in shown:
+                    if key in games and games[key]["scope"] is None:
                         games[key].update(
                             scope="position",
                             status=state or "done",

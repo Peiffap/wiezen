@@ -172,9 +172,7 @@ def test_position_identity_uses_only_the_effective_clock(queue, turn, other):
     assert review.selected(path, "game")["positions"][1, turn]["published"][other] == 3
 
 
-def test_saved_position_read_is_independent_of_unrelated_estimates(
-    tmp_path, monkeypatch
-):
+def test_review_reads_skip_unrelated_estimates(tmp_path, monkeypatch):
     """Use instruction counts so the check works across different host loads."""
     path = tmp_path / "reviews.db"
     monkeypatch.setattr(strategy, "_rust_core", None)
@@ -204,7 +202,7 @@ def test_saved_position_read_is_independent_of_unrelated_estimates(
 
     connect = sqlite3.connect
 
-    def read():
+    def measure(fetch):
         ticks = 0
 
         def tick():
@@ -218,7 +216,10 @@ def test_saved_position_read_is_independent_of_unrelated_estimates(
 
         with monkeypatch.context() as patch:
             patch.setattr(sqlite3, "connect", counted)
-            saved = review.selected(path, "game")
+            return fetch(path), ticks
+
+    def read():
+        saved, ticks = measure(lambda path: review.selected(path, "game"))
         assert saved["game"]["others"] == {
             1: [{"actual": 10, "fixed": {"actual": 11}}],
             2: [{"actual": 20, "fixed": {"actual": 21}}],
@@ -239,12 +240,23 @@ def test_saved_position_read_is_independent_of_unrelated_estimates(
                 "INSERT INTO review_runs VALUES(?,'other',?,'everyone',0,'saved')",
                 [(n, json.dumps({"bid_seconds": n})) for n in (run, run + 1)],
             )
+        # Only the current version contributes to the catalog. Its fixed view
+        # comes from a superseded run, whose other turns must stay hidden.
+        db.executescript("""
+            INSERT INTO review_runs VALUES (36,'other','{}','everyone',1,NULL);
+            INSERT INTO review_estimates VALUES (36,0,0,0,'{}'),(4,0,0,1,'{}');
+            INSERT INTO review_links VALUES (36,0,0,1,4);
+        """)
+    cards, baseline = measure(review.cards)
+    assert cards["other"]["done"] == 1
+    with review_store.write(path) as db:
+        for run in range(4, 36, 2):
             db.executemany(
                 "INSERT INTO review_estimates VALUES(?,?,?,?,'{}')",
-                ((run, s, t, f) for s in range(4) for t in range(8) for f in (0, 1)),
+                ((run, s, t, f) for s in range(4) for t in range(1, 9) for f in (0, 1)),
             )
             db.execute(
-                "INSERT INTO review_links SELECT ?,seat,turn,fixed,run FROM review_estimates WHERE run=?",
+                "INSERT INTO review_links SELECT ?,seat,turn,fixed,run FROM review_estimates WHERE run=? AND turn>0",
                 (run + 1, run),
             )
     after = read()
@@ -252,3 +264,9 @@ def test_saved_position_read_is_independent_of_unrelated_estimates(
         f"SQLite instructions on selected read with 0 and 2,048 unrelated checkpoints: {before}, {after}"
     )
     assert 0 < after <= 2 * before
+    updated, cost = measure(review.cards)
+    print(
+        f"SQLite instructions on catalog with 0 and 2,048 extra checkpoints: {baseline}, {cost}"
+    )
+    assert updated == cards
+    assert 0 < cost <= 2 * baseline
