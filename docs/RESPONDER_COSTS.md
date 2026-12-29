@@ -155,7 +155,10 @@ The Markdown report contains the primary comparison, effort sensitivity
 and seat and offer summaries. The JSON summary includes each of the
 nine independent pairings and three original comparisons, leave-one-hand
 ranges, class support per ordered prefix and menu, ranking intervals
-and every adverse join change. The per-offer download keeps the input
+and offers with a net increase in join disagreement after averaging across
+streams against either the original or the repeat labels. Individual
+stream changes that offset one another remain available in offers.jsonl.
+The per-offer download keeps the input
 prefix and seat metadata, choices, weights summarized by effective
 sample size and maximum share, native work and individual forecast
 losses. It omits the private cards. Measure teacher disagreement across

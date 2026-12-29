@@ -105,9 +105,14 @@ def facts(path, offers):
     return result
 
 
+def clean_revision():
+    check(not subprocess.check_output(["git", "status", "--porcelain"]), "Dirty reader")
+    return revision()
+
+
 def release(root, complete, out):
     summary, offers = verified(root, complete)
-    check(not subprocess.check_output(["git", "status", "--porcelain"]), "Dirty reader")
+    source = clean_revision()
     out.mkdir()
     run(
         root,
@@ -122,11 +127,12 @@ def release(root, complete, out):
     )
     facts(out / "truth.out", offers)
     verified(root, complete)
+    check(clean_revision() == source, "Reader changed during export")
     put(
         out / "seal.json",
         dict(
             complete=complete,
-            reader=revision(),
+            reader=source,
             hashes={p.name: digest(p) for p in sorted(out.iterdir())},
         ),
     )

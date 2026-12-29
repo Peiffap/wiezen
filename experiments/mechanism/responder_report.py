@@ -3,12 +3,13 @@
 import argparse
 from pathlib import Path
 
-from experiments.ordered_study.files import lines, put, revision
+from experiments.ordered_measure import check
+from experiments.ordered_study.files import lines, put
 from rl.measurement import digest
 
 from .responder_checks import ARMS
 from .responder_metrics import EFFORTS, summarize, unpack
-from .responder_seal import FREEZE, load
+from .responder_seal import FREEZE, clean_revision, load
 
 
 def estimate(m):
@@ -135,17 +136,19 @@ def narrative(summary):
 
 
 def report(root, complete, truth, pin, out):
+    source = clean_revision()
     offers, facts, collection = load(root, complete, truth, pin)
     rows = list(unpack(root, offers, facts))
     result = dict(
         collection=collection,
         complete=complete,
         truth=pin,
-        reader=revision(),
+        reader=source,
         freeze=FREEZE,
     )
     for n in EFFORTS:
         result[str(n)] = summarize(rows, n)
+    check(clean_revision() == source, "Reader changed during scoring")
     out.mkdir()
     lines(out / "offers.jsonl", rows)
     put(out / "summary.json", result)

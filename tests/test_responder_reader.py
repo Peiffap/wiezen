@@ -186,6 +186,7 @@ def test_explicit_export_only_and_immutable_audit(tmp_path, monkeypatch):
 
 
 def test_report_preserves_primary_and_repeats(tmp_path, monkeypatch):
+    monkeypatch.setattr(report, "clean_revision", lambda: "fixture")
     support = dict(openers=2, deals=3, offers=2)
     rows = [fake_offer(), fake_offer(2, 54)]
     monkeypatch.setattr(
@@ -216,3 +217,26 @@ def test_wrong_assessment_cannot_request_truth(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Wrong completion"):
         seal.release(folder, digest(folder / "complete.json"), tmp_path / "output")
     assert not (tmp_path / "output").exists()
+
+
+def test_dirty_reader_rejected_before_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        seal.subprocess, "check_output", lambda *_a, **_kw: b" M score.py"
+    )
+    monkeypatch.setattr(report, "load", lambda *_: pytest.fail("Read sealed labels"))
+    out = tmp_path / "report"
+    with pytest.raises(ValueError, match="Dirty reader"):
+        report.report(None, "complete", None, "pin", out)
+    assert not out.exists()
+
+
+def test_reader_revision_must_not_change_before_writing(tmp_path, monkeypatch):
+    revisions = iter(("before", "after"))
+    monkeypatch.setattr(report, "clean_revision", lambda: next(revisions))
+    monkeypatch.setattr(report, "load", lambda *_: ([], [], {}))
+    monkeypatch.setattr(report, "unpack", lambda *_: [])
+    monkeypatch.setattr(report, "summarize", lambda *_: {})
+    out = tmp_path / "report"
+    with pytest.raises(ValueError, match="changed during scoring"):
+        report.report(None, "complete", None, "pin", out)
+    assert not out.exists()
