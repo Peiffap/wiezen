@@ -187,3 +187,5 @@ Use only contexts with support in both groups and variation in prefixes.
 Report eligibility. No candidate choice, hindsight winner or selection on
 a large measured gain enters this check. Interpret absence of matches as
 missing information about signal.
+
+See the [completed assessment and limits](ORDERED_FINDINGS.md).
