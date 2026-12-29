@@ -8,7 +8,7 @@
   margin-top: 12px;
 }
 .picker {
-  background: #e6ede7;
+  background: var(--tint);
   padding: 8px;
   border-radius: 9px;
 }
@@ -23,14 +23,17 @@ button {
 }
 button[aria-expanded="true"] {
   border-color: var(--jade);
-  background: #e2eee8;
+  background: var(--hover);
 }
 button.primary,
-button.primary:hover:enabled,
 button.picked {
-  color: white;
+  color: var(--on-jade);
   background: var(--jade);
   border-color: var(--jade);
+}
+button.primary:hover:enabled,
+button.picked:not(.card):hover:enabled {
+  background: var(--accent-hover);
 }
 button.card {
   border-bottom: 3px solid var(--suit);
@@ -39,8 +42,8 @@ button.card {
 button.card:hover:enabled,
 button.card.picked {
   transform: translateY(-4px);
-  background: #fff4d6;
-  border-color: #b77400;
+  background: var(--chosen);
+  border-color: var(--focus);
   color: var(--suit);
 }
 summary {
@@ -78,11 +81,11 @@ aside td small {
 .hand .unavailable,
 .suit-row .card.unavailable {
   box-shadow: none;
-  background: #e4e9e5;
+  background: var(--tint);
   border-color: transparent;
-  color: #53655e;
+  color: var(--muted);
 }
-.hand:has(.unavailable) button.card {
+.hand:has(.unavailable) button.card:not(:focus-visible) {
   outline: 1px solid var(--suit);
 }
 .workspace:has(.record-cards) {

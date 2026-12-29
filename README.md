@@ -90,6 +90,10 @@ In **Review**, expand **Session standings** to see earlier scoreboards.
 ## Review a deal
 
 Open **Review** or `/?mode=review` to browse bot and manual games together.
+Blue **Play** labels with a robot mark games against bots. Purple **Assist**
+labels with two people mark manually entered games. These labels follow each
+game into the library and replay in both Streamlit themes.
+
 Switching between **Play**, **Review** and **Assist** keeps your live table,
 analysis clocks and pending manual score in this session.
 
@@ -105,15 +109,18 @@ when all hands are known. With partial hands it queues your player view.
 Assist reviews take priority after the current estimate finishes.
 **Review last deal** opens the most recent saved manual game in this session.
 
-Search the cards by **Play** or **Assist**, player, contract, suit, trick
+Scroll through the game cards in **Review**. Search by **Play** or **Assist**, player, contract, suit, trick
 target, date or game number. Try `assist solo hearts` or `game 12`.
-Accents and capitalization are optional. **Show selected** returns to the
-open game after browsing other pages. The table game number can repeat
+Accents and capitalization are optional. Hover over a card or focus it
+with Tab for players and review coverage. Open a card for its replay and
+downloads. **Back to games** restores the search, session and scroll position. The table game number can repeat
 in a new session. Filter by session or type `session 2 game 1`. Earlier
 games without a session appear under **Unassigned**. The archive number (#)
 distinguishes saved deals.
 
 The progress bar counts requested moves with every required view saved.
+Green means complete, teal running, amber queued, orange paused or incomplete,
+and red an error. Play confirms a request once. Open Review for live progress.
 Untouched Play deals show **No review requested**. Open a game and choose
 **Review settings** to change the model and the seconds per bid and play.
 Rust A is the default. On supported builds, **Ordered bids v2** is an

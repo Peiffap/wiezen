@@ -18,6 +18,12 @@ def test_simulation_never_falls_back_to_python(monkeypatch, core):
         practice_review.request_review(practice_review.HISTORY, "deal", 1, 1)
 
 
+def test_old_bid_payload_requires_a_rebuild(monkeypatch):
+    monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=15))
+    with pytest.raises(RuntimeError, match=r"API 15.*API 16.*uv sync"):
+        strategy.require_native()
+
+
 def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     class FakeRust:
         API_VERSION = strategy._NATIVE_API_VERSION
@@ -32,7 +38,7 @@ def test_contract_utility_dispatches_to_typed_rust_contract_layer(monkeypatch):
     fake = FakeRust()
     monkeypatch.setattr(strategy, "require_native", lambda: fake)
     assert strategy.contract_utility("Abondance 10", 10, 10, 10) == 123
-    assert fake.args == ("Abondance", 10, 10, 10)
+    assert fake.args == ("Abondance 10", 10, 10, 10)
 
 
 def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
@@ -42,7 +48,14 @@ def test_native_recommendation_is_one_complete_engine_call(monkeypatch):
 
         def evaluate(self, *args):
             self.args = args
-            return [dict(card=12, expected_score=3.75, positive_probability=0.75)]
+            return [
+                dict(
+                    card=12,
+                    expected_score=3.75,
+                    expected_value=1.25,
+                    positive_probability=0.75,
+                )
+            ]
 
     fake = FakeRust()
     monkeypatch.setattr(strategy.require_native(), "evaluate", fake.evaluate)
@@ -161,7 +174,14 @@ def test_multi_declarer_exchange_crosses_the_native_boundary(monkeypatch):
 
     def evaluate(*args):
         calls.append(args)
-        return [dict(card=12, expected_score=14.0, positive_probability=0.75)]
+        return [
+            dict(
+                card=12,
+                expected_score=14.0,
+                expected_value=14.0,
+                positive_probability=0.75,
+            )
+        ]
 
     monkeypatch.setattr(strategy.require_native(), "evaluate", evaluate)
     rows = strategy.recommend(
@@ -220,7 +240,12 @@ def test_deep_review_supplies_only_public_history_to_future_actors(
                 }
         seen.append((observation, config.fixed_hands is not None))
         return [
-            dict(card=card, expected_score=75.0, positive_probability=1.0)
+            dict(
+                card=card,
+                expected_score=75.0,
+                expected_value=25.0,
+                positive_probability=1.0,
+            )
             for card in range(52)
             if observation.hand & (1 << card)
         ]
@@ -273,8 +298,12 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         payouts_fixed=lambda: None,
         auction_view=lambda: None,
         validate_auction=lambda: None,
-        withdraw_dealer=lambda: None,
+        after_withdrawal=lambda: None,
         validate_position=lambda: None,
+        possible_cards=lambda: None,
+        turned_cards=lambda: None,
+        declarations=lambda: None,
+        manual_request=lambda: None,
         declaration=lambda: None,
         partner_lead=lambda: None,
         forced_opening=lambda: None,
@@ -434,3 +463,24 @@ def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed):
     assert {r["representative"] for r in cards} == {"H2"}
     assert all(r["paired_gap"] == 0 for r in cards)
     assert sum(r["evaluated_samples"] for r in cards) == cards[0]["samples"]
+
+
+def test_display_target_and_ownership_agree_across_score_and_play():
+    core = strategy.require_native()
+    assert strategy.score_game("Vraag", 5, [5, 3, 3, 2], 0)["score_changes"] == [
+        6,
+        -2,
+        -2,
+        -2,
+    ]
+    assert core.play_prefix([], 1, "H", "Vraag", 5, 0, None)[2] == 1
+    for target in (9, True, -1, 257):
+        with pytest.raises(ValueError):
+            strategy.score_game("Abondance 10 (H)", target, [10, 1, 1, 1], 0)
+        with pytest.raises(ValueError):
+            strategy.contract_utility("Abondance 10 (H)", target, 10, 10)
+    with pytest.raises(ValueError, match="target"):
+        core.play_prefix([], 0, "H", "Abondance 10 (H)", 9, 0, None)
+    for seat in (True, -1, 257):
+        with pytest.raises(ValueError):
+            core.after_withdrawal("Miserie", [0, seat], 0)

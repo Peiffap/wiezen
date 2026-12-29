@@ -19,7 +19,7 @@ export default function ({parentElement, data, setTriggerValue}) {
       if (!cards.length || (p === data.seat && data.limit === 13)) return "";
       return otherHand(`${data.names[p]} · ${cards.length} known`,cards);
     }).join("");
-    root.innerHTML = `<header><h2>${esc(data.title)}</h2><strong aria-live="polite">${count}</strong></header>
+    root.innerHTML = `<header><h2>${modeTag(true)} ${esc(data.title)}</h2><strong aria-live="polite">${count}</strong></header>
       <p class="note">${data.limit === 1 ? "Select a card or replace your choice." : "Select cards to add them. Select again to remove."}${data.locked ? " The dealer keeps the turned card." : ""}</p>
       ${cardRows(actions, { picked, locked: data.locked })}
       ${known ? '<div class="known">' + known + "</div>" : ""}`;

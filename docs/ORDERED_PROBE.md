@@ -669,3 +669,15 @@ the inclusive totals for direct work. Proved marks an entire skipped price.
 Tickets is a running checksum of private world and reply seed allocations.
 Check all prices, probabilities, weights, IDs, choices, paired statistics
 and tickets against mode 0. Only charged work should change.
+
+### Scope of the loss check
+
+A loss on every simulated world only permits reuse on those exact
+worlds. A fresh stream or additional samples can win and must run the
+lower contract again. The release test `meter_path_induction` disables
+the shortcut, then compares every higher-target path to the recorded
+lower-target path at 1, 4, 16, 32, 33 and 65 worlds. On 0e5dc54 it
+checked 119,258 path prefixes, 112,010 strictly shorter. It also saw
+56 banks with one win and 79 with mixed results. No mixed bank qualifies
+for loss reuse. The test seed range and holdings are in the test itself.
+No work or playing strength conclusion follows from this control.

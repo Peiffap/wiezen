@@ -15,7 +15,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 15
+_NATIVE_API_VERSION = 16
 REVIEW_CARD_SECONDS = 30
 
 _native_error = None
@@ -55,8 +55,12 @@ def require_native():
         "payouts_fixed",
         "auction_view",
         "validate_auction",
-        "withdraw_dealer",
+        "after_withdrawal",
         "validate_position",
+        "possible_cards",
+        "turned_cards",
+        "declarations",
+        "manual_request",
         "declaration",
         "partner_lead",
         "forced_opening",
@@ -150,111 +154,18 @@ def trick_winner(trick, trump):
     )
 
 
-_TARGETS = rules.TARGETS
-_PARTNERSHIPS = {"Vraag + meegaan", "Troel", "Troela"}
-
-
-def _validate_contract(contract, target, declarer, partner):
-    if str(contract).strip().casefold() == "vraag" and partner is None:
-        contract = "Vraag alleen"
-    normalized, target = _canonical_contract(contract, target)
-    if partner is not None and _seat(partner) == _seat(declarer):
-        raise ValueError("The declarer cannot be their own partner")
-    _seat(declarer)
-    if (partner is not None) != (normalized in _PARTNERSHIPS):
-        raise ValueError(f"Partner presence is inconsistent with {normalized}")
-    return normalized, target
-
-
-def _validate_trump(contract, trump):
-    if contract == "Solo" and trump is None:
-        return
-    if contract in rules.MULTI:
-        if trump is not None:
-            raise ValueError(f"{contract} has no trump")
-    elif trump not in tuple(SUITS) or (contract == "Troela" and trump != "H"):
-        raise ValueError(f"Invalid trump for {contract}")
-
-
-def _canonical_contract(contract, target):
-    """Normalize UI/display labels to the scoring contract without losing targets.
-
-    Card recommendations receive the actual bid label (for example
-    ``Abondance 9``), while bidding simulations use the family label
-    ``Abondance`` plus a separate target. Both paths must score identically.
-    """
-    import re
-
-    label = str(contract).strip()
-    abundance = re.fullmatch(
-        r"Abondance\s+(9|10|11|12)(?:\s*\([^)]*\))?", label, re.IGNORECASE
-    )
-    if type(target) is not int:
-        raise ValueError("Contract target must be an integer")
-    if abundance:
-        if int(abundance.group(1)) != target:
-            raise ValueError("Abondance target disagrees with bid label")
-        label = "Abondance"
-
-    # Display labels in bidding advice may append the selected trump suit.
-    label = re.sub(r"\s*\([^)]*\)\s*$", "", label).strip()
-    aliases = {
-        "vraag": "Vraag + meegaan",
-        "meegaan": "Vraag + meegaan",
-        "vraag + meegaan": "Vraag + meegaan",
-        "vraag alleen": "Vraag alleen",
-        "alleen": "Vraag alleen",
-        "troel": "Troel",
-        "troela": "Troela",
-        "high-heart variant": "Troela",
-        "piccolo": "Piccolo",
-        "miserie": "Miserie",
-        "miserie op tafel": "Miserie op tafel",
-        "open miserie": "Miserie op tafel",
-        "solo": "Solo",
-        "solo slim": "Solo slim",
-        "abondance": "Abondance",
-    }
-    canonical = aliases.get(label.casefold())
-    if canonical is None:
-        raise ValueError(f"Unsupported Wiezen contract label: {contract!r}")
-    if canonical == "Abondance":
-        if target not in range(9, 13):
-            raise ValueError(f"Unsupported Abondance target {target}, expected 9–12")
-    elif target != _TARGETS[canonical]:
-        raise ValueError(f"Invalid target {target} for {canonical}")
-    return canonical, target
+def _byte(value):
+    """Reject booleans and out-of-range integers before PyO3 coercion."""
+    if type(value) is not int or not 0 <= value <= 255:
+        raise ValueError(f"Expected an unsigned byte, got {value!r}")
+    return value
 
 
 def contract_utility(contract, target, side_tricks, declarer_tricks):
-    """Per-opponent utility for the declaring side, shared by every AI path."""
-    contract, target = _canonical_contract(contract, target)
-    if (
-        type(side_tricks) is not int
-        or type(declarer_tricks) is not int
-        or not 0 <= declarer_tricks <= side_tricks <= 13
-        or (contract not in _PARTNERSHIPS and side_tricks != declarer_tricks)
-    ):
-        raise ValueError("Invalid side and declarer trick totals")
+    """Per-opponent utility for the declaring side."""
     return require_native().contract_utility_fast(
-        contract, target, side_tricks, declarer_tricks
+        contract, _byte(target), _byte(side_tricks), _byte(declarer_tricks)
     )
-
-
-def _multi_declarers(contract, declarer, miserie_players):
-    if not miserie_players:
-        return ()
-    players = tuple(_seat(p) for p in miserie_players)
-    if (
-        contract not in rules.MULTI
-        or players[0] != declarer
-        or len(set(players)) != len(players)
-        or len(players) > 3
-    ):
-        raise ValueError(
-            "Piccolo and Miserie allow up to three distinct declarers, primary first"
-        )
-    return players if len(players) > 1 else ()
 
 
 def payouts_fixed(contract, target, won, declarer, players=None):
@@ -274,86 +185,42 @@ def score_game(
     In partnerships the unit is each seat's gain or loss. Simultaneous
     Piccolo or Miserie is settled individually and has no common utility.
     """
-    normalized, resolved_target = _validate_contract(
-        contract, target, declarer, partner
+    players = [_seat(p) for p in miserie_players or ()]
+    utility, changes = require_native().score_game_fast(
+        contract,
+        _byte(target),
+        [_byte(n) for n in tricks_won],
+        _seat(declarer),
+        None if partner is None else _seat(partner),
+        players or None,
     )
-    if (
-        len(tricks_won) != 4
-        or any(type(n) is not int or n < 0 for n in tricks_won)
-        or sum(tricks_won) > 13
-    ):
-        raise ValueError(
-            "Scoring requires four nonnegative integer trick totals summing to at most 13"
-        )
     declarer_tricks = tricks_won[declarer]
     side_tricks = declarer_tricks + (tricks_won[partner] if partner is not None else 0)
-    multi = _multi_declarers(normalized, declarer, miserie_players)
-    utility, changes = require_native().score_game_fast(
-        normalized,
-        resolved_target,
-        list(tricks_won),
-        declarer,
-        partner,
-        list(multi) or None,
-    )
-    if sum(changes) != 0:
-        raise AssertionError("Wiezen settlement must be zero-sum.")
     return {
         "contract": contract,
-        "target": resolved_target,
+        "target": target,
         "declarer": declarer,
         "partner": partner,
         "side_tricks": side_tricks,
         "declarer_tricks": declarer_tricks,
         "utility_per_opponent": utility,
         "score_changes": changes,
-        **({"miserie_players": list(multi)} if multi else {}),
+        **({"miserie_players": players} if len(players) > 1 else {}),
     }
 
 
-def _recorded_target(game, contract):
-    return game.get("target", _TARGETS.get(contract))
-
-
-def cumulative_scores(history):
-    """Rebuild leaderboard totals from the persistent game log.
-
-    Preserve explicit settlements. Reconstruct missing settlements from
-    the contract and trick totals using the current scoring table.
-    """
-    totals = [0, 0, 0, 0]
-    for game in history:
-        try:
-            if "score_changes" in game:
-                changes = game["score_changes"]
-                if (
-                    not isinstance(changes, (list, tuple))
-                    or len(changes) != 4
-                    or any(type(x) is not int for x in changes)
-                ):
-                    continue
-            else:
-                result = score_game(
-                    game["contract"],
-                    _recorded_target(game, game["contract"]),
-                    game["tricks_won"],
-                    int(game["declarer"]),
-                    game.get("partner"),
-                    game.get("miserie_players"),
-                )
-                changes = result["score_changes"]
-            if sum(changes) != 0:
-                continue
-            totals = [total + change for total, change in zip(totals, changes)]
-        except (KeyError, TypeError, ValueError, IndexError, OverflowError):
-            # Skip malformed/incomplete historical records rather than
-            # corrupting the current leaderboard.
-            continue
-    return totals
-
-
 def _check_position(
-    records, trick, tricks_won, seat, leader, trump, contract, target, declarer, partner
+    records,
+    trick,
+    tricks_won,
+    seat,
+    leader,
+    trump,
+    contract,
+    target,
+    declarer,
+    partner,
+    hand=None,
 ):
     """Match the ordered public record to the current position."""
     if (
@@ -374,9 +241,10 @@ def _check_position(
         records[0][0] if records else leader,
         trump,
         contract,
-        target,
-        declarer,
-        partner,
+        _byte(target),
+        _seat(declarer),
+        None if partner is None else _seat(partner),
+        hand,
     )
     if list(tricks_won) != totals or any(type(n) is not int for n in tricks_won):
         raise ValueError("Trick totals disagree with played_records")
@@ -385,53 +253,8 @@ def _check_position(
     return encoded, {p: set(suits) for p, suits in enumerate(voids)}
 
 
-def _forced_opening(contract, partner, hand, seat, records):
-    if records:
-        opener, card = records[0]
-        if opener != partner or (
-            card[1:] != "A" if contract == "Troel" else card[0] != "H"
-        ):
-            raise ValueError("Invalid Troel/Troela opening")
-        return card
-    if seat != partner:
-        raise ValueError("The partner must lead Troel/Troela")
+def partner_lead(hand, contract):
     return DECK[require_native().partner_lead(codec.mask(list(hand)), contract)]
-
-
-def _public_owners(contract, players, dealer, turned_card, exchange, refused):
-    if turned_card is not None:
-        _seat(dealer)
-        if turned_card not in CARD_RANK:
-            raise ValueError("Invalid turned-up card")
-    owners = {turned_card: dealer} if turned_card else {}
-    if exchange is not None:
-        if (
-            contract != "Miserie"
-            or dealer not in players
-            or turned_card is None
-            or len(exchange) != 3
-        ):
-            raise ValueError("Exchange requires a dealer playing closed Miserie")
-        if exchange[0] != turned_card:
-            raise ValueError("Exchange must give away the turned-up card")
-        owners = rules.exchange_owners(dealer, exchange)
-    for card, owner in refused or ():
-        if (
-            contract != "Miserie"
-            or not turned_card
-            or _seat(owner) not in players
-            or owner == dealer
-            or card not in CARD_RANK
-            or card in owners
-        ):
-            raise ValueError("Invalid refused exchange request")
-        owners[card] = owner
-    return owners
-
-
-def _actor_multiplier(seat, declarer, partner, multi):
-    # A sole declarer collects the unit once from each of three opponents.
-    return 3 if not multi and partner is None and seat == declarer else 1
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -541,8 +364,7 @@ def recommend(
         contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
     if target is None:
         target = rules.TARGETS.get(contract)
-    contract, target = _validate_contract(contract, target, declarer, partner)
-    multi = _multi_declarers(contract, declarer, miserie_players)
+    multi = [_seat(p) for p in miserie_players or ()]
     if (
         type(samples) is not int
         or samples < 1
@@ -557,25 +379,12 @@ def recommend(
     played_records = [tuple(row) for row in played_records]
     trick = [tuple(row) for row in trick]
     if declaration is not None:
-        declaration = tuple(declaration)
-        if (
-            len(declaration) != 3
-            or declaration[0] not in ("Troel", "Troela")
-            or _seat(declaration[1]) == declaration[2]
-        ):
-            raise ValueError("Invalid Troel/Troela declaration")
-    if contract in ("Troel", "Troela"):
-        if declaration and declaration != (contract, declarer, partner):
-            raise ValueError("Declaration disagrees with contract")
-        declaration = contract, declarer, partner
-        forced = _forced_opening(contract, partner, hand, seat, played_records)
-        if trump is None:
-            trump = forced[0]
-        elif forced[0] != trump:
-            raise ValueError("Forced opening and trump disagree")
-    elif declaration and declaration[2] is not None:
-        raise ValueError("An overcalled declaration must keep the partner anonymous")
-    _validate_trump(contract, trump)
+        label, caller, identified = declaration
+        declaration = (
+            label,
+            _seat(caller),
+            None if identified is None else _seat(identified),
+        )
     encoded, observed = _check_position(
         played_records,
         trick,
@@ -587,10 +396,9 @@ def recommend(
         target,
         declarer,
         partner,
+        holding,
     )
     for p, suits in voids.items():
-        if not set(suits).issubset(SUITS):
-            raise ValueError("Invalid void suit")
         observed[_seat(p)].update(suits)
     voids = observed
     codec.position(holding, codec.mask(list(played)), encoded, seat)
@@ -615,7 +423,7 @@ def recommend(
             target=target,
             declarer=declarer,
             partner=partner,
-            miserie_players=list(multi) or None,
+            miserie_players=multi or None,
             open_hands=visible,
             exchange=(
                 codec.card_id(exchange[0]),
@@ -643,13 +451,10 @@ def recommend(
         focus=codec.card_id(focus) if focus is not None else None,
         ordered_auction=ordered_auction,
     )
-    # Compatibility with single-game exports that used per-opponent values.
-    multiplier = _actor_multiplier(seat, declarer, partner, multi)
     for row in rows:
         row["card"] = DECK[row["card"]]
         if "representative" in row:
             row["representative"] = DECK[row["representative"]]
-        row["expected_value"] = row["expected_score"] / multiplier
     _check_cancel(cancel)
     return rows
 
@@ -817,95 +622,6 @@ def _review_decision(index, card, ranked, hindsight):
     }
 
 
-def validate_recorded_game(game):
-    """Check a manual log before reducing it to the shared replay snapshot."""
-    records = [(int(seat), card) for seat, card in game.get("played_records", [])]
-    hand = game.get("hand", [])
-    holding = require_native().cards.mask(list(hand))
-    complete = len(records) == 52
-    if len(hand) != 13 or not 0 < len(records) <= 52 or len(records) % 4:
-        raise ValueError(
-            "This game log lacks the original 13-card hand or a record of complete tricks."
-        )
-    contract = game.get("contract", "Vraag + meegaan")
-    declarer = int(game.get("declarer", 0))
-    partner = game.get("partner")
-    trump = game.get("trump")
-    target = _recorded_target(game, contract)
-    contract, target = _validate_contract(contract, target, declarer, partner)
-    multi = _multi_declarers(contract, declarer, game.get("miserie_players"))
-    _validate_trump(contract, trump)
-    opening_leader = game.get("opening_leader")
-    leader = records[0][0] if opening_leader is None else _seat(opening_leader)
-    dealer = game.get("dealer")
-    turned = game.get("turned_card")
-    declaration = game.get("declaration")
-    masks = review_positions(records, None)[0]
-    actual_hands = {p: codec.labels(h) for p, h in enumerate(masks)}
-    if complete and (
-        masks[0] != holding or any(len(h) != 13 for h in actual_hands.values())
-    ):
-        raise ValueError(
-            "Recorded cards do not reconstruct four complete 13-card hands"
-        )
-    exchange = game.get("exchange")
-    refused = game.get("refused")
-    players = multi or (declarer,)
-    owners = _public_owners(contract, players, dealer, turned, exchange, refused)
-    if complete and any(c not in actual_hands[p] for c, p in owners.items()):
-        raise ValueError("Wrong recorded owner of a public card")
-    if declaration:
-        if len(declaration) == 2:
-            declaration = (*declaration, None)
-        name, caller, identified = declaration
-        if identified is not None and contract not in ("Troel", "Troela"):
-            raise ValueError("Overcalled declarer's partner must remain anonymous")
-        if complete:
-            rules.forced_partner(actual_hands, name, caller)
-    if contract in ("Troel", "Troela"):
-        forced = rules.forced_card(actual_hands, contract, declarer, partner)
-        if records[0] != (partner, forced) or forced[0] != trump:
-            raise ValueError("Invalid recorded Troel/Troela opening")
-    revealed = {
-        _seat(int(p)): list(cs) for p, cs in (game.get("open_hands") or {}).items()
-    }
-    public = set(players) if contract == "Miserie op tafel" else set()
-    if set(revealed) != public or any(
-        len(cards) != 13 or not codec.subset(masks[p], codec.mask(cards))
-        for p, cards in revealed.items()
-    ):
-        raise ValueError("Inconsistent exposed declarer hands")
-    replay_totals, *_ = require_native().play_prefix(
-        codec.records(records), leader, trump, contract, target, declarer, partner
-    )
-    if "tricks_won" in game and game["tricks_won"] != replay_totals:
-        raise ValueError("Logged trick totals do not match the recorded plays")
-    if not complete:
-        score_game(contract, target, replay_totals, declarer, partner, multi)
-        opening = (
-            declarer
-            if contract.startswith(("Solo", "Abondance"))
-            else (_seat(dealer) + 1) % 4
-        )
-        if leader != opening:
-            raise ValueError("Wrong recorded opening leader")
-        # Validate all observed ownership, voids and unknown capacities together.
-        rules.validate_play(
-            hand,
-            records[:-1],
-            *records[-1],
-            dealer,
-            turned,
-            contract,
-            declarer,
-            partner,
-            declaration,
-            revealed,
-            exchange,
-            refused,
-        )
-
-
 def auction_tree_advice(
     hand,
     dealer=3,
@@ -986,39 +702,5 @@ def auction_tree_advice(
         ordered_auction=ordered_auction,
         focus=focus,
     )
-    if phase == "ask_alone":
-        # Decline has zero standalone cost and shares every acceptance draw.
-        paired = results[0].pop("decline_comparison", {})
-        results.insert(
-            0,
-            dict(
-                action="Redeal",
-                trump=None,
-                expected_score=0,
-                success_probability=0,
-                positive_probability=0,
-                exact=True,
-                standard_error=0,
-                effective_samples=0,
-                evaluated_samples=0,
-                tree_visits=0,
-                elapsed_ms=0,
-                initial_score=None,
-                initial_samples=0,
-                confirmed=None,
-                samples=0,
-                elapsed_seconds=0,
-                stands_probability=None,
-                contract_probability=None,
-                contract_expected_score=None,
-                contract_samples=0,
-                confirmation_samples=0,
-                **paired,
-            ),
-        )
-        # Native bidding already returns the policy ranking. Only this
-        # deterministic option is added here. Decline wins a zero tie.
-        if results[1]["expected_score"] > 0:
-            results.reverse()
     _check_cancel(cancel)
     return results

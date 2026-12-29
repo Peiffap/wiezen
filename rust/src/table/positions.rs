@@ -123,11 +123,13 @@ fn choose(g: &Game, grouped: bool, rng: &mut StdRng) -> Result<usize, String> {
             let mut bidder =
                 Bidder::sample(actor, hand, state, g.declaration, rng.random(), count)?;
             if g.phase == Phase::Alone {
-                Ok(if bidder.standing_value(state)? > 0. {
-                    ACCEPT
-                } else {
-                    DECLINE
-                })
+                Ok(
+                    if crate::auction::accepts_alone(bidder.standing_value(state)?) {
+                        ACCEPT
+                    } else {
+                        DECLINE
+                    },
+                )
             } else {
                 bidder.choose(state).map(bid_id)
             }

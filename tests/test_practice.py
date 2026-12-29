@@ -301,5 +301,7 @@ def test_play_reload_independent_settings_and_new_session(archive):
     assert app.slider(key="bid_seconds").value == 19
     assert app.text_input(key="draft_hand").value == "H3 D2"
     app.segmented_control[0].select("Review").run()
-    assert archive(app)["games"][0]["session_id"] == old.session_id
+    card = archive(app)["games"][0]
+    assert card["session_id"] == old.session_id
+    archive(app, card["key"])
     assert len(app.get("download_button")) == 2

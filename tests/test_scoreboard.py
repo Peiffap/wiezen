@@ -211,3 +211,26 @@ def test_stale_game_and_malformed_earlier_deal_cannot_corrupt_a_session(store):
     assert scoreboard.start(store, board, {}).game_no == 1
     with pytest.raises(ValueError, match="already"):
         settle("one", start)
+
+
+def test_saved_seat_changes_survive_reload_without_engine(store, monkeypatch):
+    import strategy
+
+    board = scoreboard.load(store)
+    for i, (contract, changes) in enumerate(
+        [("Vraag + meegaan", [4, 4, -4, -4]), ("Vraag alleen", [-2, -2, 6, -2])]
+    ):
+        view = dict(
+            phase="Done",
+            source="manual",
+            dealer=board.dealer,
+            contract=contract,
+            scores=changes,
+            players=board.players,
+            game_no=board.game_no,
+        )
+        with review_store.write(store) as db:
+            scoreboard.record(db, str(i), view, board, None)
+        board = scoreboard.load(store)
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    assert scoreboard.load(store).scores(board.players) == [2, 2, 2, -6]

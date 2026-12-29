@@ -382,11 +382,15 @@ test("bot position requests are explicit, tied to the visible move and leave hin
   data.token = "second";
   data.events[3].position = { state: "running", done: 1, seconds: 4 };
   paint();
-  assert.match(root.innerHTML, /Analyzing · 1\/2 views/);
+  assert.match(root.innerHTML, /data-review-state="running">Running · 1\/2 views/);
   assert.doesNotMatch(root.innerHTML, /Analyze this position/);
   data.events[3].position = { requestable: true, seconds: 4, error: "Try <again>" };
   paint();
-  assert.match(root.innerHTML, /Try &lt;again&gt;/);
+  assert.match(root.innerHTML, /data-review-state="paused">Paused · Try &lt;again&gt;/);
+  Object.assign(data.events[3].position, {state:"error: failed", saved:3});
+  paint();
+  assert.match(root.innerHTML, /data-review-state="done">Saved analysis · 3s/);
+  assert.match(root.innerHTML, /data-review-state="error">Error/);
   assert.match(root.innerHTML, /Analyze this position/);
   data.events[3].position = { saved: 4 };
   data.events[3].fixed = data.events[0].fixed;
@@ -423,4 +427,14 @@ test("my unreviewed choice can be requested without fixed hands or automatically
   assert.match(root.innerHTML, /Show saved position/);
   click({position:"0", token:"K"});
   assert.deepEqual(requests, [["position", {token:"K", index:0}]]);
+});
+
+test("replay keeps the mode, session and game on the result and earlier moves", () => {
+  const {root, click} = fixture({source:"manual", session_id:5, game_no:2});
+  for (const to of [5, 0]) {
+    click({to});
+    assert.match(root.innerHTML, /data-wiezen="manual">Assist · Session 5 · Game 2</);
+  }
+  const old = fixture({source:"practice", session_id:null});
+  assert.match(old.root.innerHTML, /data-wiezen="practice">Play · Unassigned</);
 });

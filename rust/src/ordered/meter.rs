@@ -3,21 +3,22 @@ use crate::table::ordered_probe::id;
 use std::cell::{Cell, RefCell};
 use std::io::{BufWriter, Write};
 thread_local! {
- static ENABLED:Cell<bool>=const{Cell::new(false)};
- static DIGEST:Cell<u64>=const{Cell::new(0)};
- static OUT:RefCell<Option<BufWriter<std::fs::File>>>=const{RefCell::new(None)};
- static CASE:Cell<usize>=const{Cell::new(0)};
- static CALL:Cell<usize>=const{Cell::new(0)};
- static OBS:Cell<u8>=const{Cell::new(0)};
- static STATUS:Cell<&'static str>=const{Cell::new("include")};
- static COST:Cell<Tally>=const{Cell::new(Tally([0;12]))};
- static LOSSES:Cell<(usize,usize)>=const{Cell::new((0,0))};
- static RESTORES:Cell<u64>=const{Cell::new(0)};
- static SHARE:Cell<bool>=const{Cell::new(false)};
- static CHECK:Cell<bool>=const{Cell::new(false)};
- static PATH:RefCell<Vec<Vec<u8>>>=const{RefCell::new(Vec::new())};
- static SKIP:Cell<bool>=const{Cell::new(false)};
+    static ENABLED: Cell<bool> = const { Cell::new(false) };
+    static DIGEST: Cell<u64> = const { Cell::new(0) };
+    static OUT: RefCell<Option<BufWriter<std::fs::File>>> = const { RefCell::new(None) };
+    static CASE: Cell<usize> = const { Cell::new(0) };
+    static CALL: Cell<usize> = const { Cell::new(0) };
+    static OBS: Cell<u8> = const { Cell::new(0) };
+    static STATUS: Cell<&'static str> = const { Cell::new("include") };
+    static COST: Cell<Tally> = const { Cell::new(Tally([0; 12])) };
+    static LOSSES: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    static RESTORES: Cell<u64> = const { Cell::new(0) };
+    static SHARE: Cell<bool> = const { Cell::new(false) };
+    static CHECK: Cell<bool> = const { Cell::new(false) };
+    static PATH: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+    static SKIP: Cell<bool> = const { Cell::new(false) };
 }
+
 pub fn setup() {
     match std::env::var("WIEZEN_PRICE_CUT").as_deref().unwrap_or("0") {
         "0" => (),
@@ -113,18 +114,42 @@ pub fn init() {
     COST.set(Tally::default());
 }
 pub fn emit(i: usize, e: Event, n: usize, row: Option<Price>, t: Tally) {
-    OUT.with_borrow_mut(|out|{
-   if let Some(out)=out{
-     let status=STATUS.get();
-     let obs=if status=="actor"{"-".into()}else{id(e.observed).to_string()};
-     let [visits,trials,cache,invites,iw,iv,it,accepts,aw,av,at,nested]=t.0;
-     let action=row.map_or_else(||"-".into(),|r|id(r.action).to_string());
-     let tail=row.map_or_else(||"- -".into(),|r|format!("{} {}",r.points,r.probability));
-     let proved=usize::from((cut()||sharing()) && row.is_some_and(|r|matches!(r.action,Action::Bid(Bid{action:BidAction::Abondance(_)|BidAction::Solo|BidAction::SoloSlim,..}))) && trials==0);
-     writeln!(out,"{} {} {} {i} {} {obs} {action} {status} {n} {visits} {trials} {nested} {cache} {invites} {iw} {iv} {it} {accepts} {aw} {av} {at} {proved} {tail} {:016x}",CASE.get(),CALL.get()-1,OBS.get(),e.actor,DIGEST.get()).unwrap();
-   }
- });
+    OUT.with_borrow_mut(|out| {
+        let Some(out) = out else { return };
+        let status = STATUS.get();
+        let obs = if status == "actor" {
+            "-".into()
+        } else {
+            id(e.observed).to_string()
+        };
+        let [visits, trials, cache, invites, iw, iv, it, accepts, aw, av, at, nested] = t.0;
+        let action = row.map_or_else(|| "-".into(), |r| id(r.action).to_string());
+        let tail = row.map_or_else(
+            || "- -".into(),
+            |r| format!("{} {}", r.points, r.probability),
+        );
+        let high = matches!(
+            row.map(|r| r.action),
+            Some(Action::Bid(Bid {
+                action: BidAction::Abondance(_) | BidAction::Solo | BidAction::SoloSlim,
+                ..
+            }))
+        );
+        let proved = usize::from((cut() || sharing()) && high && trials == 0);
+        writeln!(
+            out,
+            "{} {} {} {i} {} {obs} {action} {status} {n} {visits} {trials} {nested} {cache} \
+             {invites} {iw} {iv} {it} {accepts} {aw} {av} {at} {proved} {tail} {:016x}",
+            CASE.get(),
+            CALL.get() - 1,
+            OBS.get(),
+            e.actor,
+            DIGEST.get()
+        )
+        .unwrap();
+    });
 }
+
 pub fn exact(actor: u8, hand: Hand, prefix: AuctionState, bid: Bid) -> Result<Option<f64>, String> {
     if !matches!(
         bid.action,
