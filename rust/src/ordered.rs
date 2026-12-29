@@ -184,6 +184,8 @@ impl History {
         }
         settings.normalize(&mut menu);
         #[cfg(all(test, feature = "rl"))]
+        crate::table::aware::transform(settings, &mut menu);
+        #[cfg(all(test, feature = "rl"))]
         for (&r, t) in menu.iter().zip(costs) {
             meter::emit(index, self.0[index], settings.worlds, Some(r), t);
         }

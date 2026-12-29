@@ -2214,3 +2214,16 @@ Vraag. The additional reductions at the two higher private efforts were
 from 51,857,196 to 51,191,816. Three tied. No change to terminal play
 or direct no-trump Solo visits. This reused development panel measures
 work only and cannot establish speed or playing strength.
+
+### Deferred symmetry checks after bidding awareness
+
+Audit rank contraction in simulated opponents at every depth, including
+compact tails. First test equally exposed runs within one public hand
+with identical disclosure history, such as open Misérie. Preserve live
+trick barriers, turned, refused, exchanged, declared and forced card
+identities, all legal IDs, observed action likelihoods and seeded physical
+alias execution. Then consider nontrump suits only under a relabeling
+that preserves the actor's information, public history, voids, auction
+suit evidence, special hearts rules, forced actions and payouts. Similar
+hidden completions alone cannot establish equivalence. No work on these
+experiments is scheduled during the bidding study.

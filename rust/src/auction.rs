@@ -1,5 +1,7 @@
 //! Auction continuations and conditional contract outcomes for seat zero.
 use super::*;
+#[cfg(all(test, feature = "rl"))]
+use crate::table::aware;
 
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
@@ -95,11 +97,37 @@ struct Prefix {
 pub(crate) struct Bidder {
     seat: u8,
     worlds: Vec<World>,
+    #[cfg(all(test, feature = "rl"))]
+    heard: Option<Box<Belief>>,
     scores: Vec<(Standing, Price)>,
     bounded: bool,
 }
 
 impl Bidder {
+    pub(crate) fn condition(&mut self, belief: &Belief) -> Result<(), String> {
+        #[cfg(all(test, feature = "rl"))]
+        if aware::active() {
+            self.heard = Some(Box::new(belief.clone()));
+        }
+        // The same seat may respond to different hypothetical prefixes.
+        // Retain its private samples but discard their previous prices.
+        self.scores.clear();
+        let mut sum = 0.;
+        for w in &mut self.worlds {
+            w.weight = belief.proposal_weight(&w.hands, self.seat, false, &[Hand(0); 4], None)?;
+            sum += w.weight;
+        }
+        // All draws are available here. Avoid a rounded reciprocal
+        // for a constant likelihood, keeping informative prices intact.
+        let first = self.worlds[0].weight;
+        let constant = self.worlds.iter().all(|w| w.weight == first);
+        let scale = self.worlds.len() as f64 / sum;
+        for w in &mut self.worlds {
+            w.weight = if constant { 1. } else { w.weight * scale };
+        }
+        Ok(())
+    }
+
     fn new(
         seat: u8,
         hand: Hand,
@@ -159,6 +187,8 @@ impl Bidder {
         Ok(Self {
             seat,
             worlds,
+            #[cfg(all(test, feature = "rl"))]
+            heard: None,
             scores: Vec::new(),
             bounded: false,
         })
@@ -290,27 +320,48 @@ impl Bidder {
         for world in &self.worlds {
             search::check_time()?;
             let mut next = state;
+            #[cfg(all(test, feature = "rl"))]
+            let mut path = self.heard.clone();
+            #[cfg(all(test, feature = "rl"))]
+            if !invite {
+                if let Some(b) = &mut path {
+                    // The private join/pass test only models the asker's opt-out after passing.
+                    b.bid(
+                        state,
+                        self.seat,
+                        Bid {
+                            action: BidAction::Pass,
+                            trump: None,
+                        },
+                    );
+                }
+            }
             if invite {
                 while let Some(p) = next.next_bidder() {
                     search::check_time()?;
                     #[cfg(all(test, feature = "rl"))]
                     let start = ordered::meter::tick();
-                    let join = world
-                        .vraag_actor(p, next, width)?
-                        .joins(next, width, bounded)?;
+                    let mut invited = world.vraag_actor(p, next, width)?;
+                    #[cfg(all(test, feature = "rl"))]
+                    if let Some(b) = &path {
+                        aware::condition(&mut invited, b, false)?;
+                    }
+                    let join = invited.joins(next, width, bounded)?;
                     #[cfg(all(test, feature = "rl"))]
                     ordered::meter::charge_nested(false, start);
-                    next.advance(
-                        p,
-                        Bid {
-                            action: if join {
-                                BidAction::Meegaan
-                            } else {
-                                BidAction::Pass
-                            },
-                            trump: None,
+                    let action = Bid {
+                        action: if join {
+                            BidAction::Meegaan
+                        } else {
+                            BidAction::Pass
                         },
-                    );
+                        trump: None,
+                    };
+                    #[cfg(all(test, feature = "rl"))]
+                    if let Some(b) = &mut path {
+                        b.bid(next, p, action);
+                    }
+                    next.advance(p, action);
                     if join {
                         break;
                     }
@@ -322,8 +373,12 @@ impl Bidder {
                     None => {
                         #[cfg(all(test, feature = "rl"))]
                         let start = ordered::meter::tick();
-                        let accept = world
-                            .vraag_actor(asker, next, width)?
+                        let mut acceptor = world.vraag_actor(asker, next, width)?;
+                        #[cfg(all(test, feature = "rl"))]
+                        if let Some(b) = &path {
+                            aware::condition(&mut acceptor, b, true)?;
+                        }
+                        let accept = acceptor
                             .price_until(next, bounded.then_some(0.))?
                             .is_some_and(accepts_alone);
                         #[cfg(all(test, feature = "rl"))]
@@ -351,9 +406,21 @@ impl Bidder {
         width: usize,
     ) -> Result<f64, String> {
         search::check_time()?;
+
+        #[cfg(all(test, feature = "rl"))]
+        let previous = state;
         state.advance(self.seat, bid);
         if state.bid.action == BidAction::Vraag {
-            self.vraag_value(state, width, true, self.bounded)
+            #[cfg(all(test, feature = "rl"))]
+            if let Some(b) = self.heard.as_mut() {
+                b.bid(previous, self.seat, bid);
+            }
+            let price = self.vraag_value(state, width, true, self.bounded);
+            #[cfg(all(test, feature = "rl"))]
+            if let Some(b) = self.heard.as_mut() {
+                b.ordered.as_mut().unwrap().history.0.pop().unwrap();
+            }
+            price
         } else {
             self.standing_value(state)
         }
@@ -574,22 +641,7 @@ impl<'a> Replies<'a> {
         let bidder = slot.as_mut().unwrap();
         bidder.bounded = self.bounded;
         if let Some(belief) = &self.belief {
-            // The same seat may respond to different hypothetical prefixes.
-            // Retain its private samples but discard their previous prices.
-            bidder.scores.clear();
-            let mut sum = 0.;
-            for w in &mut bidder.worlds {
-                w.weight = belief.proposal_weight(&w.hands, seat, false, &[Hand(0); 4], None)?;
-                sum += w.weight;
-            }
-            // All draws are available here. Avoid a rounded reciprocal
-            // for a constant likelihood, keeping informative prices intact.
-            let first = bidder.worlds[0].weight;
-            let constant = bidder.worlds.iter().all(|w| w.weight == first);
-            let scale = bidder.worlds.len() as f64 / sum;
-            for w in &mut bidder.worlds {
-                w.weight = if constant { 1. } else { w.weight * scale };
-            }
+            bidder.condition(belief)?;
         }
         Ok(bidder)
     }
@@ -779,6 +831,10 @@ pub(super) fn evaluate(
                     let (spec, stands) = if let Some(reply) = &mut replies {
                         reply.bounded = work.bounded;
                         reply.belief = continuation.cloned();
+                        #[cfg(all(test, feature = "rl"))]
+                        if aware::active() {
+                            reply.belief = Some(aware::reply_prior(belief.unwrap()));
+                        }
                         auction_terminal(deal, state, roots[i], reply)?
                     } else {
                         (state.resolve(deal)?, true)
@@ -813,6 +869,7 @@ pub(super) fn evaluate(
                                 replies
                                     .as_ref()
                                     .and_then(|r| r.belief.as_ref())
+                                    .filter(|_| continuation.is_some())
                                     .or(continuation),
                             )?;
                             outcomes.push((spec, won));
@@ -1303,6 +1360,8 @@ mod tests {
                 hands,
                 seeds: [1, 2, 3, 4],
             }],
+            #[cfg(all(test, feature = "rl"))]
+            heard: None,
             scores: vec![],
             bounded: false,
         };

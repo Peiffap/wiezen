@@ -62,6 +62,8 @@ pub(super) fn effort() -> usize {
     LIMIT.with_borrow(|v| v.effort)
 }
 pub(super) fn check_time() -> Result<(), String> {
+    #[cfg(all(test, feature = "rl"))]
+    crate::table::aware::check()?;
     LIMIT.with_borrow(|limit| {
         if limit
             .cancel

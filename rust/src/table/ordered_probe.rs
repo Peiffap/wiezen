@@ -22,7 +22,7 @@ pub(crate) fn id(action: Action) -> usize {
     }
 }
 
-fn history(g: &Game) -> Result<History, String> {
+pub(super) fn history(g: &Game) -> Result<History, String> {
     let anonymous = g.declaration.map(|(kind, p, _)| (kind, p, None));
     let mut prefix =
         AuctionState::new(PlayerId(g.auction.dealer), g.auction.turned, &[], anonymous)?;
