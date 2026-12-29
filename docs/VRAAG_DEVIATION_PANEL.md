@@ -76,6 +76,11 @@ derived and skipped reservations. Allocate no new keys at design time.
   future action, hidden strength or final partner. Require identical
   ordinary trajectories and settlements across all twelve copies of
   `00` in a repeat. Charge each actual execution in full.
+- In `10` only the sender changes. Hold the assigned asker, physical
+  deal and repeat fixed. Require identical four-seat settlements across
+  all three responder assignments. The listener bit is off, so naming
+  another potential responder cannot change play. Reject any discrepancy
+  before averaging, even if it cancels in the mean.
 - Store a side record keyed by assignment and profile. Bind the input,
   physical deal, opening order, observation and ordered menu digests,
   policy triggers, legal actions, full public trajectory, actual roles,
@@ -94,6 +99,16 @@ derived and skipped reservations. Allocate no new keys at design time.
   missing cell, duplicate key, illegal transition, unmatched prefix,
   inconsistent settlement, overrun or broken pairing. Retain incomplete
   evidence. No replacements or analysis of only a partial panel.
+
+Check two exact accounting identities per deal and repeat. In `00` each
+absolute seat appears three times in each role on identical outcomes.
+Both role means must be zero. In `10` the three possible responders to
+one assigned asker cover the three other seat deltas exactly once.
+Their sum is the negative of that asker's delta, which appears three
+times in the asker total. Therefore the mean assigned responder payoff
+equals minus one third of the mean assigned asker payoff. Verify this
+in integer totals before division. These checks use assigned roles
+even when the two players never form a partnership.
 
 Run a separate negative control with a voluntary hand-independent sender
 matched on public action rates and both listener policies. Check the
