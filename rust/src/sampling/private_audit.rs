@@ -1,6 +1,5 @@
 //! Test-only deterministic work and stream counters for fixed comparisons.
 use super::{Card, Hand};
-use crate::table::ordered_probe::vraag;
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -68,11 +67,9 @@ pub(crate) fn record(hands: [Hand; 4]) {
     });
 }
 pub(crate) fn step(actor: u8, index: u8) {
-    vraag::step(actor, index);
     update(|a| a.steps.add(u64::from(actor) * 64 + u64::from(index)));
 }
 pub(crate) fn ticket(width: u32, count: u128, word: u128, accepted: bool) {
-    vraag::raw(width, count, word, accepted);
     update(|a| {
         a.tickets.add(u64::from(width) + u64::from(accepted));
         for n in [count, word] {

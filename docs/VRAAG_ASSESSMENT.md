@@ -1,6 +1,9 @@
 # Assessing four-world Vraag pricing on fresh hands
 
-**Assessment proposal.** Can balancing the orientations of private draws reduce
+**Closed.** The [assessment results](VRAAG_RESULT.md) show that the
+intervention missed both targets at comparable work. Keep ordinary A.
+
+**Original proposal.** Can balancing the orientations of private draws reduce
 variance in normalized owner probabilities by more than 10% against
 **both** ordinary pricing and independent orientation at comparable work?
 Keep Rust A and opt-in v2 unchanged. The [coupling design](VRAAG_COUPLING.md)

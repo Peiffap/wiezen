@@ -1,5 +1,8 @@
 # Reading the paired Vraag forecasts
 
+**Archived.** Use clean `b77da63` for these two commands. See
+[results and immutable pins](VRAAG_RESULT.md#evidence-and-reproduction).
+
 The [assessment](VRAAG_ASSESSMENT.md) compares variation from four
 repricings of the same 128 proposals. This reader is for simulated
 bids only. It has no human choices, playing-strength outcomes or

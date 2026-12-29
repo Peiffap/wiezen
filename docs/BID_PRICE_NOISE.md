@@ -7,8 +7,8 @@ of overall prediction error remained inconclusive. The single-use reader
 and its tests are archived. No change to pricing effort, decision trial
 or playing-strength claim follows.
 
-The separate [four-world coupling design](VRAAG_COUPLING.md) proposes
-a fresh exposure and cost check before any assessment.
+The separate [four-world coupling study](VRAAG_RESULT.md) later passed
+its cost checks but missed both variance targets.
 
 ## Results
 
