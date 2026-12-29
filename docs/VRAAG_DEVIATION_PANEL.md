@@ -51,10 +51,11 @@ to someone who happened to ask or join.
 
 The proposed Rust fixture (`VRAAG_DEVIATION_FIXTURE.md`) owns every
 legal choice, hidden draw, auction, exchange, play and settlement. Give
-the independent settlement audit exactly one row per assigned pair and
-repeat, keyed by `deal`, `repeat`, `asker`, `responder`. The latter two
-are the **assigned absolute seats** 0–3. Each of `00`, `10`, `01`, `11`
-contains four signed integer seat changes in absolute seat order. Keep
+the independent settlement audit exactly one flat row per assigned pair
+and repeat. Its key consists of `deal` (an immutable string), `repeat`
+(integer 0 or 1), `asker` and `responder` (distinct **assigned absolute
+seats** 0–3). Each remaining field `00`, `10`, `01`, `11` contains four
+signed integer seat changes in absolute seat order. Keep
 the played roles in the companion trace. Use native zero deltas for a
 redeal. A missing result is never a redeal.
 
@@ -130,7 +131,7 @@ do not estimate the value of a unilateral switch.
 
 ## Confirm the incentive pattern on new deals
 
-Use the coordinator's independent paired settlement audit. Take each
+Use the independent paired settlement audit. Take each
 role's own alternative minus ordinary payoff against each fixed
 counterpart, and each role's mutual adoption minus baseline. With these
 six signs fixed in advance, the strict dilemma pattern requires **all
@@ -144,8 +145,8 @@ Average the twelve assignments and both repeats within the original
 deal first, then weight deals equally. Preserve the six paired differences
 as one vector per deal. For the six means use paired whole-deal bootstrap
 resamples and two-sided Bonferroni percentile bounds for simultaneous
-95% coverage as a nominal target. Use at least 100,000 resamples with
-a precommitted independent analysis seed and linear quantiles at
+95% coverage as a nominal target. Use 100,000 resamples with analysis
+seed `20261229` independent of game streams and linear quantiles at
 0.05/12 and 1−0.05/12. Require every interval to be strictly on its
 specified side of zero. Report all means, intervals, leave-one-deal
 ranges, adverse tails and descriptive sign counts. A zero or unresolved
