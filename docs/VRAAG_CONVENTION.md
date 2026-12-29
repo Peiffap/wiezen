@@ -46,6 +46,9 @@ future partner's identity.
 
 ## Cross the sender and listener before allowing feedback
 
+The [voluntary policies](VRAAG_POLICIES.md) specify how to change the
+ask signal at matched public rates and isolate the listener's response.
+
 Use a fresh synthetic population. Freeze a common estimate of trick
 potential from each actor's own view against a neutral partner and fixed
 play policies. Estimate it on streams independent of both choices and
