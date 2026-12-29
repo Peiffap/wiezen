@@ -120,17 +120,22 @@ impl Player {
             return Ok((action, 0));
         }
         let count = crate::budget::last_tree_visits();
-        let micros = start.elapsed().as_micros() as u64;
-        if game.bidding() {
-            work.bids += 1;
-            work.bid_visits += count;
-            work.bid_us += micros;
-        } else {
-            work.plays += 1;
-            work.play_visits += count;
-            work.play_us += micros;
-        }
+        work.record(game, count, start.elapsed().as_micros() as u64);
         Ok((action, count))
+    }
+}
+
+impl Work {
+    pub(super) fn record(&mut self, game: &Game, count: u64, micros: u64) {
+        if game.bidding() {
+            self.bids += 1;
+            self.bid_visits += count;
+            self.bid_us += micros;
+        } else {
+            self.plays += 1;
+            self.play_visits += count;
+            self.play_us += micros;
+        }
     }
 }
 

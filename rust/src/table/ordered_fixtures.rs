@@ -152,7 +152,12 @@ pub(super) enum Teacher<'a, 'b> {
     },
 }
 
-fn fixed(g: &Game, key: u64, sweeps: u64, work: &mut baseline::Work) -> Result<usize, String> {
+pub(super) fn fixed(
+    g: &Game,
+    key: u64,
+    sweeps: u64,
+    work: &mut baseline::Work,
+) -> Result<usize, String> {
     let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, key);
     plan.fixed = sweeps as usize;
     baseline::select(g, plan, work, None)

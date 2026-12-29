@@ -9,6 +9,9 @@ use pyo3::{exceptions::PyValueError, prelude::*};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod fixed;
+
 type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);
 
 type Counters = std::collections::BTreeMap<&'static str, u64>;
@@ -44,9 +47,18 @@ type Decision = (
 );
 type RecordedMatch = (Match, [Counters; 4], Vec<Decision>);
 
-fn play_match(seed: u64, players: [&Player; 4], logging: bool) -> Result<RecordedMatch, String> {
+fn play_deal(seed: u64, players: [&Player; 4], logging: bool) -> Result<RecordedMatch, String> {
+    play_match(Game::deal(seed), seed, players, logging, Player::choose)
+}
+
+fn play_match(
+    mut game: Game,
+    seed: u64,
+    players: [&Player; 4],
+    logging: bool,
+    mut choose: impl FnMut(&Player, &Game, &[usize], u64, &mut Work) -> Result<(usize, u64), String>,
+) -> Result<RecordedMatch, String> {
     let mut work = players.map(|p| p.policy.work());
-    let mut game = Game::deal(seed);
     let mut streams = StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e);
     let mut visits = [0; 4];
     let mut seconds = [0.; 4];
@@ -61,7 +73,10 @@ fn play_match(seed: u64, players: [&Player; 4], logging: bool) -> Result<Recorde
             (*only, 0, Duration::ZERO)
         } else {
             let start = Instant::now();
-            let (action, count) = players[p].choose(&game, &legal, streams.random(), w)?;
+            let result = choose(players[p], &game, &legal, streams.random(), w);
+            #[cfg(test)]
+            let result = result.map_err(|e| format!("turn {} seat {p}: {e}", history.len()));
+            let (action, count) = result?;
             (action, count, start.elapsed())
         };
         visits[p] += count;
@@ -94,6 +109,20 @@ fn play_match(seed: u64, players: [&Player; 4], logging: bool) -> Result<Recorde
     ))
 }
 
+fn valid_mask(mask: u8) -> bool {
+    mask < 16 && mask.count_ones() == 2
+}
+
+fn seats<'a>(mask: u8, candidate: &'a Player, reference: &'a Player) -> [&'a Player; 4] {
+    std::array::from_fn(|p| {
+        if mask & (1 << p) != 0 {
+            candidate
+        } else {
+            reference
+        }
+    })
+}
+
 fn clock_players(clocks: Vec<Clock>) -> Result<[Player; 4], &'static str> {
     let clocks: [Clock; 4] = clocks.try_into().map_err(|_| "expected four seat clocks")?;
     if !clocks.into_iter().all(valid_clock) {
@@ -109,7 +138,7 @@ pub(super) fn four_clock_match(
     clocks: Vec<Clock>,
 ) -> PyResult<RecordedMatch> {
     let players = clock_players(clocks).map_err(PyValueError::new_err)?;
-    py.detach(|| play_match(seed, std::array::from_fn(|p| &players[p]), true))
+    py.detach(|| play_deal(seed, std::array::from_fn(|p| &players[p]), true))
         .map_err(PyValueError::new_err)
 }
 
@@ -149,11 +178,7 @@ pub(super) fn rl_duel(
         ));
     }
     let clock = (card_ms, bid_ms);
-    if mask >= 16
-        || mask.count_ones() != 2
-        || simulations > 1_000_000
-        || (simulations == 0 && !valid_clock(clock))
-    {
+    if !valid_mask(mask) || simulations > 1_000_000 || (simulations == 0 && !valid_clock(clock)) {
         return Err(PyValueError::new_err("invalid seats or clocks for match"));
     }
     let candidate = Player {
@@ -166,16 +191,10 @@ pub(super) fn rl_duel(
         clock: reference_clock.unwrap_or(clock),
         simulations,
     };
-    let players = std::array::from_fn(|p| {
-        if mask & (1 << p) != 0 {
-            &candidate
-        } else {
-            &reference
-        }
-    });
+    let players = seats(mask, &candidate, &reference);
     let logging = trace.is_some();
     let (result, work, history) = py
-        .detach(|| play_match(seed, players, logging))
+        .detach(|| play_deal(seed, players, logging))
         .map_err(PyValueError::new_err)?;
     if let Some(log) = trace {
         for decision in history {
@@ -236,7 +255,7 @@ mod tests {
             clock: (0, 0),
             simulations: 1,
         };
-        let ((name, scores, visits, _), _, trace) = play_match(seed, [&player; 4], true).unwrap();
+        let ((name, scores, visits, _), _, trace) = play_deal(seed, [&player; 4], true).unwrap();
         let mut replay = Game::deal(seed);
         let mut counted = [0; 4];
         assert_eq!(trace.len(), 4 + 52);
