@@ -456,7 +456,7 @@ def test_live_hint_groups_explicit_matches_only_on_the_human_turn(monkeypatch):
 
         import practice
 
-        st.session_state.play_seconds = 3
+        st.session_state.practice_play_seconds = 3
         practice.hints(st.session_state.view)
 
     app = AppTest.from_function(table)
