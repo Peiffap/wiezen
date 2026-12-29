@@ -106,33 +106,13 @@ verify the executable against the build record before and after each
 process. The reader records its digest but cannot authenticate the
 source code from the binary alone. This is separate from all timing.
 
-Use the same frozen library. Set PANEL, LOGS and REPORT to three fresh
-absolute paths. From the analysis checkout run the following command.
-
-```sh
-uv run --no-sync python -m experiments.reply_panel "$LIBRARY" "$PANEL"
-```
-
-This keeps the 40 bids and 16 unjoined decisions in original order.
-The native input `cases` and cross-check `cases.jsonl` must reproduce
-the two original digests. Both arms use 96 fixed sweeps and the same
-streams, fingerprints, actors and legal order. Do not select by cost.
-
-After separate build clearance, put the verified test executable in
-LOGS as `heap-test`. With fixed-work clearance run the calibration and
-each arm once in fresh serial processes. Use a new directory for any
-retry. The instrumented binary must contain the two named tests.
-
-```sh
-set -euC
-export RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1 MEM_CASES="$PANEL/cases"
-"$LOGS/heap-test" table::private_heap::count_known_allocations --exact --ignored --test-threads=1 --show-output > "$LOGS/known.log" 2>&1
-for arm in rust_a bounded_replies
-do
-  MEM_ARM="$arm" "$LOGS/heap-test" table::private_heap::measure_private_heap --exact --ignored --test-threads=1 --show-output > "$LOGS/$arm.log" 2>&1
-done
-uv run --no-sync python -m experiments.reply_memory "$PANEL" "$LOGS" "$REPORT"
-```
+Follow the [historical memory audit](REPLY_MEMORY.md) for the canonical
+build, panel, run and verification commands. Use the same frozen
+library, keep the 40 bids and 16 unjoined decisions in original order,
+and choose fresh PANEL, LOGS and OUT paths. Both arms use 96 fixed
+sweeps and the same streams, fingerprints, actors and legal order.
+Require the original hashes for both input formats. Do not select by
+cost. Use a fresh directory for any retry.
 
 Require bitwise point and positive-settlement estimates, actions,
 initial and confirmation counts, full evaluations and eliminations
