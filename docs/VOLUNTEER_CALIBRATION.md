@@ -1,5 +1,7 @@
 # Does deeper pricing predict a real invitation response?
 
+> Run the archived `experiments.mechanism` commands from [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments).
+
 Freeze this synthetic development diagnostic before generating labels.
 The earlier asker study motivates the question. No reuse of its deals,
 fitting, selection by realized response, timing inference or policy switch.

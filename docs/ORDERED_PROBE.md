@@ -774,7 +774,7 @@ lower-priced actions. It uses fresh hands and the same Rust
 Only field 9 of the actor request changes, from two points to one.
 There is no new runtime policy.
 
-Run this read-only gate after the launch directory is sealed.
+Run the archived scale audit from [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments) on a sealed directory.
 
 ```sh
 uv run --no-sync python -m experiments.mechanism.scale_audit "$ROOT"

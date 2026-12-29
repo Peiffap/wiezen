@@ -1,5 +1,7 @@
 # Why inference finished below uniform
 
+> The audit runner and Rust probe are archived at [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments).
+
 **Decision, 28 December 2026.** Keep Rust A. The 102-board result is
 compatible with sampling variation in either direction. The bidding
 history contains useful information about hidden hands. Its value for
@@ -10,7 +12,7 @@ distinguish any two legal holdings.
 ## Accounting and comparable decisions
 
 The frozen API 11 match used `13684a89`, binary `75873d2f3d9d`, four
-workers, 15 s bids and 1 s cards. The [audit](../experiments/inference_audit.py)
+workers, 15 s bids and 1 s cards. The [audit](https://github.com/Peiffap/wiezen/blob/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments/inference_audit.py)
 pins the complete hashes and uses the league's rotation validation.
 A release build from the archived source reproduced all 12,640 actions,
 legal counts, actors, contracts and 1,632 seat scores. All six two-seat
@@ -249,7 +251,7 @@ uv run --isolated --no-project --python 3.11 --with numpy==2.4.6 \
   --binary "$results"/position-build/belief-fit.bA3SMP/frozen/wiezen_core/_wiezen_core.*.so
 ```
 
-The [Rust probe](../experiments/inference_probe.rs) runs entirely outside
+The [Rust probe](https://github.com/Peiffap/wiezen/blob/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments/inference_probe.rs) runs entirely outside
 the app. The runner inserts checked hooks in the temporary auction and
 search files for the two switches, sweep logging and shadow sums. The
 original binary is used only for the separate control. No policies are

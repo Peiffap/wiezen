@@ -1,5 +1,11 @@
 # Search experiments
 
+The completed endgame, prefix, allocation, reviewer depth, seat and
+inference audits and the auction signal studies live in [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments).
+To run their historical commands, use a separate checkout with
+`git worktree add --detach ../wiezen-history c8109b655a5d`.
+Use the study's original revision where specified.
+
 Keep independent changes separate. Record the hypothesis here before tuning.
 Use [the evaluation guide](EVALUATION.md) for running and auditing duplicate
 matches. Keep raw deals in ignored tournament output and commit summary results.
@@ -1111,8 +1117,8 @@ are required for this audit.
 uv run --isolated --no-project --python 3.11 python -m experiments.endgame_audit
 ```
 
-The [runner](../experiments/endgame_audit.py)
-adds the [Rust test](../experiments/endgame_probe.rs) to a temporary
+The [runner](https://github.com/Peiffap/wiezen/blob/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments/endgame_audit.py)
+adds the [Rust test](https://github.com/Peiffap/wiezen/blob/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments/endgame_probe.rs) to a temporary
 archive of that revision, with one build job and one test thread.
 It prints the source revision, probe hash and local test executable
 hash separately. It does not import the installed extension. On macOS
@@ -1143,7 +1149,7 @@ levels. Keep all contracts and the original tempering. No clock runs.
 
 ### Isolating the public evidence
 
-The [runner](../experiments/prefix_audit.py) builds a [test](../experiments/prefix_probe.rs)
+The [runner](https://github.com/Peiffap/wiezen/blob/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments/prefix_audit.py) builds a [test](https://github.com/Peiffap/wiezen/blob/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments/prefix_probe.rs)
 in a temporary archive of `0386e02`. Run from the repository root with
 that Git history, uv 0.14.0, Rust 1.101.0 and CPython 3.15.3 available.
 No third-party Python packages or app installation are needed.

@@ -1,5 +1,7 @@
 # Does an asker learn enough about the volunteer?
 
+> Run the archived `experiments.mechanism` commands from [c8109b6](https://github.com/Peiffap/wiezen/tree/c8109b655a5da4181d1bd7c56c48cbac41c7e41f6cc8a9c8d92650ce2edbf5d2/experiments).
+
 In the [matched-world study](ORDERED_FINDINGS.md) the stronger
 generator produced no first play by an asker in a standing pair.
 Use fresh synthetic development hands only. Fix the opening observer
