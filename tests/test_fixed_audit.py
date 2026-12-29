@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from experiments.fixed_audit import phase, validate
-from experiments.quiet_pair import health
+from experiments.quiet_pair import check_load, health
 
 POWER = """Note: No thermal warning level has been recorded
 Note: No performance warning level has been recorded
@@ -26,6 +26,73 @@ def test_guard_excludes_only_own_workers():
     ):
         with pytest.raises(ValueError):
             health(warning, jobs, 45)
+
+
+@pytest.mark.parametrize("cpu", ["nan", "inf", "-inf", "-0.1"])
+def test_invalid_process_load_cannot_hide_in_aggregate(cpu):
+    with pytest.raises(ValueError, match="Invalid process CPU"):
+        health(POWER, f"1 1 4 launchd\n2 1 {cpu} other", None)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        {},
+        {"max_cpu": 1},
+        {"sum_cpu": 1},
+        {"max_cpu": False, "sum_cpu": 0},
+        {"max_cpu": 1, "sum_cpu": "5"},
+        {"max_cpu": -1, "sum_cpu": 1},
+        {"max_cpu": 2, "sum_cpu": 1},
+        {"max_cpu": 25, "sum_cpu": 25},
+        {"max_cpu": 0, "sum_cpu": 60},
+        {"max_cpu": float("nan"), "sum_cpu": 2},
+        {"max_cpu": 1, "sum_cpu": float("inf")},
+    ],
+)
+def test_load_log_checks_every_sample(tmp_path, bad):
+    path = tmp_path / "load.jsonl"
+    good = '{"max_cpu":24.99,"sum_cpu":59.99}\n'
+    path.write_text(good * 4 + json.dumps(bad) + "\n" + good)
+    with pytest.raises(ValueError, match="load sample"):
+        check_load(tmp_path)
+
+
+def test_load_log_requires_cooldown_launch_and_exit(tmp_path):
+    path = tmp_path / "load.jsonl"
+    with pytest.raises(FileNotFoundError):
+        check_load(tmp_path)
+    good = '{"max_cpu":0,"sum_cpu":0}\n'
+    for n in range(5):
+        path.write_text(good * n)
+        with pytest.raises(ValueError, match="Incomplete"):
+            check_load(tmp_path)
+    path.write_text(good * 4 + '{"max_cpu":24.99,"sum_cpu":59.99}\n')
+    check_load(tmp_path)
+
+
+def test_fixed_audit_rechecks_load_even_when_digest_matches(tmp_path):
+    from experiments import fixed_audit
+    from rl.measurement import digest
+
+    pair = tmp_path / "pair"
+    pair.mkdir()
+    (pair / "pairs.jsonl").write_text("")
+    (pair / "settings.json").write_text("{}")
+    (tmp_path / "load.jsonl").write_text('{"max_cpu":25,"sum_cpu":31}\n' * 5)
+    (tmp_path / "verified.json").write_text(
+        json.dumps(
+            dict(
+                builds={},
+                pairs=digest(pair / "pairs.jsonl"),
+                settings=digest(pair / "settings.json"),
+                load=digest(tmp_path / "load.jsonl"),
+            )
+        )
+    )
+    with pytest.raises(ValueError, match="contested"):
+        fixed_audit.analyze(None, tmp_path)
 
 
 def test_warmups_require_parity_but_do_not_affect_estimate():

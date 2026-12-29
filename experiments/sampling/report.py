@@ -8,6 +8,7 @@ from statistics import median
 
 import numpy as np
 
+from experiments.quiet_pair import check_load
 from experiments.sampling import audit, build, run
 from experiments.sampling.audit import require
 
@@ -57,16 +58,7 @@ def read_block(path, sha, ref, reference_pin, pair, suite):
         == (reference_pin, pair, "plain", suite),
         "Wrong clock block",
     )
-    loads = [
-        json.loads(line) for line in (path / "load.jsonl").read_text().splitlines()
-    ]
-    require(
-        len(loads) >= 5
-        and all(
-            0 <= r["max_cpu"] < 25 and r["max_cpu"] <= r["sum_cpu"] < 60 for r in loads
-        ),
-        "Failed load guard",
-    )
+    check_load(path)
     views, expected = ref
     ordered = {}
     for label, order in run.orders(job["block"]):
