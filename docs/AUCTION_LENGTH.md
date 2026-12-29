@@ -352,3 +352,63 @@ The collector emits forecasts and work records. Require a verified
 completion seal before requesting an independent native label export
 and a verified label seal before scoring. This registration does not
 authorize any of those steps.
+
+## Separate replay and scoring gates
+
+Work from a new clean reader checkout. Keep generation at `113d1b0`
+and verify the 36-billion-visit balance by running the registration's
+full audit there first. Wait for independent verification of its terminal
+checksum and explicit approval of the replay step. Supply the approved
+checksum, not a value discovered by the reader. Both output directories
+must be fresh, external siblings of the study directory.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.length_seal \
+  "$ROOT" "$APPROVED_COMPLETE" "$TRUTH"
+```
+
+This step reconciles the registration, all file hashes, commands,
+balances, requests and trajectory support. It then invokes only the
+pinned native `ordered_labels` replay on the selected prefixes in
+teacher order. This path computes legal support and original hand facts
+without calling a tree search. It has no visit receipt. Keep the final
+forecast balance unchanged. Verify public facts, actor, cards, menus,
+voids, action order and original strength counts. Seal the replay outputs
+without evaluating any prediction.
+
+After a separate independent label check and scoring approval, pass
+the approved label digest on the same clean reader revision.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.length_report \
+  "$ROOT" "$APPROVED_COMPLETE" "$TRUTH" "$APPROVED_LABELS" "$REPORT"
+```
+
+- `banks.jsonl` records each pair once, including all pricing repeats,
+  losses with both alternative floors, raw zeros, uncertainty support,
+  total variation from A and U, strength errors and visits. A and U
+  agree between calls. A work is recorded once per pair in this file
+  and billed twice in the collection ledger. U has no extra pricing.
+- `groups.jsonl` reports every generator, stage, scope and history band.
+  Common coverage requires all three generators to reach the stage on
+  the same redraw before applying each generator's event band. Exclude
+  empty owner sets from owner estimates only. Each contributing hand
+  has one vote. Report raw reliability frequencies and ESS tails across
+  regular banks. Report signed errors by clockwise offset and public
+  roles as reconstructed by Rust.
+- Bootstrap whole eligible hands within each opening position. Use
+  10,000 paired resamples with analysis seed 20261229. Preserve empty
+  positions and omit the equal-position sensitivity when any is empty.
+  The within-hand owner check reports both regular-bank averages and
+  the absolute difference between redraw effects where both qualify.
+- `adverse.jsonl` includes every net increase in primary-floor owner
+  loss per view versus A or v2 after averaging the regular banks.
+  Individual reversals remain in the bank records. `noise.jsonl`
+  compares changes across four pricing seeds on bank zero with changes
+  across the two regular banks. Only repeat indices 0 and 1 contribute
+  to main effects.
+- `summary.json` includes both input seals and observed support.
+  `report.md` is the human-readable review. `seal.json` binds the
+  completed output files to the two approved input digests.
+
+No readout in this protocol changes the live reference.
