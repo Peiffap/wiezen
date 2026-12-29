@@ -778,6 +778,66 @@ def automatic_turns(game):
     return total + int(unjoined_asker(game) in seats)
 
 
+def cards(path):
+    """Newest first. Count a decision once, after all required views land."""
+    games = {}
+    for key, game in review_store.card_data(path).items():
+        actors = game.pop("actors")
+        bids = game["bids"] if game["bids"] is not None else []
+        if (
+            not isinstance(game["contract"], str)
+            or not isinstance(bids, list)
+            or any(
+                not isinstance(b, list)
+                or len(b) != 3
+                or type(b[0]) is not int
+                or b[0] not in range(4)
+                or not isinstance(b[1], str)
+                for b in bids
+            )
+            or any(type(p) is not int or p not in range(4) for p in actors)
+        ):
+            continue
+        game["bids"] = bids
+        game["source"] = game.get("source") or "practice"
+        players = game["players"]
+        bots = game.pop("opponents")
+        if not isinstance(players, list) or not all(
+            isinstance(p, str) for p in players
+        ):
+            players = []
+        if (
+            not players
+            and game["source"] != "manual"
+            and isinstance(bots, list)
+            and len(bots) == 3
+            and all(isinstance(b, list) and b and isinstance(b[0], str) for b in bots)
+        ):
+            players = ["You", *(b[0] for b in bots)]
+        game["players"] = players
+        games[key] = game
+        game["target"] = rules.TARGETS.get(game["contract"])
+        available = game["fixed_available"] = (
+            bool(game.pop("known")) or len(actors) == 52
+        )
+        game["all_seats"] = available and game["source"] == "manual"
+        actors.extend(p for p, *_ in game["bids"])
+        asker = unjoined_asker(game)
+        if asker is not None:
+            actors.append(asker)
+        del game["bids"]
+        views = game.pop("views")
+        game["done"] = game["total"] = 0
+        for seat in range(4 if game["all_seats"] else 1):
+            count = actors.count(seat)
+            game["total"] += count
+            game["done"] += sum(
+                (seat, i, 0) in views and (not available or (seat, i, 1) in views)
+                for i in range(count)
+            )
+    return games
+
+
 def selected(path, key, run=None):
     """Project the same committed estimates for replay and lossless exports."""
     snapshot = review_store.selected(path, key, run)
