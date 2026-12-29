@@ -56,6 +56,7 @@ CAPPED_DRIVERS = {
     "teacher": "table::ordered_fixtures::ordered_teacher",
     "lead_pair": "table::opening_lead::lead_pair",
     "lead_bank": "table::opening_lead::lead_bank",
+    "lead_truth": "table::opening_lead::lead_truth",
 }
 
 
@@ -75,6 +76,7 @@ def run(root, folder, kind, inputs, *, meter=None, cap=None):
         "bank": "ORDERED",
         "lead_pair": "LEAD",
         "lead_bank": "LEAD",
+        "lead_truth": "LEAD",
         "mechanism": "MECHANISM",
         "joined_settlement": "SETTLED",
     }[kind]

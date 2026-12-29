@@ -147,7 +147,9 @@ def coverage(entries):
 
 
 class Ledger:
-    def __init__(self, root, pin, audit):
+    def __init__(self, root, pin, audit, generator=None):
+        self.reader = clean()
+        check(audit or generator is None, "Only audits may supply a generation pin")
         self.root = root
         self.pin = pin
         self.audit = audit
@@ -164,7 +166,7 @@ class Ledger:
             and digest(root / "inventory.json") == plan["inventory"]
             and read(root / "probe.json") == [self.info]
             and digest(root / "probe") == self.info["sha"]
-            and clean() == self.info["harness"],
+            and self.info["harness"] == (generator or self.reader),
             "Study identity",
         )
         check(not (root / "incomplete.json").exists(), "Incomplete study")
@@ -264,7 +266,7 @@ class Ledger:
     def finish(self):
         check(
             read(self.ledger) == self.entries
-            and clean() == self.info["harness"]
+            and clean() == self.reader
             and digest(self.root / "probe") == self.info["sha"]
             and digest(self.root / "freeze.json") == self.pin
             and digest(self.root / "inventory.json") == self.inventory
@@ -292,8 +294,8 @@ class Ledger:
         return summary
 
 
-def execute(root, pin, audit=False):
-    book = Ledger(root, pin, audit)
+def execute(root, pin, audit=False, *, generator=None):
+    book = Ledger(root, pin, audit, generator)
     inputs = streams.teacher_jobs()
 
     def auctions(lines):

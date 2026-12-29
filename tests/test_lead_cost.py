@@ -32,7 +32,6 @@ def test_stream_endpoints_and_branch_pairing():
     assert jobs[0][2] == jobs[1][2] != jobs[2][2] == jobs[3][2]
     assert jobs[0][3].split()[1] == "79,30"
     assert jobs[1][3].split()[1] == "79,29"
-    assert "lead_truth" not in study.CAPPED_DRIVERS
 
 
 def test_exact_assessment_keys():
@@ -457,3 +456,15 @@ def test_stopped_inputs_include_the_failed_bank(tmp_path, monkeypatch):
     last.write_text("changed")
     with pytest.raises(ValueError, match="failed dd00"):
         streams.archived_inputs(tmp_path)
+
+
+def test_reader_may_only_audit_a_pinned_generation(tmp_path, monkeypatch):
+    pin = fixture(tmp_path, monkeypatch)
+    summary = study.execute(tmp_path, pin)
+    monkeypatch.setattr(study, "clean", lambda: "reader")
+    monkeypatch.setattr(study, "run", lambda *_a, **_k: pytest.fail("launched"))
+    with pytest.raises(ValueError, match="Only audits"):
+        study.execute(tmp_path, pin, generator="fixture")
+    with pytest.raises(ValueError, match="Study identity"):
+        study.execute(tmp_path, pin, audit=True, generator="other")
+    assert study.execute(tmp_path, pin, audit=True, generator="fixture") == summary

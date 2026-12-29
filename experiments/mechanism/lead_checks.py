@@ -262,9 +262,14 @@ def forecasts(rows, view, base, factors):
             )
         else:
             moments(base, factors[a], mass[a])
+    return owners, {a: list(map(float, mass[a])) for a in arms}
 
 
 def check_bank(view, keys, lines):
+    return parse_bank(view, keys, lines)[0]
+
+
+def parse_bank(view, keys, lines):
     (rows,) = blocks(lines)
     check(
         rows[-1][0] == "cost" and rows[0][:3] == ["case", "0", "Play"],
@@ -305,7 +310,7 @@ def check_bank(view, keys, lines):
         == [view["leader"], view["prefix"][-1], view["forced"], int(fallback)],
         "Changed lead",
     )
-    forecasts(
+    owners, mass = forecasts(
         [r for r in rows if r[0] in ("mass", "owner", "forecast")],
         view,
         base,
@@ -344,7 +349,7 @@ def check_bank(view, keys, lines):
         and all(int(r[8]) >= 0 and int(r[9]) >= 0 for r in events),
         "Bank digest or work mismatch",
     )
-    return dict(
+    work = dict(
         visits=int(cost),
         bid=int(bid),
         lead=total,
@@ -361,3 +366,5 @@ def check_bank(view, keys, lines):
         pricing=pricing,
         lead_keys=call_hash,
     )
+    proposal_rows = [r for r in rows if r[0] == "vote"]
+    return work, dict(base, owners=owners, mass=mass, proposals=proposal_rows)
