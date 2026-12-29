@@ -412,6 +412,15 @@ export default function ({ parentElement, data, setTriggerValue }) {
       .join("");
   }
 
+  // Progress elsewhere can change the snapshot without changing this screen.
+  // Keep the new navigation handlers, but leave the mounted controls alone.
+  function mount(html, reuse) {
+    if (reuse && root.markup === html && root.firstElementChild) return false;
+    root.innerHTML = html;
+    root.markup = html;
+    return true;
+  }
+
   function question(i) {
     const e = events[i];
     const menu = menuFor(e);
@@ -430,11 +439,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       <div class="workspace"><main>${table(e, i, null, menu)}</main>
       <aside aria-live="polite"><small>Try again · ${esc(e.label)}</small><h2>${prompt}</h2>${choices}
       ${log ? `<section class="prior-log" aria-label="Earlier moves">${log}</section>` : ""}</aside></div>`;
-    // A worker update elsewhere must not replace a focused choice mid-retry.
-    if (root.retry.prompt !== html || !root.firstElementChild) {
-      root.innerHTML = html;
-      root.retry.prompt = html;
-    }
+    mount(html, true);
   }
 
   function feedback(e, groups, top) {
@@ -474,6 +479,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const previous = sameMove && root.querySelector?.(".options");
     const scrollTop = previous?.scrollTop;
     const scrollLeft = previous?.scrollLeft;
+    const recorded = sameMove && root.querySelector?.(".at-play details");
+    const recordedLeft = recorded?.scrollLeft;
     const listTop = sameMove ? root.querySelector?.(".moveset")?.scrollTop : null;
     const focus = root.getRootNode?.().activeElement;
     const inside = focus && root.contains(focus);
@@ -488,7 +495,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       : state.fixed
         ? "Hindsight only · All hands revealed"
         : "";
-    root.innerHTML = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)} ${esc(data.contract)} <span>Your result ${pts(scores[0], 0)} pts</span></h1>${dealInfo(data, e.kind === "bid" || e.kind === "declare", events.find((t) => t.kind === "card")?.action)}${state.fixed ? "" : " · " + flagged.length + (flagged.length === 1 ? " choice" : " choices") + " to revisit"}</div>${switches}</header>
+    const html = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)} ${esc(data.contract)} <span>Your result ${pts(scores[0], 0)} pts</span></h1>${dealInfo(data, e.kind === "bid" || e.kind === "declare", events.find((t) => t.kind === "card")?.action)}${state.fixed ? "" : " · " + flagged.length + (flagged.length === 1 ? " choice" : " choices") + " to revisit"}</div>${switches}</header>
       ${note ? `<p class="note">${note}</p>` : ""}
       <div class="workspace"><main>${table(e, i, top)}
       <nav>${go(0, "⇤", "First move")}${go(i - 1, "←", "Previous move")}<strong>${i + 1} / ${last + 1}</strong>${go(i + 1, "→", "Next move")}${go(last, "⇥", "Final score")}
@@ -498,6 +505,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
       </main><aside aria-live="polite">${root.retry ? feedback(e, groups, top) : ""}${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
       <section class="moves"><small>Move list ${help("moves", "Move list and coaching", "Select a move or use ← and →. ! means two paired player-view searches confirmed a better choice. = means equivalent top choices. ? means unresolved. ↔ means the recheck preferred another move. … means pending. Forced moves are excluded. Gaps overlap and cannot be added.")}</small><div class="moveset">${history()}</div></section>`;
+    if (!mount(html, sameMove)) return;
+    const details = recorded && root.querySelector(".at-play details");
+    if (details && recorded.open) {
+      details.open = true;
+      details.scrollLeft = recordedLeft;
+    }
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {
       const list = active.closest(".moveset");
@@ -516,6 +529,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     if (inside) {
       let destination = root;
       if (focus.closest(".help")) destination = sameMove && root.querySelector(`[aria-describedby="${focus.getAttribute("aria-describedby")}"]`);
+      else if (focus === recorded?.firstElementChild) destination = details?.querySelector("summary");
       else if (sameMove && focus.hasAttribute?.("data-position")) destination = root.querySelector("[data-position]");
       else if (focusArea?.matches("nav, .switch, .moveset")) {
         const selector = focusArea.matches("nav") ? "nav" : "." + focusArea.className;
