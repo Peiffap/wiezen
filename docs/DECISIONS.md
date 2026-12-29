@@ -22,6 +22,28 @@ the difference. Rust also supplies the per-opponent card value alongside
 the actual seat estimate. API 16 requires a matching engine and callers.
 Existing review data and exports need no migration.
 
+## Reference for Vraag
+
+Use the paired Vraag convention in Rust A for Play, Assist, Review and new
+comparisons. The goal is to play and advise at tables where Vraag
+signals strength. Responders give more weight to stronger possible asker
+hands. The asker expects them to do so. Neither role has a minimum trick
+requirement. Apply the same convention after any number of initial passes.
+A pass counts as evidence against hands where another legal bid would
+have been preferable. It never rules out joining a later Vraag. Keep
+declarations, the alone decision and settlement unchanged.
+
+On 102 reused development deals, changing responders alone raised joins
+from 13 to 24 on the same 56 opening asks. Changing the opener's expectation
+reduced asks from 56 to 27 and increased the estimated own contribution
+among asks from 3.37 to 4.35 tricks. With both changes there were five joins
+on those 27 asks. In the responder-only comparison, the first divergent
+response in 14 of 28 changed auctions involved no join on either side.
+These results cover first-seat asks only. The extension to later asks is
+a product choice. Human calibration and benefits to each role remain open
+questions.
+See the [four combinations](POKER_LESSONS.md#opening-vraag-under-different-table-assumptions).
+
 ## Auction and public information
 
 A pass applies only to the current bid. This is a table decision about
@@ -324,7 +346,7 @@ points. Hindsight has no coaching flags. Preserve the stored estimates.
 
 ## Reference bidding
 
-On builds marked `paired_screen_v2`, use the same paired screening for
+On builds marked `paired_screen_v2` or `vraag_signal_v1`, use the same paired screening for
 bidding and play in advice, bots, reviews and Rust A benchmarks.
 Only the validation oracle disables pruning. Identify the allocation by
 the recorded native build. Preserve the earlier shortlist as an explicit

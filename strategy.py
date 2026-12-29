@@ -86,11 +86,11 @@ def require_native():
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
     if (
-        getattr(_rust_core, "AUCTION_POLICY", None) != "paired_screen_v2"
+        getattr(_rust_core, "AUCTION_POLICY", None) != "vraag_signal_v1"
         or getattr(_rust_core, "PAIRED_REVIEW", None) != 1
     ):
         raise RuntimeError(
-            f"Rebuild the engine for paired decisions. {_BUILD_INSTRUCTIONS}"
+            f"Rebuild the engine for Vraag signalling. {_BUILD_INSTRUCTIONS}"
         )
     return _rust_core
 

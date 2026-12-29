@@ -493,7 +493,11 @@ impl Sweep<'_> {
             inference,
             uniform: self.arm == "U",
             fixed_outer,
-            ..Default::default()
+            ..if self.arm == "A" {
+                super::player::Policy::RustA.work()
+            } else {
+                Default::default()
+            }
         };
         work.auction.adaptive = self.paired;
         let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, self.seed);
@@ -1191,6 +1195,7 @@ fn paired_probe_reproduces_named_policies_and_duel_mode() {
     use super::player::Policy;
     let seed = 501;
     for (deal, prefix) in [
+        (0, &[][..]),
         (0, &[53][..]),
         (0, &[53, 54, 52, 52]),
         (0, &[53, 52, 52, 52]),

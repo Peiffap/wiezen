@@ -319,7 +319,21 @@ of unseen cards a distinct index. It spreads samples across this index
 space and keeps the auction evidence weights unchanged. Private searches
 inside each sampled deal and the live assistant use the ordinary sampler.
 
-With native `AUCTION_POLICY="paired_screen_v2"`, Rust A screens bids
+Rust A now records `AUCTION_POLICY="vraag_signal_v1"`. When pricing a
+legal Vraag in any seat, its forecast lets simulated responders favour
+stronger possible hands for the asker. In a real response, the same
+signal multiplies the usual bid evidence while Meegaan is legal.
+For both roles, keep earlier passes by other players in that evidence.
+Reprice each pass against the legal menu at that turn. A player can pass
+on asking but still have enough strength to join. Each
+extra estimated trick doubles relative weight. The feature uses 12 private
+trials per proposed asker hand, four per potential partner, inside the
+existing search budget. The asker and responders still price the full menu.
+In hindsight, skip likelihood weighting of the known outer deal and retain
+private response forecasts. The independent ordered and uniform controls
+keep their own beliefs. See [opening Vraag](POKER_LESSONS.md#opening-vraag-under-different-table-assumptions).
+
+As in `paired_screen_v2`, Rust A screens bids
 on paired points, always retaining Pass. After half the bidding budget
 and at least eight completed comparisons, recheck Pass and up to three
 surviving alternatives on fresh common draws with deeper replies.

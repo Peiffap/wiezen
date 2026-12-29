@@ -293,7 +293,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         API_VERSION=strategy._NATIVE_API_VERSION,
         cards=strategy.codec,
         __file__=str(path),
-        AUCTION_POLICY="paired_screen_v2",
+        AUCTION_POLICY="vraag_signal_v1",
         PAIRED_REVIEW=1,
         _loaded_stamp=wiezen_core._stamp(path),
         evaluate=lambda: None,
@@ -325,10 +325,10 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         missing.delattr(core, "grade_review")
         with pytest.raises(RuntimeError, match="uv sync"):
             strategy.require_native()
-    core.AUCTION_POLICY = "paired_screen_v1"
+    core.AUCTION_POLICY = "paired_screen_v2"
     with pytest.raises(RuntimeError, match="Rebuild.*uv sync"):
         strategy.require_native()
-    core.AUCTION_POLICY = "paired_screen_v2"
+    core.AUCTION_POLICY = "vraag_signal_v1"
     replacement = tmp_path / "rebuilt"
     replacement.write_bytes(b"new")
     replacement.replace(path)

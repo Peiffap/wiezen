@@ -3,7 +3,6 @@ use super::*;
 #[cfg(all(test, feature = "rl"))]
 use crate::table::aware;
 
-#[cfg(all(test, feature = "rl"))]
 pub(crate) mod convention;
 #[cfg(all(test, feature = "rl"))]
 mod nested_pass;
@@ -548,7 +547,6 @@ pub(super) fn evidence_weight(
 /// Counters cover accepted sweeps only.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
-    #[cfg(all(test, feature = "rl"))]
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
     pub adaptive: bool,
@@ -654,7 +652,6 @@ fn finalists(roots: &[Bid], stats: &[OnlineStats], survivors: &[usize]) -> Vec<u
 /// each actor's stream before visiting any roots so evaluation order, hidden
 /// cards and the decisions made by other bidders never select its seed.
 struct Replies<'a> {
-    #[cfg(all(test, feature = "rl"))]
     expect_signal: bool,
     belief: Option<Belief>,
     declaration: Declaration<'a>,
@@ -674,14 +671,12 @@ impl<'a> Replies<'a> {
             seeds,
             belief: None,
             bidders: std::array::from_fn(|_| None),
-            #[cfg(all(test, feature = "rl"))]
             expect_signal: false,
             bounded: false,
         }
     }
 
     fn respond(&mut self, seat: u8, hand: Hand, state: AuctionState) -> Result<Bid, String> {
-        #[cfg(all(test, feature = "rl"))]
         if self.expect_signal && state.bid.action == BidAction::Vraag && state.primary == Some(0) {
             return convention::response(self, seat, hand, state);
         }
@@ -822,6 +817,11 @@ pub(super) fn evaluate(
     let contract_ranks = state.ranks.strict;
     let seed = plan.seed;
     let roots = state.roots(alone)?;
+    // Passes do not close Vraag. Weight the open offer on top of all prior
+    // opponent bids, including passes. Hindsight omits that history entirely.
+    let listen = work.convention.listen
+        && !history.is_empty()
+        && roots.iter().any(|b| b.action == BidAction::Meegaan);
     let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
     let belief = work.belief.as_ref();
     let continuation = belief.and_then(Belief::continuation);
@@ -891,8 +891,7 @@ pub(super) fn evaluate(
                     Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
                     None => evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?,
                 };
-                #[cfg(all(test, feature = "rl"))]
-                let weight = if work.convention.listen {
+                let weight = if listen {
                     weight * convention::signal(0, state, deal)?
                 } else {
                     weight
@@ -908,11 +907,8 @@ pub(super) fn evaluate(
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
-                        #[cfg(all(test, feature = "rl"))]
-                        {
-                            reply.expect_signal =
-                                work.convention.anticipate && roots[i].action == BidAction::Vraag;
-                        }
+                        reply.expect_signal =
+                            work.convention.anticipate && roots[i].action == BidAction::Vraag;
                         reply.bounded = work.bounded;
                         reply.belief = continuation.cloned();
                         #[cfg(all(test, feature = "rl"))]

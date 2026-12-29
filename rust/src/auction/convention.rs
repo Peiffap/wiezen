@@ -1,10 +1,17 @@
-//! Offline sensitivity test. Never condition on the true deal or the other player's profile.
+//! Vraag, including after passes. Use only a hypothetical asker's hand and public information.
 use super::*;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Profile {
     pub anticipate: bool,
     pub listen: bool,
+}
+
+impl Profile {
+    pub(crate) const REFERENCE: Self = Self {
+        anticipate: true,
+        listen: true,
+    };
 }
 
 // An inexpensive private hand feature, not a forecast of the actual partner.
@@ -45,7 +52,10 @@ pub(super) fn signal(
     {
         return Err("not an invitation".into());
     }
-    Ok((potential(state, asker, proposal[asker as usize])? - 3.25).exp2())
+    // Centre at the per-seat average to keep weights near one. This
+    // common factor cancels on normalization and specifies no target split.
+    let average = 13.0 / 4.0;
+    Ok((potential(state, asker, proposal[asker as usize])? - average).exp2())
 }
 
 pub(super) fn response(

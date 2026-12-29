@@ -62,6 +62,12 @@ impl Policy {
             },
             uniform: matches!(self, Self::Uniform),
             auction: crate::auction::AuctionWork {
+                convention: match self {
+                    Self::RustA | Self::FixedShortlist | Self::ContractRanks => {
+                        crate::auction::convention::Profile::REFERENCE
+                    }
+                    _ => Default::default(),
+                },
                 adaptive: matches!(
                     self,
                     Self::RustA | Self::Inference(baseline::Inference::Ordered)

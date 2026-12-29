@@ -543,6 +543,11 @@ fn bids(
                 alone,
                 plan,
                 &mut auction::AuctionWork {
+                    convention: if belief.is_none() {
+                        auction::convention::Profile::REFERENCE
+                    } else {
+                        Default::default()
+                    },
                     adaptive: adaptive_auction,
                     belief,
                     ..Default::default()

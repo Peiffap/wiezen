@@ -169,7 +169,9 @@ def _settings():
         st.rerun()
     with st.expander("About the players"):
         st.write(
-            "Full rollouts use the standard assistant search. Network-guided search uses a frozen model to prioritize moves and estimate points."
+            "Full rollouts use the same search as Assist. Vraag suggests a stronger hand even after passes, "
+            "and the asker expects others to take that into account. "
+            "Network-guided search uses a frozen model to prioritize moves and estimate points."
         )
         st.write(
             "Only the network with the most training deals is shown. Refreshing checkpoints leaves the current table unchanged."
