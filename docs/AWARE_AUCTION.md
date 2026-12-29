@@ -184,7 +184,11 @@ A forced step consumes a turn index and no search. Block off 256 seeds
 per line, beginning with the first search seed. The key for a search
 is the base plus the zero-based turn. Keep fit and assessment deals,
 teacher seeds, independent proxy seeds and review streams disjoint.
-Use separate invocations to repeat streams across arms on matched deals.
+Every supplied fit file reserves its source deal and stream IDs on all
+rows, including controls and inherited generations. A deal may repeat
+with disjoint streams to measure seed noise or compare lineups. Treat
+all such rows as a single deal cluster. Use separate invocations to
+repeat streams across arms on matched deals.
 
 With the environment and build from Reproduction, run a small check
 in a coordinated slot. These settings test the driver only.

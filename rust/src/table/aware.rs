@@ -772,7 +772,14 @@ fn generate(
     if input.trim().is_empty() {
         return Err("empty teacher input".into());
     }
-    let mut seen = std::collections::HashSet::new();
+    // Reserve all inherited labels, even on rows assigned exclusively to
+    // comparison policies. A repeated deal can have independent streams.
+    let mut seen: std::collections::HashSet<u64> = parents
+        .iter()
+        .flatten()
+        .flat_map(|p| p.deals.iter().chain(&p.streams))
+        .copied()
+        .collect();
     let mut deals = std::collections::HashSet::new();
     for (i, line) in input.lines().enumerate() {
         let fields: Vec<_> = line.split_whitespace().collect();
@@ -793,19 +800,8 @@ fn generate(
         for &arm in &arms {
             match arm {
                 "A" | "V2" | "G0" => (),
-                "G1" | "G2" => {
-                    let parent = parents[usize::from(arm == "G2")]
-                        .as_ref()
-                        .ok_or("missing parent")?;
-                    if parent
-                        .deals
-                        .iter()
-                        .chain(&parent.streams)
-                        .any(|s| *s == deal || (stream..end).contains(s))
-                    {
-                        return Err("overlapping teacher lineage".into());
-                    }
-                }
+                "G1" | "G2" if parents[usize::from(arm == "G2")].is_some() => (),
+                "G1" | "G2" => return Err("missing parent".into()),
                 _ => return Err("unknown teacher".into()),
             }
         }
@@ -911,6 +907,8 @@ fn frozen_mixed_requires_disjoint_complete_inputs() {
     for line in [
         "99 1000 2 2 G1 A A A",
         "0 250 2 2 A G2 A A",
+        "0 245 2 2 A A A A",
+        "501 1000 2 2 G0 G0 G0 G0",
         "0 1000 0 2 A A A A",
         "0 1000 1 1 missing A A A",
     ] {
@@ -920,11 +918,12 @@ fn frozen_mixed_requires_disjoint_complete_inputs() {
     assert!(generate(example, &mut out, 1, &models).is_err());
     assert!(!String::from_utf8(out).unwrap().contains("done "));
     let mut out = Vec::new();
-    generate(example, &mut out, 50_000_000, &models).unwrap();
+    let repeated = format!("{example}\n0 1256 2 2 A V2 V2 A");
+    generate(&repeated, &mut out, 50_000_000, &models).unwrap();
     assert!(String::from_utf8(out)
         .unwrap()
         .lines()
         .last()
         .unwrap()
-        .starts_with("done 1 "));
+        .starts_with("done 2 "));
 }
