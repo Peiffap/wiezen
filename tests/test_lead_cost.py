@@ -127,6 +127,7 @@ def test_counted_controls(forced):
     assert result["calls"] == (0 if forced else 512)
     for first, changed in (
         ("cost ", "cost 0 "),
+        ("owner S 2 0.5 0 0.5", "owner S 2 0.4 0 0.6"),
         ("owner R 2 0.5 0 0.5", "owner R 2 0.4 0 0.6"),
         ("vote 1 ", "vote 0 "),
         ("lead 0 30", "lead 0 29"),
@@ -140,6 +141,48 @@ def test_counted_controls(forced):
         cost[j] = "8888888888888888"
         with pytest.raises(ValueError, match="digest"):
             checks.check_bank(view, keys, [*rows[:-1], " ".join(cost)])
+
+
+def test_mixed_support_both_weight_summaries():
+    view = dict(
+        actor=1,
+        leader=0,
+        prefix=[79, 30],
+        phase="play",
+        observation="aaaaaaaaaaaaaaaa",
+        legal=13,
+        forced=0,
+    )
+    keys = streams.bank_keys(2, 0)
+    rows = fake_bank(view, keys)
+    # Half of the proposals have support, S has a 1:14 ratio and R has 64 zeros.
+    for i, row in enumerate(rows):
+        if row.startswith("vote ") and int(row.split()[1]) >= 64:
+            rows[i] = " ".join(row.split()[:6]) + " 1 4 48 9 0.2153846153846154 0.25"
+        if row.startswith("lead "):
+            rows[i] = "lead 0 30 0 0"
+        if row.startswith("mass S "):
+            rows[i] = (
+                f"mass S -1.5353299402803784 {64 * 15 / 14} {64 * 197 / 196} {14 / 960} {64 * 225 / 197} 128 0"
+            )
+        if row.startswith("mass R "):
+            rows[i] = "mass R -1.3862943611198906 64 64 0.015625 64 128 64"
+    rows[-1] = rows[-1].rsplit(" ", 1)[0] + " 64"
+    assert checks.check_bank(view, keys, rows)["zeros"] == 64
+    for arm in "SR":
+        bad = [
+            row.replace("mass " + arm + " -1.", "mass " + arm + " -2.") for row in rows
+        ]
+        with pytest.raises(ValueError, match="moments"):
+            checks.check_bank(view, keys, bad)
+    bad = [
+        row.replace("0.2153846153846154", "0.216")
+        if row.startswith("vote 99 ")
+        else row
+        for row in rows
+    ]
+    with pytest.raises(ValueError, match="moments"):
+        checks.check_bank(view, keys, bad)
 
 
 def fixture(tmp_path, monkeypatch, fail=None):

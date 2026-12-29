@@ -107,6 +107,7 @@ def votes(rows, view, first):
     check(len(rows) == WORLDS, "Missing vote")
     keys = []
     total = zeros = 0
+    factors = {"S": [], "R": []}
     for i, row in enumerate(rows):
         tag, j, pre, legal, size, groups, h, calls, draws, visits, s, r = row
         legal, size, groups, calls, draws, visits = map(
@@ -138,15 +139,45 @@ def votes(rows, view, first):
             )
             if groups == 1:
                 check(int(h) == CALLS and smooth == raw == 1 / legal, "Wrong singleton")
+        factors["S"].append(smooth)
+        factors["R"].append(raw)
         zeros += int(raw == 0)
         keys.extend(first + i * CALLS + k for k in range(calls))
         total += visits
-    return total, zeros, keys
+    return total, zeros, keys, factors
 
 
-def forecasts(rows, view, base, fallback, zeros):
+def moments(base, values, mass):
+    """Audit the emitted factors against the verified native B weights."""
+    products = [w * f for w, f in zip(base["weights"]["B"], values, strict=True)]
+    peak = max(products)
+    check(peak > 0, "Missing positive support")
+    shift, total = base["mass"]["B"][:2]
+    normalized = [x / peak for x in products]
+    first = math.fsum(normalized)
+    second = math.fsum(x * x for x in normalized)
+    expected = (
+        shift + math.log(peak * total),
+        first,
+        second,
+        1 / first,
+        first**2 / second,
+        WORLDS,
+        products.count(0),
+    )
+    check(
+        all(
+            math.isclose(x, float(y), rel_tol=1e-11, abs_tol=1e-11)
+            for x, y in zip(expected, mass, strict=True)
+        ),
+        "Unreconciled lead moments",
+    )
+
+
+def forecasts(rows, view, base, factors):
     """Check all arm supports and the identity controls. Rust owns the factors."""
     arms = (*ARMS, "S", "R")
+    zeros = factors["R"].count(0)
     owners = {a: {} for a in arms}
     counts = {a: {} for a in arms}
     mass = {}
@@ -158,7 +189,7 @@ def forecasts(rows, view, base, fallback, zeros):
                 a not in mass
                 and math.isfinite(shift)
                 and finite == WORLDS
-                and zero == (zeros if a == "R" and not fallback else 0)
+                and zero == (zeros if a == "R" and zeros < WORLDS else 0)
                 and 1 <= sq <= total <= WORLDS
                 and math.isclose(largest, 1 / total)
                 and math.isclose(ess, total**2 / sq)
@@ -199,13 +230,15 @@ def forecasts(rows, view, base, fallback, zeros):
             "Incomplete arm",
         )
     for a, b in (("A", "U"), ("S", "B"), ("R", "B")):
-        if a == "A" or view["forced"] or (a == "R" and fallback):
+        if a == "A" or len(set(factors[a])) == 1:
             check(
                 mass[a] == mass[b]
                 and owners[a] == owners[b]
                 and counts[a] == counts[b],
                 "Identity changed",
             )
+        else:
+            moments(base, factors[a], mass[a])
 
 
 def check_bank(view, keys, lines):
@@ -239,7 +272,9 @@ def check_bank(view, keys, lines):
     )
     events = [r for r in rows if r[0] == "event"]
     price_keys = [pricing_key(keys[1], int(r[2])) for r in events if r[5] == "include"]
-    total, zeros, called = votes([r for r in rows if r[0] == "vote"], view, keys[2])
+    total, zeros, called, factors = votes(
+        [r for r in rows if r[0] == "vote"], view, keys[2]
+    )
     (lead,) = [r for r in rows if r[0] == "lead"]
     fallback = zeros == WORLDS
     check(
@@ -251,8 +286,7 @@ def check_bank(view, keys, lines):
         [r for r in rows if r[0] in ("mass", "owner", "forecast")],
         view,
         base,
-        fallback,
-        zeros,
+        factors,
     )
     (
         _,

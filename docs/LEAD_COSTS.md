@@ -18,6 +18,16 @@ requests. Add the new native preflight inputs before freezing. The audit
 itself adds all eight #172 inputs and the duplicated #173 label request.
 File multiplicity matters. Never include player histories.
 
+Set SMOKE to the synthetic control directory from #179. The offline check
+uses `{teacher,pair,bank}.{in,plain,capped,plain.log,capped.log,short.log}`
+and the fixed third card from the native control. It does not read truth.
+Check the files against the separately verified native checksum manifest
+before running the reader.
+
+```bash
+uv run --no-sync python -m experiments.mechanism.lead_preflight "$SMOKE"
+```
+
 Set EXCLUSIONS to a new file. Review the exact list, digests and native
 [preflight](OPENING_LEAD_EVIDENCE.md#native-probe-interface) independently.
 
@@ -71,6 +81,9 @@ Each branch gets its own 128-proposal file even when the observed cards
 match. Identical realized leads require byte-identical results on the
 same repeat. The reader checks event and call keys, vote coverage, both
 zero-work controls, fallback, probability support and every visit charge.
+A constant emitted factor must preserve the baseline mass, owner and count
+distributions exactly. For varying factors the audit checks the shift and
+weight moments against the baseline using the values emitted by Rust.
 
 ## Stop and retain
 

@@ -45,7 +45,7 @@ def freeze(root, probe, source, sha, inventory, pin):
         and excluded["complete"] == streams.COMPLETE
         and excluded["labels"] == streams.LABELS
         and excluded["library"] == streams.LIBRARY
-        and len(excluded["files"]) >= 373
+        and len(excluded["files"]) >= 377
         and excluded["sampler_streams"] == 883
         and excluded["reserved"] == streams.reserve(set()),
         "Unexpected inventory",
@@ -130,6 +130,7 @@ class Ledger:
         check(digest(root / "freeze.json") == pin, "Changed freeze")
         (plan,) = read(root / "freeze.json")
         self.info = plan["probe"]
+        self.inventory = plan["inventory"]
         check(
             plan["cap"] == LIMIT
             and plan["inputs"] == streams.teacher_jobs()
@@ -144,7 +145,7 @@ class Ledger:
             check(not (root / "complete.json").exists(), "Completed study")
             self.ledger.touch(exist_ok=False)
 
-    def stage(self, name, kind, commands, parse):
+    def stage(self, name, kind, commands, parse, *, identical=False):
         folder = self.root / name
         log = folder / (kind + ".log")
         try:
@@ -194,6 +195,12 @@ class Ledger:
                 detail=detail,
                 hashes={p.name: digest(p) for p in sorted(folder.iterdir())},
             )
+            if identical:
+                check(
+                    self.entries[-1]["hashes"]["lead_bank.out"]
+                    == entry["hashes"]["lead_bank.out"],
+                    "Identical lead changed bank",
+                )
             if not self.audit:
                 with self.ledger.open("a") as f:
                     print(json.dumps(entry), file=f)
@@ -232,7 +239,14 @@ class Ledger:
             read(self.ledger) == self.entries
             and clean() == self.info["harness"]
             and digest(self.root / "probe") == self.info["sha"]
-            and digest(self.root / "freeze.json") == self.pin,
+            and digest(self.root / "freeze.json") == self.pin
+            and digest(self.root / "inventory.json") == self.inventory
+            and read(self.root / "probe.json") == [self.info]
+            and all(
+                entry["hashes"]
+                == {p.name: digest(p) for p in (self.root / entry["name"]).iterdir()}
+                for entry in self.entries
+            ),
             "Changed study ledger or pin",
         )
         summary = dict(
@@ -284,13 +298,14 @@ def execute(root, pin, audit=False):
                 detail = checks.check_bank(view, keys, lines)
                 return [detail], detail
 
-            book.stage(name, "lead_bank", [request], parse)
-            if name.endswith("-uniform") and view["teacher"] == view["uniform"]:
-                left, right = book.entries[-2:]
-                check(
-                    left["hashes"]["lead_bank.out"] == right["hashes"]["lead_bank.out"],
-                    "Identical lead changed bank",
-                )
+            book.stage(
+                name,
+                "lead_bank",
+                [request],
+                parse,
+                identical=name.endswith("-uniform")
+                and view["teacher"] == view["uniform"],
+            )
     return book.finish()
 
 
