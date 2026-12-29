@@ -34,10 +34,6 @@ impl Settings {
         Ok(())
     }
 
-    pub(super) fn event_seed(self, index: usize) -> u64 {
-        self.seed ^ 0xc653_48ef_0125_9b71 ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
-    }
-
     fn normalize(self, menu: &mut [Price]) {
         let best = menu
             .iter()
@@ -133,7 +129,9 @@ impl History {
             }
             _ => None,
         };
-        let seed = settings.event_seed(index);
+        let seed = settings.seed
+            ^ 0xc653_48ef_0125_9b71
+            ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();
         #[cfg(all(test, feature = "rl"))]
