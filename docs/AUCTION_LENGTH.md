@@ -34,11 +34,13 @@ of weighted hands. More effective samples alone cannot show better inference.
 ## Preserve the populations
 
 Follow the [matched observer protocol](EVIDENCE_MECHANISM.md) on fresh
-hands. Retain the original third-bidder population separately. Balance
-all four observer positions relative to the opener and report each as
-well as the combined panel. On identical legal redraws of the other
-hands, use Rust A at 192 and 12 bidding sweeps and the uniform legal
-auction control. Keep the reference exchange and 12-sweep card policies.
+hands. In each block of four distinct base deals assign one observer
+per deal in opening order, first through fourth. Freeze at least four
+blocks before any eligibility checks. Report each position and the
+combined panel. The third position supplies the original population
+once. On identical legal redraws of the other hands, use Rust A at 192
+and 12 bidding sweeps and the uniform legal auction control. Keep the
+reference exchange and 12-sweep card policies.
 
 Keep the first voluntary later bid, first voluntary play and first
 voluntary play after a public void. Count equivalent cards by native
@@ -49,20 +51,23 @@ Report generators separately and on common eligible redraws. Scripted
 fixtures and all previously inspected panels are development only.
 
 Pair both exponents on each of two independent 128-proposal banks per
-view. For every fourth observer starting at index zero within each seat,
-use four pricing seeds on the first bank to separate scorer noise from
-proposal variation. Exclude the three extra repetitions from the main
+view. Within each relative position, take every fourth assigned
+observer starting at index zero. For these observers use four pricing
+seeds on the first bank to separate scorer noise from proposal
+variation. Exclude the three extra repetitions from the main
 average. Keep true hands out of every forecast. Seal all predictions
 and charges before separately releasing labels.
 
 ## Stop on failed controls
 
-- Require identical fingerprints, proposal digests in order, actor and
+- Require identical fingerprints, ordered proposal digests and bytewise
+  identical event rows across exponents. Compare actor and absolute
   event indices, inclusion reasons, bidder views, menus, raw prices,
-  probabilities, individual log factors, private worlds and visits.
-  Check event seeds from the same input seed, absolute index and pinned
-  Rust mapping, including skipped slots. The bank omits a separate
-  event seed column. A and U records must match across calls.
+  probabilities, individual log factors, private world counts and visits.
+  Count `include` rows per proposal for m. Each uses at least four
+  worlds including nested draws. Require zero work for `own` and `fixed`.
+  Reconcile event totals to B and account for A separately on every
+  proposal. A and U records must match across calls.
 - With m = 0 require exact unit weights, including fixed and own-only
   controls. With m = 1 require exact equality between exponents even
   when weights vary. Constant likelihood must preserve U predictions.
@@ -93,10 +98,14 @@ Show median, fifth percentile and minimum ESS/128, fractions below 0.5
 and 0.1, largest weight, distinct proposals, visits and visits per
 effective sample. Leave sparse rows visible.
 
-Average cards or seats within bank, then repeats, views within redraw,
-redraws within observer hand and hands equally. Keep linked observations
-together in 10,000 paired whole-hand resamples. Give central 95%
-intervals, leave-one-hand ranges and worst losses.
+Average cards or seats within bank, then repeats, views within redraw
+and redraws within observer hand. Give each eligible hand one equal vote.
+Report assigned and eligible counts by relative position and show a
+sensitivity averaging the four position means equally. Mark that estimate
+unavailable if any position is empty. In 10,000 paired resamples, draw
+whole hands within each position, preserving stratum sizes and linked
+observations. Give central 95% intervals, leave-one-hand ranges and
+worst losses.
 
 Distinguish a useful forecast from a retreat to A. Show mean total
 variation of owner probabilities from A and U on the same cards.
@@ -109,13 +118,32 @@ in later bidding before attributing benefit to informed bids.
 
 ## Work and release gates
 
+Registration requires three test-only additions before any pilot.
+
+1. Tokens 5 and 4 select the opener and third bidder respectively.
+   Resolve second and fourth in Rust via relative tokens or a public
+   dealer lookup without search. Verify all four on synthetic fixtures.
+2. The bank reports private world counts directly. Stream identity can
+   currently only be inferred from fixed inputs. Check actual event keys
+   against the pinned Rust derivation, preserving absolute indices across
+   skipped slots. Compare native ticket and call traces on synthetic
+   controls. Use the one-proposal `fixed` bypass only for synthetic
+   identities. Expect no strength forecast rows there. Never supply
+   study holdings as fixed controls.
+3. Enforce one inclusive visit cap across processes. Debit every teacher
+   step including exchange and card play, and each complete A/B proposal
+   in both exponent calls. Include repeated A pricing, all extra scorer
+   repeats, controls and failed or discarded work. Reconcile per-call
+   charges, disclose any boundary overshoot and stop incomplete on
+   failure or overrun. No success marker, retries or refills on failure.
+
 Provisionally reserve dd40–dd4f for a cost-only pilot and dd50–dd5f
-for assessment. Check direct, companion and derived keys against earlier
-inventories through dd3f, including skipped and failed requests. Before
-any pilot, bench and engine must review the source, executable, inputs,
-sizes, charges and visit ceiling. Count both calls, controls and discarded
-work once each. No pilot scores, labels or refills. Use cost and coverage
-alone to freeze the separate assessment size, cap and seeds.
+for assessment. Check direct and companion keys, redraws, proposal
+offsets, physical aliases and event keys against earlier inventories
+through dd3f, including skipped and failed requests. Record intentional
+pairings. Bench and engine must review the source, executable, inputs,
+sizes, charges and visit ceiling. No pilot scores or labels. Use cost
+and coverage alone to freeze the separate assessment size, cap and seeds.
 
 Any later decision comparison requires separate review. Use native
 Rust A selections. The diagnostic A bank need not reproduce rotated
