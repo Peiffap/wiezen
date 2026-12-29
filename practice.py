@@ -499,8 +499,7 @@ def manual_table(state, actor, *, bids=None, cards=()):
     if alone:
         menu = [(80, "Play alone", None), (81, "Pass & redeal", None)]
     elif bidding:
-        choices = [(bid, suit) for bid in bids for suit in bids[bid]]
-        menu = [(52 + i, b, s) for i, (b, s) in enumerate(choices)]
+        menu = [(i, bid, suit) for i, (bid, suit) in enumerate(bids, 52)]
     else:
         if actor != 0:
             cards = possible_cards(state, actor)

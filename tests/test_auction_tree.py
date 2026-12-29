@@ -91,11 +91,9 @@ def test_asker_can_counter_after_one_circuit():
     rows = strategy.auction_tree_advice(
         _hand(), dealer=3, turned_card="D2", bids=bids, time_budget=0.15
     )
-    assert {(r["action"], r["trump"]) for r in rows} == {
-        (action, suit)
-        for action in rules.legal_actions(bids, "D2")
-        for suit in rules.bid_suits(action, bids, "D2")
-    }
+    assert {(r["action"], r["trump"]) for r in rows} == set(
+        rules.auction_view(bids, "D2")["choices"]
+    )
     assert {r["trump"] for r in rows if r["action"] == "Abondance 9"} == {"D"}
     assert {r["trump"] for r in rows if r["action"] == "Solo"} == {None, *rules.SUITS}
 

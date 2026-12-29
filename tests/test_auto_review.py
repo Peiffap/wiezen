@@ -842,3 +842,22 @@ def test_play_only_record_keeps_contract_across_seat_rotation(
         assert inputs["declarer"] == rotated[0]
         assert inputs["partner"] == (rotated[1] if target == 8 else None)
         assert inputs["miserie_players"] == (rotated if target <= 1 else None)
+
+
+@pytest.mark.parametrize("length", [1, 4])
+def test_one_settled_auction_projection_per_actor(length, auction_projections):
+    game = review.manual_view(solo())
+    game["bids"] = game["bids"][:length]  # Older snapshots can omit closing passes.
+    for seat in range(4):
+        turns = list(review.decisions(game, seat))
+        assert turns[-1].actor == seat
+    assert auction_projections.count(length) == 4
+
+
+def test_only_settled_matching_contract_accepts_missing_passes():
+    game = review.manual_view(solo())
+    game["bids"] = game["bids"][:1]
+    with pytest.raises(ValueError, match="still needs a response"):
+        list(review.decisions(dict(game, phase="Play")))
+    with pytest.raises(ValueError, match="disagrees with the auction"):
+        list(review.decisions(dict(game, contract="Piccolo")))

@@ -449,14 +449,17 @@ def assist():
                 st.error(str(exc))
 
     if state.phase == "auction":
-        seat = rules.next_bidder(state.dealer, state.bids)
+        auction = rules.auction_view(
+            state.bids, state.turned_card, state.base_contract, dealer=state.dealer
+        )
+        seat = auction["next"]
         if seat is None:
             state.phase = "resolve"
             st.rerun()
         idx = len(state.bids)
-        options = rules.bid_options(state.bids, state.turned_card, state.base_contract)
-        clicked = practice.manual_table(state, seat, bids=options)
+        clicked = practice.manual_table(state, seat, bids=auction["choices"])
         with st.expander("Enter bid with dropdowns"):
+            options = rules.bid_options(auction["choices"])
             action = st.selectbox(
                 "Action", list(options), key=f"bid_action_{state.game_no}_{idx}"
             )

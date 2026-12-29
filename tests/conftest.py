@@ -151,3 +151,20 @@ def archive(component_click):
         return data
 
     return cards
+
+
+@pytest.fixture
+def auction_projections(monkeypatch):
+    """Count real public auction projections by prefix length."""
+    import strategy
+
+    native = strategy.require_native()
+    project = native.auction_view
+    lengths = []
+
+    def observe(bids, *args, **kwargs):
+        lengths.append(len(bids))
+        return project(bids, *args, **kwargs)
+
+    monkeypatch.setattr(native, "auction_view", observe)
+    return lengths
