@@ -382,12 +382,21 @@ cannot estimate calibration, generalization, playing strength or speed.
 Generate the following input and run `ordered_bank` as above.
 
 ```python
-prefixes = ["-", "53", "53,54,52,52", "52,53,52,52,54", "72,64,52,52,52",
-            "52,64,52,52,52", "53,52,52,52", "53,52,52,52,80", "79,30"]
+prefixes = [
+    "-",
+    "53",
+    "53,54,52,52",
+    "52,53,52,52,54",
+    "72,64,52,52,52",
+    "52,64,52,52,52",
+    "53,52,52,52",
+    "53,52,52,52,80",
+    "79,30",
+]
 for prefix in prefixes:
     deal = 15 if prefix == "79,30" else 0
     for seed in [501, 502]:
-        settings = f"{seed} {seed ^ 0x2fee8749d38d86b4} 4 2 2 0.05 0.5"
+        settings = f"{seed} {seed ^ 0x2FEE8749D38D86B4} 4 2 2 0.05 0.5"
         print(deal, prefix, "outer 16", settings)
         for arm in "AUB":
             print(deal, prefix, "paired 16", settings, arm, "select 4 0 0")
@@ -419,3 +428,10 @@ arms chose 42 there on stream 502. The 18 selections per arm consumed
 Subtracting the recorded pricing visits left 24,336,804 in every arm.
 Pricing alone accounted for 163,144 of the 164,224 B visits across the
 two single-group decisions. Actual clock costs still need measurement.
+
+The opt-in CPython 3.15.3 extension built from `4c5d2fe` (API 14, SHA-256
+`db5661e5142475dbb18cc7d1243281d73ec543d0327298cc963a2f57997ff2b5`)
+reproduced the 18 A selections, 18 B selections and nine B all-action
+reviews on choice, value, positive probability, visits, allocation counts
+and each paired row. The 18 A results also matched every non-time output
+of the pinned extension with comparisons and bid tracing enabled.
