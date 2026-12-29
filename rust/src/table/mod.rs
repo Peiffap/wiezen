@@ -9,6 +9,8 @@ mod game;
 mod mechanism;
 mod neural;
 #[cfg(test)]
+mod opening_lead;
+#[cfg(test)]
 mod ordered_fixtures;
 #[cfg(test)]
 pub(crate) mod ordered_probe;
