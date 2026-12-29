@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 import streamlit as st
@@ -10,6 +11,7 @@ import streamlit as st
 import game_history
 import live_advice
 import practice_review
+import review_store
 import rules
 import strategy
 
@@ -610,6 +612,88 @@ def manual_entries(history):
             except (KeyError, TypeError, IndexError, ValueError, AttributeError):
                 pass  # Older logs can still have live advice and an export.
         yield key or f"log-{index}", index
+
+
+def _same_play(records, saved):
+    """An early settlement omits a suffix whose ownership must be known exactly."""
+    prefix = saved["records"]
+    if (
+        not isinstance(prefix, list)
+        or not prefix
+        or len(prefix) % 4
+        or records[: len(prefix)] != prefix
+    ):
+        return False
+    if len(prefix) == 52:
+        return True
+    remaining = saved["remaining"]
+    return (
+        isinstance(remaining, dict)
+        and set(remaining) == {"0", "1", "2", "3"}
+        and all(
+            isinstance(remaining[str(p)], list)
+            and all(isinstance(card, str) for card in remaining[str(p)])
+            and sorted(remaining[str(p)])
+            == sorted(c for seat, c in records[len(prefix) :] if seat == p)
+            for p in range(4)
+        )
+    )
+
+
+def superseded_logs(history, linked, games):
+    """Resolve unkeyed pre-turned-card logs only when the pairing is unique both ways."""
+
+    def table(game):
+        return game["players"], game["game_no"], game["contract"], game.get("trump")
+
+    candidates = {}
+    for log, index in linked.items():
+        record = history[index]
+        if (
+            log in games
+            or record.get("review_key")
+            or record.get("turned_card")
+            or type(record.get("game_no")) is not int
+            or type(record.get("dealer")) is not int
+        ):
+            continue
+        try:
+            plays = [[p, c] for p, c in record["played_records"]]
+            if (
+                len(plays) != 52
+                or len({c for _, c in plays}) != 52
+                or any(
+                    type(p) is not int or p not in range(4) or not isinstance(c, str)
+                    for p, c in plays
+                )
+            ):
+                continue
+            side = practice_review.manual_view(record)["side"]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        for key, game in games.items():
+            if (
+                key not in linked
+                and game["source"] == "manual"
+                and table(game) == table(record)
+            ):
+                candidates.setdefault(key, []).append(
+                    (log, record["dealer"], side, plays)
+                )
+
+    matches = [
+        (log, key)
+        for key, saved in review_store.manual_identities(
+            practice_review.HISTORY, candidates
+        ).items()
+        for log, dealer, side, plays in candidates[key]
+        if saved["dealer"] == dealer
+        and saved["side"] == side
+        and _same_play(plays, saved)
+    ]
+    logs = Counter(log for log, _ in matches)
+    targets = Counter(key for _, key in matches)
+    return {log: key for log, key in matches if logs[log] == targets[key] == 1}
 
 
 def saved_estimates(game):

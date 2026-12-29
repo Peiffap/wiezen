@@ -95,6 +95,9 @@ target, date or game number. Try `assist solo hearts` or `game 12`.
 Accents and capitalization are optional. **Show selected** returns to the
 open game after browsing other pages. The table game number can repeat
 after a scoreboard reset. The archive number (#) distinguishes saved deals.
+When an older manual log uniquely matches a re-entered deal, Review shows
+the saved replay once. **Earlier manual log** keeps the original JSON
+available separately, including any earlier scores and advice.
 
 The progress bar counts decisions with every required view saved. It covers
 your decisions in Play and all seats in Assist when all hands are available.

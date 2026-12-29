@@ -111,6 +111,22 @@ def summaries(path):
         }
 
 
+def manual_identities(path, keys):
+    """Only unmatched manual candidates need a comparison of the recorded cards."""
+    if not keys:
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        rows = db.execute(
+            """SELECT id, json_object(
+                   'dealer', game->'dealer', 'side', game->'side',
+                   'records', game->'records', 'remaining', game->'remaining')
+               FROM deals WHERE id IN (SELECT value FROM json_each(?))
+               AND game->>'source' = 'manual' AND game->>'turned' IS NOT NULL""",
+            (json.dumps(list(keys)),),
+        )
+        return {key: json.loads(data) for key, data in rows}
+
+
 def card_data(path):
     """Read archive metadata and automatic checkpoint keys in one snapshot."""
     if not Path(path).exists():

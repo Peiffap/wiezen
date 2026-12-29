@@ -1,5 +1,6 @@
 """Saved deals and interactive move replay."""
 
+import json
 import secrets
 import sqlite3
 from datetime import datetime
@@ -514,7 +515,10 @@ def _catalog():
         {pending["review_key"]: _manual_card(pending, pending=True)} if pending else {}
     )
     cards.update(games)
-    linked = dict(game_review.manual_entries(state.get("game_history", [])))
+    history = state.get("game_history", [])
+    linked = dict(game_review.manual_entries(history))
+    aliases = game_review.superseded_logs(history, linked, games)
+    historical = {key: linked.pop(log) for log, key in aliases.items()}
     for k, index in linked.items():
         if k not in cards:
             cards[k] = _manual_card(state.game_history[index])
@@ -523,6 +527,8 @@ def _catalog():
         st.info("Finish a deal in Play or Assist to review it here.")
         return
     key = state.get("review_key")
+    if key in aliases:
+        key = state.review_key = aliases[key]
     if key not in cards:
         key = state.review_key = next(iter(cards))
     revision = state.get("review_revision", 0)
@@ -553,7 +559,7 @@ def _catalog():
         and not game_review.engine_issue()
     ):
         _poll(data=monotonic(), key="archive_poll", on_tick_change=lambda: None)
-    return key, numbers, linked
+    return key, numbers, linked, historical.get(key)
 
 
 def render():
@@ -562,7 +568,7 @@ def render():
     catalog = _catalog()
     if not catalog:
         return
-    key, numbers, linked = catalog
+    key, numbers, linked, historical = catalog
     pending = state.get("pending_manual")
     preview = pending is not None and key == pending["review_key"]
     record = pending if preview else None
@@ -666,6 +672,21 @@ def render():
             _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
     library()
+    if historical is not None:
+        with st.expander(f"Earlier manual log · Entry {historical + 1}"):
+            st.caption(
+                "This older record may have different bids or scores. "
+                "The replay and reports above use the saved review."
+            )
+            st.download_button(
+                "Download earlier log JSON",
+                json.dumps(
+                    state.game_history[historical], ensure_ascii=False, indent=2
+                ),
+                file_name=f"wiezen-log-{historical + 1}.json",
+                mime="application/json",
+                on_click="ignore",
+            )
     if record and not preview:
         try:
             game_review.saved_estimates(record)

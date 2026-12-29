@@ -465,3 +465,128 @@ def test_sparse_log_validation_preserves_input_and_rejects_bad_totals():
         game_review.replay_view(dict(record, opening_leader=1))
     with pytest.raises(ValueError, match="anonymous"):
         game_review.replay_view(dict(record, declaration=["Troel", 1, 2]))
+
+
+@pytest.mark.parametrize("early", [False, True])
+def test_superseded_log_stays_separate_from_primary_downloads(
+    archive, monkeypatch, early
+):
+    from streamlit.delta_generator import DeltaGenerator
+
+    import game_history
+
+    current = game()
+    if early:
+        assert strategy.payouts_fixed("Abondance 12", 12, [12, 0, 0, 0], 0)
+        current.update(
+            contract="Abondance 12",
+            trump="H",
+            bids=[
+                dict(
+                    seat=p,
+                    action="Pass" if p else "Abondance 12",
+                    trump=None if p else "H",
+                )
+                for p in range(4)
+            ],
+        )
+    old = dict(
+        current,
+        bids=[],
+        score_changes=[-90, 30, 30, 30],
+        decision_log=[{"original": 1}],
+    )
+    del old["turned_card"]
+    if early:
+        current.update(
+            played_records=current["played_records"][:48],
+            remaining={p: [s + "A"] for p, s in enumerate("HCDS")},
+        )
+    path = practice_review.HISTORY
+    practice_review.save(path, "primary", practice_review.manual_view(current))
+    game_history.save_history([], [old])
+    before = path.read_bytes(), game_history.HISTORY_FILE.read_bytes()
+    files = {}
+
+    def download(self, label, data, **kwargs):
+        files[label] = data() if callable(data) else data
+
+    monkeypatch.setattr(DeltaGenerator, "download_button", download)
+    monkeypatch.setattr(
+        game_review.st,
+        "download_button",
+        lambda *args, **kwargs: download(None, *args, **kwargs),
+    )
+    app = AppTest.from_string(
+        """
+import streamlit as st
+import practice_coach, game_history
+st.session_state.setdefault("game_history",game_history.load_history())
+st.session_state.setdefault("review_key","log-0")
+practice_coach.render()
+""",
+        default_timeout=20,
+    ).run()
+    assert not app.exception and not app.error
+    result = archive(app)
+    assert result["selected"] == "primary"
+    assert [g["key"] for g in result["games"]] == ["primary"]
+    assert result["games"][0]["score"] == 75
+    selected = json.loads(files["Download game JSON"])
+    assert selected["turned"] == "S2" and selected["scores"][0] == 75
+    assert "decision_log" not in selected and "automatic_review" not in selected
+    assert "-90" not in files["Download Markdown report"]
+    assert json.loads(files["Download earlier log JSON"]) == old
+    assert before == (path.read_bytes(), game_history.HISTORY_FILE.read_bytes())
+
+
+def test_unlinked_manual_matches_require_unique_deals_and_exact_ownership():
+    path = practice_review.HISTORY
+    current = game()
+    old = dict(current, turned_card=None)
+
+    def matches(*history):
+        return game_review.superseded_logs(
+            history,
+            dict(game_review.manual_entries(history)),
+            practice_review.cards(path),
+        )
+
+    view = practice_review.manual_view(current)
+    practice_review.save(path, "practice", dict(view, source="practice"))
+    practice_review.save(
+        path, "unrelated", dict(view, records=view["records"][4:] + view["records"][:4])
+    )
+    assert not matches(old)
+    practice_review.save(path, "primary", view)
+    assert matches(old) == {"log-0": "primary"}
+    for change in (
+        dict(dealer=1),
+        dict(game_no=9),
+        dict(trump="H"),
+        dict(declarer=2),
+        dict(players=old["players"][::-1]),
+        dict(review_key="different"),
+        dict(turned_card="S2"),
+    ):
+        assert not matches(dict(old, **change))
+    assert not matches(old, old)
+    assert not matches(old, dict(current, review_key="primary"))
+    practice_review.save(path, "duplicate", view)
+    assert not matches(old)
+    prefix = view["records"][:48]
+    for bad in (None, 42, [42], "HA"):
+        remaining = {str(i): [s + "A"] for i, s in enumerate("HCDS")}
+        remaining["0"] = bad
+        assert not game_review._same_play(
+            view["records"], dict(records=prefix, remaining=remaining)
+        )
+    assert not game_review._same_play(
+        view["records"], dict(records=prefix, remaining=None)
+    )
+    assert not game_review._same_play(
+        view["records"],
+        dict(
+            records=prefix, remaining={str(i): [s + "A"] for i, s in enumerate("CHDS")}
+        ),
+    )
