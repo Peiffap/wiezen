@@ -33,28 +33,18 @@ def _seats(*values):
 
 
 def validate_turned(hand, dealer, turned_card):
-    _seats(dealer)
-    if turned_card not in DECK or (turned_card in hand) != (dealer == 0):
-        raise ValueError("The turned-up card must belong to the dealer")
+    _native().turned_cards(codec.mask(list(hand)), dealer, codec.card_id(turned_card))
 
 
 def validate_declarations(hand, declarations, dealer=None, turned_card=None):
-    """Check all public facts, including those known before seat zero speaks."""
-    _seats(*declarations)
+    """Translate the Assist choices and return the announced contract and seat."""
     labels = {"Troel (3 aces)": "Troel", "Troela (4 aces)": "Troela", "No Troel": None}
-    own = _native().declaration(codec.mask(list(hand)))
-    if 0 in declarations and labels.get(declarations[0], "") != own:
-        raise ValueError(f"Your hand requires {own or 'No Troel'}")
-    announced = [
-        (p, labels.get(name)) for p, name in declarations.items() if name != "No Troel"
-    ]
-    if len(announced) > 1 or any(not name for _, name in announced):
-        raise ValueError("Only one Troel or Troela declaration is possible")
-    if turned_card is not None:
-        validate_turned(hand, dealer, turned_card)
-    if announced:
-        caller, name = announced[0]
-        _check_position(hand, [], dealer, turned_card, (name, caller, None), None, {})
+    return _native().declarations(
+        codec.mask(list(hand)),
+        [(seat, labels.get(label, "")) for seat, label in declarations.items()],
+        dealer,
+        codec.card_id(turned_card) if turned_card is not None else None,
+    )
 
 
 def validate_partner(hand, contract, declarer, partner, dealer=None, turned_card=None):
@@ -337,35 +327,39 @@ def validate_open_hands(
     _check_position(hand, [], dealer, turned_card, declaration, None, open_hands)
 
 
+def request_cards(
+    hand, dealer, turned_card, owner, refused, refusing=None, choice=None
+):
+    return codec.labels(
+        _native().manual_request(
+            codec.mask(list(hand)),
+            dealer,
+            codec.card_id(turned_card),
+            owner,
+            codec.records([(p, c) for c, p in refused or ()]),
+            refusing,
+            (codec.card_id(choice[0]), codec.card_id(choice[1])) if choice else None,
+        )
+    )
+
+
 def validate_refusal(hand, dealer, turned_card, card, owner, players, refused=()):
-    if owner == dealer or owner not in players or dealer not in players:
-        raise ValueError("Only another Miserie declarer can refuse the dealer")
-    if card in dict(refused):
-        raise ValueError("Choose a different card after a refusal")
-    _check_position(
-        hand, [], dealer, turned_card, None, None, {}, refused=[*refused, (card, owner)]
+    request_cards(
+        hand,
+        dealer,
+        turned_card,
+        owner,
+        refused,
+        list(players or ()),
+        (turned_card, card),
     )
 
 
 def validate_exchange(hand, dealer, turned_card, exchange, refused=()):
     """Validate original ownership and return a new post-exchange user hand."""
-    validate_turned(hand, dealer, turned_card)
-    exchange_owners(dealer, exchange)
     turned, requested, owner = exchange
-    if (
-        turned != turned_card
-        or (requested in hand) != (owner == 0)
-        or requested in dict(refused)
-    ):
-        raise ValueError(
-            "Requested card conflicts with the original hand or previous refusal"
+    return set(
+        request_cards(
+            hand, dealer, turned_card, owner, refused, choice=(turned, requested)
         )
-    result = codec.exchange(
-        codec.mask(list(hand)),
-        codec.card_id(turned),
-        codec.card_id(requested),
-        dealer,
-        owner,
     )
-    _check_position(result, [], dealer, turned_card, None, None, {}, exchange, refused)
-    return set(result)

@@ -61,30 +61,25 @@ def known_hands(state):
 
 def choices(state, seat, other, refuse, selected):
     """Filter the deck with the same ownership checks used at submission."""
+    if state.phase == "trump":
+        core = strategy.require_native()
+        yield from core.cards.labels(
+            core.turned_cards(core.cards.mask(state.your_hand), state.dealer)
+        )
+        return
+    if state.phase == "exchange":
+        yield from rules.request_cards(
+            state.your_hand,
+            state.dealer,
+            state.turned_card,
+            seat,
+            state.refused,
+            state.miserie_players if refuse else None,
+        )
+        return
     for card in strategy.DECK:
         try:
-            if state.phase == "trump":
-                rules.validate_turned(state.your_hand, state.dealer, card)
-            elif state.phase == "exchange":
-                if refuse:
-                    rules.validate_refusal(
-                        state.your_hand,
-                        state.dealer,
-                        state.turned_card,
-                        card,
-                        seat,
-                        state.miserie_players,
-                        state.refused,
-                    )
-                else:
-                    rules.validate_exchange(
-                        state.your_hand,
-                        state.dealer,
-                        state.turned_card,
-                        (state.turned_card, card, seat),
-                        state.refused,
-                    )
-            elif state.phase == "expose":
+            if state.phase == "expose":
                 rules.validate_open_hands(
                     state.your_hand,
                     state.dealer,

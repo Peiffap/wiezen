@@ -4,6 +4,9 @@ use pyo3::exceptions::PyValueError;
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_position, m)?)?;
+    m.add_function(wrap_pyfunction!(turned_cards, m)?)?;
+    m.add_function(wrap_pyfunction!(declarations, m)?)?;
+    m.add_function(wrap_pyfunction!(manual_request, m)?)?;
     m.add_function(wrap_pyfunction!(possible_cards, m)?)?;
     m.add_function(wrap_pyfunction!(declaration, m)?)?;
     m.add_function(wrap_pyfunction!(partner_lead, m)?)?;
@@ -218,4 +221,40 @@ fn possible_cards(
         forced,
     )
     .0)
+}
+
+#[pyfunction]
+#[pyo3(signature=(hand,dealer,card=None))]
+fn turned_cards(hand: Hand, dealer: PlayerId, card: Option<Card>) -> PyResult<u64> {
+    if let Some(card) = card {
+        manual::check_turn(hand, dealer, card).map_err(PyValueError::new_err)?;
+    }
+    Ok(manual::turns(hand, dealer).0)
+}
+
+#[pyfunction]
+#[pyo3(signature=(hand,answers,dealer,turned))]
+fn declarations(
+    hand: Hand,
+    answers: Vec<(PlayerId, Option<String>)>,
+    dealer: Option<PlayerId>,
+    turned: Option<Card>,
+) -> PyResult<Option<(&'static str, u8)>> {
+    manual::declarations(hand, answers, dealer, turned).map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+#[pyo3(signature=(hand,dealer,turned,owner,refused,refusing,choice))]
+fn manual_request(
+    hand: Hand,
+    dealer: PlayerId,
+    turned: Card,
+    owner: PlayerId,
+    refused: Vec<(PlayerId, Card)>,
+    refusing: Option<Vec<PlayerId>>,
+    choice: Option<(Card, Card)>,
+) -> PyResult<u64> {
+    manual::request(hand, dealer, turned, owner, refused, refusing, choice)
+        .map(|h| h.0)
+        .map_err(PyValueError::new_err)
 }
