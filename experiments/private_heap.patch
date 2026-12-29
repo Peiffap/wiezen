@@ -1,0 +1,101 @@
+diff --git a/rust/src/auction.rs b/rust/src/auction.rs
+index a79c812..2c8cbbb 100644
+--- a/rust/src/auction.rs
++++ b/rust/src/auction.rs
+@@ -8,18 +8,5 @@ type Standing = (Bid, Option<u8>, [bool; 4]);
+ #[derive(Default)]
+-struct Trials(
+-    Vec<(ContractSpec, [Hand; 4], search::Tree)>,
+-    #[cfg(all(test, feature = "rl"))] usize,
+-);
++struct Trials(Vec<(ContractSpec, [Hand; 4], search::Tree)>);
+ impl Trials {
+     fn points(&mut self, seat: u8, state: AuctionState, hands: [Hand; 4]) -> Result<f64, String> {
+-        // Offline price convergence can use more worlds than a single
+-        // bounded tree supports. Keep reuse capped, not the sample size.
+-        #[cfg(all(test, feature = "rl"))]
+-        {
+-            if self.1 == budget::MAX_EFFORT {
+-                self.0.clear();
+-                self.1 = 0;
+-            }
+-            self.1 += 1;
+-        }
+         let spec = state
+@@ -179,2 +166,4 @@ impl Bidder {
+                     };
++                    #[cfg(all(test, feature = "rl"))]
++                    saved.parked(-1, true);
+                     prefix = *saved;
+@@ -214,2 +203,4 @@ impl Bidder {
+                         prefix.upper = upper;
++                        #[cfg(all(test, feature = "rl"))]
++                        prefix.parked(1, false);
+                         self.scores.push((key, Price::Paused(Box::new(prefix))));
+@@ -548,2 +539,4 @@ impl<'a> Replies<'a> {
+             // Retain its private samples but discard their previous prices.
++            #[cfg(all(test, feature = "rl"))]
++            bidder.unpark_all();
+             bidder.scores.clear();
+@@ -1450 +1443,26 @@ mod tests {
+ }
++
++#[cfg(all(test, feature = "rl"))]
++impl Prefix {
++    fn parked(&self, delta: i64, resumed: bool) {
++        let trees = &self.trials.0;
++        let bytes = trees.iter().map(|t| t.2.held_bytes()).sum();
++        crate::table::private_heap::retain(bytes, trees.len(), delta, resumed);
++    }
++}
++#[cfg(all(test, feature = "rl"))]
++impl Bidder {
++    fn unpark_all(&self) {
++        for (_, v) in &self.scores {
++            if let Price::Paused(p) = v {
++                p.parked(-1, false);
++            }
++        }
++    }
++}
++#[cfg(all(test, feature = "rl"))]
++impl Drop for Bidder {
++    fn drop(&mut self) {
++        self.unpark_all();
++    }
++}
+diff --git a/rust/src/tree.rs b/rust/src/tree.rs
+index ac2a054..d494702 100644
+--- a/rust/src/tree.rs
++++ b/rust/src/tree.rs
+@@ -701 +701,21 @@ mod tests {
+ }
++
++#[cfg(all(test, feature = "rl"))]
++impl Tree {
++    pub(crate) fn held_bytes(&self) -> usize {
++        self.edges.capacity() * std::mem::size_of::<Edge>()
++            + self.tails.capacity() * std::mem::size_of::<Tail>()
++    }
++}
++#[cfg(all(test, feature = "rl"))]
++pub(crate) fn spare_bytes(clear: bool) -> usize {
++    SPARE.with(|s| {
++        let buffers = s.take();
++        let bytes = buffers.0.capacity() * std::mem::size_of::<Edge>()
++            + buffers.1.capacity() * std::mem::size_of::<Tail>();
++        if !clear {
++            s.set(buffers);
++        }
++        bytes
++    })
++}
+diff --git a/rust/src/table/mod.rs b/rust/src/table/mod.rs
+index 2103475..474ba3d 100644
+--- a/rust/src/table/mod.rs
++++ b/rust/src/table/mod.rs
+@@ -27 +27,4 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+ }
++
++#[cfg(test)]
++pub(crate) mod private_heap;
