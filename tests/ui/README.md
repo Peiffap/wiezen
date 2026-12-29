@@ -17,8 +17,9 @@ clang -fobjc-arc -framework AppKit -framework WebKit tests/ui/snapshot.m -o "$ou
 "$out/snapshot" "$out/poll.html" "$out/poll-phone" 390 900
 "$out/snapshot" "$out/review.html" "$out/replay" 1100 1190
 "$out/snapshot" "$out/review.html" "$out/review" 390 2005
-"$out/snapshot" "$out/help.html" "$out/help" 1100 1120
-"$out/snapshot" "$out/help.html" "$out/help-phone" 390 1940
+"$out/snapshot" "$out/help.html" "$out/help" 1100 1140
+"$out/snapshot" "$out/help.html" "$out/help-phone" 390 1960
+"$out/snapshot" "$out/help.html" "$out/help-small" 320 2050
 "$out/snapshot" "$out/retry.html" "$out/retry" 1100 565
 "$out/snapshot" "$out/retry.html" "$out/retry-phone" 390 950
 "$out/snapshot" "$out/answer.html" "$out/answer" 1100 1210
@@ -46,6 +47,10 @@ and selected hover style. Verify those selectors after upgrading Streamlit.
 The Assist examples check hand entry and in-game choices. They verify suit
 order, rank positions, touch target size and focus after a server response
 or a change of turn.
+
+The help fixture updates a different decision while a player reads the
+replay. It checks focus, Escape dismissal, tap pinning and single-tap
+closure across polls. Removing the control or switching games clears the pin.
 
 The poll fixture uses a MutationObserver on a grid of 240 synthetic games.
 It counts added buttons, removed buttons and added nodes inside the grid

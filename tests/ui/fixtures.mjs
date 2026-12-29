@@ -320,7 +320,56 @@ function checkPicker(render, parentElement, data, root) {
   show(data.token);
 }
 
-function checkHelp(root, leaveOpen) {
+function checkHelpPoll(render, parentElement, data, root) {
+  const index = root.view.i;
+  const help = () => root.querySelector(".legend button");
+  const poll = (snapshot) => render({parentElement, data:snapshot});
+  const expect = (open) => {
+    const button = help();
+    if (root.view.i !== index || parentElement.activeElement !== button ||
+        button.nextElementSibling.hidden === open || button.getAttribute("aria-expanded") !== String(open))
+      throw Error("Lost replay focus or expected help state " + open);
+  };
+  // Another position progresses while the player reads this one.
+  const update = structuredClone(data);
+  const event = update.events[1];
+  event.analysis = null;
+  poll(update);
+  const original = help();
+  original.focus({preventScroll:true});
+  expect(true);
+  original.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+  poll(update);
+  if (help() !== original) throw Error("Identical poll replaced help");
+  expect(false);
+  event.position = {state:"running"};
+  poll(update);
+  expect(false);
+  help().click();
+  poll(data);
+  expect(true);
+  help().click();
+  expect(false);
+
+  help().blur();
+  help().focus({preventScroll:true});
+  poll(update);
+  expect(true);
+  help().click(); // Keyboard focus alone must not count as a tap pin.
+  expect(true);
+  update.events[index].analysis = null;
+  poll(update);
+  if (help() || root.querySelector(".help [aria-expanded=true]")) throw Error("Help outlived its control");
+  poll(data);
+  if (!help().nextElementSibling.hidden) throw Error("Stale pin");
+  help().click();
+  poll({...data,key:"another-game"});
+  if (!help().nextElementSibling.hidden || parentElement.activeElement === help()) throw Error("Pin crossed games");
+  poll(data);
+  help().click();
+}
+
+function checkHelp(root) {
   const index = root.view.i;
   for (const button of root.querySelectorAll(".help button")) {
     const tip = button.nextElementSibling;
@@ -342,7 +391,6 @@ function checkHelp(root, leaveOpen) {
     if (!tip.hidden || root.view.i !== index) throw Error("Help moved replay");
     button.blur();
   }
-  if (leaveOpen) root.querySelector(".legend button").click();
 }
 
 function checkRetry(root, preview, poll) {
@@ -380,11 +428,13 @@ ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, da
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
 ${id === "entry" || data.manual ? "(" + checkPicker.toString() + ")(render,parentElement,data,root);" : ""}
-${id === "review" ? "(" + checkHelp.toString() + ")(root," + (preview === "help") + ");" : ""}
+${id === "review" ? "(" + checkHelp.toString() + ")(root);" : ""}
 ${preview === "exchange" ? "(" + checkBiddingHand.toString() + ")(root);" : ""}
 ${preview.startsWith("retry") ? "(" + checkRetry.toString() + ")(root," + JSON.stringify(preview) + ",()=>render({parentElement,data:{...data,token:'poll'}}));" : ""}
-const first=root.firstElementChild, index=root.view?.i;
+let first=root.firstElementChild;
+const index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
+${preview === "help" ? "(" + checkHelpPoll.toString() + ")(render,parentElement,data,root); first=root.firstElementChild;" : ""}
 if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");
 return [root.id,index,audit(parentElement,mode)];});
 })()</script>`;
