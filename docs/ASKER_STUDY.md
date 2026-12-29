@@ -123,3 +123,29 @@ A pause file in ROOT prevents launching the next stage.
 ```sh
 nice -n 15 uv run --no-sync python -m experiments.mechanism.asker_panel "$ROOT" "$PROBE" "$RELEASE" "$SHA"
 ```
+
+## Analysis
+
+The frozen probe is b94b789bd4f1d817d4789f3cf3a6696bc6aee4baf79b8782d902a56bcd4abae0
+with executable SHA-256
+`889fb5088fd8ea199be360d89bc4f951a5d6d5c0dc35ef69bdd7d983d7f0f14b`.
+All Rust searches use this executable. Use a matched API 16 project
+environment to score completed synthetic trick totals. Keep the output
+outside Git. Check all forecast seals before the separate settlement run.
+
+```sh
+nice -n 15 uv run --no-sync python -m experiments.mechanism.asker_checks "$ROOT"
+nice -n 15 uv run --no-sync python -m experiments.mechanism.asker_report "$ROOT" "$ROOT-report"
+```
+
+Each matched-menu rank comparison contributes to its ordered pair of
+asker hands. Average within pair first, then weight supported ordered
+pairs equally. Resample whole hands, keeping copies of the same hand
+out of cross-hand comparisons. Report the number of draws that still
+have support. A larger join probability or margin assigned to the
+actual join earns one, an inversion zero, a tie half. The empirical
+frequency baseline is computed once for each omitted hand. Intervals
+on its paired losses condition on those predictions. Summaries by
+turn follow the same procedure. Counts and point diagnostics include
+all outcomes in their designated group. A forced first turn can also
+contribute a different, later decision to the voluntary sample.
