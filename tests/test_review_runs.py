@@ -81,7 +81,8 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
 def test_policy_change_never_reuses_or_finishes_a_previous_run(queue, monkeypatch):
     path, _, calls = queue
     view = redeal()
-    old = review.request_review(path, "deal", 7, 3, view=view)
+    review.save(path, "deal", view)
+    old = review.request_review(path, "deal", 7, 3)
     monkeypatch.setattr(review, "POLICY", "changed-confirmation")
     review._worker(path)
     snapshot = review.selected(path, "deal")
@@ -93,7 +94,8 @@ def test_policy_change_never_reuses_or_finishes_a_previous_run(queue, monkeypatc
 def test_retry_stale_engine_and_atomic_personal_publication(queue, monkeypatch):
     path, launches, calls = queue
     view = dict(redeal(), source="manual")
-    first = review.request_review(path, "deal", 3, 2, view=view)
+    review.save(path, "deal", view)
+    first = review.request_review(path, "deal", 3, 2)
     review._worker(path)
     assert review.selected(path, "deal", 0)["results"] == []
     pending = review.request_review(path, "deal", 7, 2)
@@ -135,7 +137,8 @@ def test_personal_early_finish_and_live_clock_separation(queue, monkeypatch):
     path, _, calls = queue
     view = dict(redeal(), source="manual")
     del view["remaining"]
-    run = review.request_review(path, "one", 3, 2, view=view)
+    review.save(path, "one", view)
+    run = review.request_review(path, "one", 3, 2)
     review._worker(path)
     snapshot = review.selected(path, "one")
     assert calls == [(0, "Bid 1", False, 3)]
@@ -155,7 +158,7 @@ def test_personal_early_finish_and_live_clock_separation(queue, monkeypatch):
 def test_bad_request_never_creates_archive(queue, bid, card):
     path, _, _ = queue
     with pytest.raises(ValueError):
-        review.request_review(path, "bad", bid, card, view=redeal())
+        review.request_review(path, "bad", bid, card)
     assert not path.exists()
 
 
@@ -235,7 +238,8 @@ def test_manual_play_preserves_only_recorded_bids(queue, monkeypatch, sparse):
         )
 
     monkeypatch.setattr(review, "_evaluate", evaluate)
-    review.request_review(path, "log", 8, 3, view=view)
+    review.save(path, "log", view)
+    review.request_review(path, "log", 8, 3)
     review._worker(path)
     snapshot = review.selected(path, "log")
     assert snapshot["status"] == "done"
@@ -302,7 +306,8 @@ def test_saved_progress_counts_each_completed_perspective(queue, monkeypatch):
     path, _, _ = queue
     record = solo()
     del record["bids"]
-    review.request_review(path, "solo", 3, 1, view=review.manual_view(record))
+    review.save(path, "solo", review.manual_view(record))
+    review.request_review(path, "solo", 3, 1)
     done = []
 
     def evaluate(turn, seed, seconds):

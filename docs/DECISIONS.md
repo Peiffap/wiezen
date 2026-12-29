@@ -30,21 +30,22 @@ reconstruct the information available to players.
 
 ## Manual entry and storage
 
-Keep UI, public-state validation, player names and local JSON in Python.
+Keep UI and player names in Python. Use one SQLite store for both tables.
 Reject impossible transitions before updating the session. A hidden hand
 can only be checked for consistency with public facts. Mandatory declarations,
 including a negative round, constrain the deal before any card exchange.
 
 Match standings by trimmed, case-insensitive name so changing seats preserves
 totals. Four distinct names are required. A rename is a different identity.
-In Assist, start a fresh scoreboard only on explicit request at setup or
-between hands. Keep all earlier games and their review identities. Save
-the selected seating and dealer immediately. Each scoreboard starts at
-Game 1 with zero points for everyone. Play tables remain independent.
-Use atomic replacement and reject stale session writes. Keep history and
-experiment output outside source control.
+Start both tables at Game 1 on upgrade and keep every SQLite review.
+Earlier games have no reliable session identity. Leave them unassigned.
+Never read, write or import manual logs. Each table resumes its own setup
+and standings until an explicit new session. Keep previous sessions for
+viewing. Save the session ID and actual settings with each game. Play
+totals follow seats so identical names cannot merge two players.
+Reject stale saves in the same transaction that stores the game.
 
-Use one optional startup setting, `WIEZEN_DATA_DIR`, for both histories
+Use one optional startup setting, `WIEZEN_DATA_DIR`, for the database
 and practice checkpoint discovery. Preserve checkout-local defaults.
 Never silently fall back to another directory or migrate a user's data
 when a configured directory is unavailable.

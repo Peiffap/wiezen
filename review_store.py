@@ -6,11 +6,27 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+ASSIST_FIELDS = (
+    "tricks_won",
+    "auction_log",
+    "decision_log",
+    "ended_early",
+    "dealer_withdrew",
+    "declarations",
+    "opening_leader",
+    "target",
+    "utility_per_opponent",
+    "scoring_version",
+    "advice_perspective",
+)
+
 
 def snapshot(view, picks):
     if view["phase"] != "Done":
         raise ValueError("Finish the deal before saving it")
     fields = (
+        "session_id",
+        "setup",
         "players",
         "game_no",
         "dealer",
@@ -27,6 +43,7 @@ def snapshot(view, picks):
         "refused",
         "scores",
         "remaining",
+        *ASSIST_FIELDS,
     )
     game = {k: view[k] for k in fields if k in view}
     game.update(
@@ -73,10 +90,10 @@ def write(path):
 
 
 def insert(db, key, game):
-    db.execute(
+    return db.execute(
         "INSERT OR IGNORE INTO deals(id, game, results) VALUES(?, ?, '[]')",
         (key, game),
-    )
+    ).rowcount
 
 
 def save(path, key, view, picks=()):
@@ -127,7 +144,7 @@ def card_data(path):
             """SELECT id, json_object(
                    'date', game->'date', 'source', game->'source',
                    'players', game->'players', 'game_no', game->'game_no',
-                   'opponents', game->'opponents',
+                   'opponents', game->'opponents', 'session_id', game->'session_id',
                    'contract', game->'contract', 'trump', game->'trump',
                    'score', game->'$.scores[0]', 'bids', game->'bids',
                    'known', json_type(game,'$.remaining') IN ('object','array')),

@@ -45,17 +45,19 @@ inherits the setting and receives the exact absolute SQLite path. Its
 working directory stays with the release that launched it. Keep that
 release and environment available until the worker exits.
 
-`game_history.py` reads a JSON list in the data directory. It checks the prior
-contents before saving, serializes writes within a process and replaces the
-file from a temporary sibling. This is local single-process storage. In-flight
-deals live in session state. Redeals go to the replay archive only. On restart the app uses the
-last saved table and the next dealer. A manual reset appends a
-`type: scoreboard_start` entry with the selected players and upcoming dealer.
-Count scores and game numbers only after the latest such entry. Review
-skips the markers while retaining original log indices for legacy IDs.
-Totals follow trimmed, case-folded names.
-`strategy.cumulative_scores` uses recorded deltas where present and applies
-the [current table](RULES.md#scoring) to complete unscored results.
+Each table has its own durable session. `scoreboard.py` reads the latest
+session for that mode without creating one. Starting a session inserts a
+new row. Saving setup advances the current revision. Under the same SQLite
+write lock, settlement checks the session and revision, saves the setup
+used on the deal with its session ID, and advances the dealer. Repeated
+submissions of the same deal do not add points twice. Another tab cannot
+save a hand into a replacement session.
+
+Standings come from settled deals indexed by session. Assist follows
+trimmed, case-folded names across seat changes. A redeal rotates the
+dealer but leaves the Assist game number unchanged. Play counts deals
+and scores by seat, including identically named bots. Earlier SQLite
+games have no session assignment. No historical game is rewritten.
 
 ## Auction state
 
@@ -397,11 +399,10 @@ after both views finish. Earlier pairs remain available during work and
 after failures. The human review selection stays independent. Releases
 without position support cannot see these claims.
 
-Back up both `wiezen_game_history.json` and `practice_history.sqlite3`.
-Stop writers and allow workers to finish before copying the files or
-switching releases. For an open database use SQLite's backup API to
-include committed changes in the write-ahead log. A JSON-only backup
-omits new reviews. Older releases can read legacy results but cannot
+Back up `practice_history.sqlite3`. Stop writers and allow workers to
+finish before copying or switching releases. For an open database use
+SQLite's backup API to include committed changes in the write-ahead log.
+Older releases can read legacy results but cannot
 see versioned estimates or safely process their jobs. Keep a separate
 pre-upgrade backup for rollback and never share a queue across releases.
 

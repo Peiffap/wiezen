@@ -1,6 +1,5 @@
-"""Exercise the actual Streamlit transitions with an isolated game log."""
+"""Exercise the actual Streamlit transitions with an isolated SQLite archive."""
 
-import json
 from pathlib import Path
 from threading import Event
 
@@ -8,10 +7,10 @@ import pytest
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.util import patch_config_options
 
-import game_history
 import practice
 import practice_review
 import rules
+import scoreboard
 import strategy
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
@@ -226,7 +225,8 @@ def test_unjoined_vraag_and_all_pass(decision):
     assert app.session_state["phase"] == "hand"
     assert app.session_state["dealer"] == 1
     assert app.session_state["game_no"] == 1
-    assert not app.session_state["game_history"]
+    assert app.session_state["assist_board"].dealer == 1
+    assert scoreboard.load(practice_review.HISTORY).game_no == 1
     assert not app.session_state["bids"]
 
 
@@ -255,12 +255,12 @@ def test_three_miseries_preserve_defender_and_individual_scores(monkeypatch):
     assert len(observed) == 12  # The last card is forced.
     assert all(set(declarers) == {1, 2, 3} for declarers in observed)
     click(app, "Apply calculated score and start next game")
-    (game,) = game_history.load_history()
-    assert set(game["miserie_players"]) == {1, 2, 3}
+    ((game, _),) = practice_review.history(practice_review.HISTORY).values()
+    assert set(game["side"]) == {1, 2, 3}
     assert game["tricks_won"] == [0, 13, 0, 0]
     assert game["utility_per_opponent"] is None
-    assert game["score_changes"] == [-7, -35, 21, 21]
-    assert app.session_state["scores"] == game["score_changes"]
+    assert game["scores"] == [-7, -35, 21, 21]
+    assert app.session_state["scores"] == game["scores"]
 
 
 @patch_config_options({"runner.magicEnabled": False})
@@ -276,14 +276,14 @@ def test_complete_deal_restart_and_preserve_turn_on_rejection():
             assert not app.error
     assert app.session_state["phase"] == "score"
     click(app, "Apply calculated score and start next game")
-    (game,) = game_history.load_history()
+    ((game, _),) = practice_review.history(practice_review.HISTORY).values()
     assert game["tricks_won"] == [13, 0, 0, 0]
-    assert game["turned_card"] == "H2"
-    assert game["score_changes"] == [20, -20, -20, 20]
+    assert game["turned"] == "H2"
+    assert game["scores"] == [20, -20, -20, 20]
     restarted = AppTest.from_file(str(APP), default_timeout=15).run()
     assert restarted.session_state["game_no"] == 2
     assert restarted.session_state["dealer"] == 1
-    assert restarted.session_state["scores"] == game["score_changes"]
+    assert restarted.session_state["scores"] == game["scores"]
 
 
 def test_open_miserie_reveal_and_public_ownership(monkeypatch):
@@ -356,7 +356,6 @@ def test_review_only_lists_sqlite_games(archive):
         practice_review.save(practice_review.HISTORY, key, view)
     app = AppTest.from_file(str(APP), default_timeout=15)
     app.query_params["mode"] = "review"
-    app.session_state["game_history"] = [game(), game(), game()]
     app.session_state["review_key"] = "log-0"
     app.run()
     assert not app.exception and not app.error
@@ -368,38 +367,32 @@ def test_review_only_lists_sqlite_games(archive):
     assert not practice_review.status(practice_review.HISTORY)
 
 
-def test_unreadable_or_stale_log_is_never_overwritten():
-    game_history.HISTORY_FILE.write_text("{", encoding="utf-8")
+def test_unreadable_archive_is_never_overwritten():
+    path = practice_review.HISTORY
+    path.write_bytes(b"not a database")
     app = AppTest.from_file(str(APP), default_timeout=15).run()
     assert app.error and not app.exception
-    with pytest.raises(json.JSONDecodeError):
-        game_history.save_history([], [{}])
-    assert game_history.HISTORY_FILE.read_text(encoding="utf-8") == "{"
-    game_history.HISTORY_FILE.write_text("[{}]", encoding="utf-8")
-    with pytest.raises(ValueError, match="another session"):
-        game_history.save_history([], [{"game_no": 1}])
-    assert game_history.load_history() == [{}]
+    assert path.read_bytes() == b"not a database"
 
 
 def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
-    old = dict(
-        game_no=12,
-        players=["A", "B", "C", "D"],
-        dealer=1,
-        score_changes=[3, -1, -1, -1],
-    )
-    game_history.save_history([], [old])
+    path = practice_review.HISTORY
+    from test_game_review import game
+
+    view = practice_review.manual_view(game())
+    view.update(game_no=1, players=["A", "B", "C", "D"], dealer=1)
+    old = practice_review.archive_manual("one", view, scoreboard.Board())
     stale = AppTest.from_file(str(APP), default_timeout=15).run()
     app = AppTest.from_file(str(APP), default_timeout=15).run()
-    assert app.session_state["game_no"] == 13
+    assert app.session_state["game_no"] == 2
     app.text_input(key="player_name_0").input(" b ")
     click(app, "Start new scoreboard")
-    assert app.error and game_history.load_history() == [old]
+    assert app.error and scoreboard.load(path) == old
     app.text_input(key="player_name_1").input("A")
     click(app, "Start new scoreboard")
     assert app.session_state["phase"] == "hand"
-    saved = game_history.load_history()
-    assert saved[0] == old
+    saved = scoreboard.load(path)
+    assert practice_review.cards(path)["one"]["game_no"] == 1
     for table in (app, AppTest.from_file(str(APP), default_timeout=15).run()):
         assert table.session_state["scores"] == [0] * 4
         assert table.session_state["game_no"] == 1
@@ -408,10 +401,10 @@ def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
     click(stale, "Start new scoreboard")
     assert "another session" in stale.error[0].value
     assert (
-        stale.session_state["game_no"] == 13
+        stale.session_state["game_no"] == 2
         and stale.session_state["phase"] == "players"
     )
-    assert game_history.load_history() == saved
+    assert scoreboard.load(path) == saved
 
 
 def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews(archive):
@@ -427,7 +420,7 @@ def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews(archive):
             assert app.session_state["game_no"] == 1
             assert app.text_input(key="draft_hand").value == HEARTS
             assert app.selectbox(key="draft_dealer").value == 0
-            assert game_history.next_table(game_history.load_history())[2] == 0
+            assert scoreboard.load(practice_review.HISTORY).dealer == 0
         click(app, "Save hand and turn up dealer's card")
         app.text_input[0].input("H2")
         click(app, "Reveal trump and continue")
@@ -447,11 +440,13 @@ def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews(archive):
     assert practice_review.status(practice_review.HISTORY) == dict.fromkeys(
         keys, "queued"
     )
-    history = game_history.load_history()
-    assert [(g["review_key"], g["game_no"]) for g in history if "review_key" in g] == [
+    cards = practice_review.cards(practice_review.HISTORY)
+    assert [(key, cards[key]["game_no"]) for key in reversed(cards)] == [
         (key, 1) for key in keys
     ]
-    assert game_history.leaderboard(history, [" left ", "You", "Right", "Across"]) == [
+    assert scoreboard.load(practice_review.HISTORY).scores(
+        [" left ", "You", "Right", "Across"]
+    ) == [
         -21,
         7,
         7,
@@ -574,11 +569,10 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     view, _ = practice_review.history(practice_review.HISTORY)[key]
     assert view["source"] == "manual" and not practice_review.fixed_available(view)
     assert view["records"][-1] == [0, "H3"]
-    (game,) = game_history.load_history()
-    assert game["played_records"] == view["records"]
-    assert game["ended_early"] and len(game["played_records"]) == 4
-    assert game["score_changes"] == [7, -21, 7, 7]
-    assert app.session_state["scores"] == game["score_changes"]
+    game = view
+    assert game["ended_early"] and len(game["records"]) == 4
+    assert game["scores"] == [7, -21, 7, 7]
+    assert app.session_state["scores"] == game["scores"]
     assert app.text_input(key="draft_hand").value == ""
     assert app.selectbox(key="draft_dealer").value == 1
     click(app, "Review last deal")

@@ -23,6 +23,8 @@ def test_card_progress_counts_complete_original_turns_only(queue, monkeypatch):
         date=cards["first"]["date"],
         source="practice",
         players=view["players"],
+        opponents=[],
+        session_id=None,
         game_no=4,
         contract="Miserie",
         target=0,
@@ -70,7 +72,8 @@ def test_card_progress_counts_complete_original_turns_only(queue, monkeypatch):
 
 def test_personal_and_position_only_have_no_automatic_progress(queue):
     path, _, _ = queue
-    review.request_review(path, "first", 5, 3, view=redeal())
+    review.save(path, "first", redeal())
+    review.request_review(path, "first", 5, 3)
     review.request_position(path, "first", 1, 0)
     for _ in range(2):
         card = review.cards(path)["first"]

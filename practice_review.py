@@ -14,6 +14,7 @@ from pathlib import Path
 import data_paths
 import review_store
 import rules
+import scoreboard
 import strategy
 from review_store import pending as pending
 from review_store import save as save
@@ -29,7 +30,7 @@ HISTORY = data_paths.DATA_DIR / "practice_history.sqlite3"
 
 
 def manual_view(record):
-    """Adapt a scored manual log to the end-of-table practice representation."""
+    """Adapt the confirmed Assist settlement to the shared replay snapshot."""
     records = record["played_records"]
     played = {c for _, c in records}
     declaration = record.get("declaration")
@@ -63,17 +64,41 @@ def manual_view(record):
         refused=record.get("refused") or [],
         scores=record["score_changes"],
         remaining=strategy.review_remaining(record),
+        **{
+            field: record[field]
+            for field in review_store.ASSIST_FIELDS
+            if field in record
+        },
     )
 
 
-def archive_manual(key, view):
-    """Preserve the scored replay if the engine changed after settlement."""
-    try:
-        strategy.require_native()
-    except RuntimeError:
-        save(HISTORY, key, view)
-    else:
-        enqueue(HISTORY, key, view)
+def archive_manual(key, view, board):
+    if view.get("source") != "manual":
+        raise ValueError("Expected an Assist game")
+    return _archive(key, view, board, ())
+
+
+def archive_play(key, view, board, picks):
+    if view.get("source", "practice") != "practice":
+        raise ValueError("Expected a Play game")
+    return _archive(key, view, board, picks)
+
+
+def _archive(key, view, board, picks):
+    """Commit the deal, session progress and automatic job under one lock."""
+    with review_store.write(HISTORY) as db:
+        board, inserted = scoreboard.record(db, key, view, board, picks)
+        if not inserted:
+            return board
+        try:
+            settings = _settings(BID_SECONDS, CARD_SECONDS)
+        except (OSError, RuntimeError):
+            # A changed engine must not lose a confirmed settlement.
+            db.execute("INSERT INTO jobs(id,state) VALUES(?, 'queued')", (key,))
+        else:
+            review_store.request(db, key, settings, "all")
+            _start(db, HISTORY)
+    return board
 
 
 def _next(db, *, urgent=False, manual_only=False):
@@ -191,14 +216,11 @@ def matching_run(snapshot, bid_seconds, move_seconds):
     )
 
 
-def request_review(path, key, bid_seconds, move_seconds, *, view=None):
+def request_review(path, key, bid_seconds, move_seconds):
     """Reuse a completed personal result or queue only its missing estimates."""
     settings = _settings(bid_seconds, move_seconds)
-    game = review_store.snapshot(view, ()) if view is not None else None
     with review_store.write(path) as db:
-        if game:
-            review_store.insert(db, key, game)
-        elif not db.execute("SELECT 1 FROM deals WHERE id=?", (key,)).fetchone():
+        if not db.execute("SELECT 1 FROM deals WHERE id=?", (key,)).fetchone():
             raise KeyError(key)
         run = review_store.request(db, key, settings, "personal")
         _start(db, path)
@@ -808,7 +830,7 @@ def cards(path):
         game["bids"] = bids
         game["source"] = game.get("source") or "practice"
         players = game["players"]
-        bots = game.pop("opponents")
+        bots = game["opponents"]
         if not isinstance(players, list) or not all(
             isinstance(p, str) for p in players
         ):
