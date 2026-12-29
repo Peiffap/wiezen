@@ -94,3 +94,31 @@ def test_reconstruct_hindsight_once_without_putting_it_in_public_turns(
     assert len(builds) == 1
     review.review_deal(path, "one")
     assert len(builds) == 1
+
+
+@pytest.mark.parametrize("seat", [True, False, -1, 4, 256])
+def test_helpers_require_exact_seat_numbers(seat):
+    for operation in (
+        lambda: codec.position(8191, 0, [], seat),
+        lambda: codec.exchange(1, 0, 13, seat, 1),
+        lambda: codec.exchange(1, 0, 13, 0, seat),
+        lambda: codec.records([(seat, "H2")]),
+        lambda: codec.timeline([], {seat: 1}),
+        lambda: strategy.require_native().trick_winner([(seat, 0)], None),
+    ):
+        with pytest.raises(ValueError):
+            operation()
+
+
+def test_unknown_hand_is_never_fabricated_in_read_only_mode(monkeypatch):
+    hands = [strategy.DECK[i : i + 13] for i in range(0, 52, 13)]
+    record = dict(
+        hand=hands[0],
+        open_hands={1: hands[1], 2: hands[2]},
+        played_records=[(p, hand[0]) for p, hand in enumerate(hands)],
+    )
+    assert strategy.review_remaining(record)[3] == sorted(hands[3][1:])
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    assert strategy.review_remaining(record) is None
+    record["remaining"] = dict(enumerate(hands))
+    assert strategy.review_remaining(record) is record["remaining"]

@@ -4,7 +4,7 @@ use super::*;
 use evidence::{play_evidence, review_hands};
 use pyo3::{exceptions::PyValueError, types::PyDict};
 
-type Hands = HashMap<u8, Hand>;
+type Hands = HashMap<PlayerId, Hand>;
 type Rows = Vec<Py<PyDict>>;
 use public_auction::Action;
 
@@ -21,8 +21,8 @@ pub(super) struct Observation {
 
 #[derive(FromPyObject)]
 struct PlayState {
-    seat: u8,
-    played_records: Vec<(u8, Card)>,
+    seat: PlayerId,
+    played_records: Vec<(PlayerId, Card)>,
     trump: Option<String>,
     voids: HashMap<u8, Vec<String>>,
     contract: String,
@@ -355,7 +355,6 @@ fn cards(
     } = config;
     let contract = contract.as_str();
     let trump = trump.as_deref();
-    let seat = PlayerId::try_from(seat).map_err(PyValueError::new_err)?;
     let declarer = PlayerId::try_from(declarer).map_err(PyValueError::new_err)?;
     let partner = partner
         .map(PlayerId::try_from)

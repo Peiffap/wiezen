@@ -2,27 +2,26 @@
 use crate::{sampling, Card, ContractKind, Hand, PlayerId};
 use std::collections::HashMap;
 
-pub(super) fn parse_seat_map(raw: HashMap<u8, Hand>) -> Result<[Hand; 4], String> {
+pub(super) fn seat_map(raw: HashMap<PlayerId, Hand>) -> [Hand; 4] {
     let mut hands = [Hand::default(); 4];
-    for (seat, cards) in raw {
-        let p = PlayerId::try_from(seat)?;
+    for (p, cards) in raw {
         hands[p.0 as usize] = cards;
     }
-    Ok(hands)
+    hands
 }
 
 /// Hindsight replaces only the outer sampler's known cards. Check the
 /// decision-time evidence before replacing it. DealSampler then checks
 /// exclusivity, voids, declarations and pre-exchange ownership as usual.
 pub(super) fn review_hands(
-    raw: HashMap<u8, Hand>,
+    raw: HashMap<PlayerId, Hand>,
     known: [Hand; 4],
     played: [Hand; 4],
 ) -> Result<[Hand; 4], String> {
     if raw.len() != 4 {
         return Err("fixed_hands must contain all four seats, including empty hands".into());
     }
-    let hands = parse_seat_map(raw)?;
+    let hands = seat_map(raw);
     for p in 0..4 {
         if hands[p].len() + played[p].len() != 13 {
             return Err(format!(
@@ -66,12 +65,12 @@ pub(super) fn play_evidence(
     players: [bool; 4],
     dealer: Option<PlayerId>,
     turned: Option<Card>,
-    visible: HashMap<u8, Hand>,
+    visible: HashMap<PlayerId, Hand>,
     exchange: Option<(Card, Card, u8)>,
     refused: Vec<(Card, u8)>,
 ) -> Result<Option<sampling::Exchange>, String> {
-    let shown: [bool; 4] = std::array::from_fn(|i| visible.contains_key(&(i as u8)));
-    let mut exposed = parse_seat_map(visible)?;
+    let shown: [bool; 4] = std::array::from_fn(|i| visible.contains_key(&PlayerId(i as u8)));
+    let mut exposed = seat_map(visible);
     for (p, hand) in exposed.iter_mut().enumerate() {
         let shown = shown[p];
         if kind == ContractKind::MiserieOnTable && players[p] {
@@ -161,7 +160,8 @@ mod tests {
     #[test]
     fn hindsight_requires_exact_remaining_sizes_and_all_known_owners() {
         let hands = std::array::from_fn(|p| Hand(0x1fff << (13 * p)));
-        let raw: HashMap<u8, Hand> = (0..4).map(|p| (p, hands[p as usize])).collect();
+        let raw: HashMap<PlayerId, Hand> =
+            (0..4).map(|p| (PlayerId(p), hands[p as usize])).collect();
         let mut known = [Hand::default(); 4];
         known[0] = hands[0];
         known[3] = Hand(1 << 39);
@@ -169,15 +169,15 @@ mod tests {
         assert_eq!(review_hands(raw.clone(), known, played).unwrap(), hands);
 
         let mut wrong_owner = raw.clone();
-        wrong_owner.insert(3, raw[&2]);
-        wrong_owner.insert(2, raw[&3]);
+        wrong_owner.insert(PlayerId(3), raw[&PlayerId(2)]);
+        wrong_owner.insert(PlayerId(2), raw[&PlayerId(3)]);
         assert!(review_hands(wrong_owner, known, played).is_err());
         let mut remaining = raw;
-        remaining.insert(1, Hand::default());
+        remaining.insert(PlayerId(1), Hand::default());
         assert!(review_hands(remaining.clone(), known, played).is_err());
         played[1] = hands[1];
         assert!(review_hands(remaining.clone(), known, played).is_ok());
-        remaining.remove(&1);
+        remaining.remove(&PlayerId(1));
         assert!(review_hands(remaining, known, played).is_err());
     }
 
@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn all_open_declarers_are_required_before_play() {
         let mut known = [Hand::default(); 4];
-        let mut visible = HashMap::from([(1, Hand(0x1fff << 13))]);
+        let mut visible = HashMap::from([(PlayerId(1), Hand(0x1fff << 13))]);
         let validate = |hands: &mut [Hand; 4], shown| {
             play_evidence(
                 hands,
@@ -208,7 +208,7 @@ mod tests {
             )
         };
         assert!(validate(&mut known, visible.clone()).is_err());
-        visible.insert(2, Hand(0x1fff << 26));
+        visible.insert(PlayerId(2), Hand(0x1fff << 26));
         assert!(validate(&mut known, visible).is_ok());
         assert!(known[1].contains(Card::parse("CA").unwrap()));
         assert!(known[2].contains(Card::parse("DA").unwrap()));

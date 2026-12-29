@@ -16,6 +16,13 @@ fn number(value: Borrowed<'_, '_, PyAny>, upper: u64) -> PyResult<u64> {
     )))
 }
 
+impl<'a, 'py> FromPyObject<'a, 'py> for PlayerId {
+    type Error = PyErr;
+    fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        Ok(PlayerId(number(value, 4)? as u8))
+    }
+}
+
 impl<'a, 'py> FromPyObject<'a, 'py> for Hand {
     type Error = PyErr;
     fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
@@ -80,17 +87,17 @@ fn labels(hand: Hand) -> Vec<String> {
 }
 
 #[pyfunction]
-fn records(plays: Vec<(u8, String)>) -> PyResult<Vec<(u8, u8)>> {
+fn records(plays: Vec<(PlayerId, String)>) -> PyResult<Vec<(u8, u8)>> {
     plays
         .into_iter()
-        .map(|(seat, text)| Ok((seat, card_id(&text)?)))
+        .map(|(seat, text)| Ok((seat.0, card_id(&text)?)))
         .collect()
 }
 
 #[pyfunction]
-fn hands(raw: HashMap<u8, Vec<String>>) -> PyResult<HashMap<u8, u64>> {
+fn hands(raw: HashMap<PlayerId, Vec<String>>) -> PyResult<HashMap<u8, u64>> {
     raw.into_iter()
-        .map(|(seat, cards)| Ok((seat, mask(cards)?)))
+        .map(|(seat, cards)| Ok((seat.0, mask(cards)?)))
         .collect()
 }
 
@@ -100,12 +107,15 @@ fn remaining(hand: Hand, played: Hand) -> Vec<String> {
 }
 
 #[pyfunction]
-fn known(raw: Vec<Hand>, evidence: Vec<(u8, Card)>, played: Hand) -> PyResult<Vec<Vec<String>>> {
+fn known(
+    raw: Vec<Hand>,
+    evidence: Vec<(PlayerId, Card)>,
+    played: Hand,
+) -> PyResult<Vec<Vec<String>>> {
     let mut hands: [Hand; 4] = raw
         .try_into()
         .map_err(|_| PyValueError::new_err("expected four hands"))?;
-    for (p, card) in evidence {
-        let seat = PlayerId::try_from(p).map_err(PyValueError::new_err)?;
+    for (seat, card) in evidence {
         evidence::record_owner(&mut hands, &[], seat, card).map_err(PyValueError::new_err)?;
     }
     Ok(hands.map(|h| remaining(h, played)).into())
@@ -116,12 +126,17 @@ fn exchange(
     hand: Hand,
     turned: Card,
     requested: Card,
-    dealer: u8,
-    owner: u8,
+    dealer: PlayerId,
+    owner: PlayerId,
 ) -> PyResult<Vec<String>> {
+    if dealer == owner || turned == requested {
+        return Err(PyValueError::new_err(
+            "exchange needs distinct seats and cards",
+        ));
+    }
     let mut h = hand;
-    if dealer == 0 || owner == 0 {
-        let (give, take) = if dealer == 0 {
+    if dealer.0 == 0 || owner.0 == 0 {
+        let (give, take) = if dealer.0 == 0 {
             (turned, requested)
         } else {
             (requested, turned)
@@ -138,9 +153,12 @@ fn exchange(
 
 /// Only for settled archives. Keep private reconstruction out of Observation.
 #[pyfunction]
-fn timeline(plays: Vec<(u8, Card)>, remaining: HashMap<u8, Hand>) -> PyResult<Vec<[u64; 4]>> {
+fn timeline(
+    plays: Vec<(PlayerId, Card)>,
+    remaining: HashMap<PlayerId, Hand>,
+) -> PyResult<Vec<[u64; 4]>> {
     let plays = rules_api::parse_records(plays)?;
-    let mut deal = evidence::parse_seat_map(remaining).map_err(PyValueError::new_err)?;
+    let mut deal = evidence::seat_map(remaining);
     let mut used = Hand::default();
     for hand in deal {
         if used.0 & hand.0 != 0 {
@@ -166,14 +184,14 @@ fn timeline(plays: Vec<(u8, Card)>, remaining: HashMap<u8, Hand>) -> PyResult<Ve
 #[pyfunction]
 fn restore(
     mut hands: [Hand; 4],
-    dealer: u8,
+    dealer: PlayerId,
     turned: Card,
     requested: Card,
-    owner: u8,
+    owner: PlayerId,
 ) -> PyResult<[u64; 4]> {
     sampling::Exchange {
-        dealer: PlayerId::try_from(dealer).map_err(PyValueError::new_err)?,
-        owner: PlayerId::try_from(owner).map_err(PyValueError::new_err)?,
+        dealer,
+        owner,
         turned,
         requested,
     }
@@ -185,7 +203,7 @@ fn restore(
 #[pyfunction]
 fn unseen(known: Vec<Hand>) -> Vec<String> {
     let used = known.iter().fold(0, |mask, h| mask | h.0);
-    labels(Hand((1 << 52) - 1 & !used))
+    labels(Hand(((1 << 52) - 1) & !used))
 }
 
 #[pyfunction]
@@ -194,7 +212,12 @@ fn subset(cards: Hand, available: Hand) -> bool {
 }
 
 #[pyfunction]
-fn position(hand: Hand, played: Hand, plays: Vec<(u8, Card)>, seat: u8) -> PyResult<()> {
+fn position(
+    hand: Hand,
+    played: Hand,
+    plays: Vec<(PlayerId, Card)>,
+    seat: PlayerId,
+) -> PyResult<()> {
     let mut seen = Hand::default();
     for &(_, card) in &plays {
         seen.insert(card).map_err(PyValueError::new_err)?;

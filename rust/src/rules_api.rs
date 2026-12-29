@@ -14,13 +14,15 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-pub(super) fn parse_records(played_records: Vec<(u8, Card)>) -> PyResult<Vec<(u8, Card)>> {
+pub(super) fn parse_records(played_records: Vec<(PlayerId, Card)>) -> PyResult<Vec<(u8, Card)>> {
     let mut seen = Hand::default();
-    for &(seat, card) in &played_records {
-        PlayerId::try_from(seat).map_err(PyValueError::new_err)?;
-        seen.insert(card).map_err(PyValueError::new_err)?;
-    }
-    Ok(played_records)
+    played_records
+        .into_iter()
+        .map(|(seat, card)| {
+            seen.insert(card).map_err(PyValueError::new_err)?;
+            Ok((seat.0, card))
+        })
+        .collect()
 }
 
 pub(super) fn totals(tricks_won: Vec<u8>) -> PyResult<[u8; 4]> {
@@ -46,7 +48,7 @@ fn legal_cards(hand: Vec<Card>, lead: Option<Card>) -> PyResult<Vec<u8>> {
 }
 
 #[pyfunction]
-fn trick_winner(plays: Vec<(u8, Card)>, trump: Option<&str>) -> PyResult<u8> {
+fn trick_winner(plays: Vec<(PlayerId, Card)>, trump: Option<&str>) -> PyResult<u8> {
     let mut trick = Trick::default();
     for (p, card) in parse_records(plays)? {
         trick
@@ -67,7 +69,7 @@ type Prefix = ([u32; 4], u8, u8, [String; 4]);
 #[pyfunction]
 #[pyo3(signature=(plays, leader, trump, contract, target, declarer, partner))]
 fn play_prefix(
-    plays: Vec<(u8, Card)>,
+    plays: Vec<(PlayerId, Card)>,
     leader: u8,
     trump: Option<&str>,
     contract: &str,
@@ -137,8 +139,8 @@ fn partner_lead(cards: Hand, label: &str) -> PyResult<u8> {
 }
 
 #[pyfunction]
-fn forced_opening(hands: HashMap<u8, Hand>, label: &str, caller: u8) -> PyResult<(u8, u8)> {
-    let deal = evidence::parse_seat_map(hands).map_err(PyValueError::new_err)?;
+fn forced_opening(hands: HashMap<PlayerId, Hand>, label: &str, caller: u8) -> PyResult<(u8, u8)> {
+    let deal = evidence::seat_map(hands);
     (0..4)
         .find_map(|p| {
             bidding::troel_forced_card(&deal, label, caller, p).map(|card| (p, card.index()))
@@ -151,16 +153,15 @@ fn forced_opening(hands: HashMap<u8, Hand>, label: &str, caller: u8) -> PyResult
 #[pyfunction]
 #[pyo3(signature=(owners, plays, declared, opening, exchange))]
 fn validate_position(
-    owners: Vec<(u8, Card)>,
-    plays: Vec<(u8, Card)>,
+    owners: Vec<(PlayerId, Card)>,
+    plays: Vec<(PlayerId, Card)>,
     declared: Option<(&str, u8, Option<u8>)>,
     opening: Option<Card>,
     exchange: Option<(u8, Card, Card, u8)>,
 ) -> PyResult<()> {
     let records = parse_records(plays)?;
     let mut known = [Hand::default(); 4];
-    for (p, card) in owners {
-        let owner = PlayerId::try_from(p).map_err(PyValueError::new_err)?;
+    for (owner, card) in owners {
         evidence::record_owner(&mut known, &records, owner, card).map_err(PyValueError::new_err)?;
     }
     let swap = if let Some((dealer, turned, requested, owner)) = exchange {

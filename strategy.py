@@ -661,16 +661,22 @@ def review_remaining(record):
     records = record["played_records"]
     if len(records) == 52 or not record.get("open_hands"):
         return None
-    # Two exposed opponents plus our own hand determine the fourth by exclusion.
-    played = {card for _, card in records}
-    exposed = {
-        int(p): set(h) - played for p, h in (record.get("open_hands") or {}).items()
-    }
-    exposed[0] = set(record["hand"]) - played
+    # Archives remain readable without inferring an unknown fourth hand.
+    try:
+        cards = require_native().cards
+    except RuntimeError:
+        return None
+    exposed = {int(p): list(h) for p, h in record["open_hands"].items()}
+    exposed[0] = record["hand"]
     if len(exposed) < 3:
         return None
-    unseen = rules.DECK.difference(played, *exposed.values())
-    return {p: sorted(exposed.get(p, unseen)) for p in range(4)}
+    hands = cards.hands(exposed)
+    played = cards.mask([c for _, c in records])
+    unseen = cards.unseen([played, *hands.values()])
+    return {
+        p: sorted(cards.remaining(hands[p], played) if p in hands else unseen)
+        for p in range(4)
+    }
 
 
 def review_hands(
