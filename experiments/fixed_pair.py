@@ -180,7 +180,7 @@ def main(argv=None):
             if (
                 meta["native"] != hash_before
                 or meta["auction"] != manifest["auction"]
-                or meta["api"] != 14
+                or meta["api"] not in (14, 15)
             ):
                 raise ValueError("Changed binary, rules or API")
             builds[name] = dict(**meta, declared_revision=revision)

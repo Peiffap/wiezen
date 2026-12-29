@@ -213,7 +213,7 @@ holdings affect only the outer sampler. Every legal card keeps its own row,
 but only the representative contributes evaluated samples. Each worker can
 reuse one empty tree allocation. No edge or visit survives a decision.
 
-Native API 14 exposes `RANK_GROUPING = "completed_tricks_v1"`. Record the
+Native API 15 exposes `RANK_GROUPING = "completed_tricks_v1"`. Record the
 build as well as this policy marker. Historical Rust A results predate the
 change. The named `contract_ranks` and `stratified_ranks` comparators use
 strict adjacency, retaining the same public boundaries. The fixture
@@ -492,9 +492,22 @@ raises its loader error. `strategy` retains that error for
 `require_native()`. Only saved records and downloads remain accessible
 without an engine. A missing historical score cannot be reconstructed
 and scoring guides require Rust. Play, Assist, scoring and simulations
-require API 14 and callable entry points. Practice additionally checks for `PracticeTable`.
+require API 15 and callable entry points. Practice additionally checks for `PracticeTable`.
 
-The additive manual rules in `rust/src/rules_api.rs` expose `legal_cards`,
+API 15 moves card input conversion into `_wiezen_core.cards`. The Rust
+`Card` index is 0 through 51, suits HCDS and ranks 2 through A. A
+`Hand` uses the low 52 bits. ID zero is H2. Only `None` means missing.
+The checked numeric interface rejects booleans, negative values,
+out-of-deck IDs and high bits. A collection must pass duplicate checks
+before becoming a hand. Order matters for `(seat, id)` play records
+and the legal menu, so these stay ordered. The native search takes a
+mask for each private, visible or fixed hand and returns numeric card
+and representative IDs. Bid names and suit symbols remain text.
+Direct API 14 callers must update and rebuild together. High-level
+advice, manual input, table presentation, snapshots and downloads
+retain card labels. Read-only archives use the labels they stored.
+
+The manual rules in `rust/src/rules_api.rs` expose `legal_cards`,
 `trick_winner`, `play_prefix` and `payouts_fixed`. Rebuild older API 14
 extensions before play. The ordered prefix uses the search position's
 transitions and returns completed trick counts, current leader, next seat
@@ -520,7 +533,7 @@ with the same `Position::legal` as a native table. Search releases the GIL.
 
 For cancellable advice, create one `strategy.search_cancel_token()` per
 request and pass `cancel=token` to `auction_tree_advice` or `recommend`.
-The factory checks for the additive API 14 feature and reports a stale build.
+The factory checks for this feature and reports a stale build.
 Calling `token.cancel()` from another thread is idempotent. It sets a
 one-way flag shared by the root and its Rayon workers. Each worker installs
 the flag alongside the existing deadline and restores its previous context

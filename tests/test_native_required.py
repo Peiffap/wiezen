@@ -101,7 +101,7 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
         players=["You", "B", "C", "D"],
         game_no=1,
         dealer=3,
-        hand=strategy.DECK[:13],
+        hand=["H" + r for r in "2 3 4 5 6 7 8 9 10 J Q K A".split()],
         turned_card="S2",
         contract="Vraag alleen",
         declarer=0,

@@ -210,6 +210,22 @@ rating curves. Keep the candidate clock fixed and verify that the challenger
 is harder on fresh boards. Report redeals alongside Elo so a tendency to
 pass is visible even if the player beats the initial weights.
 
+## Shared Rust game logic
+
+Keep Streamlit. Python handles input, display, storage and orchestration.
+Use a single Rust implementation for each game computation, including
+card handling, replay, legal actions, simulation and settlement. Keep
+domain code independent of Python so other Rust callers can reuse it.
+
+## Native card representation
+
+Use Rust's existing Card and Hand for all numeric conversion. Keep the
+numeric PyO3 interface and the consuming app in the same release. Direct
+callers of evaluate and rule operations must encode their input through
+the native cards module. Preserve ordered moves, the public visibility
+boundary, and readable history and downloads. Historical measurement
+builds keep their pinned code and extension.
+
 ## One review library
 
 Use one selector for Play (bots), Review (both tables) and Assist (manual).
