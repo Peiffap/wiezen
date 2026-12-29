@@ -170,3 +170,54 @@ new reply conditioning. Neither these synthetic contrasts nor lower
 variation establish calibrated beliefs or a fixed point. Keep the
 reference. Test exact reuse of repeated evidence and independent
 natural teachers before increasing the depth of private reasoning.
+
+## Natural mixed bidding histories
+
+Use the Rust test driver to collect actual decisions through the first
+physical lead, or through a redeal. Each line contains a decimal deal,
+a first search seed, sweeps (1–4096), private effort (1–32) and four
+absolute seat policies in order from zero. Each policy can be A, V2, G0,
+G1 or G2. Bids and unjoined decisions use the **same all-action search**
+as the independent label driver above. All seats use fixed Rust A for
+exchange requests and the first lead. Keep the actual sampled alias.
+A forced step consumes a turn index and no search. Block off 256 seeds
+per line, beginning with the first search seed. The key for a search
+is the base plus the zero-based turn. Keep fit and assessment deals,
+teacher seeds, independent proxy seeds and review streams disjoint.
+Every supplied fit file reserves its source deal and stream IDs on all
+rows, including controls and inherited generations. A deal may repeat
+with disjoint streams to measure seed noise or compare lineups. Treat
+all such rows as a single deal cluster. Use separate invocations to
+repeat streams across arms on matched deals.
+
+With the environment and build from Reproduction, run a small check
+in a coordinated slot. These settings test the driver only.
+
+```sh
+dir="$(mktemp -d)"
+export WIEZEN_MIXED_INPUT="$dir/mixed.in" WIEZEN_MIXED_OUTPUT="$dir/mixed.out"
+printf '0 1000 2 2 A V2 G0 A\n1 1256 2 2 G0 G0 G0 G0\n' > "$WIEZEN_MIXED_INPUT"
+nice -n 10 uv run --no-sync cargo test --release --locked \
+  --manifest-path rust/Cargo.toml --features rl table::aware::frozen_mixed \
+  -- --exact --ignored --test-threads=1
+```
+
+Generate G0 histories first. Before running any G1 seats, collect **all**
+eligible G0 bid prefixes for fitting with separate decision and proxy
+streams in `frozen_auction`. Set `WIEZEN_MIXED_G1` to that complete G0
+output. Repeat with pure G1 seats on new deals. Set `WIEZEN_MIXED_G2`
+to the complete G1 output, including its inherited sources. Mixed
+games using both generations need both files. Use separate held-apart
+games to evaluate the resulting models and retain every exit. The
+search never uses a realized partner hand to choose a bid.
+
+Each `step` has the same fields as `ordered_teacher`, then two fields
+for the executed policy and effective outer sample count of the bid.
+The latter is absent (`-`) outside bid decisions. Both are absent on
+forced turns. The legal list and group count distinguish one physical
+choice from one group with several aliases. Each `end` gives the row
+index, `lead` or `redeal`, contract and total tree visits. Check that
+every row replays and that these totals sum to the starting
+`WIEZEN_AWARE_CAP` minus the remaining visits printed after the row
+count on the final `done` line. The cap is cooperative. A failed
+command or missing final line invalidates the entire file.
