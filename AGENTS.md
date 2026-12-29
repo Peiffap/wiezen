@@ -43,14 +43,29 @@ Report any push failure immediately. Respect later requests to work locally.
   `docs/RULES.md`. Persist explicit seat changes. A scoring change needs a
   rules update and independent expected results for every boundary.
 
-## Implementation
+## Rust engine merge rule
 
-Keep Streamlit for the UI. Give each rule and game computation one Rust
-implementation shared by play, advice, review and offline evaluation.
-Keep typed state and replay usable independently of PyO3. Python handles
-input, presentation, storage and orchestration. Use the native cards
-module for label conversion. Never implement a parallel card encoding,
-simulation, legality check or payoff calculation in Python.
+**Block any change that implements production engine behavior outside Rust.**
+This includes opt-in models and experimental policies. If a change can alter
+a legal action, a simulated trajectory, a belief about a hand, the search
+budget allocation, a recommendation, a tie break or a payout, implement
+that behavior once in Rust. Reuse it across Play, Assist, Review, training
+games and benchmarks. Extend the shared implementation when a caller
+needs more information. Never add a second implementation or fallback.
+
+Python and JavaScript may collect inputs, select a native policy and clock,
+call it, persist results and display them. Offline tools may schedule runs,
+fit parameters and audit or summarize recorded outputs. They must not
+supply game decisions, duplicate feature definitions or adjust Rust rankings.
+Use the native card codec. Keep the engine independent of PyO3.
+
+For each engine change, identify the Rust entry point in the PR and show
+that affected callers agree on a fixed synthetic position. Test the actual
+native code. When promoting an experiment, remove any superseded decision
+path and keep historical reproduction pinned to its original revision.
+Follow the compatibility process above for public interface changes.
+
+## Implementation
 
 - `practice.py`, `practice.js` and `practice.css` render both live modes.
   Share the seat layout, cards and styling with replay via `table_ui.py`,

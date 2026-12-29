@@ -213,10 +213,13 @@ pass is visible even if the player beats the initial weights.
 
 ## Shared Rust game logic
 
-Keep Streamlit. Python handles input, display, storage and orchestration.
-Use a single Rust implementation for each game computation, including
-card handling, replay, legal actions, simulation and settlement. Keep
-domain code independent of Python so other Rust callers can reuse it.
+A position must receive the same treatment in a benchmark and at the
+table. Even a small Python adjustment to a score or tie can make the
+benchmark evaluate a different player. Apply the [Rust merge rule](../AGENTS.md#rust-engine-merge-rule)
+to experiments as soon as they influence a decision. For example, Rust
+must rank playing alone against a redeal. Streamlit can format those
+ranked rows. A report can independently check their recorded values
+without feeding an adjustment back into play.
 
 ## Native card representation
 
