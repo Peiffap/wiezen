@@ -174,12 +174,11 @@ def test_partner_can_only_lead_the_forced_card(name, opening):
     assert strategy.partner_lead(partner_hand, name) == opening
     native = strategy.require_native()
     prefix = strategy.codec.records([(1, opening)])
-    won, leader, seat, _ = native.play_prefix(
-        prefix, 1, None, name, rules.TARGETS[name], 3, 1
-    )
-    assert (won, leader, seat) == ([0] * 4, 1, 2)
+    state = native.replay_prefix(prefix, 1, None, name, rules.TARGETS[name], 3, 1)
+    assert (state["won"], state["lead"], state["actor"]) == ([0] * 4, 1, 2)
+    assert state["trump"] == opening[0] and state["trick_start"] == 0
     with pytest.raises(ValueError):
-        native.play_prefix(prefix, 1, "C", name, rules.TARGETS[name], 3, 1)
+        native.replay_prefix(prefix, 1, "C", name, rules.TARGETS[name], 3, 1)
 
 
 @pytest.mark.parametrize("name,opening", [("Troel", "SA"), ("Troela", "HQ")])
@@ -866,7 +865,7 @@ def test_every_partial_settlement_against_final_score_vectors():
                         result = children.pop() if len(children) == 1 else None
                     outcomes[won] = result
                     args = (name, rules.TARGETS[name], won, 2, partner, players)
-                    assert strategy.payouts_fixed(*args[:4], players) == (
+                    assert _wiezen_core.payouts_fixed(*args[:4], players) == (
                         result is not None
                     )
                     if result is None:

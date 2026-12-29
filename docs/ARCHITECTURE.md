@@ -11,9 +11,11 @@ completion test as the full 13-card check at submission.
 The [auction diagram](RULES.md#auction-state-diagram) follows the live
 phases. Reveal the dealer's last card before declarations. Before play,
 resolve the surviving contract's partner, exchange or exposed hands.
-Assist checkpoints the next seat, lead, trump, trick, counts, voids and advice log
-length before accepting each validated play. Undo restores those facts and
-increments the component revision. A different play clears the redo list.
+Assist keeps the opening leader and trump plus the ordered plays. Each move,
+undo and redo uses Rust replay to restore the next seat, resolved trump,
+partial trick, counts, voids and settlement. Undo removes advice for the
+retracted play and increments the component revision. A different play clears
+the redo list.
 The pending result stays in Assist. Commit the confirmed score and its
 review request together so corrections cannot leave stale jobs. `live_advice.py`
 renders the ranked bids and legal plays. `practice_coach.py` selects the
@@ -550,10 +552,11 @@ advice, manual input, table presentation, snapshots and downloads
 retain card labels. Read-only archives use the labels they stored.
 
 The manual rules in `rust/src/rules_api.rs` expose `legal_cards`,
-`trick_winner`, `play_prefix` and `payouts_fixed`. Rebuild older API 14
-extensions before play. The ordered prefix uses the search position's
-transitions and returns completed trick counts, current leader, next seat
-and observed voids. A partial trick has a leading seat but contributes
+`trick_winner`, `replay_prefix` and `payouts_fixed`. Rebuild extensions
+missing the named prefix response before play. The ordered prefix uses
+the search position's transitions and returns completed trick counts,
+current leader, next seat, resolved trump, start of the current trick,
+settlement and observed voids. A partial trick has a leading seat but contributes
 no trick to the counts. Hand order survives follow-suit filtering.
 
 The wrapper records the binary's device, inode, size and modification time

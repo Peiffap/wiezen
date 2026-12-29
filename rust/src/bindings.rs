@@ -54,7 +54,7 @@ impl PlayState {
             .transpose()
             .map_err(PyValueError::new_err)?;
         let trump = parse_trump(self.trump.as_deref()).map_err(PyValueError::new_err)?;
-        let mut spec = ContractSpec::from_prefix(
+        ContractSpec::from_prefix(
             declarer,
             partner,
             &self.contract,
@@ -63,11 +63,9 @@ impl PlayState {
             leader,
             self.played_records.first().map(|p| p.1),
             (leader == self.seat).then_some(hand),
+            self.miserie_players.as_deref(),
         )
-        .map_err(PyValueError::new_err)?;
-        spec.independent = declarer_mask(spec.kind, declarer, self.miserie_players.as_deref())
-            .map_err(PyValueError::new_err)?;
-        Ok(spec)
+        .map_err(PyValueError::new_err)
     }
 }
 

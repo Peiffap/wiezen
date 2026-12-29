@@ -13,7 +13,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(forced_opening, m)?)?;
     m.add_function(wrap_pyfunction!(legal_cards, m)?)?;
     m.add_function(wrap_pyfunction!(trick_winner, m)?)?;
-    m.add_function(wrap_pyfunction!(play_prefix, m)?)?;
+    m.add_function(wrap_pyfunction!(replay_prefix, m)?)?;
     m.add_function(wrap_pyfunction!(payouts_fixed, m)?)?;
     Ok(())
 }
@@ -68,12 +68,21 @@ fn trick_winner(plays: Vec<(PlayerId, Card)>, trump: Option<&str>) -> PyResult<u
         .ok_or_else(|| PyValueError::new_err("empty trick"))
 }
 
-type Prefix = ([u32; 4], u8, u8, [String; 4]);
+#[derive(IntoPyObject)]
+struct Prefix {
+    won: [u32; 4],
+    lead: u8,
+    actor: u8,
+    voids: [String; 4],
+    trump: Option<char>,
+    trick_start: usize,
+    settled: bool,
+}
 
 #[pyfunction]
-#[pyo3(signature=(plays, leader, trump, contract, target, declarer, partner, hand=None))]
+#[pyo3(signature=(plays, leader, trump, contract, target, declarer, partner, hand=None, *, miserie_players=None))]
 #[allow(clippy::too_many_arguments)]
-fn play_prefix(
+fn replay_prefix(
     plays: Vec<(PlayerId, Card)>,
     leader: PlayerId,
     trump: Option<&str>,
@@ -82,6 +91,7 @@ fn play_prefix(
     declarer: PlayerId,
     partner: Option<PlayerId>,
     hand: Option<Hand>,
+    miserie_players: Option<Vec<u8>>,
 ) -> PyResult<Prefix> {
     let records = parse_records(plays)?;
     let spec = ContractSpec::from_prefix(
@@ -93,6 +103,7 @@ fn play_prefix(
         leader,
         records.first().map(|p| p.1),
         hand,
+        miserie_players.as_deref(),
     )
     .map_err(PyValueError::new_err)?;
     let pos = search::Position::replay(spec, &records).map_err(PyValueError::new_err)?;
@@ -106,7 +117,15 @@ fn play_prefix(
     });
     let (_, trick) = records.as_chunks::<4>();
     let lead = trick.first().map_or(pos.next, |p| p.0);
-    Ok((pos.won.map(u32::from), lead, pos.next, suits))
+    Ok(Prefix {
+        won: pos.won.map(u32::from),
+        lead,
+        actor: pos.next,
+        voids: suits,
+        trump: pos.spec.trump.map(Suit::symbol),
+        trick_start: records.len() - trick.len(),
+        settled: pos.settled_on_turn(false),
+    })
 }
 
 #[pyfunction]
