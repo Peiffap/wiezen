@@ -45,17 +45,34 @@ follows candidate bids through subsequent calls on common possible deals.
 Wiezen already does this in the outer [auction](../rust/src/auction.rs).
 The distinction is **whose forecast is being computed**.
 
-- The player at the table can pass, join or overcall. The outer search
-  follows the auction through later raises, re-entry and the solo choice.
-- A simulated bidder pricing a Vraag can invite the remaining players.
-  In that extra layer, `Bidder::joins` compares a standing partnership
-  with a pass followed immediately by the asker's solo decision. That
-  shortcut can affect a simulated bid or the weight put on an observed
-  ask. It does not skip real players' turns.
+Number responders 1, 2 and 3 clockwise after the asker. When the
+actual player considers opening Vraag, the following calculations
+are nested inside one another.
 
-Count how often this exact inner comparison runs, by caller and remaining
-responders. The 24.9% above describes real auction branches in the logs.
-It cannot tell us how often the shortcut changed a search result.
+1. `auction_terminal` gives responder 1 the full menu. It continues
+   the actual simulated auction after each choice, including raises
+   and re-entry.
+2. While comparing that menu, responder 1 considers passing.
+   `Bidder::price` advances the pass. `vraag_value` then models
+   invitations to 2 and possibly 3.
+3. **Inside that forecast**, `Bidder::joins` values a join by 2 as
+   standing. It values a pass by 2 as if the asker could immediately
+   play alone or decline. Responder 3 can still change either outcome.
+   The outer auction never skips that player's turn.
+
+Of the 1,003 recorded auctions with two passes, the last responder
+joined 95 times and raised 92 times (**18.6% combined**). That shows
+what can happen at the table. Neither this fraction nor 24.9% measures
+how often step 3 changes the bot's choice.
+
+**Where to look.** Count calls by parent calculation and number of
+responders left. In the example above only the inner comparison for 2
+can change. For an actual Pass on an existing Vraag, the next full-menu
+bidder can invite at most the last responder, so that direct effect
+disappears. A private bidder considering opening their own Vraag can
+start invitations at 1. This also happens when pricing alternatives
+to an observed bid. Keep historical [bid weighting](../rust/src/ordered.rs)
+frozen for the first test, then isolate that separate effect.
 
 **First diagnostic.** Hold the asker's candidate action, the invited
 player's private view and the possible deals fixed. At the exact inner
@@ -70,8 +87,9 @@ reapply the experimental extension inside itself.
 Hold the join value fixed to isolate Pass. For the last responder the
 two Pass paths must agree. Keep the existing solo routine and random draws
 when nobody remains. Next, separately allow the same continuation after
-a join, where a remaining seat can still raise. At both stages record the change in expected points to the
-passer, decision reversals and the asker's predicted chance of any join,
+a join, where a remaining seat can still raise. At both stages record
+the change in expected points to the passer, decision reversals and
+the asker's predicted chance of any join,
 redeal, solo play and displacement. Compare against independent
 continuations. When estimating actual strategy value include all four
 settlements and deals without a Vraag.
