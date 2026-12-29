@@ -56,9 +56,12 @@ class Residual(nn.Module):
 
 
 def frozen(net):
-    """Fold batch normalization once per frozen generation."""
+    """Fold batch normalization where TorchScript is available."""
     example = (torch.zeros(1, FEATURES), torch.ones(1, ACTIONS, dtype=torch.bool))
-    traced = torch.jit.freeze(torch.jit.trace(net.eval(), example))
+    traced = net.eval()
+    jit = getattr(torch, "jit", None)
+    if hasattr(jit, "freeze") and hasattr(jit, "trace"):
+        traced = jit.freeze(jit.trace(traced, example))
     x, mask = example
 
     @torch.no_grad()
