@@ -607,7 +607,7 @@ archive = table_component("wiezen_archive", "archive", "archive")
 @st.fragment
 def _catalog():
     state = st.session_state
-    if state.get("practice_page", "Review") != "Review":
+    if state.get("practice_page", "Review") != "Review" or "review_key" in state:
         return
     games = review.cards(review.HISTORY)
     for game in games.values():
@@ -619,19 +619,11 @@ def _catalog():
     if not games:
         st.info("Finish a deal in Play or Assist to review it here.")
         return
-    key = state.get("review_key")
-    if key not in games:
-        key = state.review_key = next(iter(games))
-    revision = state.get("review_revision", 0)
-    identity = key, revision
-    if state.get("archive_ticket", (None,))[0] != identity:
-        state.archive_ticket = identity, secrets.token_hex(12)
-    token = state.archive_ticket[1]
+    token = state.setdefault("archive_ticket", secrets.token_hex(12))
     result = archive(
         data=dict(
             games=[dict(game, key=k, number=numbers[k]) for k, game in games.items()],
-            selected=key,
-            revision=revision,
+            place=state.get("archive_place", {}),
             token=token,
         ),
         key="review_archive",
@@ -640,21 +632,24 @@ def _catalog():
     click = result.select
     if isinstance(click, dict) and click.get("token") == token:
         target = click.get("key")
-        if isinstance(target, str) and target in games and target != key:
+        if isinstance(target, str) and target in games:
+            state.archive_place = dict(
+                key=target,
+                search=click.get("search"),
+                session=click.get("session"),
+                offset=click.get("offset"),
+            )
             state.review_key = target
+            state.pop("archive_ticket", None)
             st.rerun()
     if (
         any(c["status"] in ("queued", "running") for c in games.values())
         and not game_review.engine_issue()
     ):
         _poll(data=monotonic(), key="archive_poll", on_tick_change=lambda: None)
-    return key, numbers[key]
 
 
-def render():
-    state = st.session_state
-    choices = state.setdefault("saved_review_choices", {})
-    catalog = _catalog()
+def _standings():
     history = st.expander("Session standings", on_change="rerun")
     if history.open:
         rows = []
@@ -676,12 +671,36 @@ def render():
             history.dataframe(rows, hide_index=True)
         else:
             history.caption("No sessions yet. Earlier games are unassigned.")
-    if not catalog:
+
+
+def _back_to_games():
+    st.session_state.pop("review_key", None)
+    st.session_state.pop("position_ticket", None)
+
+
+def render():
+    state = st.session_state
+    # Keep both polling fragments under dedicated blocks. A delayed update
+    # from the other screen must never land on a button or a different poll.
+    home = st.container()
+    detail = st.container()
+    key = state.get("review_key")
+    if key is not None:
+        games = review.cards(review.HISTORY)
+        if key not in games:
+            _back_to_games()
+            key = None
+    if key is None:
+        with home:
+            _catalog()
+            _standings()
         return
-    key, number = catalog
+    state.pop("archive_ticket", None)
+    number = list(reversed(games)).index(key) + 1
+    choices = state.setdefault("saved_review_choices", {})
 
     @st.fragment
-    def library():
+    def selected_game():
         # A timer queued before navigation can still reach this old callback.
         if (
             state.get("practice_page", "Review") != "Review"
@@ -768,4 +787,8 @@ def render():
         ):
             _poll(data=monotonic(), key="review_poll", on_tick_change=lambda: None)
 
-    library()
+    with detail:
+        st.button(
+            "Back to games", icon=":material/arrow_back:", on_click=_back_to_games
+        )
+        selected_game()

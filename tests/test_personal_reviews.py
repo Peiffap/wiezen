@@ -38,7 +38,7 @@ def action(app, label):
 
 
 @pytest.mark.parametrize("source", ["manual", "practice"])
-def test_select_resume_and_publish_personal_review(monkeypatch, source):
+def test_select_resume_and_publish_personal_review(monkeypatch, source, archive):
     record = manual()
     game = dict(review.manual_view(record), source=source)
     downloads, views, calls = [], [], []
@@ -75,6 +75,7 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     app.text_input(key="draft_hand").input("H3 H5 D10")
     app.selectbox(key="draft_dealer").select(1)
     app.segmented_control[0].select("Review").run()
+    archive(app, "old")
     assert not app.exception
     assert (
         app.selectbox(key="saved_review_old").value == second
