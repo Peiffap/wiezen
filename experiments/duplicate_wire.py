@@ -37,23 +37,23 @@ def validate(requests):
     check(seen, "Empty duplicate requests")
 
 
-def _rows(stream):
+def records(stream):
     for line in stream:
         check(line.endswith("\n") and line.strip(), "Incomplete record")
         yield line.split()
 
 
-def _take(rows, token, *indices):
+def take(rows, token, *indices):
     row = next(rows, [])
     prefix = [token, *map(str, indices)]
     check(row[: len(prefix)] == prefix, f"Missing or reordered {token}")
     return row[len(prefix) :]
 
 
-def _rotation(rows, i, r, request, keys, path, ledger):
+def _rotation(rows, i, r, request, keys, path, ledger, costs):
     _, seed, bids, cards, *masks = request
     mask = masks[r]
-    check(_take(rows, "game", i, r) == [str(mask)], "Incorrect rotation")
+    check(take(rows, "game", i, r) == [str(mask)], "Incorrect rotation")
     trace = []
     work = [Counter() for _ in range(4)]
     paid = 0
@@ -78,15 +78,19 @@ def _rotation(rows, i, r, request, keys, path, ledger):
             "Changed public prefix",
         )
         parent, path = path, path.setdefault(action, {})
+        expected = POLICIES[0 if mask & (1 << p) else 1]
+        if costs is not None:
+            group = costs[f"{bids}/{cards} {r} {expected} {phase}"]
+            group.update(visits=visits, forced=int(n == 1), calls=int(n > 1))
         if n == 1:
             check(not visits and ev is positive is None, "Paid forced action")
             continue
         ledger.charge(visits)
-        policy, raw, obs, ids, chosen, draws, confirm = _take(rows, "call", i, r, t)
+        policy, raw, obs, ids, chosen, draws, confirm = take(rows, "call", i, r, t)
         key, selected, draws, confirm = map(uint, (raw, chosen, draws, confirm))
         menu = tuple(map(uint, ids.split(",")))
         check(
-            policy == POLICIES[0 if mask & (1 << p) else 1]
+            policy == expected
             and HEX.fullmatch(obs)
             and parent.setdefault("actor", (obs, menu)) == (obs, menu)
             and len(menu) == n == len(set(menu))
@@ -99,6 +103,8 @@ def _rotation(rows, i, r, request, keys, path, ledger):
         # The tournament stream advances once per nonforced action.
         check(keys.setdefault(paid, key) == key, "Changed search stream")
         paid += 1
+        if costs is not None:
+            group.update(draws=draws, confirmations=confirm)
         if phase == "exchange":
             check(ev is positive is None and draws + confirm == 0, "Invalid exchange")
             continue
@@ -144,7 +150,7 @@ def _rotation(rows, i, r, request, keys, path, ledger):
     # Exhaust the shared trace audit, including phase, forecast and seat totals.
     list(trace_rows(game))
     for p, counters in enumerate(work):
-        fields = dict(zip(FIELDS, map(uint, _take(rows, "seat", i, r, p)), strict=True))
+        fields = dict(zip(FIELDS, map(uint, take(rows, "seat", i, r, p)), strict=True))
         live = counters["play_slots"] - fields["grouped_cards"]
         check(
             counters["bid_draws"] + counters["bid_confirmations"]
@@ -166,33 +172,47 @@ def _rotation(rows, i, r, request, keys, path, ledger):
     return net(game)
 
 
+def read_board(rows, i, request, keys, path, ledger, *, costs=None):
+    """Reuse the prefix tree and paid stream when tiers arrive in separate files."""
+    _, seed, *_ = request
+    header = take(rows, "board", i, *request)
+    dealer, turned, decl, caller, *policies = header
+    check(
+        uint(dealer) < 4
+        and uint(turned) < 52
+        and tuple(policies) == POLICIES
+        and (
+            (decl, caller) == ("-", "-")
+            or (decl in ("Troel", "Troela") and uint(caller) < 4)
+        )
+        and path.setdefault("header", header) == header,
+        "Changed public deal",
+    )
+    start = ledger.used
+    points = sum(
+        _rotation(rows, i, r, request, keys, path, ledger, costs) for r in range(4)
+    )
+    spent = ledger.used - start
+    check(
+        list(map(uint, take(rows, "total", i))) == [spent, ledger.used],
+        "Changed board charge",
+    )
+    # Zero sum implies the two policy totals are opposites.
+    return dict(seed=seed, gap=points / 4, visits=spent)
+
+
 def completed(requests, stream, log, *, cap, returncode):
     """Only return gaps after every rotation, request and the entire ledger pass."""
     requests = list(requests)
     validate(requests)
     ledger = Ledger(cap)
-    rows = _rows(stream)
-    results, public, keys, paths = {}, {}, defaultdict(dict), defaultdict(dict)
+    rows = records(stream)
+    results, keys, paths = {}, defaultdict(dict), defaultdict(dict)
     pending = Counter(req[0] for req in requests)
     for i, request in enumerate(requests):
         board, seed, bids, cards, *_ = request
-        header = _take(rows, "board", i, *request)
-        dealer, turned, decl, caller, *policies = header
-        check(
-            uint(dealer) < 4
-            and uint(turned) < 52
-            and tuple(policies) == POLICIES
-            and (
-                (decl, caller) == ("-", "-")
-                or (decl in ("Troel", "Troela") and uint(caller) < 4)
-            )
-            and public.setdefault(board, header) == header,
-            "Changed public deal",
-        )
-        start = ledger.used
-        points = sum(
-            _rotation(rows, i, r, request, keys[board], paths[board], ledger)
-            for r in range(4)
+        results[board, bids, cards] = read_board(
+            rows, i, request, keys[board], paths[board], ledger
         )
         pending[board] -= 1
         if not pending[board]:
@@ -200,13 +220,6 @@ def completed(requests, stream, log, *, cap, returncode):
                 len(set(keys[board].values())) == len(keys[board]), "Repeated paid key"
             )
             del keys[board], paths[board]
-        spent = ledger.used - start
-        check(
-            list(map(uint, _take(rows, "total", i))) == [spent, ledger.used],
-            "Changed board charge",
-        )
-        # Zero sum implies the two policy totals are opposites.
-        results[board, bids, cards] = dict(seed=seed, gap=points / 4, visits=spent)
     check(next(rows, None) is None, "Extra duplicate records")
     ledger.finish(TEST, log, returncode)
     return results
