@@ -1,0 +1,231 @@
+"""Synthetic wire checks only. Native fixture tests use their historical archives."""
+
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from experiments.sampling import audit, build, run
+from rl.measurement import digest
+
+
+def fixtures(tmp_path, pair):
+    text = []
+    fp = "0123456789abcdef"
+    for i, group in enumerate(audit.GROUPS):
+        skip = (
+            group == "exchange"
+            if pair != "picker"
+            else group in ("opening", "alone", "ordinary_bid")
+            or group.endswith(("_holder", "_other"))
+        )
+        # One explicit zero-support group after full discovery.
+        missing = group == "open"
+        if not (skip or missing):
+            for part in range(
+                2 if group in ("new_void", "troel_lead", "troela_lead") else 1
+            ):
+                prefix = "52" if part else "-"
+                seed = 0xDC40800000000000 + (i << 16)
+                text.append(
+                    f"view {32 * i + part} {group} {seed} {prefix} 1 Play {fp} 0 2 3,7 0,0,0,0 0,1,0,0 - 4 4 Auction 0 0 {fp}"
+                )
+        text.append(
+            f"support {group} " + ("0 0" if skip else "0 16384" if missing else "1 1")
+        )
+    p = tmp_path / "views"
+    p.write_text("\n".join([*text, "verified discovery", ""]))
+    return p
+
+
+@pytest.mark.parametrize("pair", build.PINS)
+def test_support(tmp_path, pair):
+    p = fixtures(tmp_path, pair)
+    views, support = audit.panel(p, pair, True)
+    assert support["open"] == {"deals": 0, "tried": 16384}
+    assert [v["part"] for v in views if v["group"] == "new_void"] == [0, 1]
+    with pytest.raises(ValueError):
+        audit.panel(p, pair)
+    p.write_text(p.read_text().replace("support open 0 16384", "support open 0 1"))
+    with pytest.raises(ValueError):
+        audit.panel(p, pair, True)
+
+
+def sample(tmp_path, pair, kind, suite):
+    v = audit.panel(fixtures(tmp_path, pair), pair, True)[0][:1]
+    path = tmp_path / "out"
+    keys = ["plans", "splits", "capacity"] if pair == "picker" else audit.COUNT
+    text = ["counters " + ",".join(keys)] if kind == "counted" else []
+    for i, (view, mode, draws, n, seed) in enumerate(
+        audit.requests(v, pair, kind, suite), 1
+    ):
+        m = {
+            "counted": f"count 1 {draws * n} 0 1 0 0 {draws * n} 0 0 0 0",
+            "heap": "heap 12 0 12 1 0 4 1",
+            "plain": "clock 42",
+        }[kind]
+        if mode == "search":
+            body = "3 0 0 48 48 192 0 0 42"
+            if kind == "counted":
+                body += " 4607182418800017408 3:0:96:0:None:None:96:play:true 7:0:96:0:None:None:96:play:true"
+        else:
+            body = f"{n if pair == 'picker' else n * draws} 12 9 0 " + (
+                "1,2,0,0" if pair == "picker" else "-"
+            )
+        text.append(f"row {view['id']} {mode} {draws} {n} {seed} {m} {body}")
+    path.write_text("\n".join([*text, f"verified {i}", ""]))
+    return audit.read(path, v, pair, kind, suite)
+
+
+@pytest.mark.parametrize(
+    "pair,suite",
+    [
+        ("outer", "micro"),
+        ("private", "micro"),
+        ("picker", "micro"),
+        ("private", "search"),
+        ("outer", "search"),
+    ],
+)
+def test_three_kinds(tmp_path, pair, suite):
+    before = sample(tmp_path, pair, "counted", suite)
+    after = copy.deepcopy(before)
+    after[0]["data"]["plans"] += 2
+    audit.compare(before, after)
+    for kind in ("heap", "plain"):
+        rows = sample(tmp_path, pair, kind, suite)
+        audit.compare(rows, rows, before)
+    after[0]["result"][-1] = "1,3,0,0" if pair == "picker" else "changed"
+    with pytest.raises(ValueError):
+        audit.compare(before, after)
+
+
+@pytest.mark.parametrize(
+    "field", ["draws", "ticket_hash", "attempts", "path_hash", "deal_hash"]
+)
+def test_stream_rejection(tmp_path, field):
+    before = sample(tmp_path, "private", "counted", "micro")
+    after = copy.deepcopy(before)
+    after[0]["data"][field] += 1
+    with pytest.raises(ValueError):
+        audit.compare(before, after)
+
+
+def test_seal_rejects_modified_file(tmp_path):
+    p = fixtures(tmp_path, "outer")
+    seal = tmp_path / "seal.json"
+    seal.write_text(json.dumps({"hashes": run.output_hashes(tmp_path)}))
+    pin = digest(seal)
+    run.sealed(tmp_path, pin)
+    p.write_text("changed")
+    with pytest.raises(ValueError):
+        run.sealed(tmp_path, pin)
+
+
+def test_verify_rejects_swap(tmp_path):
+    pins = []
+    for side, source in zip(build.SIDES, build.PINS["outer"], strict=True):
+        folder = tmp_path / "counted" / side
+        folder.mkdir(parents=True)
+        probe = folder / "probe"
+        probe.write_text(side)
+        m = folder / "manifest.json"
+        m.write_text(
+            json.dumps(
+                dict(
+                    source=source,
+                    harness="rev",
+                    pair="outer",
+                    kind="counted",
+                    side=side,
+                    settings={},
+                    sha=digest(probe),
+                    flags=build.flags(side, "counted", "outer"),
+                )
+            )
+        )
+        pins.append(digest(m))
+    build.verify(tmp_path, "outer", "counted", pins, "rev")
+    with pytest.raises(ValueError):
+        build.verify(tmp_path, "outer", "counted", pins[::-1], "rev")
+    probe.write_text("changed")
+    with pytest.raises(ValueError):
+        build.verify(tmp_path, "outer", "counted", pins, "rev")
+
+
+@pytest.mark.parametrize("pair,expected", [("outer", 4), ("private", 1), ("picker", 1)])
+def test_controls_only(tmp_path, pair, expected, monkeypatch):
+    calls = []
+    monkeypatch.setattr(run, "native", lambda *a, **kw: calls.append((a, kw)))
+    monkeypatch.setattr(build, "verify", lambda *a: [])
+    monkeypatch.setattr(build, "harness", lambda: "abc")
+    run.stage(
+        SimpleNamespace(
+            root=tmp_path,
+            out=tmp_path / "out",
+            stage="controls",
+            pair=pair,
+            pins=["a", "b"],
+        )
+    )
+    assert len(calls) == 2 * expected
+    assert all(a[-1] != build.TEST for a, _ in calls)
+    assert all(
+        kw["expected"] == (2 if pair != "private" else 1)
+        for a, kw in calls
+        if a[-1].endswith("fixtures")
+    )
+    assert [run.orders(i)[1][1] for i in range(2)] == [build.SIDES, build.SIDES[::-1]]
+
+
+def test_timing_intervals_use_pairs_and_both_orders():
+    import numpy as np
+
+    from experiments.sampling.report import summary
+
+    ns = np.ones((8, 2, 2, 4)) * 100
+    ns[:, :, 0, :] = 200
+    s = summary(ns, [1, 1, 2, 2])
+    assert s["deals"] == 2
+    assert s["throughput_pct"] == 100
+    assert s["block_ci_pct"] == s["deal_ci_pct"] == [100, 100]
+    assert not s["unresolved"]
+    ns[:, 1, 0, :] = 50
+    mixed = summary(ns, [1, 1, 2, 2])
+    assert mixed["order_ab_ba_pct"] == [100, -50] and mixed["unresolved"]
+    with pytest.raises(ValueError):
+        summary(ns[:-1], [1, 1, 2, 2])
+    assert summary(ns, [1] * 4)["deal_ci_pct"] is None
+
+
+def test_private_hash_and_plan_count_are_independent(tmp_path):
+    from experiments.sampling.report import parity
+
+    a = sample(tmp_path, "private", "counted", "micro")
+    b = copy.deepcopy(a)
+    for left, right in zip(a, b, strict=True):
+        left["data"].pop("capacity")
+        left["data"]["plans"] = left["n"] * left["draws"]
+        right["data"]["plans"] = right["n"]
+    parity("private", "counted", a, b)
+    a[1]["result"][3] = "123"
+    with pytest.raises(ValueError, match="emitted"):
+        parity("private", "counted", a, b)
+    a[1]["result"][3] = "0"
+    b[1]["data"]["plans"] = a[1]["data"]["plans"]
+    with pytest.raises(ValueError, match="plan counts"):
+        parity("private", "counted", a, b)
+
+
+def test_heap_marks_only_on_reusable_private_plan(tmp_path):
+    from experiments.sampling.report import parity
+
+    a = sample(tmp_path, "private", "heap", "micro")
+    b = copy.deepcopy(a)
+    for row in a:
+        row["data"]["marks"] = 0
+    parity("private", "heap", a, b)
+    b[0]["data"]["marks"] = 0
+    with pytest.raises(ValueError):
+        parity("private", "heap", a, b)

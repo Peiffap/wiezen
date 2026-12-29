@@ -262,6 +262,11 @@ Keep the seeds out of tuning and confirmation.
 
 ### Private deal sampling cost
 
+The [constrained sampling panel](SAMPLER_PANEL.md) separates historical
+outer draws, private draws and Assist feasibility checks. It adds
+declarations, exchanges and paired whole-decision checks to the coverage
+of the earlier subset-selection experiment below.
+
 Private draws during both bidding and card play unrank a uniformly
 chosen subset from a bitset. Test whether selecting the card bit and
 updating the ticket from the same comparison avoids expensive unpredictable
