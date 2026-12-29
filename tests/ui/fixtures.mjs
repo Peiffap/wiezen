@@ -410,6 +410,68 @@ function checkRetry(root, preview, poll) {
     throw Error("Lost the saved paired comparison");
 }
 
+// Two saved continuations of the same public history through our second play.
+// Only the opponents' private cards, the last play and the outcome differ.
+function checkRetryPair(render, parentElement, data, mode) {
+  const root = parentElement.querySelector("#review");
+  const prompts = [];
+  let requests = 0;
+  for (const last of ["CK", "C4"]) {
+    const game = structuredClone(data);
+    game.key = mode + "-" + last;
+    game.hands[1] = ["H2","H4","H6","C5","C7",last,"D2","D4","D10","DQ","S2","S4","S5"];
+    game.hands[2] = ["H5","H8","H9","C2","C8","CA","D5","D7","DK","S6","S8","S9","S10"];
+    game.hands[3] = ["H10","HQ","HK","C9","C10","CJ",last === "CK" ? "C4" : "CK","D3","D8","DA","SJ","SK","SA"];
+    const opening = game.events[4];
+    opening.context = "Opening lead";
+    opening.analysis.options = game.hands[0].map(name => ({name, ev:1.6}));
+    const future = game.events.at(-2);
+    Object.assign(future, {action:last, position:{state:"queued"}});
+    if (last === "C4") {
+      future.won = [1,0,1,0];
+      game.events.at(-1).won = [4,4,3,2];
+      game.scores = [12,-12,12,-12];
+    }
+    const poll = () => render({parentElement, data:game, setTriggerValue:()=>requests++});
+    poll();
+    root.querySelector('.moveset button.mine[data-to="4"]').click();
+    root.querySelector(".legend button").click();
+    root.querySelector('nav [data-try]').click();
+    for (const [i, name] of ["6 of Diamonds", "Q of Clubs"].entries()) {
+      const choice = root.querySelector(`button[aria-label="${name}"]`);
+      if (!choice || root.querySelector(".help,.others,.graph,.moveset,.feedback,.best,.current,.at-play,[data-position]"))
+        throw Error("Missing choice or spoiler in retry");
+      if (root.querySelectorAll(".played").length !== 2 * i ||
+          root.querySelectorAll(".hand button").length !== (i ? 3 : 13))
+        throw Error("Wrong public prefix or retry menu");
+      choice.focus({preventScroll:true});
+      // Include titles, roles, labels, button order and IDs as well as visible text.
+      const snapshot = () => JSON.stringify([root.innerText, root.innerHTML]);
+      const before = snapshot();
+      if (last === "CK") prompts.push(before);
+      else if (before !== prompts[i]) throw Error("Hidden deal changed retry " + i);
+      future.position.state = i ? "done" : "running";
+      if (i) future.analysis = {best:last, options:[{name:last, ev:2}]};
+      poll();
+      if (snapshot() !== before || parentElement.activeElement !== choice)
+        throw Error("Progress changed retry or focus");
+      if (root.scrollWidth > root.clientWidth) throw Error("Retry overflow");
+      audit(parentElement,mode);
+      if (!i) {
+        choice.click();
+        root.querySelector(".feedback [data-try]").click();
+      }
+    }
+    if (last === "CK") {
+      root.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+      if (!root.querySelector(".moveset") || root.querySelector(".help [aria-expanded=true]"))
+        throw Error("Escape failed to restore replay with closed help");
+    }
+  }
+  if (requests) throw Error("Retry requested work");
+  return "Two matching retry prompts before and after progress";
+}
+
 function checkBiddingHand(root) {
   root.querySelector("[data-try]").click();
   if (!root.querySelector('.hand [aria-label="3 of Clubs"]') ||
@@ -424,6 +486,7 @@ parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div 
 ${src("js").replace("export default function", "function render")}
 const data = ${JSON.stringify(data)};
 ${preview === "poll" ? "checks.push(() => (" + checkUpdates.toString() + ")(render,parentElement,data)); return;" : ""}
+${preview === "paired" ? "checks.push(mode => (" + checkRetryPair.toString() + ")(render,parentElement,data,mode)); return;" : ""}
 ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
@@ -479,6 +542,7 @@ const fixture = {
   review: markup("review", "review", review),
   help: markup("review", "review", review, "help"),
   retry: markup("review", "review", review, "retry"),
+  paired: markup("review", "review", review, "paired"),
   answer: markup("review", "review", review, "retry-answer"),
   exchange: markup("review", "review", exchanged, "exchange"),
   marks: markup("review", "review", marked),
@@ -492,6 +556,7 @@ for (const [file, views] of Object.entries({
   review: ["review"],
   help: ["help"],
   retry: ["retry"],
+  paired: ["paired"],
   answer: ["answer"],
   exchange: ["exchange"],
   marks: ["marks"],

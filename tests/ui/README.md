@@ -22,6 +22,8 @@ clang -fobjc-arc -framework AppKit -framework WebKit tests/ui/snapshot.m -o "$ou
 "$out/snapshot" "$out/help.html" "$out/help-small" 320 2050
 "$out/snapshot" "$out/retry.html" "$out/retry" 1100 565
 "$out/snapshot" "$out/retry.html" "$out/retry-phone" 390 950
+"$out/snapshot" "$out/paired.html" "$out/paired" 1100 600
+"$out/snapshot" "$out/paired.html" "$out/paired-phone" 390 980
 "$out/snapshot" "$out/answer.html" "$out/answer" 1100 1210
 "$out/snapshot" "$out/answer.html" "$out/answer-phone" 390 2030
 "$out/snapshot" "$out/exchange.html" "$out/exchange" 1100 565
@@ -51,6 +53,15 @@ or a change of turn.
 The help fixture updates a different decision while a player reads the
 replay. It checks focus, Escape dismissal, tap pinning and single-tap
 closure across polls. Removing the control or switching games clears the pin.
+
+The paired fixture follows the same player from the opening lead to their
+next play in two synthetic replays. The opponents exchange the king and
+four of clubs between fixtures, changing a later play and the outcome.
+Before each answer the probe compares rendered text and all prompt markup,
+including labels, titles and control order. It updates a later position from
+queued to running to complete, checks focus and verifies no request was sent.
+The capture shows the second prompt. This checks WebKit and the markup
+available to assistive technology. It does not run a screen reader.
 
 The poll fixture uses a MutationObserver on a grid of 240 synthetic games.
 It counts added buttons, removed buttons and added nodes inside the grid
