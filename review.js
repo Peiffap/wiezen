@@ -37,6 +37,58 @@ function bidStage(o) {
   return o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
 }
 
+// Saved rows alone define the exercise. Neither ordering nor button IDs
+// should hint at which option the search ranked first.
+function retryMenu(e) {
+  if (e.seat !== 0 || e.forced || !["card", "bid"].includes(e.kind)) return [];
+  const actions = [...new Set(e.analysis?.options?.map(o => o.name) ?? [])];
+  if (actions.length < 2 || !actions.includes(e.action) || !actions.includes(e.analysis.best)) return [];
+  return actions.sort(e.kind === "card" ? (a, b) => order(a) - order(b) : undefined);
+}
+
+function help(id, label, text) {
+  return `<span class="help"><button type="button" aria-label="${esc(label)}" aria-describedby="help-${id}" aria-expanded="false">?</button><span id="help-${id}" role="tooltip" hidden>${esc(text)}</span></span>`;
+}
+
+function bindHelp(root) {
+  let active, pinned;
+  function close() {
+    if (!active) return;
+    active.nextElementSibling.hidden = true;
+    active.setAttribute("aria-expanded", "false");
+    active = pinned = null;
+  }
+  function show(button) {
+    if (active === button) return;
+    close();
+    active = button;
+    const tip = button.nextElementSibling;
+    button.setAttribute("aria-expanded", "true");
+    tip.hidden = false;
+    const box = root.getBoundingClientRect();
+    const anchor = button.getBoundingClientRect();
+    const x = Math.min(box.right - tip.offsetWidth - 8, Math.max(box.left + 8, anchor.left - tip.offsetWidth / 2));
+    tip.style.left = (x - anchor.left) + "px";
+    tip.classList.toggle("above", anchor.bottom + tip.offsetHeight > Math.min(innerHeight, box.bottom) &&
+      anchor.top - tip.offsetHeight > box.top);
+  }
+  for (const button of root.querySelectorAll?.(".help button") ?? []) {
+    const area = button.parentElement;
+    area.onpointerenter = e => { if (e.pointerType === "mouse" && !pinned) show(button); };
+    area.onpointerleave = () => { if (button === active && !pinned && !button.matches(":focus-visible")) close(); };
+    button.onfocus = () => show(button);
+    button.onblur = () => { if (button === active) close(); };
+    button.onclick = e => {
+      e.stopPropagation();
+      if (pinned === button) return close();
+      button.focus({preventScroll:true});
+      show(button);
+      pinned = button;
+    };
+  }
+  return close;
+}
+
 // Replay stays entirely in the component. Only a new analysis changes the data.
 export default function ({ parentElement, data, setTriggerValue }) {
   const root = parentElement.querySelector("#review");
@@ -58,6 +110,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
     state = { key: data.key, revision: data.revision, i: flagged[0] ?? own[0] ?? 0, fixed: false };
   }
   root.view = state;
+  const exercises = own.filter(i => retryMenu(events[i]).length);
+  if (root.retry?.key !== data.key || root.retry?.revision !== data.revision) root.retry = null;
+  if (root.retry?.answer) {
+    state.i = root.retry.i;
+    state.fixed = false;
+  }
   if (!data.available) state.fixed = false;
   if (root.request && (root.request.token !== data.token || !events[root.request.index]?.position?.requestable))
     root.request = null;
@@ -68,7 +126,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
   const go = (i, label, title, css = "") =>
     `<button data-to="${i}" class="${css}" title="${esc(title)}" aria-label="${esc(title)}" ${i === state.i ? 'aria-current="step"' : ""} ${i < 0 || i > last ? "disabled" : ""}>${label}</button>`;
 
-  function table(e, i, top) {
+  function table(e, i, top, retry) {
     const playing = e.kind === "card" || e.kind === "end";
     const hands = data.hands.map((cards) => cards.slice());
     if (!playing && data.exchange) {
@@ -85,25 +143,27 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     const trick = new Map(),
       calls = new Map();
-    for (let j = 0; j <= i; j++) {
+    for (let j = 0; j < (retry ? i : i + 1); j++) {
       const t = events[j];
       if (t.kind === "card") {
         if (j < i) hands[t.seat] = hands[t.seat].filter((c) => c !== t.action);
         if (t.label === e.label) trick.set(t.seat, t.action);
       } else if (t.seat != null) calls.set(t.seat, t.action);
     }
+    // On the fourth play e.won already contains the result of this trick.
+    const before = events[i - 1]?.won ?? Array(4).fill(data.read_only ? null : 0);
     let html = felt(data, {
       actor: e.seat,
       current: e.seat,
       calls,
       trick: [...trick],
-      won: playing ? e.won : null,
+      won: playing ? retry ? before : e.won : null,
       scores: e.kind === "end" ? scores : null,
       label: e.kind === "end" ? "Final score" : e.label,
-      action: e.action,
+      action: retry ? "Your turn" : e.action,
       caption: !playing
         ? "Dealer · " + names[data.dealer]
-        : e.winner == null
+        : retry || e.winner == null
           ? null
           : names[e.winner] + (e.winner === 0 ? " take" : " takes") + " the trick",
     });
@@ -111,11 +171,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const actor = e.context ? e.seat : 0;
     const label = actor === 0 ? "Your hand" : names[actor] + " · hand";
     html += holding(label + " before the move", hands[actor], {
-      current: e.kind === "card" && e.seat === actor ? e.action : null,
+      legal: retry && playing ? new Map(retry.map((name, id) => [name, id])) : null,
+      current: !retry && e.kind === "card" && e.seat === actor ? e.action : null,
       best: e.kind === "card" ? top?.actions : [],
     });
     for (let p = 0; p < 4; p++) {
-      if (p === actor || !(state.fixed || (playing && data.exposed.includes(p)))) continue;
+      if (p === actor || !((!retry && state.fixed) || (playing && data.exposed.includes(p)))) continue;
       html += otherHand(names[p], hands[p]);
     }
     return html;
@@ -148,7 +209,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
         <small>${field === 1 ? "+" + max + "<br>0<br>−" + max : "100%<br>50%<br>0%"}</small></div>`;
     }
     return `<section class="graph">${strip("Expected pts", 1, (v) => v / max, pts)}${strip("Gain points", 2, (v) => 2 * v - 1, pct)}
-      <small>Your choices only · Select a dot to jump to that decision.</small></section>`;
+      <small>Your decisions ${help("chart", "About the graph", "The graph only tracks your choices. Select a dot to jump to that decision. Gaps mark missing estimates.")}</small></section>`;
   }
 
   function sourceLine(title, origin) {
@@ -247,8 +308,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     html += `<div class="summary">${badge} ${esc(e.context)}</div>`;
     if (e.seat !== 0 && groups.length)
-      html += `<p>Expected points and gain chances are for <b>${player}</b>. The graph tracks your own choices.</p>`;
-    if (e.forced) html += "<p>Only one legal action. Excluded from coaching.</p>";
+      html += `<small>Estimates for <b>${player}</b></small>`;
     html += positionControl(e, i);
     if (!groups.length) {
       if (Number.isFinite(r?.actual)) return html + `<p>${pts(r.actual)} pts expected · Saved summary</p>`;
@@ -263,14 +323,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
     ).join(" ");
     if (match || e.forced) {
       html += `<p><b>${pts(r.actual)} pts expected</b>${gain(chosen)}</p>`;
-      if (equivalent) html += "<p>The played card shares the top estimate with the other cards in its row. No opponent can hold a rank between them.</p>";
     } else {
       if (r.initial)
         html += "<p><b>Initial comparison</b> · The chosen bid missed the shortlist. Both point estimates below use the original samples.</p>";
       html += `<div class="compare"><div>${e.seat === 0 ? "Your choice" : "Chosen move"}<b>${move(e.action)}</b>${pts(r.actual)} pts expected${gain(chosen)}</div><div>Engine choice<b>${groupLabel(top?.actions ?? [r.best])}</b>${pts(r.preferred)} pts expected${gain(top?.row)}</div></div>`;
-      const note = state.fixed ? "All four hands were used here. Only player view contributes to coaching."
-        : r.unresolved || r.paired === false ? "The comparison is unresolved." : e.note || "Estimates can vary between searches.";
-      html += `<p><b>${comparison(r, r.gap)}</b> · ${esc(note)}</p>`;
+      const note = state.fixed || r.unresolved || r.paired === false ? "" : e.note;
+      html += `<p><b>${comparison(r, r.gap)}</b>${note ? " · " + esc(note) : ""}</p>`;
       if (!r.initial && !r.unresolved && r.paired !== false && chosen?.positive > top?.row.positive && r.gap > 0)
         html += "<p>The chosen move gained points more often in these samples. The engine favours the higher average payout.</p>";
       if (r.repeat && !state.fixed)
@@ -278,12 +336,14 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     if (challengers.length) {
       const more = challengers.length > 3 ? ` · ${challengers.length - 3} more below` : "";
-      html += `<p><b>Still in contention</b> · ${challengers.slice(0, 3).map((g) => groupLabel(g.actions)).join(" · ")}${more}<br>The lead over these alternatives is unresolved.</p>`;
+      html += `<p><b>Still in contention</b> · ${challengers.slice(0, 3).map((g) => groupLabel(g.actions)).join(" · ")}${more}</p>`;
     }
     if (groups.some((g) => (g.top || g.chosen) && g.row.samples === 1))
       html += "<p>Only one sample. The estimate can change substantially with more draws.</p>";
-    if (groups.some((g) => g.actions.length > 1))
-      html += "<small>Private cards of one suit with no live rank between them share one estimate. Ranks played in completed tricks no longer separate them.</small>";
+    const grouped = groups.some((g) => g.actions.length > 1);
+    html += `<div class="legend">${grouped ? "Grouped options" : "Estimates"} ${help("estimates", "How to read estimates",
+      (grouped ? "Private cards of one suit with no live rank between them share one estimate. Ranks played in completed tricks no longer separate them. " : "") +
+      "Pts is the average payout. Gain is the chance of scoring above zero. Each option has its own sample count. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.")}</div>`;
     const priority = (g) => g.top ? 0 : g.chosen ? 1 : contender(g.row) ? 2 : 3;
     if (r.paired != null) groups.sort((a, b) => priority(a) - priority(b));
     const options = groups.map(({ row: o, actions, chosen, top }) => {
@@ -311,8 +371,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       if (detail.length) row += `<tr class="conditional ${style}"><td colspan="5">${detail.join(" · ")}</td></tr>`;
       return row;
     }).join("");
-    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option (${groups.length})</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>
-      <small>Pts = expected points · Gain = chance of scoring above zero. Each option uses its own samples. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.</small>`;
+    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option (${groups.length})</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>`;
   }
 
   // The auction FSM groups responses with the bid that reopened bidding.
@@ -350,7 +409,59 @@ export default function ({ parentElement, data, setTriggerValue }) {
       .join("");
   }
 
-  function paint() {
+  function question(i) {
+    const e = events[i];
+    const menu = retryMenu(e);
+    const bids = e.kind === "bid";
+    const prior = events.slice(0, i);
+    const opening = prior.find(t => t.kind === "card")?.action;
+    const choices = bids ? `<div class="retry-bids">${menu.map((name, id) =>
+      `<button data-id="${id}">${move(name)}</button>`).join("")}</div>` : "";
+    const log = rounds.filter(r => r.first < i).map(r =>
+      `<div class="prior"><small>${esc(r.label)}</small>${r.moves.slice(0, i - r.first).map(t =>
+        `<span>${esc(names[t.seat])} ${move(t.action)}</span>`).join("")}</div>`).join("");
+    const prompt = menu.length ? bids ? "Choose a bid" : "Choose a card" : "No saved alternatives in this version";
+    const html = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)}
+      ${bids ? "Bidding" : esc(data.contract)}</h1>${dealInfo(data, bids, opening)}</div>
+      <button data-exit>Back to replay</button></header>
+      <div class="workspace"><main>${table(e, i, null, menu)}</main>
+      <aside aria-live="polite"><small>Try again · ${esc(e.label)}</small><h2>${prompt}</h2>${choices}
+      ${log ? `<section class="prior-log" aria-label="Earlier moves">${log}</section>` : ""}</aside></div>`;
+    // A worker update elsewhere must not replace a focused choice mid-retry.
+    if (root.retry.prompt !== html || !root.firstElementChild) {
+      root.innerHTML = html;
+      root.retry.prompt = html;
+    }
+  }
+
+  function feedback(e, groups, top) {
+    const answer = root.retry.answer;
+    const picked = groups.find(g => g.actions.includes(answer));
+    const row = picked?.row;
+    const best = top?.actions.map(move).join(" ") ?? "—";
+    const confirmed = picked?.chosen && revisit(e.analysis) && e.analysis.paired &&
+      e.analysis.repeat?.paired && !e.analysis.repeat.unresolved && top?.actions.includes(e.analysis.repeat.best);
+    let status;
+    if (!row || !top) status = "Comparison unavailable";
+    else if (picked === top) {
+      status = top.actions.length > 1 ? "Equivalent top choice" : "Top estimate";
+      if (groups.some(g => g !== top && (g.row.contender || g.row.unresolved))) status += " · unresolved";
+    }
+    else if (!row.paired || !Number.isFinite(row.paired_gap)) status = "No paired comparison saved";
+    else status = confirmed ? "Better alternative confirmed" : row.unresolved || row.contender ? "Unresolved" : "Saved comparison";
+    const gap = picked !== top && row?.paired && Number.isFinite(row.paired_gap) ? comparison(row, row.paired_gap) : "";
+    return `<div class="feedback" role="status"><b>Your retry · ${move(answer)}</b> · ${status}
+      ${picked?.chosen ? `<div>${answer === e.action ? "Same as played" : "Equivalent to the card played"}</div>` :
+        `<div>${pts(row?.ev)} pts expected · ${pct(row?.positive)} gain</div>
+        ${picked !== top ? `<div>Top · ${best} · ${pts(top?.row.ev)} pts expected</div>` : ""}
+        ${gap ? `<b>${gap}</b>` : ""}`}
+      ${exercises.length > 1 ? `<button data-try="${next(exercises, state.i)}">Try next decision</button>` : ""}
+      </div>`;
+  }
+
+  let closeHelp;
+  function paint(remember = true) {
+    if (root.retry && !root.retry.answer) return question(root.retry.i);
     const i = state.i,
       e = events[i];
     const groups = optionGroups(e, estimate(e));
@@ -366,22 +477,25 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const focusArea = inside && focus.closest(".moveset, .graph, nav, .switch, .options");
     const focusIndex = focusArea ? [...focusArea.querySelectorAll("button")].indexOf(focus) : -1;
     try {
-      sessionStorage.setItem(storage, JSON.stringify(state));
+      if (remember && !root.retry) sessionStorage.setItem(storage, JSON.stringify(state));
     } catch {}
-    const switches = `<div class="switch"><button data-mode="personal" aria-pressed="${!state.fixed}">Player view</button><button data-mode="fixed" aria-pressed="${state.fixed}" ${data.available ? "" : "disabled"}>Actual deal</button></div>`;
+    const switches = `<div class="switch"><button data-mode="personal" aria-pressed="${!state.fixed}">Player view</button><button data-mode="fixed" aria-pressed="${state.fixed}" ${data.available ? "" : "disabled"}>Actual deal</button>${help("view", "How review views differ", "Player view uses the acting player’s hand and public information at that turn. Actual deal uses all hands and simulates future moves. Only player view contributes to coaching.")}</div>`;
     const note = !data.available
       ? "Actual deal unavailable · not all four hands were recorded."
       : state.fixed
-        ? "Hindsight only · All hands revealed. Future moves are simulated. No choices are graded here."
-        : "Each estimate uses the acting player’s hand and what was public at the time.";
+        ? "Hindsight only · All hands revealed"
+        : "";
     root.innerHTML = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)} ${esc(data.contract)} <span>Your result ${pts(scores[0], 0)} pts</span></h1>${dealInfo(data, e.kind === "bid" || e.kind === "declare", events.find((t) => t.kind === "card")?.action)}${state.fixed ? "" : " · " + flagged.length + (flagged.length === 1 ? " choice" : " choices") + " to revisit"}</div>${switches}</header>
-      <p class="note">${note}</p>
+      ${note ? `<p class="note">${note}</p>` : ""}
       <div class="workspace"><main>${table(e, i, top)}
       <nav>${go(0, "⇤", "First move")}${go(i - 1, "←", "Previous move")}<strong>${i + 1} / ${last + 1}</strong>${go(i + 1, "→", "Next move")}${go(last, "⇥", "Final score")}
       ${own.length ? go(next(own, i), "My turn", "Next personal decision") : ""}
+      ${!state.fixed && exercises.length ? exercises.includes(i) ? `<button data-try="${i}">Try again</button>`
+        : `<button data-try="${next(exercises, i)}">Try next decision</button>` : ""}
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
-      </main><aside aria-live="polite">${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
-      <section class="moves"><small>Move list · select a round or move, or use ← and →</small><div class="moveset">${history()}</div></section>`;
+      </main><aside aria-live="polite">${root.retry ? feedback(e, groups, top) : ""}${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
+      <section class="moves"><small>Move list ${help("moves", "Move list and coaching", "Select a round or move, or use ← and →. Revisit marks a personal choice when two searches agree on a better alternative. Forced moves are excluded. Gaps overlap and cannot be added.")}</small><div class="moveset">${history()}</div></section>`;
+    closeHelp = bindHelp(root);
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {
       const list = active.closest(".moveset");
@@ -398,7 +512,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
     root.lastMode = state.fixed;
     if (inside) {
       let destination = root;
-      if (sameMove && focus.hasAttribute?.("data-position")) destination = root.querySelector("[data-position]");
+      if (focus.closest(".help")) destination = root.querySelector(`[aria-describedby="${focus.getAttribute("aria-describedby")}"]`);
+      else if (sameMove && focus.hasAttribute?.("data-position")) destination = root.querySelector("[data-position]");
       else if (focusArea?.matches("nav, .switch, .moveset")) {
         const selector = focusArea.matches("nav") ? "nav" : "." + focusArea.className;
         destination = root.querySelectorAll(selector + " button")[focusIndex];
@@ -412,9 +527,30 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
   }
   root.tabIndex = 0;
+  function retryAction(button) {
+    if (button.dataset.try != null && !state.fixed) {
+      const i = Number(button.dataset.try);
+      if (!exercises.includes(i)) return;
+      root.retry = { key:data.key, revision:data.revision, i };
+    } else if (root.retry && !root.retry.answer) {
+      if (button.dataset.exit != null) root.retry = null;
+      else {
+        const i = root.retry.i;
+        const answer = retryMenu(events[i])[Number(button.dataset.id)];
+        if (!answer) return;
+        root.retry.answer = answer;
+        state.i = i;
+      }
+    } else return;
+    paint(false);
+    root.focus?.({preventScroll:true});
+    root.scrollIntoView?.({block:"start"});
+  }
   root.onclick = (event) => {
     const button = event.target.closest("button, .round");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || (root.contains && !root.contains(button))) return;
+    if (button.dataset.try != null || (root.retry && !root.retry.answer)) return retryAction(button);
+    if (button.dataset.id != null || button.dataset.exit != null) return;
     if (button.dataset.position != null) {
       const index = Number(button.dataset.position);
       if (root.request || root.view !== state || index !== state.i || !events[index].position?.requestable ||
@@ -426,6 +562,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       return;
     }
     const jump = button.closest?.(".moveset, .graph");
+    root.retry = null;
     if (button.dataset.mode) state.fixed = button.dataset.mode === "fixed" && data.available;
     else state.i = Number(button.dataset.to);
     paint();
@@ -435,10 +572,16 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
   };
   root.onkeydown = (event) => {
+    if (root.retry && !root.retry.answer) {
+      if (event.key === "Escape") retryAction({dataset:{exit:""}});
+      return;
+    }
+    if (event.key === "Escape") return closeHelp();
     if (event.altKey || event.ctrlKey || event.metaKey || event.target?.closest(".options")) return;
     const destination = { ArrowRight: state.i + 1, ArrowLeft: state.i - 1, Home: 0, End: last }[event.key];
     if (destination == null) return;
     event.preventDefault();
+    root.retry = null;
     state.i = Math.min(last, Math.max(0, destination));
     paint();
   };

@@ -52,6 +52,7 @@ def require_native():
         "legal_cards",
         "trick_winner",
         "play_prefix",
+        "PublicCursor",
         "payouts_fixed",
         "auction_view",
         "validate_auction",
@@ -76,6 +77,9 @@ def require_native():
     if (
         loaded is None
         or not hasattr(_rust_core, "cards")
+        or not callable(
+            getattr(getattr(_rust_core, "PublicCursor", None), "coordinates", None)
+        )
         or any(not callable(getattr(_rust_core, name, None)) for name in required)
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
@@ -304,6 +308,55 @@ def _remaining_ms(started, seconds):
     return max(1, int((seconds - (time.perf_counter() - started)) * 1000))
 
 
+def _play_observation(
+    holding,
+    encoded,
+    seat,
+    trump,
+    voids,
+    contract,
+    target,
+    declarer,
+    partner,
+    dealer,
+    turned_card,
+    bids,
+    declaration,
+    miserie_players,
+    open_hands,
+    exchange,
+    refused,
+):
+    return Observation(
+        hand=holding,
+        dealer=dealer,
+        turned_card=codec.card_id(turned_card) if turned_card is not None else None,
+        bids=rules.bid_records(bids),
+        phase="play",
+        declaration=declaration,
+        play=PlayState(
+            seat=seat,
+            played_records=encoded,
+            trump=trump,
+            voids={p: sorted(suits) for p, suits in voids.items()},
+            contract=contract,
+            target=target,
+            declarer=declarer,
+            partner=partner,
+            miserie_players=[_seat(p) for p in miserie_players or ()] or None,
+            open_hands=_hands(open_hands or {}),
+            exchange=(
+                codec.card_id(exchange[0]),
+                codec.card_id(exchange[1]),
+                _seat(exchange[2]),
+            )
+            if exchange
+            else None,
+            refused=[(codec.card_id(c), _seat(p)) for c, p in refused or ()],
+        ),
+    )
+
+
 def recommend(
     hand,
     played,
@@ -354,8 +407,8 @@ def recommend(
     skipping completed tricks. Public cards and the current trick stay distinct.
     The experimental contract_ranks option uses strict adjacency instead.
     All legal cards are returned. Only representatives count as evaluations.
-    For postgame review only, fixed_hands supplies each seat's actual remaining
-    cards. Future actors still search from their own information.
+    For postgame review only, fixed_hands maps each seat to its remaining
+    hand mask. Future actors still search from their own information.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
     _check_cancel(cancel)
@@ -364,7 +417,6 @@ def recommend(
         contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
     if target is None:
         target = rules.TARGETS.get(contract)
-    multi = [_seat(p) for p in miserie_players or ()]
     if (
         type(samples) is not int
         or samples < 1
@@ -403,37 +455,27 @@ def recommend(
     voids = observed
     codec.position(holding, codec.mask(list(played)), encoded, seat)
     # Rust validates public ownership, open declarers and exchange evidence.
-    visible = _hands(open_hands or {})
     if not hand:
         _check_cancel(cancel)
         return []
-    observation = Observation(
-        hand=holding,
-        dealer=dealer,
-        turned_card=codec.card_id(turned_card) if turned_card is not None else None,
-        bids=rules.bid_records(bids),
-        phase="play",
-        declaration=declaration,
-        play=PlayState(
-            seat=seat,
-            played_records=encoded,
-            trump=trump,
-            voids={p: sorted(suits) for p, suits in voids.items()},
-            contract=contract,
-            target=target,
-            declarer=declarer,
-            partner=partner,
-            miserie_players=multi or None,
-            open_hands=visible,
-            exchange=(
-                codec.card_id(exchange[0]),
-                codec.card_id(exchange[1]),
-                _seat(exchange[2]),
-            )
-            if exchange
-            else None,
-            refused=[(codec.card_id(c), _seat(p)) for c, p in refused or ()],
-        ),
+    observation = _play_observation(
+        holding,
+        encoded,
+        seat,
+        trump,
+        voids,
+        contract,
+        target,
+        declarer,
+        partner,
+        dealer,
+        turned_card,
+        bids,
+        declaration,
+        miserie_players,
+        open_hands,
+        exchange,
+        refused,
     )
     config = SearchConfig(
         time_budget_ms=_remaining_ms(started, time_budget_seconds),
@@ -441,7 +483,7 @@ def recommend(
         min_samples=samples,
         exhaust_candidates=exhaust_candidates,
         contract_ranks=contract_ranks,
-        fixed_hands=_hands(fixed_hands) if fixed_hands is not None else None,
+        fixed_hands=fixed_hands,
     )
     rows = _evaluate(
         observation,
@@ -497,7 +539,7 @@ def fixed_view(hands, actor, dealer, undo_exchange):
         hands = codec.restore(
             hands, dealer, codec.card_id(turned), codec.card_id(requested), owner
         )
-    return {(p - actor) % 4: sorted(codec.labels(h)) for p, h in enumerate(hands)}
+    return {(p - actor) % 4: h for p, h in enumerate(hands)}
 
 
 def replay_cards(records, hand, *, trump, open_hands, **context):
@@ -506,41 +548,43 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
     The caller rotates the acting seat to zero. A trailing (0, None) represents
     a pending live choice. No future opponent cards enter the yielded inputs.
     """
-    remaining = codec.mask(list(hand))
-    visible = _hands(open_hands)
-    played = []
-    won = [0] * 4
+    if not records:
+        return
+    initial = _play_observation(
+        codec.mask(list(hand)), [], 0, trump, {}, open_hands=open_hands, **context
+    )
+    cursor = require_native().PublicCursor(initial, records[0][0])
+    start = 0
     for i, (p, card) in enumerate(records):
         if p == 0:
-            trick = records[i - i % 4 : i]
-            used = codec.from_ids(played)
-            cards = sorted(codec.remaining(remaining, used))
-            if card is not None and card not in legal_cards(cards, trick, trump):
-                raise ValueError(f"Illegal recorded move {i + 1} ({card})")
+            frame = cursor.before(
+                codec.records(records[start:i]),
+                codec.card_id(card) if card is not None else None,
+            )
+            start = i + 1
             yield (
                 i,
                 card,
+                frame,
                 dict(
                     context,
-                    hand=cards,
-                    played=sorted(codec.labels(used)),
+                    hand=sorted(codec.labels(frame["hand"])),
+                    played=sorted(codec.labels(frame["played"])),
                     played_records=records[:i],
-                    trick=trick,
-                    tricks_won=won.copy(),
+                    trick=records[i - i % 4 : i],
+                    tricks_won=frame["won"],
                     seat=0,
                     leader=records[i - i % 4][0],
                     trump=trump,
                     voids={},
                     open_hands={
-                        s: sorted(codec.remaining(h, used)) for s, h in visible.items()
+                        # A partial exposed hand stays as recorded. A turned
+                        # card can be public without belonging to this field.
+                        seat: sorted(codec.remaining(mask, frame["played"]))
+                        for seat, mask in initial.play.open_hands.items()
                     },
                 ),
             )
-            if card is None:
-                return
-        played.append(codec.card_id(card))
-        if i % 4 == 3:
-            won[trick_winner(records[i - 3 : i + 1], trump)] += 1
 
 
 def review_comparison(row, best):
@@ -641,7 +685,7 @@ def auction_tree_advice(
     focus is the played label including trump, e.g. "Solo NT".
     exhaust_candidates is reserved for exhaustive validation. Use the same
     native default for either view. adaptive_auction=False selects the old shortlist.
-    For postgame review only, fixed_hands supplies all four pre-exchange hands.
+    For postgame review only, fixed_hands maps each seat to its pre-exchange hand mask.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
     _check_cancel(cancel)
@@ -681,7 +725,7 @@ def auction_tree_advice(
         seed=int(seed),
         contract_ranks=contract_ranks,
         exhaust_candidates=exhaust_candidates,
-        fixed_hands=_hands(fixed_hands) if fixed_hands is not None else None,
+        fixed_hands=fixed_hands,
     )
     results = _evaluate(
         observation,

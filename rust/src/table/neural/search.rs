@@ -215,8 +215,12 @@ pub(super) fn search(
     let expired = || deadline.is_some_and(|end| Instant::now() >= end);
     #[cfg(test)]
     let mut leaves = 0;
+    let draws = game.private_draws()?;
     'trial: while (trials == 0 || nodes[0].visits < trials) && !expired() {
-        let mut world = game.sample(rng)?;
+        let mut world = Game {
+            hands: draws.draw(rng)?,
+            ..game.clone()
+        };
         let first = nodes[0].select();
         path.clear();
         path.push((0, first));

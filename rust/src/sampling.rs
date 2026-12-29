@@ -1,4 +1,4 @@
-use super::{Card, Hand, PlayerId, Rank, Suit};
+use super::{Card, Hand, PlayerId, Rank, Suit, ACES};
 use crate::seeded;
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::HashMap;
@@ -38,7 +38,7 @@ impl State {
     }
 }
 
-struct Split {
+struct SuitSplit {
     end: u128,
     ways: u64,
     take: [u8; 4],
@@ -49,7 +49,7 @@ struct Split {
 // map the same ticket to the same cards.
 struct Plan {
     voids: [u8; 4],
-    rows: HashMap<State, Box<[Split]>>,
+    rows: HashMap<State, Box<[SuitSplit]>>,
 }
 
 impl Plan {
@@ -91,7 +91,7 @@ impl Plan {
                         .checked_mul(u128::from(ways))
                         .and_then(|w| end.checked_add(w))
                         .ok_or("exact deal-count overflow")?;
-                    row.push(Split { end, ways, take });
+                    row.push(SuitSplit { end, ways, take });
                 }
             }
         }
@@ -251,50 +251,50 @@ fn declaration_branches(
     if partner == Some(d) {
         return Err("declarer cannot be their own partner".into());
     }
-    let aces = std::array::from_fn::<_, 4, _>(|i| Card::new(Suit::from_index(i as u8), Rank::Ace));
-    let candidates = match kind {
-        "Troel" => 4,
-        "Troela" => 12,
+    // A public opening fixes the identifying card. Even in an
+    // overcalled auction it can never be one of the declarer's cards.
+    let mut candidates = match kind {
+        "Troel" => ACES,
+        "Troela" => 0xfff,
         _ => return Err("expected Troel or Troela declaration".into()),
     };
-    // Before the opening, every other player can own the identifying
-    // card. Count these disjoint cases instead of choosing a partner
-    // uniformly, which would bias partially known hands.
+    if let Some(card) = opening {
+        candidates &= 1 << card.index();
+    }
+    let held = |p: usize| known[p].0 | played[p].0;
+    candidates &= !held(d);
+    let allowed = |p: usize, need: u64| {
+        need & seen == 0
+            && (held(p) | need).count_ones() <= 13
+            && (voids[p] == 0
+                || Hand(need)
+                    .cards()
+                    .all(|c| voids[p] & (1 << c.suit as u8) == 0))
+    };
+
+    // Preserve partner order, then ascending ace or heart order.
+    // The branch weights still count all compatible completions.
     for p in (0..4).filter(|p| *p != d && partner.is_none_or(|seat| seat == *p)) {
-        for index in 0..candidates {
-            let forced = if kind == "Troel" {
-                aces[index as usize]
+        let eligible = if held(p).count_ones() == 13 {
+            held(p)
+        } else {
+            held(p) | !seen
+        };
+        for forced in Hand(candidates & eligible).cards() {
+            let bit = 1u64 << forced.index();
+            let higher = if kind == "Troela" {
+                0x1fff & (!0u64 << (forced.index() + 1))
             } else {
-                Card::new(Suit::Hearts, Rank::from_index(index))
+                0
             };
-            if opening.is_some_and(|c| c != forced) {
-                continue;
+            let caller = ((ACES & !bit) | higher) & !held(d);
+            let ally = bit & !held(p);
+            if allowed(d, caller) && allowed(p, ally) {
+                let mut fixed = known;
+                fixed[d].0 |= caller;
+                fixed[p].0 |= ally;
+                add(fixed)?;
             }
-            let mut fixed = known;
-            let mut require = |seat: usize, card: Card| {
-                if played[seat].contains(card) || fixed[seat].contains(card) {
-                    return true;
-                }
-                if seen & (1u64 << card.index()) != 0 || voids[seat] & (1 << card.suit as u8) != 0 {
-                    return false;
-                }
-                fixed[seat].insert(card).is_ok()
-            };
-            if !require(p, forced)
-                || !aces
-                    .into_iter()
-                    .filter(|c| *c != forced)
-                    .all(|c| require(d, c))
-            {
-                continue;
-            }
-            if kind == "Troela"
-                && !(forced.rank as u8 + 1..12)
-                    .all(|r| require(d, Card::new(Suit::Hearts, Rank::from_index(r))))
-            {
-                continue;
-            }
-            add(fixed)?;
         }
     }
     Ok(())
@@ -592,6 +592,8 @@ fn subset(mut cards: u64, mut k: usize, rng: &mut StdRng) -> u64 {
     }
 }
 
+#[cfg(all(test, feature = "rl"))]
+pub(crate) mod private_audit;
 const NO_PRIVATE_DEAL: &str = "no private deal satisfies the public facts";
 
 fn private_pool(fixed: [Hand; 4], played: [Hand; 4]) -> Option<(u64, [usize; 4])> {
@@ -606,23 +608,35 @@ fn private_pool(fixed: [Hand; 4], played: [Hand; 4]) -> Option<(u64, [usize; 4])
 }
 
 #[derive(Default)]
-struct PrivateChoice {
+struct Split {
     total: u64,
     fixed: [Hand; 4],
     // Unknown cards eligible for AB, AC, BC, or all three seats.
     groups: [u64; 4],
-    counts: [usize; 4],
+    counts: [u8; 4],
 }
 
+// Keep the first partition inline. A single legal split is common
+// before voids are known, including a revealed Troel or Troela lead.
+#[derive(Default)]
+struct PrivateChoice {
+    first: Split,
+    more: Vec<Split>,
+}
 impl PrivateChoice {
+    fn total(&self) -> u64 {
+        self.more.last().unwrap_or(&self.first).total
+    }
+
     fn consider(
         &mut self,
         mut fixed: [Hand; 4],
         played: [Hand; 4],
         seats: [usize; 3],
         voids: [u8; 4],
-        rng: &mut StdRng,
     ) {
+        #[cfg(all(test, feature = "rl"))]
+        private_audit::note(|m| m.considered += 1);
         let Some((unseen, mut needs)) = private_pool(fixed, played) else {
             return;
         };
@@ -668,25 +682,42 @@ impl PrivateChoice {
                 if ways == 0 {
                     continue;
                 }
-                self.total += ways;
-                if self.total == ways || seeded::ticket64(rng, self.total) < ways {
-                    self.fixed = fixed;
-                    self.groups = groups;
-                    self.counts = [x, y, z, more];
+                #[cfg(all(test, feature = "rl"))]
+                private_audit::note(|m| m.splits += 1);
+                let split = Split {
+                    total: self.total() + ways,
+                    fixed,
+                    groups,
+                    counts: [x, y, z, more].map(|n| n as u8),
+                };
+                if self.first.total == 0 {
+                    self.first = split;
+                } else {
+                    self.more.push(split);
                 }
             }
         }
     }
 
-    fn draw(self, seats: [usize; 3], rng: &mut StdRng) -> Result<[Hand; 4], String> {
-        if self.total == 0 {
+    fn draw(&self, seats: [usize; 3], rng: &mut StdRng) -> Result<[Hand; 4], String> {
+        if self.first.total == 0 {
             return Err(NO_PRIVATE_DEAL.into());
         }
+        // Repeat the original weighted reservoir in enumeration order.
+        // Each split after the first draws a ticket even if it loses.
+        let mut selected = &self.first;
+        let mut previous = self.first.total;
+        for split in &self.more {
+            if seeded::ticket64(rng, split.total) < split.total - previous {
+                selected = split;
+            }
+            previous = split.total;
+        }
         Ok(draw_partition(
-            self.fixed,
+            selected.fixed,
             seats,
-            self.groups,
-            self.counts,
+            selected.groups,
+            selected.counts.map(usize::from),
             rng,
         ))
     }
@@ -711,70 +742,108 @@ fn draw_partition(
 
 /// One actor's information set inside a rollout. The caller supplies only
 /// that actor's hand and public observations, including the incomplete trick.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn private_draw(
+pub(super) struct PrivateDraws {
     public: [Hand; 4],
     played: [Hand; 4],
     voids: [u8; 4],
-    declaration: Option<(&str, u8, Option<u8>)>,
-    opening: Option<Card>,
-    declarations_complete: bool,
-    exchange: Option<Exchange>,
-    rng: &mut StdRng,
-) -> Result<[Hand; 4], String> {
-    let known = (0..4)
-        .find(|&p| public[p].len() + played[p].len() == 13)
-        .ok_or("a private draw needs the acting hand")?;
-    let seats = std::array::from_fn(|offset| (known + 1 + offset) % 4);
-    if let Some(declared) = declaration {
-        let seen = public.iter().chain(&played).fold(0, |mask, h| mask | h.0);
+    seats: [usize; 3],
+    limits: Option<[u8; 4]>,
+    choice: PrivateChoice,
+}
+
+impl PrivateDraws {
+    pub(super) fn new(
+        public: [Hand; 4],
+        played: [Hand; 4],
+        voids: [u8; 4],
+        declaration: Option<(&str, u8, Option<u8>)>,
+        opening: Option<Card>,
+        declarations_complete: bool,
+        exchange: Option<Exchange>,
+    ) -> Result<Self, String> {
+        #[cfg(all(test, feature = "rl"))]
+        private_audit::start(declaration, opening, voids);
+        let known = (0..4)
+            .find(|&p| public[p].len() + played[p].len() == 13)
+            .ok_or("a private draw needs the acting hand")?;
+        let seats = std::array::from_fn(|offset| (known + 1 + offset) % 4);
         let mut choice = PrivateChoice::default();
-        declaration_branches(public, played, voids, seen, declared, opening, |fixed| {
-            choice.consider(fixed, played, seats, voids, rng);
-            Ok(())
-        })?;
-        return choice.draw(seats, rng);
-    }
-
-    // Without a declaration or voids all unseen cards share one pool.
-    // Its only split takes no reservoir ticket. Reuse the counts on retries.
-    let single = if voids == [0; 4] {
-        let (unseen, needs) = private_pool(public, played).ok_or(NO_PRIVATE_DEAL)?;
-        let [a, b, _] = seats;
-        Some((unseen, [0, 0, needs[a], needs[b]]))
-    } else {
-        None
-    };
-
-    // Most ordinary deals satisfy the negative ace declarations immediately.
-    // Bound rejection, then use the exact ace partition for rare positions.
-    const ACES: u64 = (1 << 12) | (1 << 25) | (1 << 38) | (1 << 51);
-    let limits = exchange.map_or([2; 4], Exchange::ace_limits);
-    for _ in 0..8 {
-        let hands = if let Some((unseen, counts)) = single {
-            draw_partition(public, seats, [0, 0, 0, unseen], counts, rng)
+        if let Some(declared) = declaration {
+            let seen = public.iter().chain(&played).fold(0, |mask, h| mask | h.0);
+            declaration_branches(public, played, voids, seen, declared, opening, |fixed| {
+                choice.consider(fixed, played, seats, voids);
+                Ok(())
+            })?;
+        } else if voids == [0; 4] {
+            let (unseen, needs) = private_pool(public, played).ok_or(NO_PRIVATE_DEAL)?;
+            let [a, b, _] = seats;
+            choice.first = Split {
+                total: 1,
+                fixed: public,
+                groups: [0, 0, 0, unseen],
+                counts: [0, 0, needs[a] as u8, needs[b] as u8],
+            };
         } else {
-            let mut choice = PrivateChoice::default();
-            choice.consider(public, played, seats, voids, rng);
-            choice.draw(seats, rng)?
-        };
-        if (!declarations_complete && exchange.is_none())
-            || (0..4)
-                .all(|p| ((hands[p].0 | played[p].0) & ACES).count_ones() <= u32::from(limits[p]))
-        {
-            return Ok(hands);
+            choice.consider(public, played, seats, voids);
         }
+        #[cfg(all(test, feature = "rl"))]
+        private_audit::note(|m| {
+            let bytes = choice.more.capacity() * std::mem::size_of::<Split>();
+            m.heap += usize::from(bytes != 0);
+            m.bytes += bytes;
+            m.peak = m.peak.max(bytes);
+        });
+        let limits = (declaration.is_none() && (declarations_complete || exchange.is_some()))
+            .then(|| exchange.map_or([2; 4], Exchange::ace_limits));
+        Ok(Self {
+            public,
+            played,
+            voids,
+            seats,
+            limits,
+            choice,
+        })
     }
-    let mut sampler = DealSampler {
-        branches: Vec::new(),
-        plan: Plan::new(voids),
-        total: 0,
-    };
-    sampler.assign_aces(public, played, 0, limits)?;
-    if sampler.total == 0 {
-        return Err("no private deal satisfies the ace declarations".into());
+
+    pub(super) fn draw(&self, rng: &mut StdRng) -> Result<[Hand; 4], String> {
+        let hands = self.sample(rng)?;
+        #[cfg(all(test, feature = "rl"))]
+        private_audit::record(hands);
+        Ok(hands)
     }
-    sampler.draw(rng)
+
+    fn sample(&self, rng: &mut StdRng) -> Result<[Hand; 4], String> {
+        let Some(limits) = self.limits else {
+            return self.choice.draw(self.seats, rng);
+        };
+        let Self {
+            public,
+            played,
+            voids,
+            ..
+        } = *self;
+        // Keep the rejection limit and exact ace fallback on every draw.
+        for _ in 0..8 {
+            #[cfg(all(test, feature = "rl"))]
+            private_audit::note(|m| m.attempts += 1);
+            let hands = self.choice.draw(self.seats, rng)?;
+            if (0..4)
+                .all(|p| ((hands[p].0 | played[p].0) & ACES).count_ones() <= u32::from(limits[p]))
+            {
+                return Ok(hands);
+            }
+        }
+        let mut sampler = DealSampler {
+            branches: Vec::new(),
+            plan: Plan::new(voids),
+            total: 0,
+        };
+        sampler.assign_aces(public, played, 0, limits)?;
+        if sampler.total == 0 {
+            return Err("no private deal satisfies the ace declarations".into());
+        }
+        sampler.draw(rng)
+    }
 }
 
 #[cfg(test)]
@@ -813,7 +882,7 @@ mod tests {
                     assert!(roots < sampler.branches.len());
                 }
                 let branches = sampler.branches.len();
-                let bytes = splits * std::mem::size_of::<Split>();
+                let bytes = splits * std::mem::size_of::<SuitSplit>();
                 println!(
                     "declaration={declaration:?} voids={voids:?} branches={branches} \
                     roots={roots} rows={rows} splits={splits} split_bytes={bytes} draws=32"
@@ -975,7 +1044,7 @@ mod tests {
             ]
             .map(|m| m as u8);
             let mut choice = PrivateChoice::default();
-            choice.consider(public, played, [1, 2, 3], voids, &mut rng);
+            choice.consider(public, played, [1, 2, 3], voids);
             let count = Plan::new(voids)
                 .prepare(State {
                     suit: 0,
@@ -983,7 +1052,7 @@ mod tests {
                     counts: [0, 2, 2, 2],
                 })
                 .unwrap();
-            assert_eq!(u128::from(choice.total), count, "{voids:?}");
+            assert_eq!(u128::from(choice.total()), count, "{voids:?}");
             if count > 0 {
                 let mut deal = choice.draw([1, 2, 3], &mut rng).unwrap();
                 for p in 0..4 {
@@ -1010,14 +1079,69 @@ mod tests {
             let mut actual = StdRng::seed_from_u64(193);
             for _ in 0..64 {
                 let mut choice = PrivateChoice::default();
-                choice.consider(public, played, [2, 3, 0], [0; 4], &mut reference);
+                choice.consider(public, played, [2, 3, 0], [0; 4]);
                 let expected = choice.draw([2, 3, 0], &mut reference).unwrap();
-                let hands =
-                    private_draw(public, played, [0; 4], None, None, false, None, &mut actual)
-                        .unwrap();
+                let hands = PrivateDraws::new(public, played, [0; 4], None, None, false, None)
+                    .unwrap()
+                    .draw(&mut actual)
+                    .unwrap();
                 assert_eq!(hands, expected);
             }
             assert_eq!(actual.random::<u64>(), reference.random::<u64>());
+        }
+    }
+
+    #[test]
+    fn prepared_declaration_weights_cover_all_six_permutations() {
+        // Three other seats each lack one card. The identifying
+        // card can be held by any of them unless already exposed.
+        for (kind, caller, lead) in [
+            ("Troela", ACES | 0x1ff, "HK"),
+            ("Troel", (ACES & !(1 << 51)) | 0x3ff, "SA"),
+        ] {
+            let public = [
+                Hand(caller),
+                Hand(0xfff << 13),
+                Hand(0xfff << 26),
+                Hand(0xfff << 39),
+            ];
+            let lead = Card::parse(lead).unwrap();
+            for partner in [None, Some(1), Some(2), Some(3)] {
+                for revealed in [false, true] {
+                    let mut played = [Hand::default(); 4];
+                    if revealed {
+                        played[1].insert(lead).unwrap();
+                    }
+                    let opening = revealed.then_some(lead);
+                    let declaration = Some((kind, 0, partner));
+                    let plan =
+                        PrivateDraws::new(public, played, [0; 4], declaration, opening, true, None)
+                            .unwrap();
+                    let expected = match (revealed, partner) {
+                        (false, None) => 6,
+                        (true, Some(2 | 3)) => 0,
+                        _ => 2,
+                    };
+                    assert_eq!(plan.choice.total(), expected);
+                    let mut rng = StdRng::seed_from_u64(797);
+                    if expected == 0 {
+                        assert!(plan.draw(&mut rng).is_err());
+                        continue;
+                    }
+                    let mut support = std::collections::HashSet::new();
+                    for _ in 0..96 {
+                        let mut hands = plan.draw(&mut rng).unwrap();
+                        hands[1].0 |= played[1].0;
+                        crate::validate_deal(hands).unwrap();
+                        assert_eq!(hands[0], public[0]);
+                        if let Some(p) = partner {
+                            assert!(hands[p as usize].contains(lead));
+                        }
+                        support.insert(hands.map(|h| h.0));
+                    }
+                    assert_eq!(support.len() as u64, expected);
+                }
+            }
         }
     }
 
@@ -1029,33 +1153,34 @@ mod tests {
         let mut played = [Hand::default(); 4];
         let opener = Card::parse("HQ").unwrap();
         played[1].insert(opener).unwrap();
+        let pinned = PrivateDraws::new(
+            public,
+            played,
+            [0; 4],
+            Some(("Troela", 0, Some(1))),
+            Some(opener),
+            true,
+            None,
+        )
+        .unwrap();
+        let hidden = PrivateDraws::new(
+            public,
+            played,
+            [0; 4],
+            Some(("Troel", 0, None)),
+            None,
+            true,
+            None,
+        )
+        .unwrap();
+        assert_eq!(pinned.choice.more.capacity(), 0);
         let mut partners = 0u8;
         for _ in 0..64 {
-            let hands = private_draw(
-                public,
-                played,
-                [0; 4],
-                Some(("Troela", 0, Some(1))),
-                Some(opener),
-                true,
-                None,
-                &mut rng,
-            )
-            .unwrap();
+            let hands = pinned.draw(&mut rng).unwrap();
             assert!(hands[0].contains(Card::parse("HK").unwrap()));
             assert_eq!(hands[1].len(), 12);
             assert_eq!(hands[2], public[2]);
-            let hands = private_draw(
-                public,
-                played,
-                [0; 4],
-                Some(("Troel", 0, None)),
-                None,
-                true,
-                None,
-                &mut rng,
-            )
-            .unwrap();
+            let hands = hidden.draw(&mut rng).unwrap();
             assert_eq!(hands[0].cards().filter(|c| c.rank == Rank::Ace).count(), 3);
             for (p, hand) in hands.iter().enumerate().skip(1) {
                 if hand.cards().any(|c| c.rank == Rank::Ace) {
@@ -1071,8 +1196,10 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(94);
         let mut public = [Hand(0x1fff), Hand(0x1fff << 13), Hand(0), Hand(0)];
         let played = [Hand(0); 4];
-        let exposed =
-            private_draw(public, played, [0; 4], None, None, true, None, &mut rng).unwrap();
+        let exposed = PrivateDraws::new(public, played, [0; 4], None, None, true, None)
+            .unwrap()
+            .draw(&mut rng)
+            .unwrap();
         assert_eq!(exposed[..2], public[..2]);
         let swap = Exchange {
             dealer: PlayerId(0),
@@ -1082,18 +1209,9 @@ mod tests {
         };
         public[0] = Hand(0xfff | (1 << 13));
         public[1] = Hand((1 << 12) | (1 << 25) | (1 << 38));
+        let plan = PrivateDraws::new(public, played, [0; 4], None, None, true, Some(swap)).unwrap();
         for _ in 0..32 {
-            let mut deal = private_draw(
-                public,
-                played,
-                [0; 4],
-                None,
-                None,
-                true,
-                Some(swap),
-                &mut rng,
-            )
-            .unwrap();
+            let mut deal = plan.draw(&mut rng).unwrap();
             assert_eq!(deal[1].cards().filter(|c| c.rank == Rank::Ace).count(), 3);
             swap.restore(&mut deal).unwrap();
             assert!(deal

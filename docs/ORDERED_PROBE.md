@@ -611,3 +611,73 @@ selection and stopping hooks were specific to this experiment.
    below its ticket count. Reuse the original continuation stream,
    correct the selected weight before relative scaling and keep all
    action comparisons on that deal.
+
+## Historical bidder costs and exact loss tests
+
+Use one worker on synthetic data. This Rust test instrument is absent
+from the extension. The example prices the actor at the auction turn,
+a later observer's proposals and a complete selection at both depths.
+
+```sh
+out=$(mktemp -d)
+export WIEZEN_ORDERED_INPUT="$out/cases"
+for depth in 4 16; do
+    echo "0 53 actor 1 800 125 $depth 2 2 .05 .5"
+    echo "0 53 outer 8 800 125 $depth 2 2 .05 .5"
+    echo "0 53,54,52,52 paired 16 728 823 $depth 2 2 .05 .5 B select 4 0 0"
+done > "$out/cases"
+for mode in 0 1 2 3; do
+    WIEZEN_ORDERED_OUTPUT="$out/result-$mode" WIEZEN_PRICES_OUTPUT="$out/prices-$mode" \
+        WIEZEN_PRICE_CUT="$mode" RAYON_NUM_THREADS=1 \
+        cargo test --locked --manifest-path rust/Cargo.toml --release --features rl \
+        --lib ordered_bank -- --ignored --test-threads=1
+done
+```
+
+Mode 0 runs the complete scorer. Mode 1 proves a standing loss for
+a full lone hand in a named trump contract if k consecutive missing
+top trumps force at least ceil(k/3) lost tricks. At most three appear
+in a trick, and any card beating one is also outside the bidder's hand.
+Mode 2 tests harder targets after easier ones in the same strain.
+Mode 3 uses both. No root action is eliminated. Every price, including
+a proved loss, enters normalization in original order.
+
+In mode 2 require a loss on every private trial for one legal target
+before skipping a harder one. This statement concerns this particular
+simulation, not guaranteed game outcomes. The actor leads, private hands
+and trial order match, and each losing trajectory has identical normalized
+utilities for all seats. The harder contract settles in failure on a
+prefix of that trajectory. By induction the nodes reached again have
+the same statistics, availability counts, expansion order and exploration
+phase. Extra descendants below a settled prefix cannot be used. The
+argument requires the same legal play, reset cadence and sign utilities.
+Scope the result to this fresh bidder's menu. A single win prevents
+the inference. Exclude no trump, partnerships and all other contracts.
+
+The optional space-delimited price file uses zero-based case, call and
+event indices. Calls count ordered likelihood evaluations per input.
+Use the outer-only setting for straightforward per-sweep attribution.
+Seats in bid search rotate the acting seat to zero. Bank and actor rows
+use table seats. Actor scope uses only the acting hand and public prefix.
+The dash in observed marks an unobserved action. Rows marked own or fixed
+have no price. Count shared worlds once per event. Visits and trials are
+inclusive per action. Nested worlds, exact cache hits and the invitation
+and acceptance counts are separate. The iw/iv/it fields give exclusive
+invitation worlds, visits and trials. The aw/av/at fields give acceptance
+work including checks beneath invitations. Subtract these components from
+the inclusive totals for direct work. Proved marks an entire skipped price.
+Tickets is a running checksum of private world and reply seed allocations.
+Check all prices, probabilities, weights, IDs, choices, paired statistics
+and tickets against mode 0. Only charged work should change.
+
+### Scope of the loss check
+
+A loss on every simulated world only permits reuse on those exact
+worlds. A fresh stream or additional samples can win and must run the
+lower contract again. The release test `meter_path_induction` disables
+the shortcut, then compares every higher-target path to the recorded
+lower-target path at 1, 4, 16, 32, 33 and 65 worlds. On 0e5dc54 it
+checked 119,258 path prefixes, 112,010 strictly shorter. It also saw
+56 banks with one win and 79 with mixed results. No mixed bank qualifies
+for loss reuse. The test seed range and holdings are in the test itself.
+No work or playing strength conclusion follows from this control.

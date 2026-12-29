@@ -375,6 +375,14 @@ After an early manual finish, recover a single unknown hand by exact
 elimination if the other three are known. Otherwise omit actual-deal
 analysis when ownership is incomplete.
 
+Rust `PublicCursor.coordinates` assigns a seat and a zero-based turn to
+each recorded bid, the separate unjoined Vraag response and each card.
+Exchanges, declarations and alternate names for equivalent moves add no
+slots. Replay, at-play estimates, review provenance and the effective
+clock for each checkpoint share this index. Without the extension,
+read-only display pairs saved rows in their original seat order. Opening
+a game does not run search or change the archive.
+
 An immediate SQLite transaction serializes enqueue, worker claims and
 the final empty-queue check. One subprocess uses one Rayon thread. It
 checkpoints each estimate and resumes incomplete jobs after interruption.
@@ -594,7 +602,9 @@ Conditional contract statistics use only bids that stand.
 | `PracticeTable`, `four_clock_match`, `rl_duel` | Stateful practice and complete native matches with feature `rl` |
 
 The optional `SearchConfig.fixed_hands` setting is
-reserved for postgame analysis. Rust validates the holdings against the
+reserved for postgame analysis. Each seat maps to a checked native hand mask.
+The fixed view passes these masks directly from the reconstructed timeline
+through the bid and card calls. Rust validates the holdings against the
 public constraints before searching. Its absence selects ordinary private
 sampling. See [evaluation](EVALUATION.md) for private position benchmarks.
 

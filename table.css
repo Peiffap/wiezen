@@ -518,3 +518,25 @@ th:first-child {
 .suit-row .card:hover:enabled {
   box-shadow: 0 0 0 2px var(--focus);
 }
+
+:where(#table, #review) button.card {
+  border-bottom: 3px solid var(--suit);
+  transition: transform 0.12s;
+}
+:where(#table, #review) button.card:hover:enabled,
+:where(#table, #review) button.card.picked {
+  transform: translateY(-4px);
+  background: var(--chosen);
+  border-color: var(--focus);
+  color: var(--suit);
+}
+.hand .unavailable,
+.suit-row .card.unavailable {
+  box-shadow: none;
+  background: var(--tint);
+  border-color: transparent;
+  color: var(--muted);
+}
+.hand:has(.unavailable) button.card:not(:focus-visible) {
+  outline: 1px solid var(--suit);
+}

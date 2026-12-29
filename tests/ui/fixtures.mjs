@@ -169,7 +169,8 @@ const review = {
         actual: 0.55,
         preferred: 1.8,
         repeat: { best: "C3", paired: true, paired_se: 0.17, paired_samples: 160, gap: 1.1 },
-        options: [opt("C3", 1.8, 0.74), opt("C6", 1.47, 0.66), opt("CQ", 0.55, 0.47)],
+        options: [opt("C3", 1.8, 0.74), opt("C6", 1.47, 0.66),
+          {...opt("CQ", 0.55, 0.47), paired:true, paired_gap:1.25, paired_samples:142, paired_se:0.19}],
       },
     },
     { kind: "card", seat: 1, action: "CK", label: "Trick 2", won: [0, 1, 1, 0] },
@@ -197,7 +198,49 @@ function checkReturn(render, parentElement, data) {
   root.replaceChildren();
 }
 
-function markup(name, id, data) {
+function checkHelp(root, leaveOpen) {
+  const index = root.view.i;
+  for (const button of root.querySelectorAll(".help button")) {
+    const tip = button.nextElementSibling;
+    const area = button.parentElement;
+    if (!tip.hidden || tip.id !== button.getAttribute("aria-describedby")) throw Error("Help label");
+    area.onpointerenter({pointerType:"mouse"});
+    if (tip.hidden) throw Error("Hover missed");
+    area.onpointerleave();
+    button.focus({preventScroll:true});
+    if (tip.hidden) throw Error("Focus missed");
+    button.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+    if (!tip.hidden) throw Error("Escape missed");
+    button.click();
+    const box = tip.getBoundingClientRect();
+    const panel = root.getBoundingClientRect();
+    if (!box.width || box.left < panel.left || box.right > panel.right ||
+        box.top < panel.top || box.bottom > panel.bottom) throw Error("Help clipped");
+    button.click();
+    if (!tip.hidden || root.view.i !== index) throw Error("Help moved replay");
+    button.blur();
+  }
+  if (leaveOpen) root.querySelector(".legend button").click();
+}
+
+function checkRetry(root, preview, poll) {
+  const index = root.view.i;
+  root.querySelector("[data-try]").click();
+  if (root.querySelector(".moveset,.graph,.at-play,.feedback,[data-position],.others,.best,.current") ||
+      root.querySelectorAll(".hand button").length !== 3 || root.querySelectorAll(".played").length !== 2)
+    throw Error("Unexpected retry information");
+  const choice = root.querySelector('[aria-label="Q of Clubs"][data-id]');
+  choice.focus({preventScroll:true});
+  poll();
+  if (root.getRootNode().activeElement !== choice) throw Error("Lost retry focus on poll");
+  choice.blur();
+  if (preview === "retry") return;
+  choice.click();
+  if (root.view.i !== index || !root.querySelector(".feedback").textContent.includes("Same as played") || !root.querySelector("aside").textContent.includes("142 shared deals"))
+    throw Error("Lost the saved paired comparison");
+}
+
+function markup(name, id, data, preview = "") {
   const src = (ext) => (ext === "css" ? ["mode", "table", name] : ["table", name]).map((stem) => read(stem + "." + ext, "utf8")).join("\n");
   return `<section></section><script>(()=>{const parentElement=document.scripts[document.scripts.length-1].previousElementSibling.attachShadow({mode:'open'});
 parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div id='" + id + "'></div>")};
@@ -206,6 +249,8 @@ const data = ${JSON.stringify(data)};
 ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
+${id === "review" ? "(" + checkHelp.toString() + ")(root," + (preview === "help") + ");" : ""}
+${preview.startsWith("retry") ? "(" + checkRetry.toString() + ")(root," + JSON.stringify(preview) + ",()=>render({parentElement,data:{...data,token:'poll'}}));" : ""}
 const first=root.firstElementChild, index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
 if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");
@@ -248,6 +293,9 @@ const fixture = {
   bids: markup("practice", "table", bids),
   archive: markup("archive", "archive", archive),
   review: markup("review", "review", review),
+  help: markup("review", "review", review, "help"),
+  retry: markup("review", "review", review, "retry"),
+  answer: markup("review", "review", review, "retry-answer"),
 };
 for (const [file, views] of Object.entries({
   navigation: ["navigation"],
@@ -255,6 +303,9 @@ for (const [file, views] of Object.entries({
   assist: ["assist"],
   bids: ["bids"],
   review: ["review"],
+  help: ["help"],
+  retry: ["retry"],
+  answer: ["answer"],
   tables: ["play", "assist"],
   archive: ["archive"],
 })) {

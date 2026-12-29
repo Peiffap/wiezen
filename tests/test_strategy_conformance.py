@@ -206,7 +206,7 @@ def test_hindsight_enforces_forced_opening(name, opening):
         partner=1,
         contract=name,
         target=target,
-        fixed_hands={p: sorted(h) for p, h in hands.items()},
+        fixed_hands=strategy._hands(hands),
         samples=1,
         exhaust_candidates=True,
         time_budget_seconds=0.5,
@@ -720,7 +720,7 @@ def test_hindsight_scores_every_independent_declarer_continuation(name):
             open_hands={p: hands[p] for p in players}
             if name == "Miserie op tafel"
             else {},
-            fixed_hands=hands,
+            fixed_hands=strategy._hands(hands),
             samples=1,
             seed=26,
             exhaust_candidates=True,
@@ -753,9 +753,12 @@ def test_replay_actor_point_gaps(monkeypatch, review_report):
     def rank(hand, **kwargs):
         calls.append(kwargs)
         if "fixed_hands" in kwargs:
-            assert hand == kwargs["fixed_hands"][0]
+            assert strategy.codec.mask(hand) == kwargs["fixed_hands"][0]
             assert (
-                sum(map(len, kwargs["fixed_hands"].values()))
+                sum(
+                    len(strategy.codec.labels(h))
+                    for h in kwargs["fixed_hands"].values()
+                )
                 + len(kwargs["played_records"])
                 == 52
             )
@@ -818,7 +821,7 @@ def test_open_miserie_hindsight_uses_exact_settled_result():
         contract="Miserie op tafel",
         target=0,
         declarer=0,
-        fixed_hands=hands,
+        fixed_hands=strategy._hands(hands),
         exhaust_candidates=True,
         time_budget_seconds=0.5,
     )

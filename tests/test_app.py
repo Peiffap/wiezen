@@ -946,6 +946,8 @@ def test_hint_compares_only_distinct_choices_on_shared_deals(practice_mode):
     assert list(table["Paired gap"]) == ["Top", "+0.30 · unresolved", "Unpaired"]
     assert list(table["Shared deals"].dropna()) == [2]
     assert list(table["Paired SE"].dropna()) == [0]
+    assert not app.caption
+    assert any("excludes model bias" in m.value for m in app.get("popover")[0].markdown)
 
 
 def test_assist_shows_shared_estimate_and_records_exact_card(monkeypatch):

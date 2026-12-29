@@ -1,11 +1,11 @@
 //! Nested Monte Carlo. The actual trajectory owns one deal. An actor's
 //! search takes only public evidence and that actor's remaining hand.
 use super::*;
-use sampling::{private_draw, Exchange};
+use sampling::{Exchange, PrivateDraws};
 
 pub(super) use crate::budget::{check_time, effort};
 pub(super) use crate::tree::{Ranks, Tree};
-type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
+pub(super) type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 
 /// Small copyable state shared by root continuations and private trials.
 #[derive(Clone, Copy)]
@@ -47,12 +47,17 @@ impl Position {
     pub(super) fn replay(spec: ContractSpec, records: &[(u8, Card)]) -> Result<Self, String> {
         let mut position = Self::new(spec, [0; 4], &Trick::default());
         for &(seat, card) in records {
-            if position.next != seat {
-                return Err("Recorded play violates clockwise order or winner's lead".into());
-            }
+            position.check_actor(seat)?;
             position.play(card);
         }
         Ok(position)
+    }
+
+    fn check_actor(self, seat: u8) -> Result<(), String> {
+        if self.left == 0 || self.next != seat {
+            return Err("Recorded play violates clockwise order or winner's lead".into());
+        }
+        Ok(())
     }
 
     pub(super) fn legal(self, hand: Hand) -> Hand {
@@ -111,6 +116,74 @@ impl Position {
     }
 }
 
+type Slot = (u8, usize);
+pub(super) type Coordinates = (Vec<Slot>, Option<Slot>, Vec<Slot>);
+
+/// One observer. A recorded choice is consumed only after
+/// reading its menu. There is deliberately no field for the other hands.
+#[derive(Clone, Copy)]
+pub(super) struct Cursor<'a> {
+    pub observer: PlayerId,
+    pub position: Position,
+    pub hand: Hand,
+    pub evidence: Evidence<'a>,
+}
+
+impl Cursor<'_> {
+    /// Index the recorded decisions only. The optional play-alone response
+    /// follows the auction, before any card. Exposures and swaps are not turns.
+    pub fn coordinates(
+        bids: &[PlayerId],
+        alone: Option<PlayerId>,
+        plays: &[PlayerId],
+    ) -> Coordinates {
+        let mut next = [0; 4];
+        let mut slot = |PlayerId(p): PlayerId| {
+            let turn = &mut next[p as usize];
+            let key = (p, *turn);
+            *turn += 1;
+            key
+        };
+        (
+            bids.iter().copied().map(&mut slot).collect(),
+            alone.map(&mut slot),
+            plays.iter().copied().map(slot).collect(),
+        )
+    }
+
+    pub fn choices(self) -> Result<(Hand, decision::CardChoices, Option<bool>), String> {
+        self.position.check_actor(self.observer.0)?;
+        let legal = self.position.legal(self.hand);
+        let follows = self
+            .position
+            .lead
+            .map(|suit| legal.cards().any(|card| card.suit == suit));
+        let choices = self.evidence.choices(self.position, legal);
+        Ok((legal, choices, follows))
+    }
+
+    pub fn advance(&mut self, seat: PlayerId, card: Card) -> Result<(), String> {
+        self.position.check_actor(seat.0)?;
+        if self.evidence.played.iter().any(|h| h.contains(card)) {
+            return Err("duplicate recorded play".into());
+        }
+        if seat == self.observer {
+            if !self.position.legal(self.hand).contains(card) || !self.hand.remove(card) {
+                return Err(format!("Illegal recorded move ({})", card.text()));
+            }
+        } else if self.hand.contains(card) {
+            return Err("wrong player of an observer card".into());
+        }
+        if self.position.left == 52 && self.position.spec.kind.declaration().is_some() {
+            self.position.spec = self.position.spec.with_forced_lead(card)?;
+            self.evidence.opening = Some(card);
+        }
+        self.evidence.record(self.position, card);
+        self.position.play(card);
+        Ok(())
+    }
+}
+
 /// The same actor utility and ordering apply at the table and inside a
 /// simulation. Keep sums so equal integer payouts stay equal regardless
 /// of the order in which the samples arrived.
@@ -157,6 +230,10 @@ pub(super) struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
+    pub(super) fn choices(&self, position: Position, legal: Hand) -> decision::CardChoices {
+        decision::CardChoices::new(legal, self.ranks(), position.spent)
+    }
+
     pub(super) fn ranks(&self) -> Ranks {
         Ranks::new(self.contract_ranks, 0, self.declaration.is_some())
             .exposed(&self.public, self.opening)
@@ -191,18 +268,18 @@ impl Evidence<'_> {
         let mut totals = [CardEstimate::default(); 13];
         let mut scale = belief::LikelihoodScale::default();
         tree.reset();
+        let draws = PrivateDraws::new(
+            known,
+            self.played,
+            self.voids,
+            self.declaration,
+            self.opening,
+            self.complete,
+            self.swap,
+        )?;
         for _ in 0..effort() {
             check_time()?;
-            let sample = private_draw(
-                known,
-                self.played,
-                self.voids,
-                self.declaration,
-                self.opening,
-                self.complete,
-                self.swap,
-                rng,
-            )?;
+            let sample = draws.draw(rng)?;
             #[cfg(all(test, feature = "rl"))]
             crate::ordered::trace(|t| t.card_draws += 1);
             let weight = match self.belief.and_then(Belief::continuation) {
@@ -304,18 +381,10 @@ pub(crate) fn request(
             ..ranks
         })
     });
+    let draws = PrivateDraws::new(known, [Hand::default(); 4], [0; 4], None, None, true, None)?;
     for _ in 0..effort() {
         check_time()?;
-        let sample = private_draw(
-            known,
-            [Hand::default(); 4],
-            [0; 4],
-            None,
-            None,
-            true,
-            None,
-            rng,
-        )?;
+        let sample = draws.draw(rng)?;
         #[cfg(all(test, feature = "rl"))]
         crate::ordered::trace(|t| t.exchange_draws += 1);
         let keep = score_for_seat(baseline.contract(sample, spec)?, spec, dealer)?;
@@ -406,6 +475,17 @@ mod tests {
             (!matches!(label, "Miserie" | "Miserie op tafel" | "Piccolo")).then_some(Suit::Hearts);
         let spec = ContractSpec::new(0, None, label, target, trump, 0).unwrap();
         Position::new(spec, won, &Trick::default())
+    }
+
+    #[test]
+    fn replay_slots_follow_recorded_seats_across_phases() {
+        let bids = [3, 0, 1, 2, 3].map(PlayerId);
+        let cards = [0, 1, 2, 3, 3].map(PlayerId);
+        let (offers, response, moves) = Cursor::coordinates(&bids, Some(PlayerId(3)), &cards);
+        assert_eq!(offers, [(3, 0), (0, 0), (1, 0), (2, 0), (3, 1)]);
+        assert_eq!(response, Some((3, 2)));
+        assert_eq!(moves, [(0, 1), (1, 1), (2, 1), (3, 3), (3, 4)]);
+        assert_eq!(Cursor::coordinates(&[], None, &cards).2[4], (3, 1));
     }
 
     #[test]
