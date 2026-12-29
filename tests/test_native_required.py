@@ -103,7 +103,13 @@ def test_stored_review_and_both_downloads_without_play_rules(
         played_records=list(enumerate(["H2", "C2", "D2", "S2"])),
         tricks_won=[0, 0, 0, 1],
         score_changes=[-9, 3, 3, 3],
-        decision_log=[dict(trick_number=1, chosen_card="H2")],
+        decision_log=[
+            dict(
+                trick_number=1,
+                chosen_card="H2",
+                recommendations=[dict(card="H2", expected_score=1.5)],
+            )
+        ],
     )
     view = dict(practice_review.manual_view(record), source=source)
     practice_review.save(path, "saved", view)
@@ -165,6 +171,9 @@ def test_stored_review_and_both_downloads_without_play_rules(
     assert app.selectbox(key="saved_review_saved").value == run
     events = views[-1]["events"]
     assert events[4]["label"] == "Unjoined Vraag"
+    assert [events[i]["turn"] for i in (0, 4, 5)] == [0, 1, 2]
+    assert events[5]["live"]["chosen"] == "H2"
+    assert events[5]["analysis_origin"]["run"] == run
     assert events[5]["analysis"]["options"][0]["ev"] == 2
     assert events[-2]["winner"] is None
     assert events[-1]["won"] == view.get("tricks_won", [None] * 4)

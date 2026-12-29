@@ -5,11 +5,13 @@ pub(crate) mod aware;
 mod baseline;
 mod benchmark;
 mod game;
+#[cfg(test)]
+mod mechanism;
 mod neural;
 #[cfg(test)]
 mod ordered_fixtures;
 #[cfg(test)]
-mod ordered_probe;
+pub(crate) mod ordered_probe;
 mod player;
 mod positions;
 mod practice;

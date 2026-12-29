@@ -37,6 +37,49 @@ function bidStage(o) {
   return o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
 }
 
+function help(id, label, text) {
+  return `<span class="help"><button type="button" aria-label="${esc(label)}" aria-describedby="help-${id}" aria-expanded="false">?</button><span id="help-${id}" role="tooltip" hidden>${esc(text)}</span></span>`;
+}
+
+function bindHelp(root) {
+  let active, pinned;
+  function close() {
+    if (!active) return;
+    active.nextElementSibling.hidden = true;
+    active.setAttribute("aria-expanded", "false");
+    active = pinned = null;
+  }
+  function show(button) {
+    if (active === button) return;
+    close();
+    active = button;
+    const tip = button.nextElementSibling;
+    button.setAttribute("aria-expanded", "true");
+    tip.hidden = false;
+    const box = root.getBoundingClientRect();
+    const anchor = button.getBoundingClientRect();
+    const x = Math.min(box.right - tip.offsetWidth - 8, Math.max(box.left + 8, anchor.left - tip.offsetWidth / 2));
+    tip.style.left = (x - anchor.left) + "px";
+    tip.classList.toggle("above", anchor.bottom + tip.offsetHeight > Math.min(innerHeight, box.bottom) &&
+      anchor.top - tip.offsetHeight > box.top);
+  }
+  for (const button of root.querySelectorAll?.(".help button") ?? []) {
+    const area = button.parentElement;
+    area.onpointerenter = e => { if (e.pointerType === "mouse" && !pinned) show(button); };
+    area.onpointerleave = () => { if (button === active && !pinned && !button.matches(":focus-visible")) close(); };
+    button.onfocus = () => show(button);
+    button.onblur = () => { if (button === active) close(); };
+    button.onclick = e => {
+      e.stopPropagation();
+      if (pinned === button) return close();
+      button.focus({preventScroll:true});
+      show(button);
+      pinned = button;
+    };
+  }
+  return close;
+}
+
 // Replay stays entirely in the component. Only a new analysis changes the data.
 export default function ({ parentElement, data, setTriggerValue }) {
   const root = parentElement.querySelector("#review");
@@ -148,7 +191,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
         <small>${field === 1 ? "+" + max + "<br>0<br>−" + max : "100%<br>50%<br>0%"}</small></div>`;
     }
     return `<section class="graph">${strip("Expected pts", 1, (v) => v / max, pts)}${strip("Gain points", 2, (v) => 2 * v - 1, pct)}
-      <small>Your choices only · Select a dot to jump to that decision.</small></section>`;
+      <small>Your decisions ${help("chart", "About the graph", "The graph only tracks your choices. Select a dot to jump to that decision. Gaps mark missing estimates.")}</small></section>`;
   }
 
   function sourceLine(title, origin) {
@@ -247,8 +290,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     html += `<div class="summary">${badge} ${esc(e.context)}</div>`;
     if (e.seat !== 0 && groups.length)
-      html += `<p>Expected points and gain chances are for <b>${player}</b>. The graph tracks your own choices.</p>`;
-    if (e.forced) html += "<p>Only one legal action. Excluded from coaching.</p>";
+      html += `<small>Estimates for <b>${player}</b></small>`;
     html += positionControl(e, i);
     if (!groups.length) {
       if (Number.isFinite(r?.actual)) return html + `<p>${pts(r.actual)} pts expected · Saved summary</p>`;
@@ -263,14 +305,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
     ).join(" ");
     if (match || e.forced) {
       html += `<p><b>${pts(r.actual)} pts expected</b>${gain(chosen)}</p>`;
-      if (equivalent) html += "<p>The played card shares the top estimate with the other cards in its row. No opponent can hold a rank between them.</p>";
     } else {
       if (r.initial)
         html += "<p><b>Initial comparison</b> · The chosen bid missed the shortlist. Both point estimates below use the original samples.</p>";
       html += `<div class="compare"><div>${e.seat === 0 ? "Your choice" : "Chosen move"}<b>${move(e.action)}</b>${pts(r.actual)} pts expected${gain(chosen)}</div><div>Engine choice<b>${groupLabel(top?.actions ?? [r.best])}</b>${pts(r.preferred)} pts expected${gain(top?.row)}</div></div>`;
-      const note = state.fixed ? "All four hands were used here. Only player view contributes to coaching."
-        : r.unresolved || r.paired === false ? "The comparison is unresolved." : e.note || "Estimates can vary between searches.";
-      html += `<p><b>${comparison(r, r.gap)}</b> · ${esc(note)}</p>`;
+      const note = state.fixed || r.unresolved || r.paired === false ? "" : e.note;
+      html += `<p><b>${comparison(r, r.gap)}</b>${note ? " · " + esc(note) : ""}</p>`;
       if (!r.initial && !r.unresolved && r.paired !== false && chosen?.positive > top?.row.positive && r.gap > 0)
         html += "<p>The chosen move gained points more often in these samples. The engine favours the higher average payout.</p>";
       if (r.repeat && !state.fixed)
@@ -278,12 +318,14 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     if (challengers.length) {
       const more = challengers.length > 3 ? ` · ${challengers.length - 3} more below` : "";
-      html += `<p><b>Still in contention</b> · ${challengers.slice(0, 3).map((g) => groupLabel(g.actions)).join(" · ")}${more}<br>The lead over these alternatives is unresolved.</p>`;
+      html += `<p><b>Still in contention</b> · ${challengers.slice(0, 3).map((g) => groupLabel(g.actions)).join(" · ")}${more}</p>`;
     }
     if (groups.some((g) => (g.top || g.chosen) && g.row.samples === 1))
       html += "<p>Only one sample. The estimate can change substantially with more draws.</p>";
-    if (groups.some((g) => g.actions.length > 1))
-      html += "<small>Private cards of one suit with no live rank between them share one estimate. Ranks played in completed tricks no longer separate them.</small>";
+    const grouped = groups.some((g) => g.actions.length > 1);
+    html += `<div class="legend">${grouped ? "Grouped options" : "Estimates"} ${help("estimates", "How to read estimates",
+      (grouped ? "Private cards of one suit with no live rank between them share one estimate. Ranks played in completed tricks no longer separate them. " : "") +
+      "Pts is the average payout. Gain is the chance of scoring above zero. Each option has its own sample count. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.")}</div>`;
     const priority = (g) => g.top ? 0 : g.chosen ? 1 : contender(g.row) ? 2 : 3;
     if (r.paired != null) groups.sort((a, b) => priority(a) - priority(b));
     const options = groups.map(({ row: o, actions, chosen, top }) => {
@@ -311,8 +353,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       if (detail.length) row += `<tr class="conditional ${style}"><td colspan="5">${detail.join(" · ")}</td></tr>`;
       return row;
     }).join("");
-    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option (${groups.length})</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>
-      <small>Pts = expected points · Gain = chance of scoring above zero. Each option uses its own samples. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.</small>`;
+    return html + `<div class="options" tabindex="0" role="region" aria-label="Estimates for ${player}"><table><thead><tr><th>Option (${groups.length})</th><th>Pts</th><th>Gain</th><th>SE</th><th>Samples</th></tr></thead><tbody>${options}</tbody></table></div>`;
   }
 
   // The auction FSM groups responses with the bid that reopened bidding.
@@ -350,6 +391,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       .join("");
   }
 
+  let closeHelp;
   function paint() {
     const i = state.i,
       e = events[i];
@@ -368,20 +410,21 @@ export default function ({ parentElement, data, setTriggerValue }) {
     try {
       sessionStorage.setItem(storage, JSON.stringify(state));
     } catch {}
-    const switches = `<div class="switch"><button data-mode="personal" aria-pressed="${!state.fixed}">Player view</button><button data-mode="fixed" aria-pressed="${state.fixed}" ${data.available ? "" : "disabled"}>Actual deal</button></div>`;
+    const switches = `<div class="switch"><button data-mode="personal" aria-pressed="${!state.fixed}">Player view</button><button data-mode="fixed" aria-pressed="${state.fixed}" ${data.available ? "" : "disabled"}>Actual deal</button>${help("view", "How review views differ", "Player view uses the acting player’s hand and public information at that turn. Actual deal uses all hands and simulates future moves. Only player view contributes to coaching.")}</div>`;
     const note = !data.available
       ? "Actual deal unavailable · not all four hands were recorded."
       : state.fixed
-        ? "Hindsight only · All hands revealed. Future moves are simulated. No choices are graded here."
-        : "Each estimate uses the acting player’s hand and what was public at the time.";
+        ? "Hindsight only · All hands revealed"
+        : "";
     root.innerHTML = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)} ${esc(data.contract)} <span>Your result ${pts(scores[0], 0)} pts</span></h1>${dealInfo(data, e.kind === "bid" || e.kind === "declare", events.find((t) => t.kind === "card")?.action)}${state.fixed ? "" : " · " + flagged.length + (flagged.length === 1 ? " choice" : " choices") + " to revisit"}</div>${switches}</header>
-      <p class="note">${note}</p>
+      ${note ? `<p class="note">${note}</p>` : ""}
       <div class="workspace"><main>${table(e, i, top)}
       <nav>${go(0, "⇤", "First move")}${go(i - 1, "←", "Previous move")}<strong>${i + 1} / ${last + 1}</strong>${go(i + 1, "→", "Next move")}${go(last, "⇥", "Final score")}
       ${own.length ? go(next(own, i), "My turn", "Next personal decision") : ""}
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
       </main><aside aria-live="polite">${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
-      <section class="moves"><small>Move list · select a round or move, or use ← and →</small><div class="moveset">${history()}</div></section>`;
+      <section class="moves"><small>Move list ${help("moves", "Move list and coaching", "Select a round or move, or use ← and →. Revisit marks a personal choice when two searches agree on a better alternative. Forced moves are excluded. Gaps overlap and cannot be added.")}</small><div class="moveset">${history()}</div></section>`;
+    closeHelp = bindHelp(root);
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {
       const list = active.closest(".moveset");
@@ -398,7 +441,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
     root.lastMode = state.fixed;
     if (inside) {
       let destination = root;
-      if (sameMove && focus.hasAttribute?.("data-position")) destination = root.querySelector("[data-position]");
+      if (focus.closest(".help")) destination = root.querySelector(`[aria-describedby="${focus.getAttribute("aria-describedby")}"]`);
+      else if (sameMove && focus.hasAttribute?.("data-position")) destination = root.querySelector("[data-position]");
       else if (focusArea?.matches("nav, .switch, .moveset")) {
         const selector = focusArea.matches("nav") ? "nav" : "." + focusArea.className;
         destination = root.querySelectorAll(selector + " button")[focusIndex];
@@ -435,6 +479,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
   };
   root.onkeydown = (event) => {
+    if (event.key === "Escape") return closeHelp();
     if (event.altKey || event.ctrlKey || event.metaKey || event.target?.closest(".options")) return;
     const destination = { ArrowRight: state.i + 1, ArrowLeft: state.i - 1, Home: 0, End: last }[event.key];
     if (destination == null) return;

@@ -217,6 +217,15 @@ def test_deep_review_supplies_only_public_history_to_future_actors(
     monkeypatch, review_report
 ):
     seen = []
+    fixed_view = strategy.fixed_view
+    masks = []
+
+    def track_masks(*args):
+        hands = fixed_view(*args)
+        masks.append(hands)
+        return hands
+
+    monkeypatch.setattr(strategy, "fixed_view", track_masks)
 
     def evaluate(observation, config, profile, *, focus):
         prefix = observation.play.played_records
@@ -234,6 +243,7 @@ def test_deep_review_supplies_only_public_history_to_future_actors(
         assert not config.exhaust_candidates
         if config.fixed_hands is not None:
             assert seen[-1] == (observation, False)
+            assert config.fixed_hands is masks[-1]
             for p in range(4):
                 assert set(strategy.codec.labels(config.fixed_hands[p])) == {
                     card for seat, card in plays[len(prefix) :] if seat == p
@@ -295,6 +305,7 @@ def test_replaced_same_api_binary_requires_restart_for_play_and_scoring(
         legal_cards=lambda: None,
         trick_winner=lambda: None,
         play_prefix=lambda: None,
+        PublicCursor=type("PublicCursor", (), {"coordinates": lambda: None}),
         payouts_fixed=lambda: None,
         auction_view=lambda: None,
         validate_auction=lambda: None,
@@ -416,7 +427,7 @@ def test_ordered_evidence_requires_the_opt_in_binary(monkeypatch):
 def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed):
     hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
     passes = [dict(seat=p, action="Pass") for p in (1, 2, 3)]
-    known = hands if fixed else None
+    known = strategy._hands(hands) if fixed else None
     bids = strategy.auction_tree_advice(
         hands[0],
         dealer=0,

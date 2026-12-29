@@ -193,7 +193,6 @@ def test_interrupted_automatic_opponents_resume_after_personal_publication(
     assert done["results"][0]["seconds"] == 17
     assert len(calls) == 10
     assert set(done["game"]["others"]) == {1, 2, 3}
-    assert review.history(path)["deal"] == (done["game"], done["results"])
     assert review.selected(path, "deal", 0)["results"] == original["results"]
 
 
@@ -211,7 +210,6 @@ def test_legacy_fixed_placeholder_survives_personal_replacement(queue):
     latest = review.selected(path, "legacy")
     assert latest["results"][0]["fixed"]["actual"] == 15
     assert review.selected(path, "legacy", 0)["results"] == before["results"]
-    assert review.history(path)["legacy"][1] == latest["results"]
 
 
 @pytest.mark.parametrize("sparse", [False, True])
@@ -353,7 +351,7 @@ def test_dead_old_worker_leaves_partial_bot_untouched_and_finishes_human_scope(
     assert run["done"] == run["total"] == 2
     assert snap["results"] == [dict(saved=1, fixed=dict(saved=2))]
     assert snap["game"]["others"] == {1: [dict(saved=3)]}
-    assert review.automatic_turns(snap["game"]) == 1
+    assert review.cards(path)["old"]["total"] == 1
     assert review.matching_run(snap, 60, 30) is None
 
 
