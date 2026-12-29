@@ -54,6 +54,7 @@ def test_cross_stream_price_can_reverse_apparent_sensitivity():
         dict(
             rep=k,
             alternate=j,
+            reps={"0": 0, "1": 1},
             choice=j ^ k,
             values={str(j ^ k): 1, str(1 - (j ^ k)): 0},
         )
@@ -190,3 +191,21 @@ def test_snapshot_does_not_read_raw_decisions(tmp_path):
     text = (tmp_path / "index.html").read_text()
     assert "secret" not in text and "A &amp; B" in text
     assert "0 / 8" in text and "<td>2</td>" in text
+
+
+def test_physical_aliases_never_count_as_choice_changes():
+    choices = [
+        dict(rep=k, arm=a, choice=4 + (k ^ (a == "B")), visits=24, n=8, pricing=1)
+        for k in (0, 1)
+        for a in "AB"
+    ]
+    reviews = [
+        dict(rep=k, values={"4": 2, "5": 2}, reps={"4": 4, "5": 4}) for k in range(2)
+    ]
+    data = payoff(choices, reviews)
+    assert data["flips"] == data["repeat_A"] == data["repeat_B"] == data["gain"] == 0
+    alt = [
+        dict(r, alternate=j, choice=4 + (j ^ r["rep"])) for j in (0, 1) for r in reviews
+    ]
+    result = sensitivity(alt)
+    assert result["changed"] == result["noise"] == result["transfer"] == 0

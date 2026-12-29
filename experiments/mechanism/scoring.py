@@ -103,14 +103,20 @@ def sensitivity(records):
         len(records) == 4 and set(rows) == {(j, k) for j in range(2) for k in range(2)},
         "Missing sensitivity",
     )
+    reps = records[0]["reps"]
+    check(all(r["reps"] == reps for r in records), "Changed sensitivity groups")
+
+    def representative(j, k):
+        return reps[str(rows[j, k]["choice"])]
+
     gains = []
     for (j, k), x in rows.items():
         price = rows[j, 1 - k]["values"]
         own = str(x["choice"])
         other = str(rows[1 - j, k]["choice"])
         gains.append(price[own] - price[other])
-    changed = mean(int(rows[0, k]["choice"] != rows[1, k]["choice"]) for k in range(2))
-    noise = mean(int(rows[j, 0]["choice"] != rows[j, 1]["choice"]) for j in range(2))
+    changed = mean(int(representative(0, k) != representative(1, k)) for k in range(2))
+    noise = mean(int(representative(j, 0) != representative(j, 1)) for j in range(2))
     return dict(
         transfer=mean(gains),
         changed=changed,
@@ -151,7 +157,9 @@ def payoff(choices, settlements):
         sweeps=mean(c[k, "B"]["n"] for k in range(2)),
     )
     for arm in "AB":
-        data["repeat_" + arm] = int(c[0, arm]["choice"] != c[1, arm]["choice"])
+        data["repeat_" + arm] = int(
+            reps[str(c[0, arm]["choice"])] != reps[str(c[1, arm]["choice"])]
+        )
     return data
 
 
