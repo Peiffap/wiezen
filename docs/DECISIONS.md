@@ -224,7 +224,11 @@ review queue. Keep prior manual reports and live estimates in the original
 JSON log. Show the selected result in replay and project it into the
 existing Markdown and JSON downloads. Preserve earlier results while a
 recalculation runs or after a failure. A personal review changes only the
-human estimates. Opponent estimates stay with the original review.
+human estimates. Keep automatic practice analysis to the human and
+preserve earlier bot estimates. Analyze a bot decision on explicit
+request using the selected review clock. Save both perspectives together
+for display across human reviews. Manual games retain their existing
+coverage of all seats with known hands.
 
 Remove the standalone Python `strategy.analyse_recorded_game` loop and
 its seed and progress callback interface. Use the shared review worker
