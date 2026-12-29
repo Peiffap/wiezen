@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
@@ -19,7 +20,6 @@ import strategy
 from review_store import pending as pending
 from review_store import save as save
 from review_store import status as status
-from review_store import summaries as summaries
 
 BID_SECONDS = 60
 CARD_SECONDS = strategy.REVIEW_CARD_SECONDS
@@ -81,6 +81,12 @@ def archive_manual(key, view, board):
 def archive_play(key, view, board, picks):
     if view.get("source", "practice") != "practice":
         raise ValueError("Expected a Play game")
+    if view.get("bot_decisions"):
+        try:
+            view = dict(view, bot_build=engine_build())
+        except (OSError, RuntimeError):
+            # A build replacement must not lose a completed game.
+            pass
     return _archive(key, view, board, picks)
 
 
@@ -248,7 +254,7 @@ def matching_run(
             r["run"]
             for r in snapshot["runs"]
             if (scope == "personal" or r["scope"] == "everyone")
-            and all(r[k] == v for k, v in settings.items())
+            and all(r.get(k) == v for k, v in settings.items())
         ),
         None,
     )
@@ -396,6 +402,9 @@ class Turn:
     forced: bool = False
     actor: int = 0
     budget: int | None = None
+    # Native card / representative IDs and visible holdings before this turn.
+    groups: tuple[tuple[int, int], ...] = ()
+    public: tuple[int, ...] = ()
 
     @property
     def card(self):
@@ -572,21 +581,20 @@ def decisions(game, seat=0):
         exchange=exchange,
         refused=game["refused"],
     )
-    for i, card, inputs in turns:
-        hand, trick = inputs["hand"], inputs["trick"]
-        forced = (partner is not None and i == 0) or len(
-            strategy.legal_cards(hand, trick, trump)
-        ) == 1
-        task = (
-            "Leading"
-            if not trick
-            else "Following suit"
-            if any(c[0] == trick[0][1][0] for c in hand)
-            else "Void in lead suit"
-        )
+    for i, card, frame, inputs in turns:
+        task = {None: "Leading", True: "Following suit", False: "Void in lead suit"}[
+            frame["follows"]
+        ]
         role = "declaring" if 0 in game["side"] else "defending"
+        groups = tuple(frame["groups"])
         yield Turn(
-            f"Trick {i // 4 + 1}", card, f"{contract} · {task} · {role}", inputs, forced
+            f"Trick {i // 4 + 1}",
+            card,
+            f"{contract} · {task} · {role}",
+            inputs,
+            len(groups) == 1,
+            groups=groups,
+            public=tuple(frame["public"]),
         )
 
 
@@ -646,7 +654,7 @@ def _options(rows):
                 exact=row.get("exact"),
                 elapsed_ms=row.get("elapsed_ms"),
                 tree_visits=row.get("tree_visits"),
-                samples=row["samples"],
+                samples=row.get("samples"),
                 initial=row.get("initial_score"),
                 confirmed=row.get("confirmed"),
                 stands=row.get("stands_probability"),
@@ -690,7 +698,12 @@ def review(turn):
     options = _options(rows)
     result = compare(options, turn.chosen)
     result.update(
-        options=options, rows=rows, seed=seed, seconds=turn.seconds, flag=False
+        options=options,
+        rows=rows,
+        seed=seed,
+        seconds=turn.seconds,
+        flag=False,
+        generated_utc=datetime.now(UTC).isoformat(),
     )
     if turn.forced:
         result["forced"] = True
@@ -868,12 +881,6 @@ def unjoined_asker(game):
     return None
 
 
-def automatic_turns(game):
-    seats = automatic_seats(game)
-    total = sum(p in seats for p, *_ in (*game["bids"], *game["records"]))
-    return total + int(unjoined_asker(game) in seats)
-
-
 def cards(path):
     """Newest first. Count a decision once, after all required views land."""
     games = {}
@@ -942,21 +949,166 @@ def cards(path):
     return games
 
 
-def selected(path, key, run=None, *, include_positions=True):
+def _provenance(snapshot):
+    """Report the producer of a reused view, not the date it was reselected."""
+    game = snapshot["game"]
+    owners = snapshot.pop("owners")
+    result = {}
+    for seat, rows in {0: snapshot["results"], **game.get("others", {})}.items():
+        for turn, row in enumerate(rows):
+            for fixed, view in ((False, row), (True, row.get("fixed"))):
+                if not view or not fixed and view.keys() == {"fixed"}:
+                    continue
+                key = seat, turn, fixed
+                run = owners.get(key)
+                source = snapshot["coverage"].get(run, {})
+                result[key] = dict(
+                    run=run,
+                    seconds=view.get("seconds"),
+                    generated_utc=view.get("generated_utc"),
+                    completed_utc=source.get("completed_utc"),
+                    **{k: source.get(k) for k in ("model", "policy", "build", "scope")},
+                )
+    return result
+
+
+def _at_play(game):
+    """Join captured public advice to recorded decisions without replay or inference."""
+    if not any(
+        game.get(k) for k in ("auction_log", "decision_log", "at_play", "bot_decisions")
+    ):
+        return {}
+    events = {}
+    turns = [0] * 4
+
+    def event(phase, index, actor, chosen):
+        events[phase, index] = actor, turns[actor], chosen
+        turns[actor] += 1
+
+    for i, (actor, name, trump) in enumerate(game["bids"]):
+        event("auction", i, actor, bid_label(dict(action=name, trump=trump)))
+    asker = unjoined_asker(game)
+    if asker is not None:
+        event("ask_alone", len(game["bids"]), asker, game["contract"])
+    human_cards = {}
+    for i, (actor, card) in enumerate(game["records"]):
+        event("play", i, actor, card)
+        if actor == 0:
+            human_cards[card] = i
+
+    result = {}
+
+    def capture(entry, actor, phase, index, rows):
+        if (
+            type(actor) is not int
+            or type(index) is not int
+            or not isinstance(phase, str)
+        ):
+            return
+        match = events.get((phase, index))
+        if not match or match[0] != actor:
+            return
+        _, turn, chosen = match
+        if entry.get("chosen", entry.get("chosen_card", chosen)) != chosen:
+            return
+        # A partial historical advice table is not a new ranking. Do not
+        # silently promote a later row or infer actor EV from old utility.
+        options = entry.get("options")
+        if rows:
+            if not isinstance(rows, list) or any(
+                not isinstance(row, dict)
+                or not isinstance(row.get("card", row.get("action")), str)
+                or not isinstance(row.get("expected_score"), (int, float))
+                for row in rows
+            ):
+                return
+            options = _options(rows)
+        if not options and entry.get("expected_score") is None:
+            return
+        settings = (
+            dict(entry["settings"]) if isinstance(entry.get("settings"), dict) else {}
+        )
+        generated = entry.get("generated_utc")
+        model = entry.get("model")
+        if actor:
+            model = entry.get("policy") or entry.get("engine")
+            settings.update(
+                {
+                    k: entry[k]
+                    for k in (
+                        "engine",
+                        "policy",
+                        "card_ms",
+                        "bid_ms",
+                        "elapsed_ms",
+                        "tree_visits",
+                    )
+                    if k in entry
+                }
+            )
+            settings["build"] = game.get("bot_build")
+            checkpoints = game.get("setup", {}).get("checkpoints") or ()
+            if len(checkpoints) >= actor:
+                settings["checkpoint"] = checkpoints[actor - 1]
+            ms = entry.get("card_ms" if phase == "play" else "bid_ms")
+            if ms is not None:
+                settings["seconds"] = ms / 1000
+            if entry.get("generated_ms") is not None:
+                generated = datetime.fromtimestamp(
+                    entry["generated_ms"] / 1000, UTC
+                ).isoformat()
+        result[actor, turn] = dict(
+            actor=actor,
+            phase=phase,
+            index=index,
+            chosen=chosen,
+            model=model,
+            settings=settings,
+            generated_utc=generated,
+            options=options or [],
+            expected_score=entry.get("expected_score"),
+            positive_probability=entry.get("positive_probability"),
+        )
+
+    def entries(field):
+        data = game.get(field)
+        if isinstance(data, list):
+            yield from (
+                e for e in data if isinstance(e, dict) and not e.get("cancelled")
+            )
+
+    for e in entries("auction_log"):
+        capture(e, 0, e.get("phase"), e.get("bid_index"), e.get("advice"))
+    for e in entries("decision_log"):
+        chosen = e.get("chosen_card")
+        index = e.get(
+            "play_index", human_cards.get(chosen) if isinstance(chosen, str) else None
+        )
+        capture(e, 0, "play", index, e.get("recommendations"))
+    for e in entries("at_play"):
+        capture(e, e.get("actor", 0), e.get("phase"), e.get("index"), None)
+    for e in entries("bot_decisions"):
+        capture(e, e.get("seat"), e.get("phase"), e.get("index"), e.get("rows"))
+    return result
+
+
+def selected(path, key, run=None, *, include_positions=True, position_runs=None):
     """Project the same committed estimates for replay and lossless exports."""
     snapshot = review_store.selected(
-        path, key, run, include_positions=include_positions
+        path, key, run, include_positions=include_positions, position_runs=position_runs
     )
     game, human = snapshot["game"], snapshot["results"]
     snapshot["raw"] = _project(game, human)
-    if not fixed_available(game):
+    snapshot["at_play"] = _at_play(game)
+    snapshot["provenance"] = _provenance(snapshot)
+    if not snapshot["positions"] and not snapshot["runs"]:
+        return snapshot
+    available = fixed_available(game)
+    if not available:
         for position in snapshot["positions"].values():
             position["total"] = 1
             for saved in position["saved"]:
                 saved["total"] = 1
-    if not snapshot["runs"]:
-        return snapshot
-    available = fixed_available(game)
     asker = unjoined_asker(game)
     for r in snapshot["runs"]:
         r["fixed_deal"] = available
@@ -970,18 +1122,6 @@ def selected(path, key, run=None, *, include_positions=True):
             count += 1
         r["total"] = count * (2 if available else 1)
     return snapshot
-
-
-def load_deal(path, key):
-    snapshot = selected(path, key)
-    return snapshot["game"], snapshot["results"]
-
-
-def history(path):
-    games = review_store.history(path)
-    for game, results in games.values():
-        _project(game, results)
-    return games
 
 
 if __name__ == "__main__":

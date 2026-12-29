@@ -43,6 +43,9 @@ def snapshot(view, picks):
         "refused",
         "scores",
         "remaining",
+        "at_play",
+        "bot_decisions",
+        "bot_build",
         *ASSIST_FIELDS,
     )
     game = {k: view[k] for k in fields if k in view}
@@ -135,10 +138,12 @@ def compatible(old, settings, clock, seat):
 def coverage(db, key):
     """Only estimate coordinates and provenance, never option bodies."""
     result = {}
-    for run, data, scope in db.execute(
-        "SELECT run,settings,scope FROM review_runs WHERE id=?", (key,)
+    for run, data, scope, completed in db.execute(
+        "SELECT run,settings,scope,completed_utc FROM review_runs WHERE id=?", (key,)
     ):
-        result[run] = dict(json.loads(data), scope=scope, views=[])
+        result[run] = dict(
+            json.loads(data), scope=scope, completed_utc=completed, views=[]
+        )
     for run, seat, turn, fixed in db.execute(
         """SELECT run,seat,turn,fixed FROM review_estimates JOIN review_runs USING(run)
            WHERE id=? ORDER BY run DESC""",
@@ -194,21 +199,6 @@ def game_by_number(path, number):
             "SELECT game FROM deals ORDER BY rowid LIMIT 1 OFFSET ?", (number - 1,)
         ).fetchone()
     return json.loads(row[0]) if row else None
-
-
-def summaries(path):
-    """Project just the selector fields. The large estimate table stays closed."""
-    if not Path(path).exists():
-        return {}
-    with closing(sqlite3.connect(path)) as db:
-        return {
-            key: (date, source or "practice", contract, score)
-            for key, date, source, contract, score in db.execute(
-                """SELECT id, json_extract(game, '$.date'), json_extract(game, '$.source'),
-                   json_extract(game, '$.contract'), json_extract(game, '$.scores[0]')
-                   FROM deals ORDER BY rowid DESC"""
-            )
-        }
 
 
 def card_data(path):
@@ -319,29 +309,23 @@ def card_data(path):
         return games
 
 
-def _read(db, key=None):
-    """Overlay per-turn checkpoints on any older inline estimates, without migration."""
-    games = {}
-    where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
-    for deal, game, results in db.execute(
-        "SELECT id, game, results FROM deals" + where + " ORDER BY rowid DESC", args
-    ):
-        data = json.loads(game)
-        data.setdefault("source", "practice")
-        if "others" in data:
-            data["others"] = {int(p): rows for p, rows in data["others"].items()}
-        games[deal] = data, json.loads(results)
-    if not _has(db, "estimates"):
-        return games
-
-    for deal, seat, turn, fixed, result in db.execute(
-        "SELECT id, seat, turn, fixed, result FROM estimates"
-        + where
-        + " ORDER BY id, seat, turn, fixed",
-        args,
-    ):
-        _add(games[deal], seat, turn, fixed, json.loads(result))
-    return games
+def _read(db, key):
+    """Overlay checkpoints on the selected deal's older inline estimates."""
+    row = db.execute("SELECT game, results FROM deals WHERE id=?", (key,)).fetchone()
+    if row is None:
+        raise KeyError(key)
+    game, human = map(json.loads, row)
+    game.setdefault("source", "practice")
+    if "others" in game:
+        game["others"] = {int(p): rows for p, rows in game["others"].items()}
+    if _has(db, "estimates"):
+        for seat, turn, fixed, result in db.execute(
+            """SELECT seat, turn, fixed, result FROM estimates
+               WHERE id=? ORDER BY seat, turn, fixed""",
+            (key,),
+        ):
+            _add((game, human), seat, turn, fixed, json.loads(result))
+    return game, human
 
 
 def _add(deal, seat, turn, fixed, result):
@@ -422,7 +406,7 @@ def _runs(db, key, status, *, manual):
         return []
     return [
         dict(
-            **{"model": "rust_a", **json.loads(settings)},
+            **{"model": None, **json.loads(settings)},
             run=run,
             scope=scope,
             completed_utc=completed,
@@ -448,13 +432,13 @@ def _estimates(db, run, *, opponents_only=False):
         yield seat, turn, fixed, json.loads(value)
 
 
-def selected(path, key, run=None, *, include_positions=True):
+def selected(path, key, run=None, *, include_positions=True, position_runs=None):
     """Read the published player review and original opponents together."""
     if not Path(path).exists():
         raise KeyError(key)
     with closing(sqlite3.connect(path)) as db:
         db.execute("BEGIN")
-        game, human = _read(db, key)[key]
+        game, human = _read(db, key)
         state = _status(db, key).get(key, "")
         runs = _runs(db, key, state, manual=game["source"] == "manual")
         original = next((r["run"] for r in runs if r["scope"] == "all"), 0)
@@ -466,28 +450,51 @@ def selected(path, key, run=None, *, include_positions=True):
             ),
             original,
         )
+        if run is not None and type(run) is not int:
+            raise ValueError("Invalid review ID")
         choice = published if run is None else run or original
         if choice != original and not any(
             r["run"] == choice and r["completed_utc"] for r in runs
         ):
             raise ValueError("No completed review for this deal and selection")
-        if original:
+        owners = {}
+        everyone = any(r["run"] == choice and r["scope"] == "everyone" for r in runs)
+        if everyone:
+            game.pop("others", None)
+        elif original:
             for row in _estimates(db, original, opponents_only=choice != original):
                 _add((game, human), *row)
+                owners[row[:3]] = original
         if choice != original:
-            if any(r["run"] == choice and r["scope"] == "everyone" for r in runs):
-                game.pop("others", None)
             human = []
             for row in _estimates(db, choice):
                 _add((game, human), *row)
+                owners[row[:3]] = choice
         active = next(
             (r["run"] for r in runs if not r["completed_utc"] and r["current"]),
             None,
         )
         positions = _positions(
-            db, {key: (game, human)}, key, include_positions=include_positions
+            db,
+            (game, human),
+            key,
+            include_positions=include_positions,
+            position_runs=position_runs,
+            owners=owners,
         )
+        # Reused checkpoints retain their producing run, even if a later
+        # request selected a different scope or unused clock.
+        if owners and _has(db, "review_links"):
+            for version, seat, turn, fixed, owner in db.execute(
+                """SELECT run,seat,turn,fixed,owner FROM review_links
+                   JOIN review_runs USING(run) WHERE id=?""",
+                (key,),
+            ):
+                pair = seat, turn, fixed
+                if owners.get(pair) == version:
+                    owners[pair] = owner
         return dict(
+            owners=owners,
             positions=positions,
             coverage=coverage(db, key) if _has(db, "review_runs") else {},
             game=game,
@@ -497,32 +504,6 @@ def selected(path, key, run=None, *, include_positions=True):
             active=active,
             status=state,
         )
-
-
-def history(path):
-    """Bulk export in one snapshot, independent of the number of saved deals."""
-    if not Path(path).exists():
-        return {}
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("BEGIN")
-        games = _read(db)
-        if _has(db, "review_runs"):
-            for key, seat, turn, fixed, result in db.execute(
-                f"""WITH visible AS (
-                       SELECT id, run, scope, row_number() OVER (
-                         PARTITION BY id ORDER BY scope!='all' DESC, completed_utc DESC, run DESC
-                       ) AS priority
-                       FROM review_runs WHERE scope='all' OR (scope IN ('personal','everyone') AND completed_utc IS NOT NULL)
-                   )
-                   SELECT id,seat,turn,fixed,result FROM visible JOIN {_values(db)} USING(run)
-                   WHERE priority=1 OR (seat<>0 AND scope='all')
-                   ORDER BY id,seat,turn,fixed,priority DESC"""
-            ):
-                if seat == 0 and turn == 0 and not fixed:
-                    games[key][1].clear()
-                _add(games[key], seat, turn, fixed, json.loads(result))
-        _positions(db, games)
-        return games
 
 
 def publish(db, key):
@@ -562,7 +543,7 @@ def checkpoint(path, key, updates, *, original_settings=None, clock_for=None):
             game, human = json.loads(data), []
             current = (key, encoded, "position")
         else:
-            game, human = _read(db, key)[key]
+            game, human = _read(db, key)
             current = db.execute(
                 "SELECT run,settings,scope FROM review_runs WHERE id=? AND current=1",
                 (key,),
@@ -679,53 +660,59 @@ def finish_saved_position(db, run, required):
         publish(db, run)
 
 
-def _positions(db, games, key=None, *, include_positions=True):
+def _positions(db, deal, key, *, include_positions, position_runs, owners):
     """Overlay only a complete pair. Keep the last pair visible during a retry."""
     positions = {}
+    requested = dict(position_runs or {})
     if not _has(db, "position_jobs"):
+        if requested:
+            raise ValueError("No saved positions for this deal")
         return positions
-    where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
-    # Read status separately from the estimate bodies. Bulk history has the
-    # same projection and query count regardless of archive size.
     condition = """e.run IN (r.run,p.prior) AND e.seat=json_extract(r.settings,'$.seat')
                        AND e.turn=json_extract(r.settings,'$.turn')"""
-    query = f"""SELECT id,run,settings,state,completed_utc,{_counts(db, condition)}
+    query = f"""SELECT run,settings,state,completed_utc,{_counts(db, condition)}
                FROM review_runs r JOIN position_jobs p USING(run)"""
     published = {}
-    for deal, run, encoded, state, completed, count in db.execute(
-        query + where + " ORDER BY requested DESC,run DESC", args
+    for run, encoded, state, completed, count in db.execute(
+        query + " WHERE id=? ORDER BY requested DESC,run DESC", (key,)
     ):
         data = json.loads(encoded)
-        data.setdefault("model", "rust_a")
+        data.setdefault("model", None)
         pair = data["seat"], data["turn"]
         summary = dict(
             **data, run=run, state=state, completed_utc=completed, done=count, total=2
         )
-        if key is not None:
-            current = positions.setdefault(
-                pair, dict(**summary, published=None, saved=[])
-            )
-            if completed:
-                current["saved"].append(summary)
-        if include_positions and completed and (deal, pair) not in published:
-            published[deal, pair] = run
-            if key is not None:
-                current["published"] = summary
+        current = positions.setdefault(pair, dict(**summary, published=None, saved=[]))
+        if completed:
+            current["saved"].append(summary)
+        if not completed or pair in published:
+            continue
+        if pair in requested:
+            if type(requested[pair]) is not int or requested[pair] != run:
+                continue
+            del requested[pair]
+        elif not include_positions:
+            continue
+        published[pair] = run
+        current["published"] = summary
+    if requested:
+        raise ValueError("No completed position for this deal, seat and turn")
     if published:
-        query = f"""SELECT id,r.run,seat,turn,fixed,result FROM position_jobs p
+        game, rows = deal
+        placeholders = ",".join("?" for _ in published)
+        for source, seat, turn, fixed, value in db.execute(
+            f"""SELECT e.run,seat,turn,fixed,result FROM position_jobs p
                  JOIN review_runs r USING(run) JOIN {_values(db)} e
                  ON e.run IN (p.run,p.prior) AND e.seat=json_extract(settings,'$.seat')
-                 AND e.turn=json_extract(settings,'$.turn') AND completed_utc IS NOT NULL"""
-        for deal, run, seat, turn, fixed, value in db.execute(
-            query + where + " ORDER BY r.run, fixed", args
+                 AND e.turn=json_extract(settings,'$.turn')
+                 WHERE r.run IN ({placeholders}) ORDER BY r.run, fixed""",
+            tuple(published.values()),
         ):
-            if published.get((deal, (seat, turn))) != run:
-                continue
-            game, rows = games[deal]
+            owners[seat, turn, fixed] = source
             if not fixed:
                 # A replacement must never inherit an older nested fixed estimate.
                 old = game.get("others", {}).get(seat, []) if seat else rows
                 if turn < len(old):
                     old[turn] = {}
-            _add((game, rows), seat, turn, fixed, json.loads(value))
+            _add(deal, seat, turn, fixed, json.loads(value))
     return positions

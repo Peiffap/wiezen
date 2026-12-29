@@ -3,6 +3,8 @@
 mod baseline;
 mod benchmark;
 mod game;
+#[cfg(test)]
+mod mechanism;
 mod neural;
 #[cfg(test)]
 mod ordered_fixtures;

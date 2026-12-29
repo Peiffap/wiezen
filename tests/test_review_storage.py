@@ -48,9 +48,9 @@ def test_each_checkpoint_is_an_immutable_row_not_a_snapshot_rewrite(
         ).fetchall()
         assert checkpoints == [(p, 0, f) for p in range(4) for f in (0, 1)]
         assert db.execute("SELECT game, results FROM deals").fetchone() == snapshot
-    game, human = review.load_deal(path, "one")
+    snapshot = review.selected(path, "one")
+    game, human = snapshot["game"], snapshot["results"]
     assert coach.replay(game, human)["complete"]
-    assert (game, human) == review.history(path)["one"]
     for seat, rows in {0: human, **game["others"]}.items():
         assert rows == [
             {
@@ -74,14 +74,21 @@ def test_resume_adds_only_missing_estimates_to_an_old_database(tmp_path, monkeyp
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE deals(id TEXT PRIMARY KEY, game TEXT, results TEXT)")
         db.execute("INSERT INTO deals VALUES ('game',?,?)", legacy)
-    assert review.summaries(path) == {"game": (saved["date"], "practice", "Redeal", 0)}
-    assert review.load_deal(path, "game")[1] == [{"old": 0}]
+    card = review.cards(path)["game"]
+    assert (card["date"], card["source"], card["contract"], card["score"]) == (
+        saved["date"],
+        "practice",
+        "Redeal",
+        0,
+    )
+    assert review.selected(path, "game")["results"] == [{"old": 0}]
     monkeypatch.setattr(review, "review", estimate)
     review.review_deal(path, "game")
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT game,results FROM deals").fetchone() == legacy
         assert db.execute("SELECT count(*) FROM estimates").fetchone() == (1,)
-    game, human = review.history(path)["game"]
+    snapshot = review.selected(path, "game")
+    game, human = snapshot["game"], snapshot["results"]
     assert human == [{"old": 0, "fixed": {"seat": 0, "fixed_deal": True}}]
     assert game["others"][1] == [{"old": 1, "fixed": {"old": 2}}]
     assert coach.replay(game, human)["complete"]
@@ -100,7 +107,7 @@ def test_late_writer_cannot_replace_a_checkpoint(tmp_path, monkeypatch):
 
     monkeypatch.setattr(review, "review", finish_late)
     review.review_deal(path, "one")
-    assert review.load_deal(path, "one")[1] == [{"seat": 0, "fixed_deal": False}]
+    assert review.selected(path, "one")["results"] == [{"seat": 0, "fixed_deal": False}]
 
 
 def test_selector_skips_unneeded_estimates(tmp_path, monkeypatch):
@@ -113,8 +120,8 @@ def test_selector_skips_unneeded_estimates(tmp_path, monkeypatch):
     # deal or the selector labels.
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE estimates SET result='bad JSON' WHERE id='older' AND seat=2")
-    assert list(review.summaries(path)) == ["newer", "older"]
-    assert review.load_deal(path, "newer")[0]["others"][2][0]["seat"] == 2
+    assert list(review.cards(path)) == ["newer", "older"]
+    assert review.selected(path, "newer")["game"]["others"][2][0]["seat"] == 2
 
 
 def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch, archive):
@@ -130,9 +137,6 @@ def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch, archiv
         return load(db, key, run)
 
     monkeypatch.setattr(review, "selected", track)
-    monkeypatch.setattr(
-        review, "history", lambda *_args, **_kw: pytest.fail("Read the entire archive")
-    )
     app = AppTest.from_string(
         "import practice_coach\npractice_coach.render()",
         default_timeout=20,
@@ -146,7 +150,7 @@ def test_deal_selector_never_requests_full_history(tmp_path, monkeypatch, archiv
 def test_missing_deal_read_never_creates_archive(tmp_path):
     path = tmp_path / "absent.db"
     with pytest.raises(KeyError):
-        review.load_deal(path, "missing")
+        review.selected(path, "missing")
     assert not path.exists()
 
 
@@ -175,7 +179,8 @@ def test_inline_progress_and_forced_placeholders_survive_loading(tmp_path):
             "INSERT INTO deals VALUES ('game',?,?)",
             (json.dumps(game), json.dumps(inline)),
         )
-    saved, rows = review.load_deal(path, "game")
+    snapshot = review.selected(path, "game")
+    saved, rows = snapshot["game"], snapshot["results"]
     assert rows == inline
     assert rows[-1] == dict(forced=True)
     assert [(i, f) for i, f, _ in review._updates(saved, 0, rows)] == [
@@ -184,7 +189,7 @@ def test_inline_progress_and_forced_placeholders_survive_loading(tmp_path):
     ]
     rows[-1].update(options=None, fixed=None)
     assert not list(review._updates(saved, 0, rows))
-    assert review.load_deal(path, "game")[1] == inline
+    assert review.selected(path, "game")["results"] == inline
 
 
 def test_completed_replay_reconstructs_each_seat_once(tmp_path, monkeypatch, archive):

@@ -85,6 +85,12 @@ def test_pre_exchange_hand_and_vraag_decision():
         trump="S",
         bids=[(p, "Pass" if p else "Vraag", None) for p in range(4)],
     )
+    # Seat three holds all spades, so wins and leads from trick two.
+    for i in range(4, 52, 4):
+        view["records"][i : i + 4] = [
+            view["records"][i + 3],
+            *view["records"][i : i + 3],
+        ]
     raw = [dict(rows=[], seed=i) for i, _ in enumerate(practice_review.decisions(view))]
     new = game_review.personal_report(view, {}, raw)
     assert new["posthoc_auction"][-1]["phase"] == "ask_alone"

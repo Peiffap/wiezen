@@ -3,12 +3,13 @@
 use super::{
     baseline,
     game::{bid_id, Game, Phase, ACCEPT, DECLINE},
+    mechanism::{self, Fixture},
     positions,
 };
 use crate::{
     auction, budget,
     ordered::{self, Action, Event, History, Proposal, Settings},
-    AuctionState, ContractKind, DealSampler, Hand, PlayerId,
+    AuctionState, ContractKind, Hand, PlayerId,
 };
 use rand::{rngs::StdRng, SeedableRng};
 use std::fmt::Write;
@@ -74,7 +75,13 @@ enum Scope {
     Fixed,
 }
 
-fn summarize(out: &mut String, arm: &str, deals: &[[Hand; 4]], known: &[Hand; 4], logs: &[f64]) {
+fn summarize(
+    out: &mut String,
+    arm: &str,
+    deals: &[[Hand; 4]],
+    known: &[Hand; 4],
+    logs: &[f64],
+) -> Vec<f64> {
     let shift = logs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let weights: Vec<_> = logs.iter().map(|x| (x - shift).exp()).collect();
     let sum: f64 = weights.iter().sum();
@@ -90,10 +97,10 @@ fn summarize(out: &mut String, arm: &str, deals: &[[Hand; 4]], known: &[Hand; 4]
     .unwrap();
     // Never print sampled holdings. Only aggregate remaining unknown cards.
     if deals.len() < 2 {
-        return;
+        return weights;
     }
     let mut owners = [[0.; 4]; 52];
-    for (hands, w) in deals.iter().zip(weights) {
+    for (hands, &w) in deals.iter().zip(&weights) {
         for p in 0..4 {
             for card in Hand(hands[p].0 & !known[p].0).cards() {
                 owners[card.index() as usize][p] += w / sum;
@@ -105,6 +112,7 @@ fn summarize(out: &mut String, arm: &str, deals: &[[Hand; 4]], known: &[Hand; 4]
             writeln!(out, "owner {arm} {card} {a} {b} {c} {d}").unwrap();
         }
     }
+    weights
 }
 
 fn bank(
@@ -113,6 +121,7 @@ fn bank(
     count: usize,
     bank_seed: u64,
     settings: Settings,
+    matched: bool,
 ) -> Result<String, String> {
     settings.validate()?;
     if !(1..=4096).contains(&count)
@@ -124,26 +133,22 @@ fn bank(
     }
     let observer = g.actor().unwrap();
     let history = history(g)?;
+    // Match the native root rotation for the new matched forecasts.
+    // Preserve absolute-seat tickets on the original archived banks.
+    let origin = if matched && g.bidding() { observer } else { 0 };
+    let local = |p: u8| (p + 4 - origin) % 4;
+    let declaration = g.declaration.map(|(label, p, _)| (label, local(p), None));
     let reference: Vec<_> = history
         .0
         .iter()
         .filter_map(|e| match e.observed {
-            Action::Bid(bid) if e.actor != observer => Some((e.prefix, e.actor, bid)),
+            Action::Bid(bid) if e.actor != observer => {
+                Some((e.prefix.relative_to(origin), local(e.actor), bid))
+            }
             _ => None,
         })
         .collect();
-    let mut known = g.public;
-    known[observer as usize] = g.hands[observer as usize];
-    let opening = g.spec.and_then(|s| s.forced_opening).map(|p| p.card);
-    let sampler = DealSampler::with_exchange(
-        known,
-        &g.records,
-        g.voids,
-        g.declaration,
-        opening,
-        true,
-        g.exchange,
-    )?;
+    let (known, sampler) = mechanism::proposals(g, observer)?;
     let mut out = String::new();
     let mut deals = Vec::new();
     let mut control = Vec::new();
@@ -166,10 +171,12 @@ fn bank(
         };
         let before = (ordered::worlds(), budget::last_tree_visits());
         let a = if g.bidding() && scope == Scope::Outer {
+            let mut relative = hands;
+            relative.rotate_left(origin as usize);
             auction::evidence_weight(
                 &reference,
-                &hands,
-                g.declaration,
+                &relative,
+                declaration,
                 settings.seed ^ offset,
                 false,
             )?
@@ -241,24 +248,49 @@ fn bank(
         candidate.push(b);
     }
     writeln!(out, "support {observer} {count} {}", support.len()).unwrap();
-    summarize(&mut out, "A", &deals, &known, &control);
-    summarize(&mut out, "U", &deals, &known, &vec![0.; count]);
-    summarize(&mut out, "B", &deals, &known, &candidate);
+    let facts = if matched && scope == Scope::Outer && deals.len() >= 2 {
+        deals
+            .iter()
+            .map(|h| mechanism::facts(g, h))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        vec![]
+    };
+    for (arm, log) in [("A", control), ("U", vec![0.; count]), ("B", candidate)] {
+        let weights = summarize(&mut out, arm, &deals, &known, &log);
+        if !facts.is_empty() {
+            mechanism::forecasts(&mut out, arm, observer, &facts, &weights);
+        }
+    }
     Ok(out)
 }
 
 #[test]
 #[ignore = "explicit synthetic fixtures only, see docs/ORDERED_AUCTION_VALIDATION.md"]
 fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
-    use std::{env, fs, io::Write};
+    use std::{env, fs};
     ordered::meter::setup();
     let text = fs::read_to_string(env::var("WIEZEN_ORDERED_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_ORDERED_OUTPUT")?)?;
+    ordered_rows(&text, &mut out)?;
+    ordered::meter::finish();
+    Ok(())
+}
+
+fn ordered_rows(
+    text: &str,
+    mut out: impl std::io::Write,
+) -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
         ordered::meter::reset(index);
         let mut fields = line.split_whitespace();
         let mut next = || fields.next().ok_or("missing field");
-        let seed: u64 = next()?.parse()?;
+        let token = next()?;
+        let fixture = Fixture::parse(token)?;
+        let seed = match fixture {
+            Some(f) => f.base,
+            None => token.parse::<u64>()?,
+        };
         let prefix: Vec<usize> = match next()? {
             "-" => vec![],
             ids => ids.split(',').map(str::parse).collect::<Result<_, _>>()?,
@@ -284,7 +316,14 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
         if seed == bank_seed || seed == settings.seed {
             return Err("unexpected fields or reused seed".into());
         }
-        let game = positions::replay(seed, &prefix)?;
+        let game = if let Some(f) = fixture {
+            if f.uses(bank_seed) || f.uses(settings.seed) {
+                return Err("reused observer fixture seed".into());
+            }
+            f.replay(&prefix)?
+        } else {
+            positions::replay(seed, &prefix)?
+        };
         writeln!(
             out,
             "case {index} {:?} {}",
@@ -322,7 +361,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             }
             body
         } else if let Some(scope) = scope {
-            bank(&game, scope, count, bank_seed, settings)?
+            bank(&game, scope, count, bank_seed, settings, fixture.is_some())?
         } else {
             Sweep {
                 joined: kind == "joined",
@@ -343,7 +382,6 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
         }
         out.write_all(result.as_bytes())?;
     }
-    ordered::meter::finish();
     Ok(())
 }
 
@@ -676,7 +714,7 @@ fn displaced_bids_and_reopened_joins_reweight_the_same_proposals() {
         assert_eq!(a.hands, b.hands);
         assert_eq!(a.public, b.public);
         assert_eq!(a.voids, b.voids);
-        let run = |game| bank(game, Scope::Outer, 4, 311, settings()).unwrap();
+        let run = |game| bank(game, Scope::Outer, 4, 311, settings(), false).unwrap();
         let worlds = |s: &str| {
             s.lines()
                 .filter(|l| l.starts_with("world "))
@@ -751,10 +789,17 @@ fn reconstructed_bidding_hands_survive_play_and_exchange() {
         let g = positions::replay(seed, &prefix).unwrap();
         let original = proposal(&g, g.actor().unwrap()).original().unwrap();
         assert_eq!(original, Game::deal(seed).hands);
-        let o = bank(&g, Scope::Outer, 2, 918, settings()).unwrap();
-        assert_eq!(o, bank(&g, Scope::Outer, 2, 918, settings()).unwrap());
+        assert_eq!(
+            mechanism::facts(&g, &g.hands).unwrap(),
+            mechanism::facts(&Game::deal(seed), &original).unwrap()
+        );
+        let o = bank(&g, Scope::Outer, 2, 918, settings(), false).unwrap();
+        assert_eq!(
+            o,
+            bank(&g, Scope::Outer, 2, 918, settings(), false).unwrap()
+        );
         assert!(!o.contains("NaN"));
-        assert!(!bank(&g, Scope::Inner, 2, 918, settings())
+        assert!(!bank(&g, Scope::Inner, 2, 918, settings(), false)
             .unwrap()
             .contains("NaN"));
     }
@@ -1309,4 +1354,72 @@ fn meter_shared_repeated_public_prefixes() {
             }
         }
     }
+}
+
+#[test]
+fn matched_forecasts_ignore_hidden_labels_and_keep_full_support() {
+    let replay = |suffix: &str| {
+        Fixture::parse(&format!("0@4@171{suffix}"))
+            .unwrap()
+            .unwrap()
+            .replay(&[52, 52])
+            .unwrap()
+    };
+    let g = replay("");
+    let other = replay("@199");
+    assert_ne!(g.hands, other.hands);
+    let forecast = |g: &Game| bank(g, Scope::Outer, 3, 918, settings(), true).unwrap();
+    let data = forecast(&g);
+    assert_eq!(data, forecast(&other));
+    let mut count = 0;
+    for line in data.lines().filter(|l| l.starts_with("forecast ")) {
+        count += 1;
+        let cells: Vec<_> = line.split_whitespace().collect();
+        assert_ne!(cells[2], g.actor().unwrap().to_string());
+        assert_eq!(cells.len(), 4 + if cells[3] == "T" { 14 } else { 38 });
+        let mass: f64 = cells[4..]
+            .iter()
+            .map(|s| s.split_once(':').unwrap().1.parse::<f64>().unwrap())
+            .sum();
+        assert!((mass - 1.).abs() < 1e-12);
+    }
+    assert_eq!(count, 18);
+}
+
+#[test]
+fn meter_retains_ordinary_actor_and_matched_outputs() {
+    let run = |fixture: &str, flag| {
+        ordered::meter::toggle(flag);
+        let mut data = Vec::new();
+        let text=format!("{fixture} 52,52 outer 3 501 601 4 2 2 0.05 0.5\n{fixture} 52,52 actor 1 701 801 4 2 2 0.05 0.5");
+        ordered_rows(&text, &mut data).unwrap();
+        ordered::meter::digest_and_clear();
+        String::from_utf8(data).unwrap()
+    };
+    for token in ["0", "0@4@171", "0@4@171@199"] {
+        let baseline = run(token, 0);
+        assert!(baseline.contains("price 2 "));
+        assert_eq!(baseline.contains("forecast B "), token.contains('@'));
+        // Historical trial visits can change. All prices and support must match.
+        let prices = |s: &str| {
+            s.lines()
+                .map(|l| {
+                    let mut cells: Vec<_> = l.split_whitespace().collect();
+                    match cells[0] {
+                        "event" => {
+                            cells.remove(9);
+                        }
+                        "world" => {
+                            cells.remove(8);
+                        }
+                        _ => (),
+                    }
+                    cells.join(" ")
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(prices(&baseline), prices(&run(token, 2)));
+    }
+    assert_eq!(run("0@4@171", 0), run("0@4@171@199", 0));
 }

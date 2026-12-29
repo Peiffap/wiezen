@@ -159,7 +159,8 @@ def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeyp
     monkeypatch.setattr(review, "_evaluate", search)
     review.review_deal(path, "manual")
     review.review_deal(path, "manual")
-    game, rows = review.history(path)["manual"]
+    snapshot = review.selected(path, "manual")
+    game, rows = snapshot["game"], snapshot["results"]
     assert not list(review._updates(game, 0, rows))
     assert len(rows) == 14 and len(calls) == 4 * 2 * len(rows)
     assert coach.replay(game, rows)["complete"]
@@ -221,11 +222,13 @@ def test_exchange_reversed_only_for_bidding_and_resume_skips_saved_work(
     monkeypatch.setattr(review, "review", simulate)
     with pytest.raises(RuntimeError, match="interrupted"):
         review.review_deal(path, "practice")
-    game, saved = review.history(path)["practice"]
+    snapshot = review.selected(path, "practice")
+    game, saved = snapshot["game"], snapshot["results"]
     assert game["source"] == "practice"
     assert saved == [{"actual": 1}] and list(review._updates(game, 0, saved))
     review.review_deal(path, "practice")
-    game, saved = review.history(path)["practice"]
+    snapshot = review.selected(path, "practice")
+    game, saved = snapshot["game"], snapshot["results"]
     assert not list(review._updates(game, 0, saved)) and saved[0]["actual"] == 1
     assert seen.count(("Bid 1", False)) == 1
 
@@ -264,7 +267,7 @@ def test_queue_takes_new_deals_during_review_and_retries_only_errors(
     assert launches == ["1"] and calls == ["first", "second"]
     assert review.status(path)["first"].startswith("error: RuntimeError")
     review.enqueue(path, "second", exchanged())
-    assert len(launches) == 1 and len(review.history(path)) == 2
+    assert len(launches) == 1 and len(review.cards(path)) == 2
     monkeypatch.setattr(review, "review_deal", lambda _, key: calls.append(key))
     review.resume(path, ["first"])
     review._worker(path)
@@ -278,7 +281,8 @@ def test_resume_recovers_orphaned_job_and_preserves_old_archive(tmp_path, monkey
         db.execute("CREATE TABLE deals (id TEXT PRIMARY KEY, game TEXT, results TEXT)")
         db.execute("""INSERT INTO deals VALUES ('old','{}','[{"actual":5}]')""")
     assert review.status(path) == {}
-    assert review.history(path)["old"] == ({"source": "practice"}, [{"actual": 5}])
+    snap = review.selected(path, "old")
+    assert snap["game"] == {"source": "practice"} and snap["results"] == [{"actual": 5}]
     monkeypatch.setattr(
         review.subprocess,
         "Popen",
@@ -300,7 +304,7 @@ def test_resume_recovers_orphaned_job_and_preserves_old_archive(tmp_path, monkey
     monkeypatch.setattr(review, "review_deal", lambda *_: None)
     review._worker(path)
     assert review.status(path) == {"old": "done"}
-    assert review.history(path)["old"][1] == [{"actual": 5}]
+    assert review.selected(path, "old")["results"] == [{"actual": 5}]
 
 
 @pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
@@ -363,7 +367,7 @@ def test_worker_start_failure_preserves_deal(tmp_path, monkeypatch):
     path = tmp_path / "reviews.db"
     review.enqueue(path, "practice", exchanged())
     assert review.status(path) == {"practice": "error: worker unavailable"}
-    assert review.history(path)["practice"][0]["contract"] == "Miserie"
+    assert review.selected(path, "practice")["game"]["contract"] == "Miserie"
 
 
 def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(
@@ -588,7 +592,9 @@ def test_manual_arrivals_yield_only_at_durable_practice_checkpoints(
             review.enqueue(path, "assist", manual)
         elif key == "assist" and not turn.card:
             assert states["bot"] == "queued"
-            assert review.load_deal(path, "bot")[1] == [{"actual": 1, "options": []}]
+            assert review.selected(path, "bot")["results"] == [
+                {"actual": 1, "options": []}
+            ]
             review.enqueue(path, "another", manual)
         elif step == ("bot", 0, "Bid 5", False):
             review.enqueue(path, "late", manual)
@@ -613,9 +619,9 @@ def test_manual_arrivals_yield_only_at_durable_practice_checkpoints(
     order = [key for key, *_ in calls]
     assert order[order.index("other bot") :] == ["other bot"] * order.count("bot")
     assert set(review.status(path).values()) == {"done"}
-    assert all(
-        coach.replay(*saved)["complete"] for saved in review.history(path).values()
-    )
+    for key in review.status(path):
+        saved = review.selected(path, key)
+        assert coach.replay(saved["game"], saved["results"])["complete"]
 
 
 def test_malformed_snapshot_fails_only_its_own_job(local_worker, monkeypatch):
@@ -663,4 +669,36 @@ def test_manual_retry_waits_for_current_estimate_and_keeps_saved_work(
     assert calls[:5] == ["assist", "assist", "bot", "assist", "bot"]
     assert launches == ["1"]
     assert review.status(path) == {"bot": "done", "assist": "done"}
-    assert [r["actual"] for r in review.load_deal(path, "assist")[1]] == [1, 4]
+    assert [r["actual"] for r in review.selected(path, "assist")["results"]] == [1, 4]
+
+
+def test_public_cursor_hides_changed_opponents_until_their_play():
+    source = dict(solo(), contract="Miserie", score_changes=[-21, 7, 7, 7])
+    source["bids"][0]["action"] = "Miserie"
+    left = review.manual_view(source)
+    plays = list(source["played_records"])
+    plays[5], plays[6] = (1, "D3"), (2, "C3")
+    right = review.manual_view(dict(source, played_records=plays))
+    a, b = list(review.decisions(left))[1:], list(review.decisions(right))[1:]
+    assert a[:2] == b[:2]
+    first = a[0]
+    assert first.public == (0, 0, 0, strategy.codec.mask(["S2"]))
+    assert first.groups == tuple((i, 0) for i in range(13))
+    assert a[1].public == (0, 0, 0, 0)
+    assert a[1].inputs["played_records"] == plays[:4]
+    assert a[2].inputs["played_records"] != b[2].inputs["played_records"]
+    assert (
+        review._fixed_turn(left, a[1]).inputs != review._fixed_turn(right, b[1]).inputs
+    )
+    live = dict(left, phase="Play", actor=0, records=plays[:4], hand=source["hand"][1:])
+    pending = review.live_turn(live)
+    assert pending.inputs == a[1].inputs and pending.groups == a[1].groups
+    assert pending.chosen is None
+    # The first trick has already settled this example. Check the real
+    # decision interface without depending on timing or a search budget.
+    for turn in (a[1], b[1], pending):
+        rows = review._evaluate(turn, 37, 1)
+        assert [row["expected_score"] for row in rows] == [-21] * 12
+        assert {row["card"]: row["representative"] for row in rows} == {
+            strategy.DECK[card]: strategy.DECK[rep] for card, rep in turn.groups
+        }

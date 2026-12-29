@@ -13,7 +13,10 @@ use rand::{rngs::StdRng, RngExt, SeedableRng};
 type View = (Vec<usize>, u8, Vec<usize>, String, String, usize, String);
 
 pub(super) fn replay(seed: u64, prefix: &[usize]) -> Result<Game, String> {
-    let mut g = Game::deal(seed);
+    replay_from(Game::deal(seed), prefix)
+}
+
+pub(super) fn replay_from(mut g: Game, prefix: &[usize]) -> Result<Game, String> {
     for (i, &id) in prefix.iter().enumerate() {
         g.step(id)
             .map_err(|why| format!("illegal replay action {i} ({id}): {why}"))?;
@@ -408,6 +411,33 @@ mod tests {
             assert_eq!(other.legal(), row.2);
             let decide = |game| choose(game, false, &mut StdRng::seed_from_u64(7)).unwrap();
             assert_eq!(decide(&other), decide(&g));
+            if g.phase == Phase::Play {
+                let initial = replay(seed, &row.0[..row.0.len() - g.records.len()]).unwrap();
+                let mut cursor = crate::search::Cursor {
+                    observer: crate::PlayerId(row.1),
+                    position: initial.position(),
+                    hand: initial.hands[row.1 as usize],
+                    evidence: evidence(&initial),
+                };
+                for &(actor, card) in &g.records {
+                    cursor.advance(crate::PlayerId(actor), card).unwrap();
+                }
+                let (legal, choices, _) = cursor.choices().unwrap();
+                assert_eq!(cursor.hand, other.hands[row.1 as usize]);
+                assert_eq!(cursor.evidence.public, other.public);
+                assert_eq!(cursor.position.won, other.won);
+                assert_eq!(
+                    legal
+                        .cards()
+                        .map(|c| c.index() as usize)
+                        .collect::<Vec<_>>(),
+                    row.2
+                );
+                assert_eq!(
+                    choices.representatives(),
+                    baseline::card_choices(&other, false).representatives()
+                );
+            }
             match scenario {
                 "opening" => assert_ne!(other.hands, g.hands),
                 "reopened" => {

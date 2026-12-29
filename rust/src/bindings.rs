@@ -5,7 +5,7 @@ use evidence::{play_evidence, review_hands};
 use pyo3::{exceptions::PyValueError, types::PyDict};
 
 type Hands = HashMap<PlayerId, Hand>;
-type Rows = Vec<Py<PyDict>>;
+pub(super) type Rows = Vec<Py<PyDict>>;
 use public_auction::Action;
 
 #[derive(FromPyObject)]
@@ -43,6 +43,139 @@ pub(super) struct SearchConfig {
     exhaust_candidates: bool,
     contract_ranks: bool,
     fixed_hands: Option<Hands>,
+}
+
+impl PlayState {
+    fn spec(&self, leader: PlayerId, hand: Hand) -> PyResult<ContractSpec> {
+        let declarer = PlayerId::try_from(self.declarer).map_err(PyValueError::new_err)?;
+        let partner = self
+            .partner
+            .map(PlayerId::try_from)
+            .transpose()
+            .map_err(PyValueError::new_err)?;
+        let trump = parse_trump(self.trump.as_deref()).map_err(PyValueError::new_err)?;
+        let mut spec = ContractSpec::from_prefix(
+            declarer,
+            partner,
+            &self.contract,
+            self.target,
+            trump,
+            leader,
+            self.played_records.first().map(|p| p.1),
+            (leader == self.seat).then_some(hand),
+        )
+        .map_err(PyValueError::new_err)?;
+        spec.independent = declarer_mask(spec.kind, declarer, self.miserie_players.as_deref())
+            .map_err(PyValueError::new_err)?;
+        Ok(spec)
+    }
+}
+
+/// No search settings or hidden hands cross the replay boundary.
+#[pyclass]
+pub(super) struct PublicCursor(search::Cursor<'static>);
+
+#[derive(IntoPyObject)]
+struct Frame {
+    hand: u64,
+    played: u64,
+    public: [u64; 4],
+    won: [u32; 4],
+    groups: Vec<(u8, usize)>,
+    follows: Option<bool>,
+}
+
+#[pymethods]
+impl PublicCursor {
+    #[new]
+    fn new(observation: Observation, leader: PlayerId) -> PyResult<Self> {
+        let state = observation
+            .play
+            .ok_or_else(|| PyValueError::new_err("missing play state"))?;
+        if state.seat.0 != 0 || !state.played_records.is_empty() {
+            return Err(PyValueError::new_err(
+                "start replay before play at seat zero",
+            ));
+        }
+        let spec = state.spec(leader, observation.hand)?;
+        let dealer = observation
+            .dealer
+            .map(PlayerId::try_from)
+            .transpose()
+            .map_err(PyValueError::new_err)?;
+        if state
+            .open_hands
+            .keys()
+            .any(|p| spec.kind != ContractKind::MiserieOnTable || !spec.independent[p.0 as usize])
+        {
+            return Err(PyValueError::new_err(
+                "only open Miserie declarers expose their hands",
+            ));
+        }
+        let mut public = evidence::seat_map(state.open_hands);
+        if spec.kind == ContractKind::MiserieOnTable && spec.independent[0] {
+            public[0] = observation.hand;
+        }
+        let swap = evidence::public_cards(
+            &mut public,
+            &[],
+            spec.kind,
+            spec.independent,
+            dealer,
+            observation.turned_card,
+            state.exchange,
+            state.refused,
+        )
+        .map_err(PyValueError::new_err)?;
+        let declaration = spec
+            .public_declaration(observation.declaration)
+            .map_err(PyValueError::new_err)?;
+        Ok(Self(search::Cursor {
+            observer: state.seat,
+            position: search::Position::new(spec, [0; 4], &Trick::default()),
+            hand: observation.hand,
+            evidence: search::Evidence {
+                belief: None,
+                contract_ranks: false,
+                public,
+                played: [Hand::default(); 4],
+                voids: [0; 4],
+                declaration,
+                opening: spec.forced_opening.map(|x| x.card),
+                complete: observation.turned_card.is_some(),
+                swap,
+            },
+        }))
+    }
+
+    fn before(&mut self, prior: Vec<(PlayerId, Card)>, chosen: Option<Card>) -> PyResult<Frame> {
+        // Commit only a fully valid step. The choice cannot alter its own view.
+        let mut cursor = self.0;
+        for (seat, card) in prior {
+            cursor.advance(seat, card).map_err(PyValueError::new_err)?;
+        }
+        let (legal, choices, follows) = cursor.choices().map_err(PyValueError::new_err)?;
+        let evidence = cursor.evidence;
+        let frame = Frame {
+            hand: cursor.hand.0,
+            played: evidence.played.iter().fold(0, |bits, h| bits | h.0),
+            public: evidence.public.map(|h| h.0),
+            won: cursor.position.won.map(u32::from),
+            groups: legal
+                .cards()
+                .map(Card::index)
+                .zip(choices.representatives())
+                .collect(),
+            follows,
+        };
+        if let Some(card) = chosen {
+            cursor
+                .advance(cursor.observer, card)
+                .map_err(PyValueError::new_err)?;
+        }
+        self.0 = cursor;
+        Ok(frame)
+    }
 }
 
 pyo3::import_exception!(concurrent.futures, CancelledError);
@@ -115,9 +248,20 @@ pub(super) fn evaluate(
     // A worker may have finished, timed out or stopped mid-sweep. Once
     // cancelled, no result (including a forced move) can cross the boundary.
     check_cancel()?;
-    let (mut rows, redeal) = rows?;
-    let elapsed = started.elapsed().as_secs_f64();
-    let visits = budget::last_tree_visits();
+    finish_rows(
+        py,
+        rows?,
+        started.elapsed().as_secs_f64(),
+        budget::last_tree_visits(),
+    )
+}
+
+pub(super) fn finish_rows(
+    py: Python<'_>,
+    (mut rows, redeal): (Rows, Option<auction::Redeal>),
+    elapsed: f64,
+    visits: u64,
+) -> PyResult<Rows> {
     for row in &rows {
         row.bind(py).set_item("elapsed_seconds", elapsed)?;
         row.bind(py).set_item("elapsed_ms", elapsed * 1000.)?;
@@ -291,9 +435,18 @@ fn bids(
         })
         .map_err(PyValueError::new_err)?;
 
+    bid_rows(py, state, &results)
+}
+
+pub(super) fn bid_rows(
+    py: Python<'_>,
+    state: AuctionState,
+    results: &[auction::BidResult],
+) -> PyResult<(Rows, Option<auction::Redeal>)> {
     let redeal = results.first().and_then(|r| r.redeal);
+    let alone = redeal.is_some();
     let rows = results
-        .into_iter()
+        .iter()
         .map(|r| {
             let st = r.stats;
             let played = r.played;
@@ -361,19 +514,19 @@ fn cards(
         declaration,
         ..
     } = observation;
+    let leader = state.played_records.first().map_or(state.seat, |p| p.0);
+    let spec = state.spec(leader, hand)?;
+    let ContractSpec {
+        kind, independent, ..
+    } = spec;
     let PlayState {
         seat,
         played_records,
-        trump,
         voids,
-        contract,
-        target,
-        declarer,
-        partner,
-        miserie_players,
         open_hands,
         exchange,
         refused,
+        ..
     } = state;
     let SearchConfig {
         min_samples,
@@ -381,14 +534,6 @@ fn cards(
         fixed_hands,
         ..
     } = config;
-    let contract = contract.as_str();
-    let trump = trump.as_deref();
-    let declarer = PlayerId::try_from(declarer).map_err(PyValueError::new_err)?;
-    let partner = partner
-        .map(PlayerId::try_from)
-        .transpose()
-        .map_err(PyValueError::new_err)?;
-    let trump = parse_trump(trump).map_err(PyValueError::new_err)?;
     let mut known = [Hand::default(); 4];
     known[seat.0 as usize] = hand;
     let dealer = dealer
@@ -411,27 +556,11 @@ fn cards(
             void_mask[player.0 as usize] |= 1 << (suit as u8);
         }
     }
-    let leader = records.first().map_or(seat, |&(p, _)| PlayerId(p));
-    let mut spec = ContractSpec::from_prefix(
-        declarer,
-        partner,
-        contract,
-        target,
-        trump,
-        leader,
-        records.first().map(|p| p.1),
-        Some(hand),
-    )
-    .map_err(PyValueError::new_err)?;
-    let kind = spec.kind;
     if known[seat.0 as usize].len() as usize + records.iter().filter(|(p, _)| *p == seat.0).count()
         != 13
     {
         return Err(PyValueError::new_err("incomplete acting hand"));
     }
-    let independent =
-        declarer_mask(kind, declarer, miserie_players.as_deref()).map_err(PyValueError::new_err)?;
-    let multi = independent.iter().filter(|v| **v).count() > 1;
     // Build the public evidence without seeding it with the root's private hand.
     let actor = seat.0 as usize;
     let private = known[actor];
@@ -457,20 +586,10 @@ fn cards(
     let public = known;
     known[actor] = private;
     let played_by = play_history(&records, &mut void_mask).map_err(PyValueError::new_err)?;
-    let mut declared = declaration.as_ref().map(|(c, d, p)| (c.as_str(), *d, *p));
-    let opening = spec.forced_opening.map(|lead| lead.card);
-    if let Some(label) = kind.declaration() {
-        let p = partner.expect("validated partnership");
-        let expected = (label, declarer.0, Some(p.0));
-        if declared.is_some_and(|d| d != expected) {
-            return Err(PyValueError::new_err("inconsistent declaration"));
-        }
-        declared = Some(expected);
-    } else if declared.is_some_and(|(_, _, p)| p.is_some()) {
-        return Err(PyValueError::new_err(
-            "overcalled declaration must keep the partner anonymous",
-        ));
-    }
+    let declared = spec
+        .public_declaration(declaration)
+        .map_err(PyValueError::new_err)?;
+    let opening = spec.forced_opening.map(|x| x.card);
     let fixed = fixed_hands.is_some();
     if let Some(raw) = fixed_hands {
         known = review_hands(raw, known, played_by).map_err(PyValueError::new_err)?;
@@ -480,7 +599,6 @@ fn cards(
         known, played_by, void_mask, declared, opening, complete, swap,
     )
     .map_err(PyValueError::new_err)?;
-    spec.independent = independent;
     // Replay the ordered prefix through the same transitions used by the table.
     let position = search::Position::replay(spec, &records).map_err(PyValueError::new_err)?;
     if position.next != seat.0 {
@@ -520,8 +638,7 @@ fn cards(
         complete,
         swap,
     };
-    let declaring = seat == declarer || Some(seat) == partner;
-    let choices = decision::CardChoices::new(legal, evidence.ranks(), position.spent);
+    let choices = evidence.choices(position, legal);
     let results = if settled {
         let points = score_for_seat(position.won, spec, seat.0).map_err(PyValueError::new_err)?;
         choices.expand(
@@ -545,8 +662,20 @@ fn cards(
         })
         .map_err(PyValueError::new_err)?
     };
+    card_rows(py, spec, seat, &results, Card::index)
+}
+
+pub(super) fn card_rows<'py, T: IntoPyObject<'py>>(
+    py: Python<'py>,
+    spec: ContractSpec,
+    seat: PlayerId,
+    results: &[decision::CardResult],
+    card: fn(Card) -> T,
+) -> PyResult<Rows> {
+    let declaring = seat == spec.declarer || Some(seat) == spec.partner;
+    let multi = spec.independent.iter().filter(|v| **v).count() > 1;
     results
-        .into_iter()
+        .iter()
         .map(|r| {
             let row = estimate(
                 py,
@@ -556,7 +685,7 @@ fn cards(
                 r.effective,
                 r.standard_error,
             )?;
-            row.set_item("card", r.card.index())?;
+            row.set_item("card", card(r.card))?;
             row.set_item("expected_value", spec.export_value(seat, r.points))?;
             comparison(&row, r.gap)?;
             row.set_item(
@@ -573,7 +702,7 @@ fn cards(
                 "evaluated_samples",
                 if r.alias.is_some() { 0 } else { r.samples },
             )?;
-            row.set_item("representative", r.alias.unwrap_or(r.card).index())?;
+            row.set_item("representative", card(r.alias.unwrap_or(r.card)))?;
             Ok(row.unbind())
         })
         .collect()

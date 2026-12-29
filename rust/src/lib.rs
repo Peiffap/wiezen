@@ -571,6 +571,8 @@ mod tests {
     }
 }
 
+const AUCTION_POLICY: &str = "paired_screen_v2";
+
 // Register the CPU-bound kernels. Rayon parallelizes independent deals.
 #[pymodule]
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -581,9 +583,10 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PAIRED_REVIEW", 1)?;
     m.add("API_VERSION", 16)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;
-    m.add("AUCTION_POLICY", "paired_screen_v2")?;
+    m.add("AUCTION_POLICY", AUCTION_POLICY)?;
     #[cfg(feature = "rl")]
     table::register(m)?;
+    m.add_class::<bindings::PublicCursor>()?;
     m.add_class::<profile::SearchProfile>()?;
     m.add_class::<budget::SearchCancelToken>()?;
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
@@ -676,6 +679,32 @@ impl ContractSpec {
         };
         opening.map_or(Ok(spec), |card| spec.with_forced_lead(card))
     }
+    fn public_declaration(
+        self,
+        declared: Option<(String, u8, Option<u8>)>,
+    ) -> Result<search::Declaration<'static>, String> {
+        if let Some(name) = self.kind.declaration() {
+            let expected = (name, self.declarer.0, self.partner.map(|p| p.0));
+            if declared
+                .as_ref()
+                .is_some_and(|(label, seat, partner)| (label.as_str(), *seat, *partner) != expected)
+            {
+                return Err("inconsistent declaration".into());
+            }
+            return Ok(Some(expected));
+        }
+        let Some((name, caller, partner)) = declared else {
+            return Ok(None);
+        };
+        if partner.is_some() {
+            return Err("overcalled declaration must keep the partner anonymous".into());
+        }
+        let label = ContractKind::parse(&name)?
+            .declaration()
+            .ok_or("expected a declaration")?;
+        Ok(Some((label, PlayerId::try_from(caller)?.0, None)))
+    }
+
     fn with_forced_lead(mut self, card: Card) -> Result<Self, String> {
         if !matches!(self.kind, ContractKind::Troel | ContractKind::Troela) {
             return Err("a forced opening card is only valid for Troel/Troela".into());

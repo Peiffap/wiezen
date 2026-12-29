@@ -496,6 +496,17 @@ without an engine. A missing historical score cannot be reconstructed
 and scoring guides require Rust. Play, Assist, scoring and simulations
 require API 16 and callable entry points. Practice additionally checks for `PracticeTable`.
 
+Practice retains completed bot estimates in Rust until settlement.
+Only a finished table with estimates exposes `bot_decisions`. Each
+record identifies the absolute seat, actual action and zero-based
+public prefix length (prior bids for auction and unjoined decisions,
+prior cards for play), policy, clocks, elapsed work and generation time.
+Use the physical action even when the representative was evaluated.
+Rust bots retain the same ranked estimates used at the table. Neural
+bots provide only the chosen score and visits. Skip forced actions,
+exchanges and failed searches. No hidden hand or random seed is part of
+an estimate. Clear the records on the next deal.
+
 API 16 returns both ranked options for an unjoined Vraag. Rust
 `auction::evaluate` gives Redeal the zero tie and computes paired gaps
 against that same winner. The exact Redeal row has zero standalone work
