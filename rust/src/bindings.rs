@@ -186,6 +186,28 @@ impl PublicCursor {
 
 pyo3::import_exception!(concurrent.futures, CancelledError);
 
+// A recorded move supplies a focus. Only these postgame searches can
+// request longer clocks than the live sliders allow.
+fn decision_clock(requested: u64, play: bool, focused: bool) -> u64 {
+    let limit = if focused {
+        u64::from(u32::MAX) * 1000
+    } else if play {
+        30_000
+    } else {
+        120_000
+    };
+    requested.min(limit)
+}
+
+#[test]
+fn deeper_review_keeps_live_clocks_bounded() {
+    for (play, limit, deeper) in [(true, 30_000, 40_000), (false, 120_000, 240_000)] {
+        assert_eq!(decision_clock(deeper, play, false), limit);
+        assert_eq!(decision_clock(deeper, play, true), deeper);
+        assert_eq!(decision_clock(500, play, true), 500);
+    }
+}
+
 #[pyfunction]
 #[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=true, focus=None, ordered_auction=false))]
 #[allow(clippy::too_many_arguments)]
@@ -213,12 +235,12 @@ pub(super) fn evaluate(
             "search requires a positive batch size and clock",
         ));
     }
-    let limit = if observation.play.is_some() {
-        30_000
-    } else {
-        120_000
-    };
-    let mut plan = budget::Plan::timed(started, config.time_budget_ms.min(limit), config.seed);
+    let millis = decision_clock(
+        config.time_budget_ms,
+        observation.play.is_some(),
+        focus.is_some(),
+    );
+    let mut plan = budget::Plan::timed(started, millis, config.seed);
     plan.profile = profile;
     plan.cancel = cancel;
     plan.review = config.exhaust_candidates;

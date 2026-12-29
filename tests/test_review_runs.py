@@ -42,21 +42,21 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
     path, launches, calls = queue
     view = redeal()
     review.enqueue(path, "deal", view)
-    original = review.request_review(path, "deal", 60, 30)
-    assert review.request_review(path, "deal", 60, 30) == original
+    original = review.request_review(path, "deal", 30, 10)
+    assert review.request_review(path, "deal", 30, 10) == original
     with pytest.raises(ValueError, match="already active"):
         review.request_review(path, "deal", 4, 2)
     assert len(launches) == 1
     review._worker(path)
     first = review.selected(path, "deal")
     assert len(calls) == 2 and all(call[0] == 0 for call in calls)
-    assert first["selected"] == original == review.matching_run(first, 60, 30)
+    assert first["selected"] == original == review.matching_run(first, 30, 10)
     assert first["runs"][0]["done"] == first["runs"][0]["total"] == 2
     assert first["raw"][0]["rows"][0]["effective_samples"] == 7.5
     assert first["results"][0]["options"][0]["effective_samples"] == 7.5
     assert first["runs"][0]["policy"] == review.POLICY
-    assert first["raw"][0]["fixed"][0]["expected_score"] == 60
-    assert first["results"][0]["options"][0]["ev"] == 60
+    assert first["raw"][0]["fixed"][0]["expected_score"] == 30
+    assert first["results"][0]["options"][0]["ev"] == 30
     assert "rows" not in first["results"][0]
     again = review.request_review(path, "deal", 4, 2)
     assert again != original
@@ -68,7 +68,7 @@ def test_identical_settings_share_automatic_and_personal_results(queue):
     assert "others" not in selected["game"] and "others" not in first["game"]
     assert selected["results"][0]["fixed"]["actual"] == 4
     assert review.selected(path, "deal", 0)["results"] == first["results"]
-    assert review.request_review(path, "deal", 60, 30) == original
+    assert review.request_review(path, "deal", 30, 10) == original
     assert review.request_review(path, "deal", 4, 2) == again
     assert len(launches) == 2 and len(calls) == 4
     with closing(sqlite3.connect(path)) as db:

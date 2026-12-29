@@ -191,3 +191,83 @@ def test_skipped_automatic_play_is_quiet_but_real_errors_still_warn(archive):
         'data-review-state="error"' in c.proto.body and "Disk full" in c.proto.body
         for c in app.get("html")
     )
+
+
+@pytest.mark.parametrize("source", ["practice", "manual"])
+def test_deeper_targets_displayed_estimate_and_keeps_history(
+    archive, component_click, monkeypatch, source
+):
+    """Client-supplied clocks and stale clicks must never buy a larger job."""
+    import strategy
+
+    path = review.HISTORY
+    monkeypatch.setattr(
+        strategy.require_native(), "EXTENDED_REVIEW", True, raising=False
+    )
+    calls = []
+
+    def evaluate(turn, seed, seconds):
+        calls.append((turn.actor, seconds, "fixed_hands" in turn.inputs))
+        if seconds > 30:
+            job = review.selected(path, "game")["positions"][0, 0]
+            assert job["stage"] == ("Actual deal" if calls[-1][-1] else "Player view")
+            assert 0 <= job["elapsed"] < seconds
+        return [dict(action=turn.chosen, expected_score=1, samples=8)]
+
+    def grade(turn, rows):
+        verdict = "unresolved" if turn.seconds < 240 else "top"
+        return dict(best=turn.chosen, actual=1), verdict
+
+    def finish():
+        with review_store.write(path) as db:
+            review._claim(db, review._next(db), os.getpid())
+        review._worker(path)
+        assert not review.pending(path)
+
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    monkeypatch.setattr(review, "_grade", grade)
+    review.save(path, "game", dict(redeal(), source=source))
+    original = review.request_review(path, "game", 30, 10)
+    finish()
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["mode"] = "review"
+    app.run()
+    archive(app, "game")
+    app.slider(key="review_bid_seconds").set_value(7).run()
+
+    def deepen(token):
+        component_click(
+            app,
+            "wiezen_review",
+            "position",
+            dict(index=0, token=token, deeper="analysis", seconds=9999),
+        )
+
+    first = replay(app)["token"]
+    for seconds in (60, 120, 240):
+        data = replay(app)
+        offer = data["events"][0]["position"]["deeper"]["analysis"]
+        assert offer["seconds"] == seconds and offer["model"] == "rust_a"
+        deepen(data["token"])
+        assert replay(app)["events"][0]["position"]["state"] == "queued"
+        assert replay(app)["events"][0]["analysis"]["seconds"] == seconds // 2
+        finish()
+        app.run()
+        assert replay(app)["events"][0]["analysis"]["seconds"] == seconds
+        deepen(first)
+        assert not review.pending(path)
+    assert not replay(app)["events"][0]["position"]["deeper"]
+    snapshot = review.selected(path, "game")
+    assert snapshot["selected"] == original
+    assert [r["bid_seconds"] for r in snapshot["positions"][0, 0]["saved"]] == [
+        240,
+        120,
+        60,
+    ]
+    assert calls == [(0, s, f) for s in (30, 60, 120, 240) for f in (False, True)]
+    # Select the original 30s version and recover its 60s successor without work.
+    app.selectbox(key="position_history_game").select(0).run()
+    deepen(replay(app)["token"])
+    assert not review.pending(path)
+    assert replay(app)["events"][0]["analysis"]["seconds"] == 60
+    assert len(calls) == 8

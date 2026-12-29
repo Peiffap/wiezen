@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 
 ASSIST_FIELDS = (
     "tricks_won",
@@ -95,6 +96,9 @@ def write(path):
                     run INTEGER PRIMARY KEY REFERENCES review_runs(run),
                     state TEXT NOT NULL, pid INTEGER, requested TEXT NOT NULL,
                     prior INTEGER REFERENCES review_runs(run))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS position_progress (
+                    run INTEGER PRIMARY KEY REFERENCES position_jobs(run),
+                    stage TEXT NOT NULL, started REAL NOT NULL)""")
         # References always point directly to the run that priced a view.
         db.execute("""CREATE TABLE IF NOT EXISTS review_links(
                     run INTEGER, seat INTEGER, turn INTEGER, fixed INTEGER, owner INTEGER,
@@ -618,6 +622,15 @@ def pending(path):
         )
 
 
+def start_stage(db, run, stage):
+    """One timestamp per search, without holding a lock during the search."""
+    with db:
+        db.execute(
+            "INSERT OR REPLACE INTO position_progress VALUES(?,?,?)",
+            (run, stage, monotonic()),
+        )
+
+
 def request_position(db, key, settings, clock):
     """Deduplicate without changing the deal's job, active run or publication."""
     # Keep both requested clocks for display, but only the clock for this
@@ -685,6 +698,14 @@ def _positions(db, deal, key, *, include_positions, position_runs, owners):
         summary = dict(
             **data, run=run, state=state, completed_utc=completed, done=count, total=2
         )
+        if state == "running" and _has(db, "position_progress"):
+            stage = db.execute(
+                "SELECT stage,started FROM position_progress WHERE run=?", (run,)
+            ).fetchone()
+            if stage:
+                summary.update(
+                    stage=stage[0], elapsed=max(0, int(monotonic() - stage[1]))
+                )
         current = positions.setdefault(pair, dict(**summary, published=None, saved=[]))
         if completed:
             current["saved"].append(summary)

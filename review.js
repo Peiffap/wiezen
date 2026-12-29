@@ -138,7 +138,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     state.fixed = false;
   }
   if (!data.available) state.fixed = false;
-  if (root.request && (root.request.token !== data.token || !events[root.request.index]?.position?.requestable))
+  if (root.request && (root.request.token !== data.token || !events[root.request.index]?.position?.requestable && !root.request.deeper))
     root.request = null;
   const pct = (n) => (Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "—");
   const estimate = (e) => (state.fixed ? e.fixed : e.analysis);
@@ -267,15 +267,30 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const saved = p.saved && !(state.fixed ? e.fixed_origin : e.analysis_origin) ? `<small data-review-state="done">Saved analysis · ${p.saved}s per view${p.saved_model ? " · " + esc(p.saved_model) : ""}</small>` : "";
     const model = p.model ? " · " + esc(p.model) : "";
     if (data.read_only) return saved;
-    if (p.state === "queued" || p.state === "running")
-      return saved + `<p role="status" data-review-state="${p.state}">${p.state === "queued" ? "Queued" : "Running"} · ${p.done}/${p.total ?? 2} views · ${p.seconds}s per view${model}</p>`;
+    if (p.state === "queued" || p.state === "running") {
+      const current = p.state === "running" && p.stage && Number.isFinite(p.elapsed);
+      const clock = current ? Math.min(p.elapsed, p.seconds) : 0;
+      const label = current ? esc(p.stage) + " · " + clock + "s / " + p.seconds + "s" : "";
+      const bar = `<progress aria-label="Analysis time for this stage" max="${p.seconds}" ${current ? 'value="' + clock + '"' : ""}></progress>`;
+      return saved + `<p role="status" data-review-state="${p.state}">${p.state === "queued" ? "Queued" : "Running"} · ${p.done}/${p.total ?? 2} views · ${p.seconds}s per view${model}</p>${bar}<small>${label}</small>`;
+    }
     const failed = p.state?.startsWith("error");
     const retry = p.error ? `<p role="status" data-review-state="${failed ? "error" : "paused"}">${failed ? "Error" : "Paused"} · ${esc(p.error)}</p>` : "";
-    if (!p.requestable) return saved + retry;
     const waiting = root.request?.index === i;
     const views = p.total === 1 ? "Player view only" : "Player view and actual deal";
-    return saved + retry + `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · ${views}${model} · up to <b>${p.seconds}s per view</b></p>
-      <button data-position="${i}" data-token="${data.token}" ${root.request ? "disabled" : ""}>${waiting ? "Requesting…" : p.reuse ? "Show saved position" : "Analyze this position"}</button>`;
+    const field = state.fixed ? "fixed" : "analysis";
+    const deeper = p.deeper?.[field];
+    const request = (label, seconds, engine, attribute = "") =>
+      `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · ${views}${engine} · up to <b>${seconds}s per view</b></p>
+       <button data-position="${i}" ${attribute} data-token="${data.token}" ${root.request ? "disabled" : ""}>${waiting ? "Requesting…" : label}</button>`;
+    let html = saved + retry;
+    if (deeper) {
+      html += request("Deeper analysis", deeper.seconds, " · " + esc(deeper.label), `data-deeper="${field}"`);
+    }
+    if (p.requestable && !(deeper && deeper.seconds === p.seconds && deeper.label === p.model)) {
+      html += request(p.reuse ? "Show saved position" : "Analyze this position", p.seconds, model);
+    }
+    return html;
   }
 
   function coaching(e, i, groups, top) {
@@ -572,9 +587,13 @@ export default function ({ parentElement, data, setTriggerValue }) {
     if (button.dataset.id != null || button.dataset.exit != null) return;
     if (button.dataset.position != null) {
       const index = Number(button.dataset.position);
-      if (root.request || root.view !== state || index !== state.i || !events[index].position?.requestable ||
+      const p = events[index]?.position;
+      const field = button.dataset.deeper;
+      const allowed = field ? field === (state.fixed ? "fixed" : "analysis") && p?.deeper?.[field] : p?.requestable;
+      if (root.request || root.view !== state || index !== state.i || !allowed ||
           !data.token || data.token !== button.dataset.token || data.read_only) return;
       root.request = { token: data.token, index };
+      if (field) root.request.deeper = field;
       button.disabled = true;
       button.textContent = "Requesting…";
       setTriggerValue("position", root.request);
