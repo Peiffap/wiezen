@@ -71,24 +71,28 @@ fn trick_winner(plays: Vec<(PlayerId, Card)>, trump: Option<&str>) -> PyResult<u
 type Prefix = ([u32; 4], u8, u8, [String; 4]);
 
 #[pyfunction]
-#[pyo3(signature=(plays, leader, trump, contract, target, declarer, partner))]
+#[pyo3(signature=(plays, leader, trump, contract, target, declarer, partner, hand=None))]
+#[allow(clippy::too_many_arguments)]
 fn play_prefix(
     plays: Vec<(PlayerId, Card)>,
-    leader: u8,
+    leader: PlayerId,
     trump: Option<&str>,
     contract: &str,
     target: u8,
-    declarer: u8,
-    partner: Option<u8>,
+    declarer: PlayerId,
+    partner: Option<PlayerId>,
+    hand: Option<Hand>,
 ) -> PyResult<Prefix> {
     let records = parse_records(plays)?;
-    let spec = ContractSpec::new(
+    let spec = ContractSpec::from_prefix(
         declarer,
         partner,
         contract,
         target,
         parse_trump(trump).map_err(PyValueError::new_err)?,
         leader,
+        records.first().map(|p| p.1),
+        hand,
     )
     .map_err(PyValueError::new_err)?;
     let pos = search::Position::replay(spec, &records).map_err(PyValueError::new_err)?;

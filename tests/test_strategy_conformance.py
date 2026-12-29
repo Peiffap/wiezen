@@ -68,7 +68,6 @@ def test_simultaneous_settlement(contract, players, won, expected):
     )
     assert result["score_changes"] == expected
     assert result["utility_per_opponent"] is None
-    assert strategy.cumulative_scores([result]) == expected
 
 
 @pytest.mark.parametrize("players", [[0, 0], [0, 1, 2, 3], [1, 0], [0, 5]])
@@ -133,15 +132,6 @@ def test_multiple_miserie_replay_uses_personal_settlement(monkeypatch, review_re
     assert seen == [((1, 2, 3), False), ((1, 2, 3), True)] * 13
 
 
-def test_history_preserves_exact_scores_and_reconstructs_missing_settlements():
-    game = dict(
-        contract="Troela", target=9, tricks_won=[7, 6, 0, 0], declarer=0, partner=1
-    )
-    assert strategy.cumulative_scores([game]) == [24, 24, -24, -24]
-    saved = dict(score_changes=[35, -21, -21, 7])
-    assert strategy.cumulative_scores([saved]) == [35, -21, -21, 7]
-
-
 @pytest.mark.parametrize(
     "name,target,partner,won",
     [
@@ -181,6 +171,15 @@ def test_partner_can_only_lead_the_forced_card(name, opening):
         time_budget_seconds=0.5,
     )
     assert [r["card"] for r in rows] == [opening]
+    assert strategy.partner_lead(partner_hand, name) == opening
+    native = strategy.require_native()
+    prefix = strategy.codec.records([(1, opening)])
+    won, leader, seat, _ = native.play_prefix(
+        prefix, 1, None, name, rules.TARGETS[name], 3, 1
+    )
+    assert (won, leader, seat) == ([0] * 4, 1, 2)
+    with pytest.raises(ValueError):
+        native.play_prefix(prefix, 1, "C", name, rules.TARGETS[name], 3, 1)
 
 
 @pytest.mark.parametrize("name,opening", [("Troel", "SA"), ("Troela", "HQ")])

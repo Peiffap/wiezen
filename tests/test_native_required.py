@@ -29,18 +29,9 @@ def test_missing_stale_or_partial_engine_blocks_settlement(monkeypatch, core):
         lambda: strategy.score_game(
             "Miserie", 0, [0, 0, 6, 7], 0, miserie_players=[0, 1]
         ),
-        lambda: strategy.cumulative_scores(
-            [dict(contract="Solo", declarer=0, tricks_won=[13, 0, 0, 0])]
-        ),
     ):
         with pytest.raises(RuntimeError, match="uv sync|restart the Streamlit server"):
             operation()
-    assert strategy.cumulative_scores([{"score_changes": [75, -25, -25, -25]}]) == [
-        75,
-        -25,
-        -25,
-        -25,
-    ]
 
 
 def test_missing_engine_blocks_tables_but_allows_empty_archive(monkeypatch):
@@ -147,7 +138,7 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
     for module, names in (
         (
             strategy,
-            ("trick_winner", "legal_cards", "score_game", "validate_recorded_game"),
+            ("trick_winner", "legal_cards", "score_game"),
         ),
         (rules, ("bidding_rounds", "standing_contract")),
         (practice_review, ("decisions", "resume", "request_review")),

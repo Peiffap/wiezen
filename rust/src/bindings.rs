@@ -411,11 +411,19 @@ fn cards(
             void_mask[player.0 as usize] |= 1 << (suit as u8);
         }
     }
-    let kind = ContractKind::parse(contract).map_err(PyValueError::new_err)?;
-    kind.validate_partner(declarer, partner)
-        .map_err(PyValueError::new_err)?;
-    kind.validate_target(contract, target)
-        .map_err(PyValueError::new_err)?;
+    let leader = records.first().map_or(seat, |&(p, _)| PlayerId(p));
+    let mut spec = ContractSpec::from_prefix(
+        declarer,
+        partner,
+        contract,
+        target,
+        trump,
+        leader,
+        records.first().map(|p| p.1),
+        Some(hand),
+    )
+    .map_err(PyValueError::new_err)?;
+    let kind = spec.kind;
     if known[seat.0 as usize].len() as usize + records.iter().filter(|(p, _)| *p == seat.0).count()
         != 13
     {
@@ -450,8 +458,7 @@ fn cards(
     known[actor] = private;
     let played_by = play_history(&records, &mut void_mask).map_err(PyValueError::new_err)?;
     let mut declared = declaration.as_ref().map(|(c, d, p)| (c.as_str(), *d, *p));
-    let mut opening = None;
-    let mut trump = trump;
+    let opening = spec.forced_opening.map(|lead| lead.card);
     if let Some(label) = kind.declaration() {
         let p = partner.expect("validated partnership");
         let expected = (label, declarer.0, Some(p.0));
@@ -459,23 +466,11 @@ fn cards(
             return Err(PyValueError::new_err("inconsistent declaration"));
         }
         declared = Some(expected);
-        let (first, card) = if let Some(&play) = records.first() {
-            play
-        } else {
-            let forced = private.partner_lead(label).map_err(PyValueError::new_err)?;
-            (seat.0, forced)
-        };
-        if first != p.0 || trump.is_some_and(|s| s != card.suit) {
-            return Err(PyValueError::new_err("inconsistent Troel/Troela opening"));
-        }
-        trump = Some(card.suit);
-        opening = Some(card);
     } else if declared.is_some_and(|(_, _, p)| p.is_some()) {
         return Err(PyValueError::new_err(
-            "overcalled declaration must not disclose a partner",
+            "overcalled declaration must keep the partner anonymous",
         ));
     }
-    kind.validate_trump(trump).map_err(PyValueError::new_err)?;
     let fixed = fixed_hands.is_some();
     if let Some(raw) = fixed_hands {
         known = review_hands(raw, known, played_by).map_err(PyValueError::new_err)?;
@@ -485,20 +480,7 @@ fn cards(
         known, played_by, void_mask, declared, opening, complete, swap,
     )
     .map_err(PyValueError::new_err)?;
-    let leader = records.first().map_or(seat, |&(p, _)| PlayerId(p));
-    let mut spec = ContractSpec::new(
-        declarer.0,
-        partner.map(|p| p.0),
-        contract,
-        target,
-        trump,
-        leader.0,
-    )
-    .map_err(PyValueError::new_err)?;
     spec.independent = independent;
-    if let Some(card) = opening {
-        spec = spec.with_forced_lead(card).map_err(PyValueError::new_err)?;
-    }
     // Replay the ordered prefix through the same transitions used by the table.
     let position = search::Position::replay(spec, &records).map_err(PyValueError::new_err)?;
     if position.next != seat.0 {
@@ -633,12 +615,7 @@ pub(super) fn score_game_fast(
         .transpose()
         .map_err(PyValueError::new_err)?;
     let won = rules_api::totals(tricks_won)?;
-    let contract = if contract == "Vraag" && partner.is_none() {
-        "Vraag alleen"
-    } else {
-        contract
-    };
-    let kind = ContractKind::parse(contract).map_err(PyValueError::new_err)?;
+    let kind = ContractKind::at_table(contract, partner).map_err(PyValueError::new_err)?;
     kind.validate_partner(declarer, partner)
         .map_err(PyValueError::new_err)?;
     kind.validate_target(contract, target)

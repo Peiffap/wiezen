@@ -182,6 +182,25 @@ pub enum ContractKind {
     SoloSlim,
 }
 impl ContractKind {
+    // Display labels may carry a parenthesized suit. The target still
+    // belongs to the bid, including when a separate target is supplied.
+    fn bid_label(label: &str) -> &str {
+        let label = label.trim();
+        label
+            .strip_suffix(')')
+            .and_then(|s| s.rsplit_once('('))
+            .filter(|(_, suit)| !suit.contains(['(', ')']))
+            .map_or(label, |(bid, _)| bid.trim_end())
+    }
+
+    fn at_table(label: &str, partner: Option<PlayerId>) -> Result<Self, String> {
+        if partner.is_none() && label == "Vraag" {
+            Ok(Self::VraagAlone)
+        } else {
+            Self::parse(label)
+        }
+    }
+
     fn validate_target(self, label: &str, target: u8) -> Result<(), String> {
         let kind = self;
         let target_ok = match kind {
@@ -197,10 +216,12 @@ impl ContractKind {
         if !target_ok {
             return Err(format!("invalid target {target} for {}", kind.label()));
         }
-        if let Some(number) = label.strip_prefix("Abondance ") {
-            if number.parse::<u8>() != Ok(target) {
-                return Err("Abondance target does not match bid label".into());
-            }
+        if self == Self::Abondance
+            && Self::bid_label(label)
+                .strip_prefix("Abondance ")
+                .is_some_and(|number| number.parse::<u8>() != Ok(target))
+        {
+            return Err("Abondance target does not match bid label".into());
         }
         Ok(())
     }
@@ -251,13 +272,13 @@ impl ContractKind {
     }
 
     fn parse(label: &str) -> Result<Self, String> {
-        match label {
+        match Self::bid_label(label) {
             "Vraag alleen" | "Alleen" => Ok(Self::VraagAlone),
             "Vraag + meegaan" | "Vraag" | "Meegaan" => Ok(Self::VraagWithPartner),
             "Troel" => Ok(Self::Troel),
             "Troela" | "High-heart variant" => Ok(Self::Troela),
             "Miserie" => Ok(Self::Miserie),
-            "Miserie op tafel" => Ok(Self::MiserieOnTable),
+            "Miserie op tafel" | "Open Miserie" => Ok(Self::MiserieOnTable),
             "Piccolo" => Ok(Self::Piccolo),
             "Abondance" | "Abondance 9" | "Abondance 10" | "Abondance 11" | "Abondance 12" => {
                 Ok(Self::Abondance)
@@ -602,19 +623,48 @@ impl ContractSpec {
         trump: Option<Suit>,
         leader: u8,
     ) -> Result<Self, String> {
-        let declarer = PlayerId::try_from(declarer)?;
-        let partner = partner.map(PlayerId::try_from).transpose()?;
-        let opening_leader = PlayerId::try_from(leader)?;
-        let kind = ContractKind::parse(label)?;
+        Self::from_prefix(
+            PlayerId::try_from(declarer)?,
+            partner.map(PlayerId::try_from).transpose()?,
+            label,
+            target,
+            trump,
+            PlayerId::try_from(leader)?,
+            None,
+            None,
+        )
+    }
+
+    /// Resolve a recorded opening or the partner's pending first lead using
+    /// only their own holding. A contract created before play may lack both.
+    #[allow(clippy::too_many_arguments)]
+    fn from_prefix(
+        declarer: PlayerId,
+        partner: Option<PlayerId>,
+        label: &str,
+        target: u8,
+        trump: Option<Suit>,
+        opening_leader: PlayerId,
+        first: Option<Card>,
+        hand: Option<Hand>,
+    ) -> Result<Self, String> {
+        let kind = ContractKind::at_table(label, partner)?;
         kind.validate_target(label, target)?;
         kind.validate_partner(declarer, partner)?;
+        let opening = if let Some(name) = kind.declaration() {
+            if partner != Some(opening_leader) {
+                return Err("The partner must lead Troel/Troela".into());
+            }
+            match first {
+                Some(card) => Some(card),
+                None => hand.map(|cards| cards.partner_lead(name)).transpose()?,
+            }
+        } else {
+            None
+        };
+        let trump = trump.or_else(|| opening.map(|c| c.suit));
         kind.validate_trump(trump)?;
-        if matches!(kind, ContractKind::Troel | ContractKind::Troela)
-            && partner != Some(opening_leader)
-        {
-            return Err("forced partnership lead must be made by the partner".into());
-        }
-        Ok(Self {
+        let spec = Self {
             kind,
             target,
             declarer,
@@ -623,7 +673,8 @@ impl ContractSpec {
             opening_leader,
             forced_opening: None,
             independent: std::array::from_fn(|i| kind.independent() && i == declarer.0 as usize),
-        })
+        };
+        opening.map_or(Ok(spec), |card| spec.with_forced_lead(card))
     }
     fn with_forced_lead(mut self, card: Card) -> Result<Self, String> {
         if !matches!(self.kind, ContractKind::Troel | ContractKind::Troela) {

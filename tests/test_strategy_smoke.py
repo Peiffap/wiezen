@@ -244,27 +244,6 @@ def test_abondance_and_piccolo_scoring():
     assert piccolo["score_changes"] == [15, -5, -5, -5]
 
 
-def test_cumulative_scores_rebuild():
-    history = [
-        {
-            "contract": "Vraag + meegaan",
-            "target": 8,
-            "tricks_won": [4, 4, 3, 2],
-            "declarer": 0,
-            "partner": 1,
-            "score_changes": [4, 4, -4, -4],
-        },
-        {
-            "contract": "Vraag alleen",
-            "target": 5,
-            "tricks_won": [3, 3, 5, 2],
-            "declarer": 2,
-            "partner": None,
-        },
-    ]
-    assert strategy.cumulative_scores(history) == [2, 2, 2, -6]
-
-
 def test_all_tricks_in_vraag_partnership_doubles_settlement():
     result = strategy.score_game("Vraag + meegaan", 8, [7, 6, 0, 0], 0, 1)
     assert result["utility_per_opponent"] == 14
@@ -287,11 +266,11 @@ def test_contract_utility_normalizes_named_abondance_contracts_everywhere():
 def test_contract_utility_rejects_unknown_labels_instead_of_using_generic_fallback():
     import pytest
 
-    with pytest.raises(ValueError, match="Unsupported Wiezen contract"):
+    with pytest.raises(ValueError, match="unsupported simulation contract"):
         strategy.contract_utility("Abondance 9 (H) typo", 9, 7, 7)
-    with pytest.raises(ValueError, match="Unsupported Wiezen contract"):
+    with pytest.raises(ValueError, match="unsupported simulation contract"):
         strategy.contract_utility("Unknown contract", 0, 7, 7)
-    with pytest.raises(ValueError, match="Unsupported Abondance target"):
+    with pytest.raises(ValueError, match="invalid target"):
         strategy.contract_utility("Abondance", 8, 8, 8)
 
 

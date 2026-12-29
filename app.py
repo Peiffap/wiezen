@@ -635,7 +635,7 @@ def assist():
         if expected == 0:
             legal = strategy.legal_cards(remaining, state.trick, state.trump)
             if forced:
-                legal = [strategy._forced_opening(contract, 0, remaining, 0, [])]
+                legal = [strategy.partner_lead(remaining, contract)]
         clicked = practice.manual_table(state, expected, cards=legal)
         with st.form("play_card_form", clear_on_submit=True):
             raw = st.text_input(
