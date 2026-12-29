@@ -778,6 +778,36 @@ def automatic_turns(game):
     return total + int(unjoined_asker(game) in seats)
 
 
+def cards(path):
+    """Newest first. Count a decision once, after all required views land."""
+    games = review_store.card_data(path)
+    for game in games.values():
+        game["source"] = game.get("source") or "practice"
+        game["players"] = game.get("players") or []
+        game["bids"] = game.get("bids") or []
+        game["target"] = rules.TARGETS.get(game["contract"])
+        actors = game.pop("actors")
+        available = game["fixed_available"] = (
+            bool(game.pop("known")) or len(actors) == 52
+        )
+        game["all_seats"] = available and game["source"] == "manual"
+        actors.extend(p for p, *_ in game["bids"])
+        asker = unjoined_asker(game)
+        if asker is not None:
+            actors.append(asker)
+        del game["bids"]
+        views = game.pop("views")
+        game["done"] = game["total"] = 0
+        for seat in range(4 if game["all_seats"] else 1):
+            count = actors.count(seat)
+            game["total"] += count
+            game["done"] += sum(
+                (seat, i, 0) in views and (not available or (seat, i, 1) in views)
+                for i in range(count)
+            )
+    return games
+
+
 def selected(path, key, run=None):
     """Project the same committed estimates for replay and lossless exports."""
     snapshot = review_store.selected(path, key, run)

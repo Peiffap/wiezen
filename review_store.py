@@ -111,6 +111,83 @@ def summaries(path):
         }
 
 
+def card_data(path):
+    """Read archive metadata and automatic checkpoint keys in one snapshot."""
+    if not Path(path).exists():
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("BEGIN")
+        if not _has(db, "deals"):
+            return {}
+        states = _status(db)
+        games = {}
+        # Skip unreadable snapshots without losing the rest of the library.
+        # Only actor numbers are needed from the card history.
+        for key, data, actors in db.execute(
+            """SELECT id, json_object(
+                   'date', game->'date', 'source', game->'source',
+                   'players', game->'players', 'game_no', game->'game_no',
+                   'contract', game->'contract', 'trump', game->'trump',
+                   'score', game->'$.scores[0]', 'bids', game->'bids',
+                   'known', json_type(game,'$.remaining') IN ('object','array')),
+                   (SELECT json_group_array(value->>0) FROM json_each(game,'$.records'))
+               FROM deals WHERE json_valid(game) ORDER BY rowid DESC"""
+        ):
+            games[key] = dict(
+                json.loads(data),
+                actors=json.loads(actors),
+                status=states.get(key, ""),
+                views=set(),
+            )
+        if _has(db, "review_runs"):
+            for key, scope, current, completed in db.execute(
+                "SELECT id,scope,current,completed_utc FROM review_runs WHERE scope='all' OR current=1 ORDER BY scope='all'"
+            ):
+                if key not in games:
+                    continue
+                if scope == "personal":
+                    games[key]["status"] = ""
+                elif completed:
+                    games[key]["status"] = "done"
+                elif not current:
+                    games[key]["status"] = "paused: superseded"
+            for key, seat, turn, fixed in db.execute(
+                """SELECT id,seat,turn,fixed FROM review_runs
+                   JOIN review_estimates USING(run) WHERE scope='all'"""
+            ):
+                if key in games:
+                    games[key]["views"].add((seat, turn, fixed))
+        if _has(db, "estimates"):
+            for key, seat, turn, fixed in db.execute(
+                "SELECT id,seat,turn,fixed FROM estimates"
+            ):
+                if key in games:
+                    games[key]["views"].add((seat, turn, fixed))
+        # Inline estimates predate checkpoint tables. Project only presence
+        # flags, including explicit nulls and forced-move placeholders.
+        for key, seat, turn, public, fixed in db.execute(
+            """WITH inline(id,seat,entries) AS (
+                   SELECT id,0,results FROM deals WHERE results!='[]' AND json_valid(results)
+                   UNION ALL
+                   SELECT d.id,CAST(o.key AS INTEGER),o.value
+                   FROM deals d,json_each(d.game,'$.others') o WHERE json_valid(d.game)
+               )
+               SELECT inline.id,seat,e.key,
+                   (e.value!='{}' AND e.value->'forced' IS NOT 'true'
+                    AND json_remove(e.value,'$.fixed')!='{}')
+                     OR json_type(e.value,'$.options') IS NOT NULL
+                     OR json_type(e.value,'$.rows') IS NOT NULL,
+                   json_type(e.value,'$.fixed') IS NOT NULL
+               FROM inline,json_each(entries) e WHERE e.type='object'"""
+        ):
+            if key in games:
+                if public:
+                    games[key]["views"].add((seat, turn, 0))
+                if fixed:
+                    games[key]["views"].add((seat, turn, 1))
+        return games
+
+
 def _read(db, key=None):
     """Overlay per-turn checkpoints on any older inline estimates, without migration."""
     games = {}
