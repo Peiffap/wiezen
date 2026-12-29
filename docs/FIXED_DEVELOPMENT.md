@@ -95,3 +95,53 @@ without that case. Flag reversals across orders or case exclusions.
 These seven positions contain six to nine remaining cards and cannot
 establish an effect across all endgames. Created record bytes, retained
 capacity and peak memory are separate from throughput.
+
+## Private reply memory at #59
+
+Use a separate allocation probe on the exact historical base
+`af769ace363c64cbedf50d9a9ac97fc6fb27c3394570995c0b1189164de636ac`
+(Rust tree `b31a8823340dd034ca05544361a4ace814c70baab337cd3277d739e5499604e8`).
+Record the instrumented source and compiler settings separately and
+verify the executable against the build record before and after each
+process. The reader records its digest but cannot authenticate the
+source code from the binary alone. This is separate from all timing.
+
+Use the same frozen library. Set PANEL, LOGS and REPORT to three fresh
+absolute paths. From the analysis checkout run the following command.
+
+```sh
+uv run --no-sync python -m experiments.reply_panel "$LIBRARY" "$PANEL"
+```
+
+This keeps the 40 bids and 16 unjoined decisions in original order.
+The native input `cases` and cross-check `cases.jsonl` must reproduce
+the two original digests. Both arms use 96 fixed sweeps and the same
+streams, fingerprints, actors and legal order. Do not select by cost.
+
+After separate build clearance, put the verified test executable in
+LOGS as `heap-test`. With fixed-work clearance run the calibration and
+each arm once in fresh serial processes. Use a new directory for any
+retry. The instrumented binary must contain the two named tests.
+
+```sh
+set -euC
+export RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1 MEM_CASES="$PANEL/cases"
+"$LOGS/heap-test" table::private_heap::count_known_allocations --exact --ignored --test-threads=1 --show-output > "$LOGS/known.log" 2>&1
+for arm in rust_a bounded_replies
+do
+  MEM_ARM="$arm" "$LOGS/heap-test" table::private_heap::measure_private_heap --exact --ignored --test-threads=1 --show-output > "$LOGS/$arm.log" 2>&1
+done
+uv run --no-sync python -m experiments.reply_memory "$PANEL" "$LOGS" "$REPORT"
+```
+
+Require bitwise point and positive-settlement estimates, actions,
+initial and confirmation counts, full evaluations and eliminations
+to agree. Allow only unchanged or fewer visits in bounded replies.
+Check spare capacity carried between successive decisions, including
+the empty start on ID 614. Reject unexplained residual bytes.
+Keep the cold observation separate as well as in the complete panel.
+Report medians, nearest-rank 95th percentiles and maxima with IDs by
+phase, plus paired B minus A changes. Distinguish total requested
+bytes from peak live requested bytes and retained capacity. Parked
+tree bytes already contribute to the peak and must never be added
+again. These counters do not measure process RSS or elapsed time.
