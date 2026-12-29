@@ -48,3 +48,19 @@ on recorded values. Show support, mass changes and mistaken favorites
 against both label sets. Give the same weight to each contributing
 hand within a split. Sparse subsets can explain errors but cannot
 establish transfer or justify promotion.
+
+## Analysis command
+
+After the generation seal appears, run the reader on a new REPORT
+directory. This calls the [independent price audit](ORDERED_PROBE.md#price-scale-audit)
+before emitting estimates. A failed gate invalidates the comparison.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.scale_report "$ROOT" "$REPORT"
+```
+
+For secondary comparisons with fresh choices, score each of three
+forecasts against all three independent labels at the same prefix.
+Average the resulting nine losses before weighting hands. Count
+mistaken top prices separately for strict favorites and ties. These
+are counts of stream and label pairs, never independent samples.
