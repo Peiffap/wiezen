@@ -1,0 +1,9 @@
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -94,3 +94,5 @@
+                     row.push(Split { end, ways, take });
++                    #[cfg(sampler_counted)]
++                    crate::table::sampler_adapter::split(std::mem::size_of::<Split>());
+                 }
+             }

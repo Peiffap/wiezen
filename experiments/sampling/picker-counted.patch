@@ -1,0 +1,15 @@
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -55,3 +55,5 @@
+ impl Plan {
+     fn new(voids: [u8; 4]) -> Self {
++        #[cfg(sampler_counted)]
++        crate::table::sampler_adapter::validation();
+         Self {
+@@ -94,3 +96,5 @@
+                     row.push(SuitSplit { end, ways, take });
++                    #[cfg(sampler_counted)]
++                    crate::table::sampler_adapter::split(std::mem::size_of::<SuitSplit>());
+                 }
+             }
