@@ -240,13 +240,7 @@ def automatic_report(events, run=None):
                         if estimate.get("paired")
                         and estimate.get("best") == event["action"]
                         else _reported_gap(estimate),
-                        "Revisit"
-                        if field == "analysis"
-                        and event["seat"] == 0
-                        and estimate.get("flag")
-                        and not estimate.get("unresolved")
-                        and estimate.get("paired") is not False
-                        else "",
+                        event.get("coaching", "") if field == "analysis" else "",
                     ]
                 )
         if rows:

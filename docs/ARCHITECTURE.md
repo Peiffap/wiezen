@@ -369,9 +369,9 @@ Practice scores are session-local. The ordinary wheel includes the Rust
 
 `review_store.py` owns SQLite transactions, snapshot encoding, archive
 queries and estimate checkpoints in `practice_history.sqlite3`.
-`practice_review.py` owns the worker, job transitions, turn reconstruction
-and coaching rules. Its existing archive imports remain available to the
-app and offline tools. The store imports neither Streamlit nor the engine.
+`practice_review.py` runs the worker, schedules jobs and supplies each
+recorded turn to Rust. Rust owns the legal menu, estimates and coaching
+verdict. The store imports neither Streamlit nor the engine.
 Review lists saved SQLite deals from both tables. The selector
 preserves the archive numbers used by offline tools. Manual standings
 remain separate. Only after settlement may `completed_hands()` supply
@@ -411,6 +411,14 @@ deals with usable public auction evidence. Both call the same Rust search.
 A build or policy mismatch pauses work. An older unversioned result has
 no inferred build identity.
 
+Rust `decision::Gap::assess` supplies the comparison for each native option.
+`decision::Review::grade` compares the recorded choice with the recommendation.
+Only a resolved player-view loss of at least the saved threshold on a human
+choice can request a second search. Both searches must support the same
+alternative for a revisit. The worker persists the final verdict and flag.
+Browsing and downloads read them unchanged, including flags from earlier
+versions that have no verdict. Presentation never initiates confirmation.
+
 Each `review_estimates` row contains one decision in one perspective.
 When scope expands or only one clock changes, `review_links` references
 already priced views directly by owner run, seat, turn and perspective.
@@ -449,9 +457,15 @@ separate. Clicking the row label selects its first event. A bid or card
 selects that exact event.
 
 For each actor, rotate the seat to zero and restore the pre-exchange hand
-for bidding. Replay only the observed prefix, including public declarations,
-refusals and exposed hands at their proper time. Player view samples legal
-hidden deals. Actual deal supplies all four remaining hands to the same
+for bidding. Replay uses that same restored hand for bid retries. A missing
+original stays unavailable. During play, `search::Cursor` holds one hand,
+the current position and public evidence. `PublicCursor.before` exposes
+the legal cards and representative groups before consuming the recorded
+card. A pending live choice consumes no card. The cursor observes public
+declarations, refusals and exposed hands at their proper time.
+
+Player view samples legal hidden deals. Actual deal builds a separate
+timeline of four remaining hand masks and supplies them to the same
 Rust search, with a fresh continuation for each trial. Its future actors
 still make private decisions. Both views report personal expected points
 and the chance of a positive settlement. Whether a bid stands and whether

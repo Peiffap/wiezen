@@ -31,21 +31,20 @@ def display(action):
     return action
 
 
-def describe(turn, result, names=SEATS):
-    chosen, best = turn.chosen, result["best"]
-    if chosen == best:
-        return "Your choice had the highest estimated return."
-    if not result.get("flag"):
-        repeat = result.get("repeat")
-        if repeat and repeat["best"] != best:
-            return "The two searches preferred different moves. There is no consistent recommendation."
-        if repeat and (repeat.get("unresolved") or repeat.get("paired") is False):
-            return "The second search could not resolve the difference."
-        if repeat:
-            return "The same alternative led again, but its advantage fell below the review threshold on the second search."
-        if result.get("gap") == 0:
-            return "These options tied on expected points. A tie alone does not establish that the moves are equivalent."
-        return "This difference has no independent confirmation. Small gaps can reflect sampling noise."
+VERDICTS = {
+    "forced": "Forced",
+    "top": "Top estimate",
+    "equivalent": "Equivalent top choice",
+    "unresolved": "Unresolved",
+    "alternative": "Unconfirmed alternative",
+    "changed": "Recheck preferred another move",
+    "revisit": "Revisit",
+}
+
+
+def describe(turn, best, names=SEATS):
+    """Explain a recorded Revisit recommendation without grading it again."""
+    chosen = turn.chosen
     if not turn.card:
         if turn.label == "Unjoined Vraag":
             return "A redeal earns exactly zero. Compare that with the expected score for playing alone after three passes."
@@ -228,8 +227,14 @@ def replay(game, results, *, index=None, read_only=None):
                 personal = saved.copy()
                 event["fixed"] = personal.pop("fixed", None)
                 event["analysis"] = personal
-                if turn and seat == 0 and not turn.forced and personal.get("options"):
-                    event["note"] = describe(turn, personal, names)
+                if seat == 0:
+                    verdict = personal.get("verdict")
+                    if verdict in VERDICTS:
+                        event["coaching"] = VERDICTS[verdict]
+                    elif personal.get("flag"):
+                        event["coaching"] = "Earlier flag"
+                    if turn and verdict == "revisit" and personal.get("best"):
+                        event["note"] = describe(turn, personal["best"], names)
     return dict(
         read_only=read_only,
         session_id=game.get("session_id"),
@@ -563,6 +568,7 @@ def _controls(key, snapshot, game, payload, choices):
         _position_picker(key, _sources(payload, snapshot))
     manual = game["source"] == "manual"
     busy = status in ("queued", "running")
+    payload["pending"] = busy and snapshot["selected"] == snapshot["active"]
     interrupted = status.startswith(("error", "paused"))
     if busy:
         if job:

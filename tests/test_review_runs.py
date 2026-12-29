@@ -196,6 +196,25 @@ def test_interrupted_automatic_opponents_resume_after_personal_publication(
     assert review.selected(path, "deal", 0)["results"] == original["results"]
 
 
+def test_opening_saved_flags_never_calls_the_grader(queue, monkeypatch):
+    path, _, _ = queue
+    review.save(path, "old", redeal())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""UPDATE deals SET results='[{"flag":true,"gap":0.1}]'""")
+    review.request_review(path, "old", 4, 2)
+    review._worker(path)
+    monkeypatch.setattr(
+        strategy.require_native(),
+        "grade_review",
+        lambda *_a, **_kw: pytest.fail("Regraded stored rows"),
+    )
+    before = path.read_bytes()
+    assert review.selected(path, "old", 0)["results"] == [{"flag": True, "gap": 0.1}]
+    row = review.selected(path, "old")["results"][0]
+    assert row["verdict"] == "top" and not row["flag"]
+    assert before == path.read_bytes()
+
+
 def test_legacy_fixed_placeholder_survives_personal_replacement(queue):
     path, _, _ = queue
     review.save(path, "legacy", redeal())
@@ -296,6 +315,25 @@ def test_native_focus_keeps_played_bid_and_unjoined_choice_in_both_views():
             assert played["confirmation_samples"] is not None
             if turn is alone:
                 assert {o["name"] for o in options} == {"Redeal", "Vraag alleen"}
+
+
+def test_rotated_bot_declining_with_all_trumps_never_requests_confirmation():
+    # The dealer owns every club. Compare the recorded Redeal against playing
+    # alone without giving the player-view search the other three hands.
+    passes = [(p, "Pass", None) for p in (2, 3, 0)]
+    game = dict(
+        redeal(), dealer=1, turned="C2", bids=[*passes, (1, "Vraag", "C"), *passes]
+    )
+    _, alone = review.decisions(game, 1)
+    assert alone.actor == 1 and alone.chosen == "Redeal"
+    for view in (alone, review._fixed_turn(game, alone)):
+        rows = review._evaluate(view, 51, 0.1)
+        play, decline = rows
+        assert play["action"] == "Vraag alleen" and decline["action"] == "Redeal"
+        result, verdict = review._grade(view, rows)
+        assert result["gap"] == pytest.approx(60)
+        assert result["paired"] and result["paired_samples"] == play["samples"] > 0
+        assert verdict in ("alternative", "unresolved")
 
 
 def test_saved_progress_counts_each_completed_perspective(queue, monkeypatch):

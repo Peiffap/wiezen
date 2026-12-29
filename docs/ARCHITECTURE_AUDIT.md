@@ -1,5 +1,11 @@
 # Architecture audit against 00143d0
 
+> Historical snapshot of API 14. The measurements and reproduction steps
+> below apply to the pinned revisions. Both tables now use SQLite and
+> require Rust for play and scoring. For current ownership and deployment,
+> see [architecture](ARCHITECTURE.md#automatic-review) and the
+> [release checks](PARALLEL_WORK.md#check-for-unfinished-hands-before-a-local-release).
+
 Keep the native table and search in one Rust library. Keep the two durable
 records and worker scheduling in Python. The changes below preserve API 14, table rules, archive
 formats and the live policy.

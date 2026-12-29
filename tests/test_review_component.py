@@ -92,17 +92,31 @@ def test_refusals_and_swap_are_replayed_without_claiming_estimates():
     assert record["events"][11]["action"] == "S2"
 
 
-def test_coaching_separates_disagreement_small_gaps_and_different_solo_stakes():
+def test_confirmed_solo_note():
     turn = review.Turn("Bid 1", "Solo NT", "Opening auction", {})
-    result = dict(best="Solo slim", flag=False, gap=1)
-    assert "different moves" in coach.describe(
-        turn, dict(result, repeat={"best": "Pass"})
+    assert "90 points" in coach.describe(turn, "Solo slim")
+
+
+def test_replay_displays_the_saved_verdict_without_regrading_even_offline():
+    game = auction()
+    for verdict, label in coach.VERDICTS.items():
+        # Deliberately omit the recheck and pair fields. Only the producer
+        # decides the grade, even when a summary has fewer fields.
+        result = dict(verdict=verdict, best="Vraag", actual=0)
+        event = coach.replay(game, [result], read_only=True)["events"][0]
+        assert event["coaching"] == label
+        assert event["analysis"] == result
+    legacy = dict(
+        flag=True, paired=True, best="Vraag", repeat=dict(best="Vraag", paired=True)
     )
-    assert "fell below" in coach.describe(
-        turn, dict(result, repeat={"best": "Solo slim"})
-    )
-    assert "could not resolve" in coach.describe(
-        turn, dict(result, repeat={"best": "Solo slim", "unresolved": True})
-    )
-    assert "tied" in coach.describe(turn, dict(result, gap=0))
-    assert "90 points" in coach.describe(turn, dict(result, flag=True))
+    event = coach.replay(game, [legacy], read_only=True)["events"][0]
+    assert event["coaching"] == "Earlier flag"
+    assert event["analysis"] == legacy
+    for result in (
+        dict(fixed=dict(verdict="revisit")),
+        dict(unresolved=True),
+        dict(flag=False),
+    ):
+        assert (
+            "coaching" not in coach.replay(game, [result], read_only=True)["events"][0]
+        )

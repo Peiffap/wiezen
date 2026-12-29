@@ -208,7 +208,14 @@ def test_archive_report_separates_hindsight_and_keeps_redeal():
         exchange=None,
         bids=[(p, "Pass", None) for p in range(4)],
     )
-    estimate = dict(actual=1, preferred=3, gap=2, best="Vraag", flag=True)
+    estimate = dict(
+        actual=1,
+        preferred=3,
+        gap=2,
+        best="Vraag",
+        flag=True,
+        verdict="revisit",
+    )
     payload = practice_coach.replay(
         view, [dict(estimate, fixed=dict(estimate, actual=-4))]
     )
