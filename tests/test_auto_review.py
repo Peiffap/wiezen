@@ -143,9 +143,11 @@ def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeyp
         fixed = turn.inputs.get("fixed_hands")
         calls.append((turn.actor, turn.label, bool(fixed)))
         if fixed:
-            assert fixed[0] == turn.inputs["hand"]
+            assert fixed[0] == strategy.codec.mask(turn.inputs["hand"])
             assert (
-                sum(map(len, fixed.values())) + len(turn.inputs.get("played", [])) == 52
+                sum(len(strategy.codec.labels(h)) for h in fixed.values())
+                + len(turn.inputs.get("played", []))
+                == 52
             )
         field = "card" if turn.card else "action"
         option = dict(
@@ -208,6 +210,7 @@ def test_exchange_reversed_only_for_bidding_and_resume_skips_saved_work(
         hands = turn.inputs.get("fixed_hands")
         seen.append((turn.label, bool(hands)))
         if hands:
+            hands = {p: sorted(strategy.codec.labels(h)) for p, h in hands.items()}
             if turn.card and turn.actor:
                 assert "S2" in turn.inputs["played"]
                 assert all("S2" not in hand for hand in hands.values())
@@ -406,9 +409,9 @@ def test_two_exposed_opponents_identify_last_hand_only_for_hindsight(
     assert "fixed_hands" not in opening.inputs
     assert "open_hands" not in opening.inputs
     assert set(lead.inputs["open_hands"]) == {1, 2}
-    assert set(review._fixed_turn(game, opening).inputs["fixed_hands"][3]) == set(
-        strategy.DECK[39:]
-    )
+    assert review._fixed_turn(game, opening).inputs["fixed_hands"][
+        3
+    ] == strategy.codec.mask(strategy.DECK[39:])
 
     calls = []
 
@@ -463,7 +466,7 @@ def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
             turned_card=hands[3][-1],
             contract="Piccolo",
             declarer=0,
-            fixed_hands=hands if fixed else None,
+            fixed_hands=strategy._hands(hands) if fixed else None,
         ),
     )
     options = review.search(turn, card_seconds=0.25)

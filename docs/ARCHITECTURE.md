@@ -581,7 +581,9 @@ Conditional contract statistics use only bids that stand.
 | `PracticeTable`, `four_clock_match`, `rl_duel` | Stateful practice and complete native matches with feature `rl` |
 
 The optional `SearchConfig.fixed_hands` setting is
-reserved for postgame analysis. Rust validates the holdings against the
+reserved for postgame analysis. Each seat maps to a checked native hand mask.
+The fixed view passes these masks directly from the reconstructed timeline
+through the bid and card calls. Rust validates the holdings against the
 public constraints before searching. Its absence selects ordinary private
 sampling. See [evaluation](EVALUATION.md) for private position benchmarks.
 

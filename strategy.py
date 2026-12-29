@@ -354,8 +354,8 @@ def recommend(
     skipping completed tricks. Public cards and the current trick stay distinct.
     The experimental contract_ranks option uses strict adjacency instead.
     All legal cards are returned. Only representatives count as evaluations.
-    For postgame review only, fixed_hands supplies each seat's actual remaining
-    cards. Future actors still search from their own information.
+    For postgame review only, fixed_hands maps each seat to its remaining
+    hand mask. Future actors still search from their own information.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
     _check_cancel(cancel)
@@ -441,7 +441,7 @@ def recommend(
         min_samples=samples,
         exhaust_candidates=exhaust_candidates,
         contract_ranks=contract_ranks,
-        fixed_hands=_hands(fixed_hands) if fixed_hands is not None else None,
+        fixed_hands=fixed_hands,
     )
     rows = _evaluate(
         observation,
@@ -497,7 +497,7 @@ def fixed_view(hands, actor, dealer, undo_exchange):
         hands = codec.restore(
             hands, dealer, codec.card_id(turned), codec.card_id(requested), owner
         )
-    return {(p - actor) % 4: sorted(codec.labels(h)) for p, h in enumerate(hands)}
+    return {(p - actor) % 4: h for p, h in enumerate(hands)}
 
 
 def replay_cards(records, hand, *, trump, open_hands, **context):
@@ -641,7 +641,7 @@ def auction_tree_advice(
     focus is the played label including trump, e.g. "Solo NT".
     exhaust_candidates is reserved for exhaustive validation. Use the same
     native default for either view. adaptive_auction=False selects the old shortlist.
-    For postgame review only, fixed_hands supplies all four pre-exchange hands.
+    For postgame review only, fixed_hands maps each seat to its pre-exchange hand mask.
     Pass a fresh search_cancel_token() to interrupt this request with SearchCancelled.
     """
     _check_cancel(cancel)
@@ -681,7 +681,7 @@ def auction_tree_advice(
         seed=int(seed),
         contract_ranks=contract_ranks,
         exhaust_candidates=exhaust_candidates,
-        fixed_hands=_hands(fixed_hands) if fixed_hands is not None else None,
+        fixed_hands=fixed_hands,
     )
     results = _evaluate(
         observation,

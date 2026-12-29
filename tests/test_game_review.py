@@ -49,7 +49,8 @@ def test_repeated_bids_and_anonymous_troel_use_public_prefixes():
         assert "fixed_hands" not in turn.inputs
         fixed = practice_review._fixed_turn(view, turn)
         assert fixed.inputs["fixed_hands"] == {
-            p: sorted(s + r for r in rules.RANKS) for p, s in enumerate(rules.SUITS)
+            p: strategy.codec.mask([s + r for r in rules.RANKS])
+            for p, s in enumerate(rules.SUITS)
         }
     view.update(
         declaration=("Troel", 2),
@@ -76,8 +77,9 @@ def test_pre_exchange_hand_and_vraag_decision():
     opening = next(practice_review.decisions(view))
     assert opening.inputs["hand"] == sorted(rules.HEARTS)
     fixed = practice_review._fixed_turn(view, opening).inputs["fixed_hands"]
-    assert fixed[0] == sorted(rules.HEARTS)
-    assert "S2" in fixed[3] and "H2" not in fixed[3]
+    assert fixed[0] == strategy.codec.mask(list(rules.HEARTS))
+    dealer = strategy.codec.labels(fixed[3])
+    assert "S2" in dealer and "H2" not in dealer
     assert "exchange" not in opening.inputs
     view = practice_review.manual_view(game())
     view.update(
