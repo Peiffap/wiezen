@@ -13,6 +13,8 @@ clang -fobjc-arc -framework AppKit -framework WebKit tests/ui/snapshot.m -o "$ou
 "$out/snapshot" "$out/tables.html" "$out/tables" 1100 1090
 "$out/snapshot" "$out/bids.html" "$out/bids" 1000 700
 "$out/snapshot" "$out/archive.html" "$out/games" 1100 900
+"$out/snapshot" "$out/poll.html" "$out/poll" 1100 900
+"$out/snapshot" "$out/poll.html" "$out/poll-phone" 390 900
 "$out/snapshot" "$out/review.html" "$out/replay" 1100 1190
 "$out/snapshot" "$out/review.html" "$out/review" 390 2005
 "$out/snapshot" "$out/help.html" "$out/help" 1100 1120
@@ -44,3 +46,12 @@ and selected hover style. Verify those selectors after upgrading Streamlit.
 The Assist examples check hand entry and in-game choices. They verify suit
 order, rank positions, touch target size and focus after a server response
 or a change of turn.
+
+The poll fixture uses a MutationObserver on a grid of 240 synthetic games.
+It counts added buttons, removed buttons and added nodes inside the grid
+for an identical poll, one progress update, a search and an equivalent
+search. It also checks focus, tooltip text and dismissal, scroll position
+and selection using the latest token. The probe measures DOM changes only.
+To reproduce the earlier behavior, run the same poll fixture in an isolated
+archive of this revision with just `archive.js` from `c84a9b4`. The check
+fails with the original counts in the exception.

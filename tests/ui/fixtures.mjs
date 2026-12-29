@@ -225,6 +225,74 @@ function checkReturn(render, parentElement, data) {
   root.replaceChildren();
 }
 
+// Count actual DOM edits in WebKit, including changes below a retained button.
+function checkUpdates(render, parentElement, data) {
+  const root = parentElement.querySelector("#archive");
+  root.replaceChildren();
+  const games = Array.from({length: 240}, (_, i) => ({...data.games[i % data.games.length], key:"poll-" + i}));
+  const clicks = [];
+  const show = token => render({parentElement, data:{...data, games, token}, setTriggerValue:(_, v)=>clicks.push(v)});
+  show("first");
+  const list = root.querySelector(".cards");
+  const input = root.querySelector("input");
+  const tip = root.querySelector(".tip");
+  const observer = new MutationObserver(() => {});
+  observer.observe(list,{childList:true, subtree:true});
+  const edits = () => {
+    let buttons = 0, removed = 0, nodes = 0;
+    for (const change of observer.takeRecords()) {
+      for (const node of change.removedNodes) {
+        if (node.matches?.(".deal")) removed++;
+      }
+      for (const node of change.addedNodes) {
+        if (node.matches?.(".deal")) buttons++;
+        nodes += 1 + (node.querySelectorAll?.("*").length ?? 0);
+      }
+    }
+    return {buttons,removed,nodes};
+  };
+  const button = list.children[97];
+  list.scrollTop = button.offsetTop - 48;
+  const top = list.scrollTop;
+  button.focus({preventScroll:true});
+  list.onpointerover({pointerType:"mouse",target:button});
+  show("first");
+  const identical = edits();
+  games[97].done++;
+  show("first");
+  const progress = edits();
+  const focused = parentElement.activeElement === button;
+  const help = !tip.hidden && tip.textContent === button.getAttribute("aria-description") &&
+    tip.textContent.includes(games[97].done + " of " + games[97].total);
+  const scroll = list.scrollTop === top;
+  button.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+  const dismissed = tip.hidden;
+  input.focus({preventScroll:true});
+  input.value = "play";
+  input.oninput();
+  const search = edits();
+  input.value = "practice";
+  input.oninput();
+  const sameResults = edits();
+  observer.disconnect();
+  const filter = root.querySelector("select");
+  filter.value = String(games[97].session_id);
+  filter.onchange();
+  show("next");
+  list.scrollTop = button.offsetTop - 48;
+  list.onpointerover({pointerType:"touch",target:button});
+  const touch = tip.hidden;
+  button.click();
+  const selection = clicks.length === 1 && clicks[0].key === games[97].key &&
+    clicks[0].token === "next" && clicks[0].search === "practice" &&
+    clicks[0].session === String(games[97].session_id);
+  const result = {identical,progress,focused,help,scroll,dismissed,search,sameResults,touch,selection};
+  if (identical.nodes || identical.removed || progress.buttons || progress.removed || progress.nodes > 24 ||
+      !focused || !help || !scroll || !dismissed || search.buttons || !search.removed ||
+      sameResults.nodes || sameResults.removed || !touch || !selection) throw Error(JSON.stringify(result));
+  return result;
+}
+
 function checkPicker(render, parentElement, data, root) {
   const rows = [...root.querySelectorAll(".suit-row")];
   if (rows.map(r => r.dataset.suit).join("") !== "HCDS") throw Error("Suit order");
@@ -307,6 +375,7 @@ function markup(name, id, data, preview = "") {
 parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div id='" + id + "'></div>")};
 ${src("js").replace("export default function", "function render")}
 const data = ${JSON.stringify(data)};
+${preview === "poll" ? "checks.push(() => (" + checkUpdates.toString() + ")(render,parentElement,data)); return;" : ""}
 ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
@@ -356,6 +425,7 @@ const fixture = {
   manual: markup("practice", "table", manual),
   bids: markup("practice", "table", bids),
   archive: markup("archive", "archive", archive),
+  poll: markup("archive", "archive", archive, "poll"),
   review: markup("review", "review", review),
   help: markup("review", "review", review, "help"),
   retry: markup("review", "review", review, "retry"),
@@ -377,6 +447,7 @@ for (const [file, views] of Object.entries({
   marks: ["marks"],
   tables: ["play", "assist"],
   archive: ["archive"],
+  poll: ["poll"],
 })) {
   write(
     out + "/" + file + ".html",

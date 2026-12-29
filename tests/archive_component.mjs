@@ -19,7 +19,28 @@ function fixture(count = 9) {
   }));
   const data = { games, place: {}, token: "session" };
   const nodes = new Map(), clicks = [];
+  const list = {
+    children: [], scrollTop: 0,
+    ownerDocument: { createElement: () => ({
+      dataset:{}, offsetTop:54, focus() {},
+      setAttribute(name, value) { this[name] = value; },
+      removeAttribute(name) { delete this[name]; },
+      remove() { list.children.splice(list.children.indexOf(this),1); },
+    }) },
+    insertBefore(button, before) {
+      if (this.children.includes(button)) button.remove();
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, button);
+    },
+    get innerHTML() { return this.children.map(c => c.innerHTML).join(""); },
+    set innerHTML(html) {
+      const empty = this.ownerDocument.createElement();
+      empty.innerHTML = html;
+      this.children = [empty];
+    },
+  };
+  nodes.set(".cards", list);
   const root = {
+    contains(button) { return button.dataset.do === "clear" || list.children.includes(button); },
     querySelector(key) {
       if (!nodes.has(key)) nodes.set(key, { value:"", scrollTop:0, children:[], focus() {} });
       return nodes.get(key);
@@ -32,18 +53,19 @@ function fixture(count = 9) {
   paint();
   const input = root.querySelector("input");
   const search = (value) => { input.value = value; input.oninput(); };
-  const click = (dataset) => root.onclick({ target: { closest: () => ({dataset,offsetTop:54}) } });
+  const click = (dataset) => root.onclick({ target: { closest: () =>
+    dataset.do ? {dataset} : list.children.find(c => c.dataset.key === dataset.key) } });
   return { root, data, input, paint, search, click, clicks, list: root.querySelector(".cards") };
 }
 
 test("all 1,001 game cards scroll together and search never requests a replay", () => {
   const {root, search, list, input, click, clicks} = fixture(1001);
-  assert.equal(list.innerHTML.match(/class="deal"/g).length, 1001);
+  assert.equal(list.children.length, 1001);
   assert.match(list.innerHTML, /Running.*3\/14/s);
   assert.match(list.innerHTML, /Complete.*56\/56/s);
   search("ASSIST jose chloe solo hearts 13 2026-12-28");
   assert.doesNotMatch(list.innerHTML, /Practice|Vraag/);
-  assert.match(list.innerHTML,/José/);
+  assert.match(list.children[0]["aria-description"],/José/);
   search("manual ♥ Game 2");
   assert.match(list.innerHTML, /Game 2/);
   search("practice diamonds 5");
@@ -71,7 +93,7 @@ test("progress updates keep search and scroll while stale handlers cannot open a
   assert.equal(input.value,"Play");
   assert.match(list.innerHTML,/12\/14/);
   assert.doesNotMatch(list.innerHTML,/<script>/);
-  assert.match(list.innerHTML,/&lt;script&gt;/);
+  assert.match(list.children[3]["aria-description"],/<script>/);
   assert.equal(list.scrollTop,40);
   search("assist");
   assert.equal(list.scrollTop,0);
@@ -86,7 +108,7 @@ test("progress updates keep search and scroll while stale handlers cannot open a
 test("game numbers match exactly and older log identities use explicit fallbacks", () => {
   const { data, search, list, paint } = fixture(25);
   search("game 2");
-  assert.equal(list.innerHTML.match(/class="deal"/g).length, 1);
+  assert.equal(list.children.length, 1);
   assert.match(list.innerHTML,/Game 2</);
   Object.assign(data.games[0], {game_no:null, status:"", done:0});
   paint();
@@ -116,7 +138,7 @@ test("repeated practice opponents collapse without losing searchable labels", ()
   data.games[0].players = ["You", "Rust · full rollouts", "Rust · full rollouts", "Rust · full rollouts"];
   paint();
   search("rust");
-  assert.match(list.innerHTML, /You · 3 × Rust · full rollouts/);
+  assert.match(list.children[0]["aria-description"], /You · 3 × Rust · full rollouts/);
   assert.doesNotMatch(list.innerHTML, /Assist/);
 });
 
@@ -135,7 +157,7 @@ test("filter sessions separately from game numbers, including earlier unassigned
   click({do:"clear"});
   filter.value = "12";
   filter.onchange();
-  assert.equal(list.innerHTML.match(/class="deal"/g).length, 2);
+  assert.equal(list.children.length, 2);
   search("game 3");
   data.games[2].done++;
   paint();
@@ -158,10 +180,47 @@ test("untouched practice deals have no invented progress and single moves have t
   paint();
   assert.match(list.innerHTML, /No review requested/);
   assert.doesNotMatch(list.innerHTML, /0\/0/);
-  assert.match(list.innerHTML, /Individual moves/);
+  assert.match(list.children[2]["aria-description"], /Individual moves/);
   search("no review requested");
   assert.match(list.innerHTML, /Game 1/);
   assert.doesNotMatch(list.innerHTML, /Game 3|Complete/);
+});
+
+test("a poll reuses buttons, refreshes the matching game and retires stale handlers", () => {
+  const {root, data, input, paint, search, clicks, list} = fixture(101);
+  const original = [...list.children];
+  const oldClick = root.onclick;
+  const oldSearch = input.oninput;
+  search("running");
+  data.games[2].status = "done";
+  data.games[2].done = 14;
+  data.games[4].done = 9;
+  data.token = "next";
+  paint();
+  assert.equal(list.children.length, 50);
+  assert.equal(list.children[1], original[4]);
+  assert.match(original[4].innerHTML, /9\/14/);
+  assert.match(original[4]["aria-description"], /9 of 14/);
+  oldSearch();
+  assert.equal(list.children[1], original[4]);
+  const event = button => ({target:{closest:()=>button}});
+  oldClick(event(original[4]));
+  root.onclick(event(original[2]));
+  assert.deepEqual(clicks, []);
+  root.onclick(event(original[4]));
+  assert.deepEqual(clicks, [["select", {token:"next", key:"key-4", search:"running", session:"", offset:54}]]);
+
+  search("");
+  assert.ok(original.every((button, i) => button === list.children[i]));
+  assert.match(original[2].innerHTML, /Complete/);
+  data.games.splice(1,1);
+  data.games.unshift({...data.games[0], key:"new-game"});
+  paint();
+  assert.equal(list.children[0].dataset.key, "new-game");
+  assert.equal(list.children[1], original[0]);
+  assert.equal(list.children[2], original[2]);
+  root.onclick(event(original[1]));
+  assert.equal(clicks.length, 1);
 });
 
 test("returning restores filters and focus relative to the same card after new saves", () => {
@@ -174,7 +233,9 @@ test("returning restores filters and focus relative to the same card after new s
   const [, place] = clicks[0];
   assert.deepEqual(place, {token:"session",key:"key-5",search:"jose",session:"old",offset:35});
   let focused = false;
-  list.children = [{dataset:{key:"key-5"},offsetTop:170,focus(){focused=true;}}];
+  const current = list.children.find(c => c.dataset.key === "key-5");
+  current.offsetTop = 170;
+  current.focus = () => { focused = true; };
   root.firstElementChild = false;
   input.value=filter.value="";
   data.place = place;
@@ -184,7 +245,7 @@ test("returning restores filters and focus relative to the same card after new s
   assert.equal(focused,true);
   assert.equal(filter.value,"old");
   assert.equal(input.value,"jose");
-  assert.match(list.innerHTML,/data-key="key-5" aria-current/);
+  assert.equal(current["aria-current"], "true");
   assert.doesNotMatch(list.innerHTML,/Vraag/);
   click({key:"key-5"});
   assert.equal(clicks[1][1].token,"new");
