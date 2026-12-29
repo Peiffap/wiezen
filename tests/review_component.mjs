@@ -382,11 +382,15 @@ test("bot position requests are explicit, tied to the visible move and leave hin
   data.token = "second";
   data.events[3].position = { state: "running", done: 1, seconds: 4 };
   paint();
-  assert.match(root.innerHTML, /Analyzing · 1\/2 views/);
+  assert.match(root.innerHTML, /data-review-state="running">Running · 1\/2 views/);
   assert.doesNotMatch(root.innerHTML, /Analyze this position/);
   data.events[3].position = { requestable: true, seconds: 4, error: "Try <again>" };
   paint();
-  assert.match(root.innerHTML, /Try &lt;again&gt;/);
+  assert.match(root.innerHTML, /data-review-state="paused">Paused · Try &lt;again&gt;/);
+  Object.assign(data.events[3].position, {state:"error: failed", saved:3});
+  paint();
+  assert.match(root.innerHTML, /data-review-state="done">Saved analysis · 3s/);
+  assert.match(root.innerHTML, /data-review-state="error">Error/);
   assert.match(root.innerHTML, /Analyze this position/);
   data.events[3].position = { saved: 4 };
   data.events[3].fixed = data.events[0].fixed;

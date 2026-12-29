@@ -106,6 +106,16 @@ archive.games = Array.from({length: 48}, (_, i) => ({
   game_no: 48 - i,
   number: 48 - i,
 }));
+const states = ["done", "running", "", "queued", "paused: stopped", "error: interrupted", "done"];
+for (const [i, game] of archive.games.entries()) {
+  const index = i % states.length;
+  if (index === 2) Object.assign(game, {scope:null, total:0, done:0, source:"practice"});
+  else {
+    const total = game.source === "manual" ? 56 : 14;
+    Object.assign(game, {scope:game.source === "manual" ? "all" : "personal", total, done:Math.floor(total * [1,.55,0,0,.4,.25,.7][index])});
+  }
+  game.status = states[index];
+}
 const opt = (name, ev, positive) => ({ name, ev, positive, samples: 142, standard_error: 0.36 });
 const review = {
   ...base,

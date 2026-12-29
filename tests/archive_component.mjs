@@ -189,3 +189,19 @@ test("returning restores filters and focus relative to the same card after new s
   click({key:"key-5"});
   assert.equal(clicks[1][1].token,"new");
 });
+
+test("progress uses the review state independent of the Play or Assist tag", () => {
+  const {data, list, paint} = fixture(7);
+  const states = ["done", "running", "queued", "error: interrupted", "paused: stopped", "", ""];
+  states.forEach((status, i) => Object.assign(data.games[i], {
+    status, done: i === 0 ? 14 : 0, total: i === 6 ? 0 : 14,
+  }));
+  paint();
+  const result = () => [...list.innerHTML.matchAll(/data-review-state="(\w+)"/g)].map(([,s]) => s);
+  const expected = ["done","running","queued","error","paused","incomplete","none"];
+  assert.deepEqual(result(), expected);
+  data.games[0].source = "manual";
+  data.games[1].source = "practice";
+  paint();
+  assert.deepEqual(result(), expected);
+});

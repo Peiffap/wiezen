@@ -50,3 +50,21 @@
     outline-offset: 2px;
   }
 }
+
+/* Review progress is independent of the table that produced the deal. */
+[data-review-state="done"] { --status: light-dark(#176530, #8ee6a1); }
+[data-review-state="running"] { --status: light-dark(#006365, #63e3e3); }
+[data-review-state="requested"],
+[data-review-state="queued"] { --status: light-dark(#755100, #f8d462); }
+[data-review-state="paused"],
+[data-review-state="incomplete"] { --status: light-dark(#933c0c, #ffae73); }
+[data-review-state="error"] { --status: light-dark(#af2032, #ff969d); }
+[data-review-state="none"] { --status: light-dark(#495867, #b9c6d3); }
+[data-review-state] {
+  color: var(--status);
+  font-weight: 600;
+}
+.wiezen-notice {
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}

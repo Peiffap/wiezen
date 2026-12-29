@@ -269,7 +269,7 @@ def test_late_review_refresh_cannot_replace_the_live_table(destination, archive,
     app.run()
     if poll == "review_poll":
         archive(app, "waiting")
-        assert any("keep playing" in c.value for c in app.caption)
+        assert any("keep playing" in c.proto.body for c in app.get("html"))
     assert not app.exception
     # Capture the actual polling fragment. A normal AppTest click alone misses
     # refresh messages crossing a page switch in the frontend.
@@ -297,11 +297,11 @@ def test_late_review_refresh_cannot_replace_the_live_table(destination, archive,
     app._run(fragment_id=tick)
     assert not app.exception and app.segmented_control[0].value == destination
     assert not app.get("download_button")
-    assert not any("keep playing" in c.value for c in app.caption)
+    assert not any("keep playing" in c.proto.body for c in app.get("html"))
     app.segmented_control[0].select("Review").run()
     assert not app.exception
     if poll == "review_poll":
-        assert any("keep playing" in c.value for c in app.caption)
+        assert any("keep playing" in c.proto.body for c in app.get("html"))
     else:
         assert archive(app)["games"][0]["key"] == "waiting"
 
