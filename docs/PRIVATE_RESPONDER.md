@@ -1,6 +1,6 @@
 # Does hearing Vraag improve the next simulated reply?
 
-**Design only.** The [overcall comparison](CONTINUATION_PILOT.md)
+**Test-only protocol.** The [overcall comparison](CONTINUATION_PILOT.md)
 left this question open. Rust A simulates a reply on legal private
 deals without using earlier bids to weight them. Test one change to
 that responder. Keep Rust A, ordered_outer_v2 and all clocks unchanged.
@@ -130,3 +130,104 @@ report achieved ratios and 5% and 10% subsets, and rotate all seats in
 paired continuations with common deals and play streams. Keep unchanged
 outcomes and redeals. Apply the [seat-point harm checks](ORDERED_MECHANISM.md)
 by deal. This diagnostic cannot establish a playing gain.
+
+## Rust probe and records
+
+Use the release test executable from
+`cargo test --locked --release --no-run --manifest-path rust/Cargo.toml --features rl --lib`.
+Run one ignored test per process. Keep the same executable for the entire
+panel. Give each process the ledger's remaining `WIEZEN_VISIT_CAP`.
+Require a clean exit and one reconciled charge after flushing the file.
+The teacher and paired A rows retain the [cost pilot format](https://github.com/Peiffap/wiezen/blob/2180a73/docs/CONTINUATION_PILOT.md).
+
+`table::responder::private_replies` reads `WIEZEN_ORDERED_INPUT` and creates
+`WIEZEN_ORDERED_OUTPUT`. Each line contains five whitespace-separated fields
+`deal prefix original independent scorer`. Use decimal seeds and comma-separated
+native IDs for the strict prefix, ending immediately before the responder.
+The scorer field precedes the native XOR. The responder receives only its
+own cards and public information. Output starts each case with
+
+```text
+case index fingerprint actor asker original independent scorer
+legal id ...
+```
+
+Indices and absolute seats start at zero. For each effort in order (4, 8)
+emit four blocks in order (`base unit conditioned independent`). A block
+contains ten lines, including six forecast lines, T then H for each
+nonacting seat in ascending order.
+
+```text
+reply n arm choice margin ess visits score_visits likelihood_calls events score_worlds bank_worlds reply_worlds
+weights w ...
+prices id:ev ...
+stream root4 root alien4 alien nested tickets deals steps scorer_digest
+forecast arm seat T 0:p ... 13:p
+forecast arm seat H 0:p ... 37:p
+```
+
+- EVs, margins, mean-one weights, ESS and bin probabilities use round-trip
+  Rust f64 decimal display. Prices preserve native legal order. Margin
+  is Meegaan minus the highest other price. Keep exact ties and the
+  actual selected ID. Weights follow the original draw order.
+- Sum only `visits` across rows. It includes `score_visits`. Likelihood
+  calls count scored proposals, events count scored actions.
+  The three world counts separate historical scoring (including its
+  nested work), root sampling (2n for independent, n otherwise) and
+  responder invitation and acceptance draws.
+- Stream tokens use 16 lowercase hex digits and zero for absent streams.
+  Root and alien hash the original and independent banks respectively,
+  in draw order with each draw ticket, four hands and four seat seeds.
+  The suffix 4 covers only the first four. Nested uses the same convention
+  for private samples during reply pricing. Tickets, deals and steps hash
+  that reply's sampler words, resulting hands and tree plays. The final
+  digest covers each scored event index, actor and derived price seed.
+  It excludes outcomes, which may differ between the banks.
+
+There is no case suffix. Require one final `verified N` line for N inputs.
+Only after assessment seal and approval, use the same inputs with
+`table::responder::private_truth` and a separate output. It writes one
+`facts index fingerprint actor asker T H` per case for the actual asker
+and the same terminal count. Never run this export for the cost pilot.
+
+## Synthetic preflight
+
+After scheduling, run in Bash with `PROBE` set to an isolated executable.
+The generous and deliberately short limits below are separate synthetic
+checks outside the panel. Keep all logs, inputs and digests for verification.
+
+```bash
+set -eu
+dir=$(mktemp -d)
+export RAYON_NUM_THREADS=1
+unset WIEZEN_VISIT_CAP WIEZEN_PRICE_CUT WIEZEN_PRICES_OUTPUT
+shasum -a 256 "$PROBE" > "$dir/probe.sha256"
+echo '0 500 192 0 256' > "$dir/teacher.in"
+echo '0 53 paired 192 501 3453846715391379265 4 2 2 0.05 0.5 A select 4 0 0' > "$dir/replay.in"
+printf '%s\n' '0 53 710 720 730' '0 53,52 711 721 731' '0 53,52,52 712 722 732' > "$dir/reply.in"
+
+check_responder() {
+    local driver=table::responder::private_replies
+    if [[ $1 == teacher ]]; then driver=table::ordered_fixtures::ordered_teacher; fi
+    if [[ $1 == replay ]]; then driver=table::ordered_probe::ordered_bank; fi
+    shasum -a 256 -c "$dir/probe.sha256" || return 1
+    WIEZEN_TEACHER_INPUT="$dir/$1.in" WIEZEN_TEACHER_OUTPUT="$dir/$1.$2" \
+    WIEZEN_ORDERED_INPUT="$dir/$1.in" WIEZEN_ORDERED_OUTPUT="$dir/$1.$2" \
+    "$PROBE" --exact "$driver" --ignored --test-threads=1 --show-output \
+        > "$dir/$1.$2.log" 2>&1
+}
+for step in teacher replay reply; do
+    check_responder "$step" plain
+    WIEZEN_VISIT_CAP=1000000000 check_responder "$step" capped
+    cmp "$dir/$step.plain" "$dir/$step.capped"
+    awk '$1=="charged"{n++; print; ok=$2>0 && $2+$3==1000000000}
+         END{exit !(n==1 && ok)}' "$dir/$step.capped.log"
+    if grep -q '^charged ' "$dir/$step.plain.log"; then exit 1; fi
+    if WIEZEN_VISIT_CAP=1 check_responder "$step" short; then exit 1; fi
+    grep 'visit cap exceeded by' "$dir/$step.short.log"
+    if grep -q '^charged ' "$dir/$step.short.log"; then exit 1; fi
+done
+awk '$1=="reply"{n++; v+=$7} $1=="verified"{cases=$2} $1=="charged"{cost=$2}
+     END{exit !(cases==3 && n==24 && cost==v)}' "$dir/reply.capped" "$dir/reply.capped.log"
+shasum -a 256 -c "$dir/probe.sha256"
+```
