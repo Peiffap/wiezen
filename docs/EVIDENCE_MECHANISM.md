@@ -1,5 +1,9 @@
 # Does an informed bid help the next player?
 
+Follow the [governing design](ORDERED_MECHANISM.md) for selection,
+comparisons, uncertainty and the decision rule. This document fixes
+the native probe settings. Freeze both before collecting outcomes.
+
 ## Predeclared development diagnostic
 
 Freeze this protocol before the first local pilot. Use synthetic deals
@@ -75,6 +79,36 @@ decision for each primary scenario, with a credible mechanism and no
 unexplained negative control or concentrated downside. Small constant
 samples cannot establish safety. This margin does not establish a
 per-game or per-seat bound, an Elo gain or a speed gain.
+
+## Separate follow-up if the public-only control changes exposure
+
+Preserve the uniform control and comparisons on common eligible cases.
+Report how often each generator produces redeals, each family of
+contracts and each eligible stage. A uniform choice across bids can
+produce many high contracts and very little ordinary play.
+
+Use the exposure rule frozen in the signal protocol at `6236e75`.
+Flag a difference of at least ten percentage points in stage coverage
+or contract total variation above 0.20. Check mismatched redraws in
+the same stratum first. If adding a further trajectory control, freeze
+a separate disjoint panel and cost envelope before looking at its
+results. Draw two independent legal
+worlds per observer and redraw index, conditional only on the original
+observer hand, dealer, turned card and public declaration. Run the strong
+teacher on the auxiliary world for the whole auction, including any
+unjoined decision. Transfer only those legal actions to the evaluation
+world. Resolve its own public partner, disclosures, exchange and play
+there. The teacher never reads that world's hidden cards. Keep one
+auxiliary world throughout the auction to preserve dependence between
+earlier and later actions. Use a matched strong arm with the same seeds
+and effort on the evaluation world.
+
+Report all transfers and failures, common eligible and marginal results,
+and signal, sensitivity and value under the governing analysis. In
+particular, measure the strong-minus-transfer difference in forecast
+gain before play. Later disclosures and eligibility can reintroduce
+dependence. Never use a favorable result to replace the first control.
+This additional generator is outside the initial pilot.
 
 ## Reproduction and data boundary
 
