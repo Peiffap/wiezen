@@ -91,3 +91,61 @@ def test_pool_fail_closed(line, field, value):
     rows[line][field] = value
     with pytest.raises(ValueError):
         pool_checks.parse(view(), rows)
+
+
+def test_matched_losses_work_and_repeat_persistence():
+    from experiments.mechanism.pool_report import summary, table
+
+    c = dict(
+        view(),
+        visits=500,
+        choice=52,
+        actor_repeats=[dict(choice=i, visits=50) for i in [54, 54, 52]],
+    )
+    c["pools"] = [pool_checks.parse(c, fixture()) for _ in range(3)]
+    for p in c["pools"]:
+        p["menus"]["points"] = {54: (1, 0.9), 52: (0, 0.1)}
+    games = [
+        dict(actions=[53, 52], visits=1000, retained=True, end="Play", exchanges=0)
+    ]
+    s = summary(games, [c])
+    assert s["work"]["total"] == 1000 + 500 + 150 + 3 * 700
+    assert s["work"]["per_view"]["first"]["mean"] == 300
+    assert s["work"]["reset_over_continuous"]["mean"] == 4
+    assert s["original"]["changes"]["probabilities"]["brier"]["mean"] == pytest.approx(
+        0.36 - 0.81
+    )
+    assert s["repeats"]["changes"]["probabilities"]["brier"]["mean"] == pytest.approx(
+        (2 * (0.16 - 0.01) + 0.36 - 0.81) / 3
+    )
+    assert s["repeats"]["favorites"]["points"]["mistaken_above"] == 3
+    assert s["repeats"]["favorites"]["points"]["all_three_above"] == 1
+    assert "No supported" in "\n".join(table(s))
+    assert "No eligible" in "\n".join(table(summary(games, [])))
+    for p in c["pools"]:
+        for r in p["calls"].values():
+            r.update(visits=0, invite=0, accept=0, direct=0)
+    w = summary(games, [c])["work"]
+    assert w["zero_denominators"] == 1 and w["reset_over_continuous"] is None
+
+
+def test_cross_hand_and_leave_one_out_weights():
+    from experiments.mechanism.pool_report import summary, table
+
+    offers = []
+    for i, choice in enumerate([52, 54, 52]):
+        c = dict(
+            view(),
+            cluster=i,
+            choice=choice,
+            visits=100,
+            actor_repeats=[dict(choice=choice, visits=10)] * 3,
+        )
+        c["pools"] = [pool_checks.parse(c, fixture()) for _ in range(3)]
+        offers.append(c)
+    offers.append(dict(offers[0], turn=2, prefix=[53, 52]))
+    s = summary([], offers)
+    assert s["original"]["observed"]["mean"] == pytest.approx(1 / 3)
+    assert s["original"]["rank"]["rates"] == [0.5] * 4
+    assert s["original"]["changes"]["probabilities"]["brier"]["leave_one"] == [0, 0]
+    assert "Matched ranks" in "\n".join(table(s))

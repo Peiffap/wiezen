@@ -67,3 +67,21 @@ Pooled probabilities share the pooled point vector for this diagnostic.
 Report per-view costs, tails and zero denominators. A ratio with zero
 denominator is undefined. Retain Rust A. No change to a live policy
 without fresh downstream evidence on seat points and adverse cases.
+
+## Score the sealed panel
+
+After the native checks, repeat batches and seal have completed, keep
+the approved PIN and write to a fresh OUT. This is a read-only replay
+of the inputs, controls and output records. It makes no search calls.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.pool_report "$ROOT" "$PIN" "$OUT"
+```
+
+The cost table charges the shared root sampler once to the continuous
+bank. Each reset block reports only its own nested sampler calls.
+Control four uses one more sampler call than the first block. The
+root tickets in those two records must still match. Inspect within-view
+standard deviations across three forecasts separately from the standard
+deviation of hand means. Identify adverse cases by zero-based deal
+index and pre-action turn.
