@@ -74,15 +74,15 @@ The [auction length comparison](AUCTION_LENGTH.md) found less
 concentration but weaker forecasts of turned-suit length and high-card
 points. Keep the existing divisor and close the exponent-one trial.
 
-1. **[Check later bidding forecasts](BID_PRICE_NOISE.md).** Separate
-   variation from repricing the same proposed deals from errors that
-   persist across pricing seeds.
-   Compare owner and strength forecasts with the same unweighted deals.
-   Keep the uniform legal bidding control separate.
-2. **Check opponent rank groups.** Audit simulated replies before
-   extending contraction to equally exposed hands. This needs exact
-   [symmetry checks](#deferred-symmetry-checks-after-bidding-awareness)
-   and a count of the opportunities left after public restrictions.
+The [post hoc later-bid diagnostic](BID_PRICE_NOISE.md) found less
+variation from repricing with Rust A than with v2. On the 19 eligible
+hands under stronger bidding, the difference in owner prediction error
+remained inconclusive. Keep Rust A and the existing four private worlds.
+
+**Check opponent rank groups.** Audit simulated replies before extending
+contraction to equally exposed hands. This needs exact
+[symmetry checks](#deferred-symmetry-checks-after-bidding-awareness)
+and a count of the opportunities left after public restrictions.
 
 ## Controlled comparison for each change
 

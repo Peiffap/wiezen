@@ -1,9 +1,49 @@
 # How much later-bid error varies with the pricing seed?
 
-**Post hoc design only.** Use sealed [auction length](AUCTION_LENGTH.md)
-records. The question arose after inspection. Bench owns any later
-readout. This note authorizes no computation or new study. Keep Rust A
-and opt-in ordered v2 unchanged.
+**Retain Rust A. Keep ordered v2 opt-in.** In this post hoc check of the
+[auction length study](AUCTION_LENGTH.md), Rust A's owner forecasts varied
+less across pricing seeds than v2's. Under stronger bidding the comparison
+of overall prediction error remained inconclusive. The single-use reader
+and its tests are archived. No change to pricing effort, decision trial
+or playing-strength claim follows.
+
+## Results
+
+The diagnostic covered 104 later-bid views and 3,981 uncertain card
+observations from 24 preassigned hands. Each view used the same 128
+proposed deals on four pricing streams. U weights those deals equally.
+Positive excess Brier loss means worse owner forecasts than U. Brackets
+give paired 95% intervals from 10,000 resamples of whole hands within
+opening positions.
+
+| Auction generator | Eligible hands | Views | U loss | A excess | v2 excess |
+|---|---:|---:|---:|---:|---:|
+| Rust A, 192 sweeps | 19 | 38 | 0.664042 | +0.000970 [−0.000881, +0.002772] | +0.001437 [−0.000780, +0.003525] |
+| Rust A, 12 sweeps | 21 | 41 | 0.665779 | +0.002373 [−0.000964, +0.006798] | +0.009572 [+0.003789, +0.017270] |
+| Uniform legal | 17 | 25 | 0.670998 | +0.002223 [+0.001024, +0.003603] | +0.008494 [+0.004268, +0.013026] |
+
+| A minus v2 | Excess loss D | Pricing variation V | Residual R |
+|---|---:|---:|---:|
+| 192 sweeps | −0.000468 [−0.001546, +0.000590] | −0.001324 [−0.002497, −0.000462] | +0.000857 [−0.000571, +0.002343] |
+| 12 sweeps | −0.007198 [−0.011092, −0.003941] | −0.005331 [−0.007349, −0.003502] | −0.001867 [−0.004949, +0.000821] |
+| Uniform legal | −0.006271 [−0.010302, −0.002408] | −0.007132 [−0.014745, −0.001273] | +0.000861 [−0.004033, +0.006645] |
+
+Under shallow and uniform bidding, A had lower loss than v2. Both
+weighted methods lost to U on uniform legal bids. All nine pooled
+residual intervals included zero, covering A, v2 and their difference
+for each generator. The controls differ in eligible hands and observed
+actions. These results leave the source of the remaining error open.
+No view had an empty card set. No declarer or partner role was public
+at these later bids. The output preserves empty groups.
+
+Two adverse shallow-bidding views illustrate the distinction.
+
+- After Misérie, `65-0-shallow-1` had the largest excess loss for both
+  A (+0.072194) and v2 (+0.120145). Pricing variation was substantial
+  at 0.057305 and 0.085805 respectively.
+- After Vraag followed by Piccolo, `50-1-shallow-2` had smaller excess
+  losses (+0.030291 and +0.094288), yet larger residuals after removing
+  the estimated variation (+0.024444 and +0.066856).
 
 ## Why ask
 
@@ -135,28 +175,35 @@ on a different mix of informed auctions. Report uncertainty, preserve
 adverse cases and stop at this diagnostic. No tuning, playing-strength
 claim or decision trial follows from this panel.
 
-## Reproduction after approval
+## Archived reproduction
 
-Run from the clean analysis checkout. The command starts an isolated
-interpreter, checks both source revisions and imports the retired parsers
-only from the explicit archived checkout. The synthetic test uses the
-archived two-world fixture. It needs no study directory or Rust build.
-
-```bash
-ARCHIVE="$(mktemp -d)/reader"
-git worktree add --detach "$ARCHIVE" 8840d9591b1fa5a0d9cb0417e13debb07ed30e33a8f1178f42e26a131c144c53
-WIEZEN_NOISE_ARCHIVE="$ARCHIVE" uv run --no-sync python -B -m pytest -q tests/test_bid_price_noise.py
-```
-
-Only after separate readout clearance, point `BASE` at the preserved
-assessment directory containing `study/`, `truth/` and `report/`.
-Use a fresh output directory outside both checkouts and the assessment.
+The [analysis command](https://github.com/Peiffap/wiezen/blob/083a118/experiments/bid_price_noise.py)
+and its [synthetic tests](https://github.com/Peiffap/wiezen/blob/083a118/tests/test_bid_price_noise.py)
+live at `083a118`. Use a separate, clean `8840d95` checkout for the
+retired parsers. Keep the [original inputs and seals](AUCTION_LENGTH.md#archived-reproduction)
+unchanged. Set `BASE` to the absolute path of the original assessment
+containing `study/`, `truth/` and `report/`. Only the last command
+needs those data. It verifies all three input seals before and after
+reading the saved records. No Rust build, new labels or searches are needed.
 
 ```bash
-OUT="$(mktemp -d)/diagnostic"
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
-  uv run --no-sync python -B -m experiments.bid_price_noise "$ARCHIVE" "${BASE:?set the assessment path}" "$OUT"
+WORK="$(mktemp -d)"
+git worktree add --detach "$WORK/reader" 8840d9591b1fa5a0d9cb0417e13debb07ed30e33a8f1178f42e26a131c144c53
+git worktree add --detach "$WORK/analysis" 083a118fdbf56f3cdc3364e5338032eb98aa3a8d523dc04446419235c70edd8f
+cd "$WORK/analysis"
+export UV_PROJECT_ENVIRONMENT="$WORK/env"
+uv sync --locked --no-install-project
+WIEZEN_NOISE_ARCHIVE="$WORK/reader" uv run --no-sync python -B -m pytest -q tests/test_bid_price_noise.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 MKL_NUM_THREADS=1 \
+  uv run --no-sync python -B -m experiments.bid_price_noise "$WORK/reader" "${BASE:?set the assessment path}" "$WORK/diagnostic"
 ```
+
+| Original output | SHA-256 |
+|---|---|
+| Report | `a0390d9afa953afd38492c48554a715bcbacbdd6d6ae57e8b21b75f2c29abc60` |
+| Views | `d5ab4474c3973c72da60834275bcdbfa641813f417de4076faecef23b09a7f22` |
+| Groups | `4d88f0205ad4788ab407b9bdaaaeb79f52fd2a823d4ab068ab4700f2ab027ec8` |
+| Diagnostic seal | `b9677c82523f6991b9a03f838d93abfd52338c50ec021ee27d0ad5078c7ce901` |
 
 - `seal.json` binds source, inputs, outputs, the 24 assigned hand IDs,
   pricing repetitions, arm order and column order.
