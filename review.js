@@ -58,7 +58,7 @@ function help(id, label, text) {
   return `<span class="help"><button type="button" aria-label="${esc(label)}" aria-describedby="help-${id}" aria-expanded="false">?</button><span id="help-${id}" role="tooltip" hidden>${esc(text)}</span></span>`;
 }
 
-function bindHelp(root) {
+function bindHelp(root, previous) {
   let active, pinned;
   function close() {
     if (!active) return;
@@ -72,9 +72,11 @@ function bindHelp(root) {
     active = button;
     const tip = button.nextElementSibling;
     button.setAttribute("aria-expanded", "true");
-    tip.hidden = false;
     const box = root.getBoundingClientRect();
     const anchor = button.getBoundingClientRect();
+    // Measure inside the panel so WebKit never reports a wider page mid-poll.
+    tip.style.left = (box.left + 8 - anchor.left) + "px";
+    tip.hidden = false;
     const x = Math.min(box.right - tip.offsetWidth - 8, Math.max(box.left + 8, anchor.left - tip.offsetWidth / 2));
     tip.style.left = (x - anchor.left) + "px";
     tip.classList.toggle("above", anchor.bottom + tip.offsetHeight > Math.min(innerHeight, box.bottom) &&
@@ -93,8 +95,15 @@ function bindHelp(root) {
       show(button);
       pinned = button;
     };
+    if (previous?.id === button.nextElementSibling.id) {
+      show(button);
+      if (previous.pinned) pinned = button;
+    }
   }
-  return close;
+  return {
+    close,
+    current: () => active && { id: active.nextElementSibling.id, pinned: active === pinned },
+  };
 }
 
 // Replay stays entirely in the component. Only a new analysis changes the data.
@@ -449,14 +458,18 @@ export default function ({ parentElement, data, setTriggerValue }) {
       </div>`;
   }
 
-  let closeHelp;
   function paint(remember = true) {
-    if (root.retry && !root.retry.answer) return question(root.retry.i);
+    if (root.retry && !root.retry.answer) {
+      root.help = null;
+      return question(root.retry.i);
+    }
     const i = state.i,
       e = events[i];
     const groups = optionGroups(e, estimate(e));
     const top = groups.find((g) => g.top);
-    const sameMove = root.lastKey === data.key && root.lastIndex === i && root.lastMode === state.fixed;
+    const sameMove = root.lastKey === data.key && root.lastRevision === data.revision &&
+      root.lastIndex === i && root.lastMode === state.fixed;
+    const helpState = sameMove && root.help?.current();
     // Detached nodes lose scroll offsets. Read these before replacing the DOM.
     const previous = sameMove && root.querySelector?.(".options");
     const scrollTop = previous?.scrollTop;
@@ -485,7 +498,6 @@ export default function ({ parentElement, data, setTriggerValue }) {
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
       </main><aside aria-live="polite">${root.retry ? feedback(e, groups, top) : ""}${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
       <section class="moves"><small>Move list ${help("moves", "Move list and coaching", "Select a move or use ← and →. ! means two paired player-view searches confirmed a better choice. = means equivalent top choices. ? means unresolved. ↔ means the recheck preferred another move. … means pending. Forced moves are excluded. Gaps overlap and cannot be added.")}</small><div class="moveset">${history()}</div></section>`;
-    closeHelp = bindHelp(root);
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {
       const list = active.closest(".moveset");
@@ -498,11 +510,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
       options.scrollLeft = scrollLeft;
     }
     root.lastKey = data.key;
+    root.lastRevision = data.revision;
     root.lastIndex = i;
     root.lastMode = state.fixed;
     if (inside) {
       let destination = root;
-      if (focus.closest(".help")) destination = root.querySelector(`[aria-describedby="${focus.getAttribute("aria-describedby")}"]`);
+      if (focus.closest(".help")) destination = sameMove && root.querySelector(`[aria-describedby="${focus.getAttribute("aria-describedby")}"]`);
       else if (sameMove && focus.hasAttribute?.("data-position")) destination = root.querySelector("[data-position]");
       else if (focusArea?.matches("nav, .switch, .moveset")) {
         const selector = focusArea.matches("nav") ? "nav" : "." + focusArea.className;
@@ -515,6 +528,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
       }
       (destination && !destination.disabled ? destination : root).focus({ preventScroll: true });
     }
+    // Restoring focus must not reopen help dismissed with Escape.
+    root.help = bindHelp(root, helpState);
   }
   root.tabIndex = 0;
   function retryAction(button) {
@@ -566,7 +581,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       if (event.key === "Escape") retryAction({dataset:{exit:""}});
       return;
     }
-    if (event.key === "Escape") return closeHelp();
+    if (event.key === "Escape") return root.help.close();
     if (event.altKey || event.ctrlKey || event.metaKey || event.target?.closest(".options")) return;
     const destination = { ArrowRight: state.i + 1, ArrowLeft: state.i - 1, Home: 0, End: last }[event.key];
     if (destination == null) return;
