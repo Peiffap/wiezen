@@ -21,11 +21,15 @@ and hidden holdings out of forecasts. Seal forecasts before scoring.
 ## Paired Rust comparison
 
 Replay only the responder hand and strict public prefix. Preserve own
-actions but omit their likelihood. Use `Bidder::sample` for four worlds
-and separately eight, matching the first four and their nested seeds.
-Keep coordinates fixed and use `Bidder::rank` with its ordinary full
-menu, personal points, Pass tie rule, invitation widths two and three
-respectively and unchanged deeper replies.
+actions but omit their likelihood. Keep seat coordinates fixed and use
+`Bidder::rank` with its ordinary full menu, personal points, Pass tie
+rule and unchanged deeper reply policy.
+
+**Coupled depth and width sensitivity.** Raising `Bidder::sample` from
+four to eight worlds also widens the nested invitation search from two
+to three. Across efforts require each bank's first four root deals,
+draw tickets and per-seat starting seeds to match in order. The extra
+nested samples can change subsequent choices and play paths.
 
 | Arm | Weight applied to original world i |
 |---|---|
@@ -36,14 +40,17 @@ respectively and unchanged deeper replies.
 
 The ordinary outer-only model gives unit weights inside replies.
 For the last two rows enable its four-world, width-two settings on
-this bidder alone, matching scoring streams. Reuse `Bidder::condition`
+this bidder alone at both efforts. Pair conditioned and independent
+weights using the same actor scoring seed and original ordered event
+indices, including positions skipped for self-actions. Reuse `Bidder::condition`
 and its normalization once per bank. The second bank fixes the same
 responder hand and constraints. Transfer only its weights, in order.
 Always price and forecast on the original worlds. Start fresh trees
 and prices per arm.
 
-Require identical original deal and continuation RNG digests, including
-nested play, and unchanged menu order. Audit scorer streams separately.
+Within each effort require identical menu order and exact digests across
+arms for the original deals, continuation RNG and nested play paths.
+Audit scorer streams separately from the reply paths.
 Require bitwise equality of unit and baseline prices, choices and
 strength forecasts. Check empty and self-only
 histories, constant weights, and replacement of every hidden hand outside
