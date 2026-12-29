@@ -11,6 +11,7 @@ import streamlit as st
 import game_review
 import practice_review as review
 import rules
+import scoreboard
 import strategy
 from live_advice import SUIT_NAMES, card_name
 from table_ui import table_component
@@ -220,6 +221,7 @@ def replay(game, results, *, read_only=None):
                     event["note"] = describe(turn, personal, names)
     return dict(
         read_only=read_only,
+        session_id=game.get("session_id"),
         events=events,
         names=names,
         scores=game["scores"],
@@ -514,6 +516,27 @@ def render():
     state = st.session_state
     choices = state.setdefault("saved_review_choices", {})
     catalog = _catalog()
+    history = st.expander("Session standings", on_change="rerun")
+    if history.open:
+        rows = []
+        for board in scoreboard.sessions(review.HISTORY):
+            scores = board.scores(board.players)
+            rows.append(
+                {
+                    "Session": board.session_id,
+                    "Table": "Play" if board.source == "practice" else "Assist",
+                    "Started (UTC)": board.started_utc[:16].replace("T", " "),
+                    "Deals": board.games,
+                    "Standings": " · ".join(
+                        f"{name} {score:+d}"
+                        for name, score in zip(board.players, scores, strict=True)
+                    ),
+                }
+            )
+        if rows:
+            history.dataframe(rows, hide_index=True)
+        else:
+            history.caption("No sessions yet. Earlier games are unassigned.")
     if not catalog:
         return
     key, number = catalog
