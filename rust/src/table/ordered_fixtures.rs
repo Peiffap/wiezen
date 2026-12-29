@@ -145,7 +145,11 @@ pub(super) enum Teacher<'a, 'b> {
     Standard,
     Matched(Matched),
     Frozen(&'a mut super::aware::Mixed<'b>),
-    Support { repeat: u64, effort: usize },
+    Support {
+        repeat: u64,
+        effort: usize,
+        ledger: &'a mut support::Ledger,
+    },
 }
 
 fn fixed(g: &Game, key: u64, sweeps: u64, work: &mut baseline::Work) -> Result<usize, String> {
@@ -154,22 +158,7 @@ fn fixed(g: &Game, key: u64, sweeps: u64, work: &mut baseline::Work) -> Result<u
     baseline::select(g, plan, work, None)
 }
 
-pub(super) fn teach(
-    out: &mut impl Write,
-    i: usize,
-    params: [u64; 5],
-    teacher: Teacher<'_, '_>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut paired = None;
-    let (matched, mut mixed) = match teacher {
-        Teacher::Standard => (None, None),
-        Teacher::Matched(m) => (Some(m), None),
-        Teacher::Frozen(m) => (None, Some(m)),
-        Teacher::Support { repeat, effort } => {
-            paired = Some(support::Pair::new(i, params, repeat, effort)?);
-            (None, None)
-        }
-    };
+fn validate(params: [u64; 5]) -> Result<(), Box<dyn std::error::Error>> {
     let [deal, stream, bids, cards, limit] = params;
     if !(1..=4096).contains(&bids)
         || cards > 4096
@@ -179,6 +168,31 @@ pub(super) fn teach(
     {
         return Err("invalid teacher settings or reused seed".into());
     }
+    Ok(())
+}
+
+pub(super) fn teach(
+    out: &mut impl Write,
+    i: usize,
+    params: [u64; 5],
+    teacher: Teacher<'_, '_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    validate(params)?;
+    let mut paired = None;
+    let (matched, mut mixed) = match teacher {
+        Teacher::Standard => (None, None),
+        Teacher::Matched(m) => (Some(m), None),
+        Teacher::Frozen(m) => (None, Some(m)),
+        Teacher::Support {
+            repeat,
+            effort,
+            ledger,
+        } => {
+            paired = Some(support::Pair::new(i, params, repeat, effort, ledger)?);
+            (None, None)
+        }
+    };
+    let [deal, stream, bids, cards, limit] = params;
     let mut game = if let Some(m) = &matched {
         if limit > 256
             || cards == 0
@@ -271,7 +285,7 @@ pub(super) fn teach(
                     m.play(search)?
                 } else if let Some(m) = &matched {
                     crate::ordered::collect(m.effort, search).0?
-                } else if let Some(p) = &paired {
+                } else if let Some(p) = &mut paired {
                     let (action, paid) = p.measure(turn, "D", search)?;
                     primary = Some(paid);
                     action
