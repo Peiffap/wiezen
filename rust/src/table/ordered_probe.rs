@@ -6,6 +6,7 @@ use super::{
     mechanism::{self, Fixture},
     positions,
 };
+use crate::ordered::Streams;
 use crate::{
     auction, budget,
     ordered::{self, Action, Event, History, Proposal, Settings},
@@ -122,6 +123,7 @@ fn bank(
     bank_seed: u64,
     settings: Settings,
     matched: bool,
+    streams: Streams,
 ) -> Result<String, String> {
     settings.validate()?;
     if !(1..=4096).contains(&count)
@@ -186,47 +188,51 @@ fn bank(
         };
         let mid = (ordered::worlds(), budget::last_tree_visits());
         let mut event_work = mid;
-        let b = history.log_weight(proposal, settings, |j, event, hand, menu, factor| {
-            let why = if proposal.fixed_outer {
-                "fixed"
-            } else if event.actor == observer {
-                "own"
-            } else {
-                "include"
-            };
-            let digest = hand.map_or(0, |h| view(&history, j, h));
-            let now = (ordered::worlds(), budget::last_tree_visits());
-            write!(
-                out,
-                "event {i} {j} {} {} {why} {digest:016x} {factor} {} {}",
-                event.actor,
-                id(event.observed),
-                now.0 - event_work.0,
-                now.1 - event_work.1
-            )
-            .unwrap();
-            event_work = now;
-            if menu.is_empty() {
-                if matches!(event.observed, Action::Bid(_)) {
-                    for bid in event.prefix.legal_bids() {
-                        write!(out, " {}", bid_id(bid)).unwrap();
-                    }
+        let b = history.log_weight(
+            proposal,
+            streams.at(settings, i as u64),
+            |j, event, hand, menu, factor| {
+                let why = if proposal.fixed_outer {
+                    "fixed"
+                } else if event.actor == observer {
+                    "own"
                 } else {
-                    write!(out, " {ACCEPT} {DECLINE}").unwrap();
-                }
-            }
-            for price in menu {
+                    "include"
+                };
+                let digest = hand.map_or(0, |h| view(&history, j, h));
+                let now = (ordered::worlds(), budget::last_tree_visits());
                 write!(
                     out,
-                    " {}:{}:{}",
-                    id(price.action),
-                    price.points,
-                    price.probability
+                    "event {i} {j} {} {} {why} {digest:016x} {factor} {} {}",
+                    event.actor,
+                    id(event.observed),
+                    now.0 - event_work.0,
+                    now.1 - event_work.1
                 )
                 .unwrap();
-            }
-            out.push('\n');
-        })?;
+                event_work = now;
+                if menu.is_empty() {
+                    if matches!(event.observed, Action::Bid(_)) {
+                        for bid in event.prefix.legal_bids() {
+                            write!(out, " {}", bid_id(bid)).unwrap();
+                        }
+                    } else {
+                        write!(out, " {ACCEPT} {DECLINE}").unwrap();
+                    }
+                }
+                for price in menu {
+                    write!(
+                        out,
+                        " {}:{}:{}",
+                        id(price.action),
+                        price.points,
+                        price.probability
+                    )
+                    .unwrap();
+                }
+                out.push('\n');
+            },
+        )?;
         let key = hands.map(|h| h.0);
         let digest = if proposal.fixed_outer {
             0
@@ -268,11 +274,20 @@ fn bank(
 #[test]
 #[ignore = "explicit synthetic fixtures only, see docs/ORDERED_AUCTION_VALIDATION.md"]
 fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
+    query(Streams::Shared)
+}
+
+#[test]
+#[ignore = "independent likelihood draws, see docs/ORDERED_STREAMS.md"]
+fn ordered_streams() -> Result<(), Box<dyn std::error::Error>> {
+    query(Streams::Proposal)
+}
+fn query(streams: Streams) -> Result<(), Box<dyn std::error::Error>> {
     use std::{env, fs};
     ordered::meter::setup();
     let text = fs::read_to_string(env::var("WIEZEN_ORDERED_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_ORDERED_OUTPUT")?)?;
-    ordered_rows(&text, &mut out)?;
+    ordered_rows(&text, &mut out, streams)?;
     ordered::meter::finish();
     Ok(())
 }
@@ -280,6 +295,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
 fn ordered_rows(
     text: &str,
     mut out: impl std::io::Write,
+    streams: Streams,
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
         ordered::meter::reset(index);
@@ -313,6 +329,9 @@ fn ordered_rows(
             mixture: next()?.parse()?,
             exponent: next()?.parse()?,
         };
+        if streams == Streams::Proposal && !matches!(kind, "outer" | "fixed" | "paired" | "sweep") {
+            return Err("only outer evidence can change streams".into());
+        }
         if seed == bank_seed || seed == settings.seed {
             return Err("unexpected fields or reused seed".into());
         }
@@ -361,7 +380,15 @@ fn ordered_rows(
             }
             body
         } else if let Some(scope) = scope {
-            bank(&game, scope, count, bank_seed, settings, fixture.is_some())?
+            bank(
+                &game,
+                scope,
+                count,
+                bank_seed,
+                settings,
+                fixture.is_some(),
+                streams,
+            )?
         } else {
             Sweep {
                 joined: kind == "joined",
@@ -375,7 +402,7 @@ fn ordered_rows(
                 inner_worlds: next()?.parse()?,
                 inner_width: next()?.parse()?,
             }
-            .run(&game)?
+            .run_with(&game, streams)?
         };
         if fields.next().is_some() {
             return Err("unexpected fields".into());
@@ -405,6 +432,13 @@ fn show(x: Option<f64>) -> String {
 
 impl Sweep<'_> {
     fn run(self, g: &Game) -> Result<String, String> {
+        self.run_with(g, Streams::Shared)
+    }
+    fn run_with(self, g: &Game, streams: Streams) -> Result<String, String> {
+        if streams == Streams::Proposal && (self.inner_worlds != 0 || self.inner_width != 0) {
+            return Err("independent stream experiment requires outer evidence only".into());
+        }
+
         self.outer.validate()?;
         let legal = g.legal();
         // Both partners' first turns matter for role forecasts, even if
@@ -459,6 +493,7 @@ impl Sweep<'_> {
         let mut review = baseline::Review::default();
         let before = ordered::worlds();
         let (choice, trace) = ordered::collect(self.effort, || {
+            ordered::trace(|t| t.streams = streams);
             if forced_forecast {
                 baseline::play(g, g.actor().unwrap(), plan, &mut work, Some(&mut review))
             } else {
@@ -471,6 +506,17 @@ impl Sweep<'_> {
             }
         });
         let choice = choice?;
+        if streams == Streams::Proposal
+            && self.arm == "B"
+            && (trace.outer.calls != self.draws as u64
+                || !trace
+                    .price_seeds
+                    .iter()
+                    .copied()
+                    .eq((0..self.draws as u64).map(|i| streams.at(self.outer, i).seed)))
+        {
+            return Err("incomplete proposal sequence".into());
+        }
         let mut out = String::new();
         let full = work.full + work.auction.full;
         let draws = work.draws + work.auction.draws;
@@ -714,7 +760,18 @@ fn displaced_bids_and_reopened_joins_reweight_the_same_proposals() {
         assert_eq!(a.hands, b.hands);
         assert_eq!(a.public, b.public);
         assert_eq!(a.voids, b.voids);
-        let run = |game| bank(game, Scope::Outer, 4, 311, settings(), false).unwrap();
+        let run = |game| {
+            bank(
+                game,
+                Scope::Outer,
+                4,
+                311,
+                settings(),
+                false,
+                Streams::Shared,
+            )
+            .unwrap()
+        };
         let worlds = |s: &str| {
             s.lines()
                 .filter(|l| l.starts_with("world "))
@@ -793,15 +850,17 @@ fn reconstructed_bidding_hands_survive_play_and_exchange() {
             mechanism::facts(&g, &g.hands).unwrap(),
             mechanism::facts(&Game::deal(seed), &original).unwrap()
         );
-        let o = bank(&g, Scope::Outer, 2, 918, settings(), false).unwrap();
+        let o = bank(&g, Scope::Outer, 2, 918, settings(), false, Streams::Shared).unwrap();
         assert_eq!(
             o,
-            bank(&g, Scope::Outer, 2, 918, settings(), false).unwrap()
+            bank(&g, Scope::Outer, 2, 918, settings(), false, Streams::Shared).unwrap()
         );
         assert!(!o.contains("NaN"));
-        assert!(!bank(&g, Scope::Inner, 2, 918, settings(), false)
-            .unwrap()
-            .contains("NaN"));
+        assert!(
+            !bank(&g, Scope::Inner, 2, 918, settings(), false, Streams::Shared)
+                .unwrap()
+                .contains("NaN")
+        );
     }
 }
 
@@ -1269,7 +1328,7 @@ fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
             .map(|s| Game::deal_at(s, Some(3)))
             .find(|g| g.declaration.is_some() == declared)
             .unwrap();
-        let inspect = |rotation: usize| {
+        let inspect = |rotation: usize, ordinal| {
             let mut hands = start.hands;
             hands.rotate_right(rotation);
             let mut g = Game::start(
@@ -1286,7 +1345,7 @@ fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
                 .unwrap()
                 .log_weight(
                     proposal(&g, g.actor().unwrap()),
-                    ordered::Config::candidate(1731, false).outer,
+                    Streams::Proposal.at(ordered::Config::candidate(1731, false).outer, ordinal),
                     |_, event, _, menu, log| {
                         events.push((event.observed, menu.to_vec(), log.to_bits()));
                     },
@@ -1298,10 +1357,12 @@ fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
                 budget::last_tree_visits() - before,
             )
         };
-        let expected = inspect(0);
-        assert!(expected.2 > 0);
-        for rotation in 1..4 {
-            assert_eq!(inspect(rotation), expected);
+        for ordinal in [0, 17] {
+            let expected = inspect(0, ordinal);
+            assert!(expected.2 > 0);
+            for rotation in 1..4 {
+                assert_eq!(inspect(rotation, ordinal), expected);
+            }
         }
     }
 }
@@ -1417,7 +1478,8 @@ fn matched_forecasts_ignore_hidden_labels_and_keep_full_support() {
     let g = replay("");
     let other = replay("@199");
     assert_ne!(g.hands, other.hands);
-    let forecast = |g: &Game| bank(g, Scope::Outer, 3, 918, settings(), true).unwrap();
+    let forecast =
+        |g: &Game| bank(g, Scope::Outer, 3, 918, settings(), true, Streams::Shared).unwrap();
     let data = forecast(&g);
     assert_eq!(data, forecast(&other));
     let mut count = 0;
@@ -1441,7 +1503,7 @@ fn meter_retains_ordinary_actor_and_matched_outputs() {
         ordered::meter::toggle(flag);
         let mut data = Vec::new();
         let text=format!("{fixture} 52,52 outer 3 501 601 4 2 2 0.05 0.5\n{fixture} 52,52 actor 1 701 801 4 2 2 0.05 0.5");
-        ordered_rows(&text, &mut data).unwrap();
+        ordered_rows(&text, &mut data, Streams::Shared).unwrap();
         ordered::meter::digest_and_clear();
         String::from_utf8(data).unwrap()
     };
@@ -1471,4 +1533,155 @@ fn meter_retains_ordinary_actor_and_matched_outputs() {
         assert_eq!(prices(&baseline), prices(&run(token, 2)));
     }
     assert_eq!(run("0@4@171", 0), run("0@4@171@199", 0));
+}
+
+#[test]
+fn ordered_streams_follow_accepted_deals_and_replay() {
+    use rand::RngExt;
+    let g = positions::replay(0, &[53]).unwrap();
+    let actor = g.actor().unwrap();
+    let mut model = ordered::Model {
+        history: history(&g).unwrap(),
+        config: ordered::Config::candidate(77, false),
+    };
+    let base = model.config.outer;
+    let ((), t) = ordered::collect(2, || {
+        ordered::trace(|t| t.streams = Streams::Proposal);
+        // Force at least one rejected ticket before scoring the same
+        // physical deal twice. Only accepted proposals advance the index.
+        let mut rng = (0..128)
+            .map(StdRng::seed_from_u64)
+            .find(|r| {
+                let mut once = r.clone();
+                let _: u128 = once.random();
+                let mut after = r.clone();
+                crate::seeded::ticket128(&mut after, 1);
+                once.random::<u64>() != after.random::<u64>()
+            })
+            .unwrap();
+        for i in 0..3 {
+            crate::seeded::ticket128(&mut rng, 1);
+            let got = model.weight(proposal(&g, actor), true).unwrap();
+            let expected = model
+                .history
+                .log_weight(
+                    proposal(&g, actor),
+                    Streams::Proposal.at(base, i),
+                    |_, _, _, _, _| {},
+                )
+                .unwrap()
+                .exp();
+            assert_eq!(got.to_bits(), expected.to_bits());
+        }
+    });
+    assert_eq!(t.price_seeds[0], base.seed);
+    assert_eq!(t.price_seeds.len(), 3);
+    assert_eq!(
+        t.price_seeds
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        3
+    );
+    // The opening bidder is the only observed actor.
+    let own = g.bids[0].0;
+    for seed in t.price_seeds {
+        model.config.outer.seed = seed;
+        assert_eq!(model.weight(proposal(&g, own), true).unwrap(), 1.);
+    }
+
+    let run = |schedule| bank(&g, Scope::Outer, 6, 311, base, false, schedule).unwrap();
+    let a = run(Streams::Shared);
+    let b = run(Streams::Proposal);
+    assert_eq!(b, run(Streams::Proposal));
+    assert_ne!(a, b);
+    for kind in ["event", "world"] {
+        let prefix = |x: &str| {
+            x.lines()
+                .filter(|l| l.starts_with(kind))
+                .map(|l| {
+                    let mut f = l.split_whitespace();
+                    let n = if kind == "event" { 7 } else { 4 };
+                    f.by_ref().take(n).map(str::to_owned).collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(prefix(&a), prefix(&b));
+        assert_eq!(
+            a.lines().find(|l| l.starts_with(kind)),
+            b.lines().find(|l| l.starts_with(kind))
+        );
+    }
+}
+
+#[test]
+fn ordered_streams_keep_shared_outcomes_and_confirmation_offsets() {
+    let opening = Game::deal(0);
+    let later = positions::replay(0, &[53]).unwrap();
+    let play = positions::replay(0, &[53, 54, 52, 52]).unwrap();
+    let base = Sweep {
+        arm: "B",
+        mode: "select",
+        paired: true,
+        draws: 17,
+        inner_width: 0,
+        inner_worlds: 0,
+        outer: ordered::Config::candidate(77, false).outer,
+        ..sweep()
+    };
+    for g in [&opening, &later, &play] {
+        for draws in [16, 17] {
+            let s = Sweep { draws, ..base };
+            let shared = s.run(g).unwrap();
+            let independent = s.run_with(g, Streams::Proposal).unwrap();
+            if g.bids.is_empty() {
+                assert_eq!(independent, shared);
+            } else {
+                assert_ne!(independent, shared);
+            }
+            if g.bidding() {
+                let fields: Vec<_> = independent
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .split_whitespace()
+                    .collect();
+                assert_eq!(fields[6], draws.div_ceil(2).to_string());
+                assert_eq!(fields[7], (draws / 2).to_string());
+            }
+        }
+        let fixed = Sweep {
+            mode: "fixed",
+            draws: 2,
+            ..base
+        };
+        assert_eq!(
+            fixed.run(g).unwrap(),
+            fixed.run_with(g, Streams::Proposal).unwrap()
+        );
+        for arm in ["A", "U", "B"] {
+            let mut control = Sweep {
+                arm,
+                draws: 3,
+                ..base
+            };
+            control.outer.mixture = 1.;
+            let run = |schedule| {
+                control
+                    .run_with(g, schedule)
+                    .unwrap()
+                    .lines()
+                    .filter(|l| !l.starts_with("cost ") && !l.starts_with("work "))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(run(Streams::Shared), run(Streams::Proposal));
+        }
+    }
+    let forced = positions::replay(15, &[79, 30]).unwrap();
+    for schedule in [Streams::Shared, Streams::Proposal] {
+        let x = base.run_with(&forced, schedule).unwrap();
+        assert!(x.contains("paired 34 "));
+        assert!(x.starts_with("decision B select 1 33 "));
+    }
 }

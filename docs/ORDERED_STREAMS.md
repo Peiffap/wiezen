@@ -107,3 +107,40 @@ A weaker score, greater instability, worsening adverse tail, material
 loss of support or systematic work imbalance argues against switching.
 This is a mechanism test. No policy change or strength inference follows
 without independent evidence under the reference evaluation rules.
+
+## Reproduction on synthetic inputs
+
+Build the Rust release test executable with feature rl and one worker
+in a coordinated slot. Set TEST to that executable. Keep the two outputs
+separate. Use the same CLI input and the same executable for both.
+Record the exact test name, Git revision, executable SHA-256, inputs
+and output digests with every run. Arm B means the shared v2 model in
+`ordered_bank` and the proposal stream control in `ordered_streams`.
+An output without its command identity is ambiguous and must be excluded.
+
+```sh
+export RAYON_NUM_THREADS=1
+dir="$(mktemp -d)"
+export WIEZEN_ORDERED_INPUT="$dir/cases"
+cat > "$WIEZEN_ORDERED_INPUT" <<'CASES'
+0 53 outer 8 301 401 4 2 2 0.05 0.5
+0 53 outer 8 301 402 4 2 2 0.05 0.5
+0 53 paired 17 501 401 4 2 2 0.05 0.5 B select 4 0 0
+0 53 paired 17 501 402 4 2 2 0.05 0.5 B select 4 0 0
+0 53,54,52,52 paired 4 502 403 4 2 2 0.05 0.5 B review 4 0 0
+CASES
+for test in ordered_bank ordered_streams
+do
+  export WIEZEN_ORDERED_OUTPUT="$dir/$test.out"
+  nice -n 10 "$TEST" --ignored --exact "table::ordered_probe::$test" --test-threads=1 || exit 1
+done
+```
+
+These rows check wiring only. See the [ordered probe](ORDERED_PROBE.md)
+for field definitions. The new driver accepts outer or fixed proposal
+banks and sweep or paired decisions. Use zero inner settings. Keep the
+reference, unit and constant-weight controls separate. Each invocation
+creates a fresh output. Only use complete files from successful runs.
+The actor-view digest on each event and world digest on each proposal
+must match between arms. The historical visit counts can differ as the
+price estimates use different sampled hands.
