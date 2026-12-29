@@ -43,6 +43,8 @@ NAMES = {
 
 def compact(row):
     """Retain paired summaries and the observed public bids only."""
+    if "void" in row["stages"]:
+        check(row["void"], "Void tag missing from native replay")
     banks = row["banks"]
     check(len(banks) == 2 and banks[0]["cards"] == banks[1]["cards"], "Unpaired banks")
     compacted = {k: v for k, v in row.items() if k != "banks"}
@@ -271,3 +273,65 @@ def render(data):
         "__DATA__",
         json.dumps(data, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c"),
     )
+
+
+def verify(root):
+    """Rebuild the published aggregates from the exact declared batches."""
+    from rl.measurement import digest
+
+    snapshot = json.loads((root / "metrics.json").read_text())
+    scores = []
+    games = []
+    reviews = []
+
+    def rows(path):
+        return list(map(json.loads, path.read_text().splitlines()))
+
+    def source(path, kind="bank"):
+        manifest = json.loads((path / (kind + ".manifest")).read_text())
+        check(
+            manifest["binary"] == snapshot["probe"]
+            and digest(path / (kind + ".in")) == manifest["source"],
+            "Changed build or native inputs",
+        )
+
+    for b in snapshot["batches"]:
+        folder = root / b["path"]
+        panel = folder / "panel.jsonl"
+        path = folder / "scores.jsonl"
+        check(
+            digest(panel) == b["inputs"] and digest(path) == b["sha"],
+            "Changed study batch",
+        )
+        source(folder)
+        source(folder / "sealed", "labels")
+        table = rows(path)
+        keys = ("seed", "id", "cohort", "actor", "phase", "stages")
+        for view, row in zip(rows(panel), table, strict=True):
+            check(all(view[k] == row[k] for k in keys), "Unmatched observation")
+        scores.extend(table)
+        if (folder / "deals.jsonl").exists():
+            source(folder, "teacher")
+            games.extend(rows(folder / "deals.jsonl"))
+    for entry in snapshot.get("review_files", []):
+        path = root / entry["path"]
+        check(digest(path) == entry["sha"], "Changed independent prices")
+        source(path.parent / "select")
+        source(
+            path.parent
+            / ("review" if path.name == "prices-A.jsonl" else "ordered_review")
+        )
+        reviews.extend(rows(path))
+    check(scores, "No completed batches")
+    for key, actual in report(scores, games, reviews).items():
+        check(snapshot[key] == actual, "Published metrics differ from source")
+    return len(scores), len(reviews)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=verify.__doc__)
+    parser.add_argument("study", type=Path)
+    counts = verify(parser.parse_args().study)
+    print(f"Verified {counts[0]} observations and {counts[1]} reviewer records")

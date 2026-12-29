@@ -17,6 +17,7 @@ def fixture(cohort="natural"):
         cohort=cohort,
         seed=13,
         stages=["middle", "void"],
+        void=True,
         phase="play",
         contract="</script>",
         actor=3,
@@ -107,3 +108,39 @@ def test_held_choices_have_one_price_per_arm_and_role():
     assert panel["stages"][1]["reviews"]["A"] is None
     with pytest.raises(ValueError, match="duplicate review"):
         report([row], games, [price, price])
+
+
+def test_verify_rejects_mixed_builds_and_changed_batches(tmp_path):
+    from experiments.ordered_report import verify
+    from rl.measurement import digest
+
+    batch = tmp_path / "batch"
+    sealed = batch / "sealed"
+    sealed.mkdir(parents=True)
+    view = fixture()
+    game = dict(seed=view["seed"], cohort=view["cohort"])
+    panel = batch / "panel.jsonl"
+    scores = batch / "scores.jsonl"
+    panel.write_text(json.dumps(view))
+    scores.write_text(json.dumps(view))
+    (batch / "deals.jsonl").write_text(json.dumps(game))
+    probe = {"sha": "a"}
+    for kind, folder in (("labels", sealed), ("bank", batch), ("teacher", batch)):
+        source = folder / (kind + ".in")
+        source.write_text("test")
+        (folder / (kind + ".manifest")).write_text(
+            json.dumps(dict(binary=probe, source=digest(source)))
+        )
+    snapshot = dict(
+        report([view], [game]),
+        probe=probe,
+        batches=[dict(path="batch", inputs=digest(panel), sha=digest(scores))],
+    )
+    (tmp_path / "metrics.json").write_text(json.dumps(snapshot))
+    assert verify(tmp_path) == (1, 0)
+    (batch / "bank.manifest").write_text(json.dumps({"binary": {"sha": "b"}}))
+    with pytest.raises(ValueError, match="build"):
+        verify(tmp_path)
+    panel.write_text("stale")
+    with pytest.raises(ValueError, match="batch"):
+        verify(tmp_path)

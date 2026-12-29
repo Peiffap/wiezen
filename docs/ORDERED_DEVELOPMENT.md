@@ -125,3 +125,22 @@ and availability of uncertain trumps. Report signed and absolute error
 in expected remaining partner trumps by observer and lead status. Use
 only public facts and that observer's private information for prediction.
 Never select by estimated strength, realized trick count or result.
+
+## Rechecking a saved snapshot
+
+From the repository root run `uv run --no-sync python -m experiments.ordered_report "$STUDY"`
+with the study directory containing `metrics.json`. This read-only check
+uses the manifest of published batches, excluding incomplete jobs.
+It checks native experiment identity, input and scored file digests,
+matches each view, then recomputes the reported aggregates and intervals.
+It does not rerun searches or verify independent provenance of the
+manifest. Use the archived native logs to investigate an individual row.
+
+The [bank protocol](ORDERED_PROBE.md) describes proposal rows.
+The executable source for this experiment is `4c5d2fe`. Use the ignored
+`ordered_teacher`, `ordered_bank` and `ordered_labels` tests in separate
+single-worker processes. Archive the exact text inputs and new outputs.
+Never feed labels to the predictor. Each batch keeps the selected panel,
+complete teacher trajectories for natural samples, two forecasts per
+view, separate sealed labels and a scored JSONL file. The report keeps
+seeds as decimal strings, so neighboring deal IDs survive browser export.
