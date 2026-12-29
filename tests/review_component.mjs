@@ -164,7 +164,7 @@ test("personal and actual estimates are distinct and never filled in from one an
   assert.match(root.innerHTML, /No estimate saved/);
   assert.doesNotMatch(root.innerHTML, /25\.0%/);
   data.revision++;
-  data.events[4].analysis = { flag: true };
+  data.events[4].coaching = "Revisit";
   paint();
   assert.equal(root.view.i, 4);
   assert.equal(root.view.fixed, false);
@@ -617,7 +617,7 @@ test("card retry uses the public prefix, preserves equivalent choices and hides 
     {name:"S3",representative:"S2",ev:4,positive:0.6},
     {name:"S4",ev:3,paired:true,paired_gap:0.7,paired_se:0.1,paired_samples:14},
   ];
-  const turn = {kind:"card",seat:0,action:"S4",label:"Trick 2",winner:3,won:[1,0,0,1],context:"Follow suit",
+  const turn = {kind:"card",seat:0,action:"S4",coaching:"Revisit",label:"Trick 2",winner:3,won:[1,0,0,1],context:"Follow suit",
     analysis:{actual:3,preferred:4,best:"S2",options:rows,paired:true,gap:0.7,flag:true,
       paired_samples:14,repeat:{paired:true,best:"S2",paired_samples:12,gap:0.6}}};
   data.events = [...prior,turn,data.events.at(-1)];
@@ -647,6 +647,7 @@ test("card retry uses the public prefix, preserves equivalent choices and hides 
   click({try:3});
   click({id:2});
   assert.match(root.innerHTML,/Better alternative confirmed.*Same as played.*0.70 pts paired gap · SE 0.10 · 14 shared deals/s);
+  delete turn.coaching;
   turn.analysis.flag = false;
   rows[2].unresolved = true;
   paint();
@@ -716,4 +717,34 @@ test("try next keeps open hands public and compares a new move without borrowing
   click({mode:"fixed"});
   assert.doesNotMatch(root.innerHTML,/Your retry|data-try/);
   assert.deepEqual(requests,[]);
+});
+
+test("only confirmed personal moves get warnings, with separate marks for pending, equivalent and unresolved", () => {
+  const {root, data, paint, click, requests} = fixture();
+  const bid = data.events[0], card = data.events[4];
+  bid.analysis.flag = true;
+  bid.coaching = "Earlier flag";
+  data.events[1].position = {state:"queued"};
+  const list = () => root.innerHTML.split('class="moveset"')[1];
+  paint();
+  assert.doesNotMatch(list(), /warning|Pending|Revisit/);
+  card.position = {state:"queued"};
+  paint();
+  assert.match(list(), /S3 · Pending/);
+  card.analysis = {best:"S2",options:[{name:"S2",representative:"S2"},{name:"S3",representative:"S2"}]};
+  paint();
+  assert.match(list(),/S3 · Equivalent top choice/);
+  assert.doesNotMatch(list(),/Pending/);
+  card.analysis = {best:"S2",unresolved:true,options:[{name:"S2"},{name:"S3"}]};
+  paint();
+  assert.match(list(),/S3 · Unresolved/);
+  card.analysis.unresolved = false;
+  card.coaching = "Revisit";
+  paint();
+  assert.match(list(),/S3 · Revisit/);
+  click({to:4});
+  assert.equal(root.view.i,4);
+  click({mode:"fixed"});
+  assert.doesNotMatch(list(),/Equivalent|Unresolved|Revisit|Pending|warning/);
+  assert.deepEqual(requests, []);
 });

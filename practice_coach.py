@@ -228,8 +228,26 @@ def replay(game, results, *, index=None, read_only=None):
                 personal = saved.copy()
                 event["fixed"] = personal.pop("fixed", None)
                 event["analysis"] = personal
-                if turn and seat == 0 and not turn.forced and personal.get("options"):
-                    event["note"] = describe(turn, personal, names)
+                if seat == 0 and not event["forced"]:
+                    if personal.get("flag"):
+                        # Preserve the stored verdict. Only highlight it when
+                        # both public comparisons retained paired evidence.
+                        repeat = personal.get("repeat") or {}
+                        confirmed = (
+                            personal.get("best") == repeat.get("best")
+                            and bool(personal.get("best"))
+                            and all(
+                                row.get("paired") and not row.get("unresolved")
+                                for row in (personal, repeat)
+                            )
+                        )
+                        event["coaching"] = "Revisit" if confirmed else "Earlier flag"
+                    if (
+                        turn
+                        and personal.get("options")
+                        and event.get("coaching") != "Earlier flag"
+                    ):
+                        event["note"] = describe(turn, personal, names)
     return dict(
         read_only=read_only,
         session_id=game.get("session_id"),
@@ -563,6 +581,7 @@ def _controls(key, snapshot, game, payload, choices):
         _position_picker(key, _sources(payload, snapshot))
     manual = game["source"] == "manual"
     busy = status in ("queued", "running")
+    payload["pending"] = busy and snapshot["selected"] == snapshot["active"]
     interrupted = status.startswith(("error", "paused"))
     if busy:
         if job:

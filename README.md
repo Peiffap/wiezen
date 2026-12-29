@@ -133,6 +133,12 @@ for that move alone. Requests reuse estimates from the same model, engine
 build and applicable clock. Browsing, changing settings and switching views
 start no searches. **Resume review** retries interrupted work.
 
+The move list marks your decisions in Player view. **!** means two paired
+comparisons confirmed the same better move, **=** marks interchangeable
+top choices, **?** marks an unresolved comparison and **…** means pending.
+Older flags without both paired comparisons remain in the details and
+Markdown as **Earlier flag**. Saved estimates and JSON stay unchanged.
+
 Hover, focus or tap **?** for help with the estimates, views, graph and move
 list. Escape closes the explanation. Play and Assist also offer **Reading
 estimates** under the live comparisons.

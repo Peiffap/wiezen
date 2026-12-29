@@ -106,3 +106,25 @@ def test_coaching_separates_disagreement_small_gaps_and_different_solo_stakes():
     )
     assert "tied" in coach.describe(turn, dict(result, gap=0))
     assert "90 points" in coach.describe(turn, dict(result, flag=True))
+
+
+def test_revisit_needs_two_paired_player_view_results_even_offline():
+    game = auction()
+    repeat = dict(best="Vraag", paired=True)
+    for evidence, expected in (
+        ({}, "Earlier flag"),
+        (dict(paired=True), "Earlier flag"),
+        (dict(paired=True, repeat=dict(repeat, best="Piccolo")), "Earlier flag"),
+        (dict(paired=True, repeat=dict(repeat, paired=False)), "Earlier flag"),
+        (dict(paired=True, repeat=dict(repeat, unresolved=True)), "Earlier flag"),
+        (dict(unresolved=True, paired=True, repeat=repeat), "Earlier flag"),
+        (dict(paired=True, repeat=repeat), "Revisit"),
+    ):
+        result = dict(flag=True, best="Vraag", actual=0, **evidence)
+        event = coach.replay(game, [result], read_only=True)["events"][0]
+        assert event["coaching"] == expected
+        assert event["analysis"] == result
+    for result in (dict(fixed=dict(flag=True)), dict(forced=True, flag=True)):
+        assert (
+            "coaching" not in coach.replay(game, [result], read_only=True)["events"][0]
+        )

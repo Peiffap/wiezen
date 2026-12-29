@@ -17,8 +17,19 @@ function optionGroups(e, result) {
   return [...groups.values()];
 }
 
-function revisit(r) {
-  return r?.flag && !r.unresolved && r.paired !== false;
+function moveMark(e, pending) {
+  if (e.seat !== 0 || !e.context || e.forced) return;
+  const r = e.analysis;
+  if (e.coaching === "Revisit") return ["!", "Revisit"];
+  if (!r?.options?.length) {
+    if (!Number.isFinite(r?.actual) && (pending || ["running", "queued"].includes(e.position?.state))) return ["…", "Pending"];
+    return;
+  }
+  const groups = optionGroups(e, r);
+  const best = groups.find(g => g.top);
+  if (best?.chosen && best.actions.length > 1) return ["=", "Equivalent top choice"];
+  if (r.unresolved || r.paired === false || (best?.chosen && groups.some(g => !g.top && g.row.contender && g.row.paired !== false)))
+    return ["?", "Unresolved"];
 }
 
 function comparison(r, gap) {
@@ -98,7 +109,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
   const { events, names, scores } = data;
   const last = events.length - 1;
   const own = events.flatMap((e, i) => (e.seat === 0 && e.context ? [i] : []));
-  const flagged = own.filter((i) => revisit(events[i].analysis));
+  const flagged = own.filter((i) => events[i].coaching === "Revisit");
   const storage = "wiezen-replay-" + data.key;
   let state = root.view;
   try {
@@ -292,7 +303,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       else if (equivalent) status = "Equivalent top choice";
       else if (match) status = challengers.length ? "Top estimate · unresolved" : "Top estimate";
       else if (r.unresolved || r.paired === false) status = "Unresolved";
-      else if (e.seat === 0 && revisit(r)) status = "Revisit";
+      else if (e.coaching) status = e.coaching;
       else status = e.seat === 0 ? "Uncertain" : "Alternative";
     }
     let badge = `<span class="badge ${status === "Revisit" ? "warn" : ""}">${status}</span>`;
@@ -388,12 +399,11 @@ export default function ({ parentElement, data, setTriggerValue }) {
         const actions = moves
           .map((e, k) => {
             const name = e.seat === null ? "" : names[e.seat];
-            const mark =
-              !state.fixed && e.seat === 0 && revisit(e.analysis) ? '<span aria-label="Revisit" class="warning">!</span>' : "";
+            const mark = !state.fixed && moveMark(e, data.pending);
             return go(
               first + k,
-              `<small>${esc(name)}</small> ${move(e.action)}${mark}`,
-              e.label + " · " + name + " " + e.action,
+              `<small>${esc(name)}</small> ${move(e.action)}${mark ? `<span aria-hidden="true" class="${mark[0] === "!" ? "warning" : "mark"}">${mark[0]}</span>` : ""}`,
+              e.label + " · " + name + " " + e.action + (mark ? " · " + mark[1] : ""),
               e.seat === 0 && e.context ? "mine" : "",
             );
           })
@@ -433,8 +443,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const picked = groups.find(g => g.actions.includes(answer));
     const row = picked?.row;
     const best = top?.actions.map(move).join(" ") ?? "—";
-    const confirmed = picked?.chosen && revisit(e.analysis) && e.analysis.paired &&
-      e.analysis.repeat?.paired && !e.analysis.repeat.unresolved && top?.actions.includes(e.analysis.repeat.best);
+    const confirmed = picked?.chosen && e.coaching === "Revisit";
     let status;
     if (!row || !top) status = "Comparison unavailable";
     else if (picked === top) {
@@ -488,7 +497,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
         : `<button data-try="${next(exercises, i)}">Try next decision</button>` : ""}
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
       </main><aside aria-live="polite">${root.retry ? feedback(e, groups, top) : ""}${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
-      <section class="moves"><small>Move list ${help("moves", "Move list and coaching", "Select a round or move, or use ← and →. Revisit marks a personal choice when two searches agree on a better alternative. Forced moves are excluded. Gaps overlap and cannot be added.")}</small><div class="moveset">${history()}</div></section>`;
+      <section class="moves"><small>Move list ${help("moves", "Move list and coaching", "Select a move or use ← and →. ! means two paired player-view searches confirmed a better choice. = means equivalent top choices. ? means unresolved. … means pending. Forced moves are excluded. Gaps overlap and cannot be added.")}</small><div class="moveset">${history()}</div></section>`;
     closeHelp = bindHelp(root);
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {

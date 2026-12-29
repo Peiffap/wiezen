@@ -150,6 +150,7 @@ const review = {
       context: "Follow suit",
       label: "Trick 2",
       won: base.won,
+      coaching: "Revisit",
       analysis_origin: {run: 17, model: "Rust A", clock: "30s", time: "2026-12-29 12:05:07 CET", policy: "reference-focus-v1", build: "synthetic"},
       fixed_origin: {run: 17, model: "Rust A", clock: "30s", time: "2026-12-29 12:05:37 CET", build: "synthetic"},
       fixed: {best:"CQ", actual:2.1, preferred:2.1, options:[opt("CQ",2.1,0.82),opt("C3",0.7,0.53)]},
@@ -177,6 +178,10 @@ const review = {
     { kind: "end", seat: null, label: "Result", action: base.contract, won: [3, 4, 3, 3] },
   ],
 };
+const marked = structuredClone(review);
+marked.events[1].analysis = null;
+marked.events[1].position = {state:"running"};
+marked.events[4].analysis.options.push({...opt("D9", 1.58, 0.6), paired:true, contender:true});
 const exchanged = {
   ...review, key:"swapped", dealer:3, contract:"Miserie", side:[3], trump:null, target:0,
   exchange:["C3",0], available:false, source:"manual",
@@ -321,6 +326,7 @@ const fixture = {
   retry: markup("review", "review", review, "retry"),
   answer: markup("review", "review", review, "retry-answer"),
   exchange: markup("review", "review", exchanged, "exchange"),
+  marks: markup("review", "review", marked),
 };
 for (const [file, views] of Object.entries({
   navigation: ["navigation"],
@@ -332,6 +338,7 @@ for (const [file, views] of Object.entries({
   retry: ["retry"],
   answer: ["answer"],
   exchange: ["exchange"],
+  marks: ["marks"],
   tables: ["play", "assist"],
   archive: ["archive"],
 })) {
