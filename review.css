@@ -295,3 +295,18 @@ aside button[data-position]:enabled {
 aside button[data-position]:hover:enabled {
   background: var(--accent-hover);
 }
+/* Wrap the source, contract and result as units on narrow tables. */
+header h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+header h1 span {
+  margin-left: 0;
+}
+@container (max-width:430px) {
+  header h1 span {
+    order: -1;
+  }
+}

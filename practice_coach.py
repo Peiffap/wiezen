@@ -223,6 +223,8 @@ def replay(game, results, *, read_only=None):
     return dict(
         read_only=read_only,
         session_id=game.get("session_id"),
+        source=game.get("source"),
+        game_no=game.get("game_no"),
         events=events,
         names=names,
         scores=game["scores"],

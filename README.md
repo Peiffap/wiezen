@@ -90,6 +90,10 @@ In **Review**, expand **Session standings** to see earlier scoreboards.
 ## Review a deal
 
 Open **Review** or `/?mode=review` to browse bot and manual games together.
+Blue **Play** labels with a robot mark games against bots. Purple **Assist**
+labels with two people mark manually entered games. These labels follow each
+game into the library and replay in both Streamlit themes.
+
 Switching between **Play**, **Review** and **Assist** keeps your live table,
 analysis clocks and pending manual score in this session.
 

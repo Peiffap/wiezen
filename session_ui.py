@@ -35,6 +35,15 @@ def configure(source, **changes):
     return True
 
 
+def mode_label(source, session_id=None):
+    label = "Play" if source == "practice" else "Assist"
+    session = f" · Session {session_id}" if session_id else ""
+    st.html(
+        f'<span class="wiezen-mode" data-wiezen="{source}">{label}{session}</span>',
+        width="content",
+    )
+
+
 def controls(source, *, reset_hand=None):
     """Render before table widgets so a reset can discard their old values."""
     state = st.session_state
@@ -45,8 +54,7 @@ def controls(source, *, reset_hand=None):
         if key not in state:
             state[key] = scoreboard.load(practice_review.HISTORY, source)
         board = state[key]
-        title = f"Session {board.session_id}" if board.session_id else "New table"
-        st.caption(f"{label} · {title}")
+        mode_label(source, board.session_id)
         if st.button("New session", key=f"new_{source}", width="stretch"):
             state.confirm_session = source
         if state.get("confirm_session") == source:

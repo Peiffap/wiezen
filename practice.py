@@ -19,7 +19,7 @@ import session_ui
 import strategy
 from practice_coach import SEATS
 from rl.player_names import LABELS
-from table_ui import live_view, table_component
+from table_ui import MODE_STYLE, live_view, table_component
 
 RUST_PLAYER = LABELS["rust_a"]
 
@@ -241,6 +241,7 @@ def navigation():
         if state.practice_page is None:
             state.practice_page = previous
 
+    st.html(MODE_STYLE)
     page = st.segmented_control(
         "Wiezen",
         ["Play", "Review", "Assist"],
@@ -357,6 +358,7 @@ def render(native):
     view.update(
         token=token,
         number=match["number"],
+        session_id=st.session_state.play_board.session_id,
         totals=match["totals"],
         picks=match["picks"],
         names=match.get("names", SEATS),
@@ -478,6 +480,7 @@ def manual_table(state, actor, *, bids=None, cards=()):
     token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}-{state.play_revision}"
     view = dict(
         manual=True,
+        session_id=state.assist_board.session_id,
         token=token,
         number=state.game_no,
         names=state.players,
