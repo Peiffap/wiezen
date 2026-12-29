@@ -84,7 +84,7 @@ def test_reconstruct_hindsight_once_without_putting_it_in_public_turns(
     def inspect(turn):
         fixed = turn.inputs.get("fixed_hands")
         if fixed is not None:
-            assert fixed[0] == turn.inputs["hand"]
+            assert fixed[0] == strategy.codec.mask(turn.inputs["hand"])
             assert len(builds) == 1
         return dict(options=[], actual=1)
 
