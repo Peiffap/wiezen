@@ -63,11 +63,7 @@ pub(super) fn possible_cards(
         after[seat].remove(card);
         records.push((actor.0, card));
         let lead = if forced { Some(card) } else { opening };
-        if sampling::DealSampler::with_exchange(
-            after, &records, [0; 4], declared, lead, true, exchange,
-        )
-        .is_ok()
-        {
+        if sampling::DealSampler::validate(after, &records, declared, lead, exchange).is_ok() {
             possible.0 |= 1 << card.index();
         }
         records.pop();
