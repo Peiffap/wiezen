@@ -10,8 +10,10 @@ from pathlib import Path
 
 from rl.measurement import digest
 
-A = "7e7ad87b4de5e241008e56f3f03ae645076021a2a9b37d515cd6a14c1dcf25e1"
-B = "34cd65f92fefb3d9aed86c53782b6d504696c9c1c3ceada9a09600cd92599490"
+HARNESS_REV = "7e7ad87b4de5e241008e56f3f03ae645076021a2a9b37d515cd6a14c1dcf25e1"
+AFTER_29 = "34cd65f92fefb3d9aed86c53782b6d504696c9c1c3ceada9a09600cd92599490"
+AFTER_31 = "327d0e86c1eff548ada099b70042db0eb999f7342b1dd2472b3d77c7d6da6d4c"
+STUDIES = {"27-29": (HARNESS_REV, AFTER_29), "31": (AFTER_29, AFTER_31)}
 
 
 def capture(*cmd):
@@ -99,12 +101,11 @@ def build(root, arm, rev):
     return result
 
 
-def pins(root):
+def pins(root, study="27-29"):
     a, b = [json.loads((root / f"{k}.json").read_text()) for k in "AB"]
     if (
         a["settings"] != b["settings"]
-        or a["source"] != A
-        or b["source"] != B
+        or (a["source"], b["source"]) != STUDIES[study]
         or a["sha"] == b["sha"]
         or any(m["dirty"] for m in (a, b))
     ):
@@ -115,8 +116,10 @@ def pins(root):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
-    root = p.parse_args().root.resolve()
+    p.add_argument("--study", choices=STUDIES, default="27-29")
+    args = p.parse_args()
+    root = args.root.resolve()
     root.mkdir()
-    build(root, "A", A)
-    build(root, "B", B)
-    pins(root)
+    for arm, revision in zip("AB", STUDIES[args.study], strict=True):
+        build(root, arm, revision)
+    pins(root, args.study)
