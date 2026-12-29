@@ -159,6 +159,9 @@ def archive_report(payload):
     events = payload["events"]
     lines = [
         f"# Wiezen · {_text(payload['contract'])}",
+        f"Session {payload['session_id']}"
+        if payload.get("session_id")
+        else "Unassigned",
         f"Dealer seat {payload['dealer']} · Turned card {payload['turned']} · Trump {payload['trump'] or 'none'}",
         "Declaring seats · " + (", ".join(map(str, payload["side"])) or "none"),
         _table(

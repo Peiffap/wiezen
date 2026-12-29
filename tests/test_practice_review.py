@@ -344,7 +344,7 @@ def test_finished_table_saves_once_and_links_to_that_deal(
     app.query_params["mode"] = "practice"
     app.session_state["practice_match"] = dict(
         table=table,
-        number=14,
+        number=1,
         totals=[0] * 4,
         key="test",
         picks=[("Rust · full rollouts", 200, 500)] * 3,
@@ -356,7 +356,7 @@ def test_finished_table_saves_once_and_links_to_that_deal(
     assert not any(b.label == "Analyze this deal" for b in app.button)
     assert review.status(path) == {app.session_state["review_key"]: "queued"}
     selected = archive(app)
-    assert selected["games"][0]["game_no"] == 14
+    assert selected["games"][0]["game_no"] == 1
     assert selected["games"][0]["number"] == 1
     assert selected["games"][0]["key"] == selected["selected"]
     game = next(iter(review.history(path).values()))[0]
@@ -384,7 +384,7 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     app.run()
     original = app.session_state["practice_match"]["table"].view()
     app.toggle(key="practice_help").set_value(True).run()
-    app.slider(key="bid_seconds").set_value(3).run()
+    app.slider(key="practice_bid_seconds").set_value(3).run()
     app.button(key="practice_hint").click().run()
     assert not app.exception
     assert len(calls) == 1 and calls[0][1] == 3
@@ -395,7 +395,7 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     app.segmented_control(key="practice_page").select("Review").run()
     app.segmented_control(key="practice_page").select("Play").run()
     assert not app.exception and app.toggle(key="practice_help").value
-    assert app.slider(key="bid_seconds").value == 3
+    assert app.slider(key="practice_bid_seconds").value == 3
     assert len(calls) == 1 and "Suggested move" in app.success[0].value
 
 
@@ -456,7 +456,7 @@ def test_live_hint_groups_explicit_matches_only_on_the_human_turn(monkeypatch):
 
         import practice
 
-        st.session_state.play_seconds = 3
+        st.session_state.practice_play_seconds = 3
         practice.hints(st.session_state.view)
 
     app = AppTest.from_function(table)

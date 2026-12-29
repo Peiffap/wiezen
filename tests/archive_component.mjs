@@ -125,3 +125,37 @@ test("repeated practice opponents collapse without losing searchable labels", ()
   assert.match(list.innerHTML, /You · 3 × Rust · full rollouts/);
   assert.doesNotMatch(list.innerHTML, /Assist/);
 });
+
+test("filter sessions separately from game numbers, including earlier unassigned deals", () => {
+  const { root, data, paint, search, click, list, clicks } = fixture(5);
+  data.games[0].session_id = data.games[2].session_id = 12;
+  data.games[1].session_id = 2;
+  paint();
+  const filter = root.querySelector("select");
+  assert.match(filter.innerHTML, /Play · Session 12/);
+  assert.match(filter.innerHTML, /Assist · Session 2/);
+  assert.match(list.innerHTML, /Session 12 · 2026/);
+  search("session #2");
+  assert.match(list.innerHTML, /Session 2 · 2026/);
+  assert.doesNotMatch(list.innerHTML, /Session 12/);
+  click({do:"clear"});
+  filter.value = "12";
+  filter.onchange();
+  assert.equal(list.innerHTML.match(/class="deal"/g).length, 2);
+  search("game 3");
+  data.games[2].done++;
+  paint();
+  assert.equal(filter.value, "12");
+  assert.match(list.innerHTML, /Game 3/);
+  assert.doesNotMatch(list.innerHTML, /Game 1/);
+  click({do:"clear"});
+  assert.equal(filter.value, "");
+  filter.value = "old";
+  filter.onchange();
+  assert.match(list.innerHTML, /Unassigned/);
+  assert.doesNotMatch(list.innerHTML, /Session 12/);
+  click({do:"selected"});
+  assert.equal(filter.value, "");
+  assert.match(list.innerHTML, /aria-current/);
+  assert.deepEqual(clicks, []);
+});
