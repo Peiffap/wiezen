@@ -52,7 +52,7 @@ def init(root, probe, source, native):
     )
 
 
-def run(root, folder, kind, inputs, *, meter=None):
+def run(root, folder, kind, inputs, *, meter=None, exact_test=None):
     """Run one ignored test on a fresh output. A failed stage cannot be appended."""
     check(not (root / "pause").exists(), "Study paused")
     target = root / "probe"
@@ -84,6 +84,18 @@ def run(root, folder, kind, inputs, *, meter=None):
         "--nocapture",
         "--test-threads=1",
     ]
+    if exact_test is not None:
+        check(
+            kind == "bank"
+            and meter is None
+            and exact_test
+            in (
+                "table::ordered_probe::ordered_bank",
+                "table::ordered_probe::ordered_streams",
+            ),
+            "Bad stream test",
+        )
+        cmd[1:2] = ["--exact", exact_test]
     put(
         folder / (kind + ".manifest"),
         dict(
