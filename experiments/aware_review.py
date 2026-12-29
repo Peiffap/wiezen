@@ -27,7 +27,7 @@ def inputs(pilot):
         yield f"{deal} {prefix} {search} {probe} 128 4"
 
 
-def price(probe, folder, arm):
+def price(probe, folder, arm, *, parent=None, ancestors=(), cap=CAP):
     """The Rust test receives only saved synthetic prefixes and independent streams."""
     source = folder / "review.in"
     output = folder / (arm + ".out")
@@ -36,10 +36,16 @@ def price(probe, folder, arm):
         RAYON_NUM_THREADS="1",
         RUST_TEST_THREADS="1",
         WIEZEN_AWARE_ARM=arm,
-        WIEZEN_AWARE_CAP=str(CAP),
+        WIEZEN_AWARE_CAP=str(cap),
         WIEZEN_AWARE_INPUT=str(source),
         WIEZEN_AWARE_OUTPUT=str(output),
     )
+    check(
+        (arm in ("G1", "G2")) == (parent is not None) == bool(ancestors),
+        "Missing or unexpected lineage",
+    )
+    if parent is not None:
+        env["WIEZEN_AWARE_PARENT"] = str(parent)
     with (folder / (arm + ".log")).open("x") as f:
         subprocess.run(
             [probe, "frozen_auction", "--ignored", "--test-threads=1"],
@@ -49,11 +55,11 @@ def price(probe, folder, arm):
             check=True,
         )
     check("1 passed;" in (folder / (arm + ".log")).read_text(), "Missing Rust test")
-    rows = parse(output, arm, sources(source), [])
+    rows = parse(output, arm, sources(source), ancestors)
     check(
         sum(r["work"]["visits"] + r["work"]["standalone"] for r in rows)
         + rows[-1]["work"]["remaining"]
-        == CAP,
+        == cap,
         "Mismatched cap",
     )
     return rows
