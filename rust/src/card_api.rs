@@ -227,7 +227,7 @@ fn position(
             "Known cards conflict with played_records",
         ));
     }
-    if hand.len() as usize + plays.iter().filter(|(p, _)| *p == seat).count() != 13 {
+    if !hand.complete_after(plays.iter().filter(|(p, _)| *p == seat).count()) {
         return Err(PyValueError::new_err(
             "The acting seat must supply its complete remaining hand",
         ));

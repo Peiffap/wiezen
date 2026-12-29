@@ -288,6 +288,9 @@ table. Without voids the sampler skips it entirely. Manual validation and
 the Assist picker use the same branch and suit constraints but stop at
 the first feasible completion. They skip card materialization, retain
 only impossible suffixes during the check and cannot draw from a partial plan.
+When the actor's known cards and recorded plays account for all 13 cards,
+the picker restricts candidates to that remaining hand. It still excludes
+played cards and other owners' cards and validates each surviving choice.
 
 Run `cargo test --release --locked --manifest-path rust/Cargo.toml constrained_sampling_streams -- --nocapture`
 to compare with the seeded hands and RNG state frozen at `73afc04` and

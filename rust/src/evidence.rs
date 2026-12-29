@@ -23,7 +23,7 @@ pub(super) fn review_hands(
     }
     let hands = seat_map(raw);
     for p in 0..4 {
-        if hands[p].len() + played[p].len() != 13 {
+        if !hands[p].complete_after(played[p].len() as usize) {
             return Err(format!(
                 "wrong remaining hand size in fixed_hands for seat {p}"
             ));
@@ -49,8 +49,15 @@ pub(super) fn possible_cards(
 ) -> Hand {
     let seat = actor.0 as usize;
     let mut candidates = Hand((1 << 52) - 1);
-    for (_, card) in &records {
+    let mut played = 0;
+    for (player, card) in &records {
         candidates.remove(*card);
+        played += usize::from(*player == actor.0);
+    }
+    // At capacity an unknown card would be a fourteenth card. Intersect
+    // with the existing mask to keep recorded cards excluded.
+    if known[seat].complete_after(played) {
+        candidates.0 &= known[seat].0;
     }
     for (i, h) in known.iter().enumerate() {
         if i != seat {
@@ -63,6 +70,8 @@ pub(super) fn possible_cards(
         after[seat].remove(card);
         records.push((actor.0, card));
         let lead = if forced { Some(card) } else { opening };
+        #[cfg(test)]
+        tests::PICKER_CHECKS.set(tests::PICKER_CHECKS.get() + 1);
         if sampling::DealSampler::validate(after, &records, declared, lead, exchange).is_ok() {
             possible.0 |= 1 << card.index();
         }
@@ -115,8 +124,7 @@ pub(super) fn play_evidence(
             }
             if (!shown && p != seat.0 as usize)
                 || (p == seat.0 as usize && *hand != known[p])
-                || hand.len() as usize + records.iter().filter(|(s, _)| *s as usize == p).count()
-                    != 13
+                || !hand.complete_after(records.iter().filter(|(s, _)| *s as usize == p).count())
             {
                 return Err("every open declarer must expose their complete remaining hand".into());
             }
@@ -210,6 +218,50 @@ fn original_hands(
 mod tests {
     use super::*;
     use crate::{declarer_mask, DealSampler, SeedableRng, StdRng};
+
+    thread_local! {
+        pub(super) static PICKER_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn picker_restricts_validation_only_at_full_capacity() {
+        let pick = |known, records| {
+            PICKER_CHECKS.set(0);
+            let mask = possible_cards(known, records, None, None, None, PlayerId(1), false);
+            (mask, PICKER_CHECKS.get())
+        };
+        let card = |s| Card::parse(s).unwrap();
+        let mut known = [Hand(0x1fff), Hand(0x1fff << 13), Hand(0), Hand(1 << 39)];
+        assert_eq!(pick(known, vec![]), (known[1], 13));
+        assert!(known[1].remove(card("C2")));
+        let (partial, checks) = pick(known, vec![]);
+        assert_eq!(checks, 38);
+        assert!(partial.contains(card("C2")));
+
+        // This time C2 was played by the actor. Two of seat zero's cards
+        // have also been played, including the current lead.
+        let records = vec![
+            (0, card("H2")),
+            (1, card("C2")),
+            (2, card("D2")),
+            (3, card("S3")),
+            (0, card("H3")),
+        ];
+        assert!(known[0].remove(card("H2")) && known[0].remove(card("H3")));
+        assert_eq!(pick(known, records.clone()), (known[1], 12));
+        assert!(known[1].remove(card("C3")));
+        let (partial, checks) = pick(known, records.clone());
+        assert_eq!(checks, 35);
+        assert!(partial.contains(card("C3")));
+
+        // Even a full-size mask cannot reintroduce a recorded card or
+        // one owned by another seat. Contradictions invalidate every choice.
+        for conflict in ["C2", "S2"] {
+            let mut bad = known;
+            bad[1].insert(card(conflict)).unwrap();
+            assert_eq!(pick(bad, records.clone()), (Hand(0), 11));
+        }
+    }
 
     #[test]
     fn hindsight_requires_exact_remaining_sizes_and_all_known_owners() {

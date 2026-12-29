@@ -439,6 +439,8 @@ def test_batch_picker_matches_individual_ownership_and_order(monkeypatch):
 
     monkeypatch.setattr(core, "possible_cards", observe)
     clubs = {"C" + rank for rank in rules.RANKS}
+    exposed = clubs - {"C2", "C3"} | {"D2", "D3"}
+    prefix = [(2, "C2"), (3, "C3"), (0, "H2")]
     swapped = HAND - {"HA"} | {"C2"}
     cases = [
         (HAND, [], 1, 0, "HA", "Miserie", 1, None, {}),
@@ -478,6 +480,10 @@ def test_batch_picker_matches_individual_ownership_and_order(monkeypatch):
             {},
         ),
     ]
+    # Full and partial exposures must follow clubs. H3 conflicts with seat zero.
+    for shown in (exposed, exposed - {"C4"}, exposed - {"C4"} | {"H3"}):
+        extra = dict(open_hands={1: shown})
+        cases.append((HAND, prefix, 1, 0, "HA", "Miserie op tafel", 1, None, extra))
     for hand, records, actor, dealer, turned, label, declarer, partner, extra in cases:
         args = dealer, turned, label, declarer, partner
         menu = rules.validate_play(hand, records, actor, rules.MENU, *args, **extra)
@@ -489,6 +495,10 @@ def test_batch_picker_matches_individual_ownership_and_order(monkeypatch):
                 continue
             expected.append(card)
         assert menu == expected
+        if records == prefix:
+            assert set(menu) == (
+                set() if "H3" in extra["open_hands"][1] else clubs - {"C2", "C3"}
+            )
         if label == "Miserie" and not extra:
             assert set(menu) == rules.DECK - HAND
         if label == "Troela":

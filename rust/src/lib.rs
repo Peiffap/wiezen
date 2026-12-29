@@ -361,6 +361,10 @@ impl Hand {
     fn len(self) -> u32 {
         self.0.count_ones()
     }
+    /// Capacity only. Ownership, voids and declarations still need validation.
+    fn complete_after(self, plays: usize) -> bool {
+        self.len() as usize + plays == 13
+    }
     fn cards(self) -> impl Iterator<Item = Card> {
         let mut bits = self.0;
         std::iter::from_fn(move || {
