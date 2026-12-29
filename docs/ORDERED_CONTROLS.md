@@ -58,3 +58,31 @@ opening actor, physical menu and contract. The two partnership roles
 are reversed. Run the above command with a new destination and
 `--group previous_pass` for this supplemental cohort only. No
 estimate is pooled with the original groups.
+
+## Observed support and response
+
+The ordinary controls used harness `3c707c4` and the supplemental
+replay used `232255b`. Both used the same `a7ccdbc` test probe
+(`1ddbda9280ad`) and API 16 bridge (`854436c9d4fe`). Each TV is
+total variation, half the sum of absolute changes in probabilities.
+Here the first two TV columns describe the distribution over 128
+indexed proposals. Brackets give 95% whole-deal intervals. The
+owner columns average TV over remaining hidden cards.
+
+| Block | Eligible deals | History TV | Repeat TV | Owner history / repeat | Mean ESS |
+|---|---:|---:|---:|---:|---:|
+| 0 empty | 16 | 0 | 0 | 0 / 0 | 128 |
+| 1 reopened, roles reversed | 16 | .315 [.306, .322] | .321 [.309, .333] | .048 / .047 | 82.9 |
+| 2 displaced Misérie | 16 | .291 [.258, .329] | .204 [.186, .224] | .080 / .057 | 80.5 |
+| 3 unfinished scripts | 0 | — | — | — | — |
+| Post-swap public void | 1 | .251 | .210 | .031 / .026 | 103.2 |
+| 4 supplemental, roles reversed | 16 | .427 [.419, .435] | .413 [.401, .427] | .069 / .063 | 68.6 |
+
+The opening retained uniform probabilities exactly. Displaced
+Misérie shifted predicted ownership despite a common standing
+contract. The post-swap result is one example. The two joined
+comparisons also reverse the partners' roles. Across these cases
+the shifts are comparable in size to changing only the price seed.
+Both distances are descriptive. Subtracting them does not estimate
+signal, and similar magnitudes cannot establish that information
+is absent. Scripted bids cannot tell us which posterior is better.
