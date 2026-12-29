@@ -377,8 +377,8 @@ fn run(arm: &str, input: &Path, output: &Path, parent: Option<&Path>, mut left: 
     };
     let mut out = fs::File::create_new(output).unwrap();
     writeln!(out, "arm {arm}").unwrap();
-    for (deal, pair) in seen.iter().zip(streams.chunks_exact(2)) {
-        writeln!(out, "source {deal} {} {}", pair[0], pair[1]).unwrap();
+    for (deal, [stream, proxy]) in seen.iter().zip(streams.as_chunks::<2>().0) {
+        writeln!(out, "source {deal} {stream} {proxy}").unwrap();
     }
     let input = fs::read_to_string(input).unwrap();
     assert!(!input.is_empty());
