@@ -39,9 +39,26 @@ impl State {
 }
 
 struct SuitSplit {
-    end: u128,
-    ways: u64,
+    // Keep every bit of the endpoint without padding each row entry to
+    // the alignment of u128. These bytes never leave the in-memory plan.
+    end: [u8; 16],
+    ways: u32,
     take: [u8; 4],
+}
+
+impl SuitSplit {
+    fn new(end: u128, ways: u64, take: [u8; 4]) -> Result<Self, &'static str> {
+        Ok(Self {
+            end: end.to_ne_bytes(),
+            // Each of at most 13 cards can go to one of four seats.
+            ways: ways.try_into().map_err(|_| "suit count overflow")?,
+            take,
+        })
+    }
+
+    fn end(&self) -> u128 {
+        u128::from_ne_bytes(self.end)
+    }
 }
 
 // One plan per public position. Voids stay constant across all its branches.
@@ -74,7 +91,7 @@ impl Plan {
             return Ok(u128::from(state.caps == [0; 4]));
         }
         if let Some(row) = self.rows.get(&state) {
-            return Ok(row.last().map_or(0, |split| split.end));
+            return Ok(row.last().map_or(0, SuitSplit::end));
         }
         let n = state.counts[state.suit as usize];
         let limits: [u8; 4] = std::array::from_fn(|p| {
@@ -104,7 +121,7 @@ impl Plan {
                         .checked_mul(u128::from(ways))
                         .and_then(|w| end.checked_add(w))
                         .ok_or("exact deal-count overflow")?;
-                    row.push(SuitSplit { end, ways, take });
+                    row.push(SuitSplit::new(end, ways, take)?);
                 }
             }
         }
@@ -184,11 +201,12 @@ impl Plan {
             let (cards, rest) = deck.split_at(n as usize);
             deck = rest;
             let row = &self.rows[&state];
-            let draw = ticket.unwrap_or_else(|| seeded::ticket128(rng, row.last().unwrap().end));
-            let i = row.partition_point(|split| split.end <= draw);
+            let draw = ticket.unwrap_or_else(|| seeded::ticket128(rng, row.last().unwrap().end()));
+            let i = row.partition_point(|split| split.end() <= draw);
             let split = &row[i];
             if let Some(rank) = &mut ticket {
-                let local = if i == 0 { draw } else { draw - row[i - 1].end };
+                let start = if i == 0 { 0 } else { row[i - 1].end() };
+                let local = draw - start;
                 let ways = u128::from(split.ways);
                 unrank(assigned, cards, split.take, ways, local % ways)?;
                 *rank = local / ways;
@@ -948,6 +966,62 @@ impl PrivateDraws {
 mod tests {
     use super::*;
     use rand::{RngExt, SeedableRng};
+
+    #[test]
+    fn suit_split_preserves_endpoints_and_all_suit_counts() {
+        assert_eq!(std::mem::size_of::<SuitSplit>(), 24);
+        for n in 0..=13 {
+            let mut total = 0u64;
+            for a in 0..=n {
+                for b in 0..=n - a {
+                    for c in 0..=n - a - b {
+                        let take = [a, b, c, n - a - b - c];
+                        let ways = multinomial4(n, take);
+                        let split = SuitSplit::new(u128::MAX, ways, take).unwrap();
+                        assert_eq!(split.end(), u128::MAX);
+                        assert_eq!(split.take, take);
+                        assert_eq!(u64::from(split.ways), ways);
+                        total += ways;
+                    }
+                }
+            }
+            assert_eq!(total, 4u64.pow(u32::from(n)));
+        }
+    }
+
+    #[test]
+    fn private_ace_fallback_keeps_the_exact_deal_and_rng_position() {
+        // Seat 1 already holds two aces. Only seat 2 can take HA and
+        // its second slot can hold any of the twelve unseen non-aces.
+        let public = [
+            Hand(0xfff | (1 << 26)),
+            Hand((1 << 25) | (1 << 38)),
+            Hand(0x7ff << 13),
+            Hand(0x1fff << 39),
+        ];
+        let voids = [0, 8, 0, 0];
+        let played = [Hand(0); 4];
+        let private = PrivateDraws::new(public, played, voids, None, None, true, None).unwrap();
+        let exact = DealSampler::new(public, &[], voids, None, None, true).unwrap();
+        assert_eq!(exact.total, 12);
+        let ace = Card::parse("HA").unwrap();
+        for seed in 0..64 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let mut reference = rng.clone();
+            let rejected = (0..8).all(|_| {
+                let hands = private.choice.draw(private.seats, &mut reference).unwrap();
+                hands[1].contains(ace)
+            });
+            if rejected {
+                let expected = exact.draw(&mut reference).unwrap();
+                assert!(expected[2].contains(ace));
+                assert_eq!(private.draw(&mut rng).unwrap(), expected);
+                assert_eq!(rng.random::<u64>(), reference.random::<u64>());
+                return;
+            }
+        }
+        panic!("no stream reached the eight-rejection fallback");
+    }
 
     // Include the next RNG word to detect even a change in unused tickets.
     // The fingerprint covers whole, ordered hands, not just suit lengths.
