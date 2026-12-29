@@ -54,3 +54,49 @@ Only use complete.json after the read-only audit verifies all stages,
 file hashes, work totals and the remaining balance. Raw outputs include
 simulation outcomes. Report only support and resource use. Review those
 figures before freezing a separate assessment on dcd0–dcdf.
+
+## Independent assessment after the cost pilot
+
+The [archived pilot harness](https://github.com/Peiffap/wiezen/tree/2180a73)
+completed all seven stages at 3,083,923,964 visits. It covered 22 offers
+on eight opening hands. No losses entered the size decision.
+
+Freeze **144 consecutive deals** in dcd0, retaining every offer on the
+first **64** initial Vraag hands or a shortfall. Three independent actor
+labels and three paired forecasts per view supplement the original
+response and its exact replay. The 176-offer projection from the ledger
+is 28,005,128,724 visits. This uses nine times the teacher cost, eight
+times the replay and repeat cost, and 24 times the two forecasting costs.
+The single **36 billion** ceiling spans all 11 stages. Cost tails could
+exceed it. No refill, partial comparison, selective restart or extension.
+
+Set PILOT to the archived pilot directory and ROOT to a fresh directory
+that does not yet exist. Use the same PRIOR inventory plus any intervening
+inputs. The harness verifies the original freeze, ledger and executable.
+It adds all seven pilot inputs automatically and rejects any missing
+prior file digest, direct overlap with dcd0–dcdf or XOR companion overlap.
+It reads no pilot labels for scoring.
+
+```bash
+uv run --no-sync python -m experiments.mechanism.continuation freeze-assessment \
+    "$ROOT" "$PILOT" "$LIBRARY/cases.jsonl" "${PRIOR[@]}"
+```
+
+Obtain independent review of the printed PIN, 144 requests, exclusions,
+probe and harness before the separate run permission. Then use the run
+and audit commands above. Share ROOT/index.html, which updates after
+whole stages. Keep the approved analysis checkout clean. The new
+assessment uses the same Rust driver ca7c848 at all stages. Preserve
+the pilot at its own pin.
+
+The [primary contrast](VOLUNTEER_POOLS.md#cost-pilot-and-independent-assessment)
+uses each stream's join Brier loss, averaged over streams within offer,
+then offers within opening hand. Compare A continuing minus A immediate
+against the original response. Repeat separately with the three new
+choices, averaging losses across the nine forecast and label combinations.
+Do not score averaged probabilities for this contrast. Use pointwise 95%
+whole-hand intervals and leave-one-hand ranges. Preserve unchanged offers,
+losses in both directions and the full legal menu. Unit weights and the
+historical proxy are secondary comparisons. Report signed displacement
+effects separately from action prediction errors. No result here establishes
+better play or authorizes a policy switch.
