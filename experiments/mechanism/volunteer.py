@@ -28,7 +28,7 @@ def teachers(start=0xDC90):
     return [f"{(start << 48) + i} {key(start + 1, i, 0)} 192 0 256" for i in range(144)]
 
 
-def panel(rows, requests):
+def panel(rows, requests, *, limit=64):
     games, offers = [], []
     source = iter(rows)
     asks = 0
@@ -81,7 +81,7 @@ def panel(rows, requests):
             if (
                 prefix
                 and prefix[0] == 53
-                and asks <= 64
+                and asks <= limit
                 and phase == "Auction"
                 and 54 in legal
                 and len(legal) > 1
@@ -111,7 +111,7 @@ def panel(rows, requests):
                 end=row[2],
                 visits=visits,
                 exchanges=exchanges,
-                retained=prefix[0] == 53 and asks <= 64,
+                retained=prefix[0] == 53 and asks <= limit,
             )
         )
     check(next(source, None) is None, "Trailing teacher rows")
