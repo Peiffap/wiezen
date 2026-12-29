@@ -8,8 +8,6 @@ mod measurements;
 #[cfg(all(test, feature = "rl"))]
 pub(crate) use measurements::*;
 
-const EVENT_STRIDE: u64 = 0x9e37_79b9_7f4a_7c15;
-
 pub(crate) const ID: &str = "ordered_outer_v2";
 
 /// Offline experiments may vary all five controls independently.
@@ -131,8 +129,9 @@ impl History {
             }
             _ => None,
         };
-        let seed =
-            settings.seed ^ 0xc653_48ef_0125_9b71 ^ (index as u64).wrapping_mul(EVENT_STRIDE);
+        let seed = settings.seed
+            ^ 0xc653_48ef_0125_9b71
+            ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();
         #[cfg(all(test, feature = "rl"))]
@@ -294,12 +293,6 @@ impl Model {
         };
         #[cfg(all(test, feature = "rl"))]
         let start = snapshot();
-        #[cfg(all(test, feature = "rl"))]
-        let settings = if root {
-            proposal_settings(settings)
-        } else {
-            settings
-        };
         let mut _events = 0;
         let log = self
             .history
