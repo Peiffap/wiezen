@@ -468,14 +468,28 @@ is compared with its frequency when that bid was available. Distinguish
 the proposed trump suit, opening passes, passes on a Vraag and later
 passes. For play, compare selected ranks with uniform legal choices in
 the same position, splitting by side, lead vs response and whether
-declarers score individually. Reproduce the frozen table from the root
-with a new output path and the same Rust build.
+declarers score individually. The historical fitter is retired.
+Use the archived choices from that run and the exact code below for a
+byte comparison. Current teacher runs need not reproduce that input.
+Define any new action groups or features once in Rust.
+
+Set `CHOICES` to the absolute path of the original synthetic choices file.
+Run from the repository root with the archived revision available locally.
+The output stays in a new temporary directory.
 
 ```sh
-export CHOICES="$(mktemp -d)/choices.txt"
-uv run --no-sync cargo test --release --locked --manifest-path rust/Cargo.toml --features rl --lib collect_choices -- --ignored
-uv run --no-sync python -m experiments.fit_beliefs "$CHOICES" > "$CHOICES.rs"
-diff rust/src/likelihoods.rs "$CHOICES.rs"
+(
+  set -eu
+  : "${CHOICES:?set CHOICES to the archived choices file}"
+  pin=d871221ee2ff131652a3a03b2f8fc02acccf6fe3379dd83ef7eb34d76c4992ad
+  work=$(mktemp -d)
+  git archive "$pin" experiments/__init__.py experiments/fit_beliefs.py | tar -x -C "$work"
+  test "$(shasum -a 256 < "$CHOICES" | cut -d' ' -f1)" = 1cd1ba094789f9a686edbaecc18d84207d89f6fb8f3c8fc9604df803151838fc
+  python=$(uv run --no-sync python -c 'import sys; print(sys.executable)')
+  (cd "$work" && "$python" -B -m experiments.fit_beliefs "$CHOICES") > "$work/ratios.rs"
+  test "$(shasum -a 256 < "$work/ratios.rs" | cut -d' ' -f1)" = 2f3823ece741e18eccc070444f8e6c4e2ffd3e08b8ba59ee284df5720eeeb5bc
+  cmp "$work/ratios.rs" rust/src/likelihoods.rs
+)
 ```
 
 **Limitations.** The teacher uses bounded private search. It produced no
