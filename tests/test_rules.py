@@ -423,3 +423,72 @@ def test_round_labels_are_the_only_projection_without_seats(seat):
     ):
         with pytest.raises(ValueError, match="Seat"):
             query()
+
+
+def test_batch_picker_matches_individual_ownership_and_order(monkeypatch):
+    core = strategy.require_native()
+    count = 0
+    batch = core.possible_cards
+
+    def observe(*args):
+        nonlocal count
+        count += 1
+        return batch(*args)
+
+    monkeypatch.setattr(core, "possible_cards", observe)
+    clubs = {"C" + rank for rank in rules.RANKS}
+    swapped = HAND - {"HA"} | {"C2"}
+    cases = [
+        (HAND, [], 1, 0, "HA", "Miserie", 1, None, {}),
+        (
+            HAND,
+            [(1, "C2")],
+            2,
+            0,
+            "HA",
+            "Miserie op tafel",
+            1,
+            None,
+            dict(open_hands={1: clubs}),
+        ),
+        (
+            swapped,
+            [],
+            1,
+            0,
+            "HA",
+            "Miserie",
+            0,
+            None,
+            dict(exchange=("HA", "C2", 1), refused=[("C4", 2)]),
+        ),
+        (clubs - {"CA"} | {"D2"}, [], 2, 0, "C2", "Troel", 1, 2, {}),
+        (clubs - {"CA"} | {"D2"}, [], 1, 0, "C3", "Troela", 2, 1, {}),
+        (
+            HAND,
+            [(1, "C2"), (2, "D2"), (3, "S2"), (0, "H2"), (1, "C3")],
+            2,
+            0,
+            "H2",
+            "Vraag alleen",
+            1,
+            None,
+            {},
+        ),
+    ]
+    for hand, records, actor, dealer, turned, label, declarer, partner, extra in cases:
+        args = dealer, turned, label, declarer, partner
+        menu = rules.validate_play(hand, records, actor, rules.MENU, *args, **extra)
+        expected = []
+        for card in strategy.DECK:
+            try:
+                rules.validate_play(hand, records, actor, card, *args, **extra)
+            except ValueError:
+                continue
+            expected.append(card)
+        assert menu == expected
+        if label == "Miserie" and not extra:
+            assert set(menu) == rules.DECK - HAND
+        if label == "Troela":
+            assert menu and all(card.startswith("H") and card != "HA" for card in menu)
+    assert count == len(cases)

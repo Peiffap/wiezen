@@ -57,6 +57,7 @@ def require_native():
         "validate_auction",
         "withdraw_dealer",
         "validate_position",
+        "possible_cards",
         "declaration",
         "partner_lead",
         "forced_opening",

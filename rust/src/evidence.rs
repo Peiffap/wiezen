@@ -35,6 +35,46 @@ pub(super) fn review_hands(
     Ok(hands)
 }
 
+/// A partially observed player's menu contains every feasible next card.
+/// Known owners and the ordered prefix are decoded once. Unknown cards
+/// stay unknown, even when only one completion remains.
+pub(super) fn possible_cards(
+    known: [Hand; 4],
+    mut records: Vec<(u8, Card)>,
+    declared: Option<(&str, u8, Option<u8>)>,
+    opening: Option<Card>,
+    exchange: Option<sampling::Exchange>,
+    actor: PlayerId,
+    forced: bool,
+) -> Hand {
+    let seat = actor.0 as usize;
+    let mut candidates = Hand((1 << 52) - 1);
+    for (_, card) in &records {
+        candidates.remove(*card);
+    }
+    for (i, h) in known.iter().enumerate() {
+        if i != seat {
+            candidates.0 &= !h.0;
+        }
+    }
+    let mut possible = Hand::default();
+    for card in candidates.cards() {
+        let mut after = known;
+        after[seat].remove(card);
+        records.push((actor.0, card));
+        let lead = if forced { Some(card) } else { opening };
+        if sampling::DealSampler::with_exchange(
+            after, &records, [0; 4], declared, lead, true, exchange,
+        )
+        .is_ok()
+        {
+            possible.0 |= 1 << card.index();
+        }
+        records.pop();
+    }
+    possible
+}
+
 /// Public cards constrain the deal used for play, even when already played.
 /// The exchange is reversed only for auction evidence and ace-count checks.
 pub(super) fn record_owner(
