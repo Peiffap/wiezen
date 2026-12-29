@@ -22,6 +22,7 @@ def test_position_players_include_the_research_samplers():
         "inference",
         "follow_count",
         "ordered",
+        "ordered16",
         "stratified",
         "stratified_ranks",
     }
@@ -179,7 +180,9 @@ def test_stratified_search_is_repeatable_and_keeps_actions_legal(engine, scenari
 
 
 @compiled
-@pytest.mark.parametrize("engine", ["inference", "uniform", "follow_count", "ordered"])
+@pytest.mark.parametrize(
+    "engine", ["inference", "uniform", "follow_count", "ordered", "ordered16"]
+)
 @pytest.mark.parametrize("scenario", ["reopened", "ordinary_play", "swapped", "open"])
 def test_opponent_inference_receives_the_recorded_private_position(engine, scenario):
     for seed in range(300):
@@ -202,7 +205,9 @@ def test_opponent_inference_receives_the_recorded_private_position(engine, scena
 
 
 @compiled
-@pytest.mark.parametrize("engine", ["inference", "follow_count", "ordered"])
+@pytest.mark.parametrize(
+    "engine", ["inference", "follow_count", "ordered", "ordered16"]
+)
 def test_overcalled_piccolo_changes_miserie_estimates_with_identical_cards(engine):
     # The first bidder leads the same two of hearts in both histories.
     # The second bidder won the auction and now decides what to discard.
@@ -536,7 +541,11 @@ def test_bounded_private_replies_preserve_every_fixed_bid_price(seed, prefix):
 
 @compiled
 @pytest.mark.parametrize("prefix", [[], [53], [53, 54, 52, 52]])
-def test_ordered_allocation_and_empty_prefix_parity(prefix):
+@pytest.mark.parametrize(
+    "name,identity",
+    [("ordered", "ordered_outer_v2"), ("ordered16", "ordered_outer_16_v1")],
+)
+def test_ordered_allocation_and_empty_prefix_parity(prefix, name, identity):
     _, _, legal, *_, fingerprint = native.position_view(0, prefix)
 
     def run(engine):
@@ -546,23 +555,30 @@ def test_ordered_allocation_and_empty_prefix_parity(prefix):
         row.pop("elapsed_ms")
         return row
 
-    for policy, control in [("ordered", "rust_a"), ("ordered_review", "review")]:
+    for policy, control in [(name, "rust_a"), (name + "_review", "review")]:
         result = run(policy)
-        assert result.pop("policy") == native.ORDERED_AUCTION == "ordered_outer_v2"
+        assert result.pop("policy") == identity
         assert [r[0] for r in result["actions"]] == legal
         assert len(result["comparisons"]) == len(legal)
-        assert result["allocation"] == (
-            "paired" if policy == "ordered" else "exhaustive"
-        )
+        assert result["allocation"] == ("paired" if policy == name else "exhaustive")
         if not prefix:
             assert result == run(control)
-        if policy == "ordered_review":
+        if policy == name + "_review":
             assert {r[2] for r in result["actions"]} == {16}
             assert result["full"] == 16 * (len(legal) - result["grouped"])
 
 
 @compiled
-def test_ordered_position_identity_is_explicit(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "name,marker,identity",
+    [
+        ("ordered", "ORDERED_AUCTION", "ordered_outer_v2"),
+        ("ordered16", "ORDERED_16", "ordered_outer_16_v1"),
+    ],
+)
+def test_ordered_position_identity_is_explicit(
+    tmp_path, monkeypatch, name, marker, identity
+):
     monkeypatch.setenv("RAYON_NUM_THREADS", "1")
     monkeypatch.setattr(bench, "schedule", lambda: iter([("dev", "opening")]))
     folder = tmp_path / "ordered"
@@ -571,7 +587,7 @@ def test_ordered_position_identity_is_explicit(tmp_path, monkeypatch):
         "run",
         str(folder),
         "--engine",
-        "ordered",
+        name,
         "--fixed",
         "2",
         "--name",
@@ -581,13 +597,8 @@ def test_ordered_position_identity_is_explicit(tmp_path, monkeypatch):
     run = folder / "runs" / "candidate"
     spec = json.loads((run / "settings.json").read_text())
     row = json.loads((run / "results.jsonl").read_text())
-    assert (
-        spec["engine"]
-        == row["policy"]
-        == spec["build"]["ordered_auction"]
-        == "ordered_outer_v2"
-    )
+    assert spec["engine"] == row["policy"] == spec["build"][marker.lower()] == identity
     assert spec["native"] == spec["build"]["native"]
-    monkeypatch.setattr(native, "ORDERED_AUCTION", "ordered_outer_v1")
+    monkeypatch.setattr(native, marker, "ordered_outer_v1")
     with pytest.raises(SystemExit, match="Rebuild"):
         bench.main(args)

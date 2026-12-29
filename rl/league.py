@@ -23,6 +23,7 @@ LIVE_MODES = {
     "follow_count",
     "ordered",
     "ordered_outer_v2",
+    "ordered_outer_16_v1",
     "uniform",
     "incumbent_v1",
     "incumbent_v2",

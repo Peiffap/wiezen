@@ -113,12 +113,19 @@ def _evaluate(
     native = require_native()
     evaluate = native.evaluate
     options = {} if cancel is None else {"cancel": cancel}
-    if ordered_auction:
-        if getattr(native, "ORDERED_AUCTION", None) != "ordered_outer_v2":
+    if ordered_auction is not False:
+        if ordered_auction is True or ordered_auction == "ordered_outer_v2":
+            marker, identity = "ORDERED_AUCTION", "ordered_outer_v2"
+            options["ordered_auction"] = True
+        elif ordered_auction == "ordered_outer_16_v1":
+            marker, identity = "ORDERED_16", ordered_auction
+            options["ordered_auction"] = identity
+        else:
+            raise ValueError("Unknown ordered auction policy")
+        if getattr(native, marker, None) != identity:
             raise RuntimeError(
                 f"Rebuild for ordered auction evidence. {_BUILD_INSTRUCTIONS}"
             )
-        options["ordered_auction"] = True
     if focus is not None:
         options["focus"] = focus
     if adaptive_auction is not None:
@@ -524,7 +531,8 @@ def recommend(
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
-    ordered_auction opts into the experimental Rust auction likelihood.
+    ordered_auction=True selects the four-world experimental likelihood.
+    "ordered_outer_16_v1" prices the same evidence with sixteen worlds.
     Pass focus as the played card in review, including forced moves.
     Set exhaust_candidates only for all-action validation. Throughout Rust A
     the lowest equivalent private card represents each same-suit run after
@@ -931,7 +939,8 @@ def auction_tree_advice(
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
-    ordered_auction opts into the experimental Rust auction likelihood.
+    ordered_auction=True selects the four-world experimental likelihood.
+    "ordered_outer_16_v1" prices the same evidence with sixteen worlds.
     focus is the played label including trump, e.g. "Solo NT".
     exhaust_candidates is reserved for exhaustive validation. Use the same
     native default for either view. adaptive_auction=False selects the old shortlist.

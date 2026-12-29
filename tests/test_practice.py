@@ -147,12 +147,13 @@ def test_legal_hand_and_choices_no_private_information_leak():
     for mode in ("neural", "contract_ranks", "uniform", "inference", "follow_count"):
         with pytest.raises(ValueError):
             native.PracticeTable(0, 3, [*seats[:2], (mode, 250, 2000, None)])
-    candidate = native.PracticeTable(1, 3, [("ordered", 250, 2000, None)] * 3)
-    with pytest.raises(ValueError):
-        native.PracticeTable(1, 3, [("ordered", 250, 2000, ([], [], [], []))] * 3)
+    for mode in ("ordered", "ordered16"):
+        candidate = native.PracticeTable(1, 3, [(mode, 250, 2000, None)] * 3)
+        assert candidate.view() == native.PracticeTable(1, 3, seats).view()
+        with pytest.raises(ValueError):
+            native.PracticeTable(1, 3, [(mode, 250, 2000, ([], [], [], []))] * 3)
     t = native.PracticeTable(1, 3, seats)
     v = t.view()
-    assert candidate.view() == v
     assert v["declaration"] == ("Troel", 1)
     assert not {"side", "open", "trump", "hands"} & v.keys()
     assert not {"Vraag", "Meegaan", "Piccolo"} & {a[1] for a in v["menu"]}

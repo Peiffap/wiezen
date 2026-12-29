@@ -384,7 +384,8 @@ def test_ordered_evidence_requires_the_opt_in_binary(monkeypatch):
 
 
 @pytest.mark.parametrize("fixed", [False, True])
-def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed):
+@pytest.mark.parametrize("policy", [True, "ordered_outer_16_v1"])
+def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed, policy):
     hands = {p: strategy.DECK[13 * p : 13 * (p + 1)] for p in range(4)}
     passes = [dict(seat=p, action="Pass") for p in (1, 2, 3)]
     known = hands if fixed else None
@@ -395,7 +396,7 @@ def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed):
         bids=passes,
         seed=712,
         time_budget=0.25,
-        ordered_auction=True,
+        ordered_auction=policy,
         fixed_hands=known,
         focus="Pass",
     )
@@ -424,7 +425,7 @@ def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed):
         bids=history,
         dealer=3,
         turned_card="S2",
-        ordered_auction=True,
+        ordered_auction=policy,
         fixed_hands=known,
         time_budget_seconds=0.1,
         seed=713,
@@ -434,3 +435,20 @@ def test_ordered_advice_and_focused_review_keep_the_native_menu(fixed):
     assert {r["representative"] for r in cards} == {"H2"}
     assert all(r["paired_gap"] == 0 for r in cards)
     assert sum(r["evaluated_samples"] for r in cards) == cards[0]["samples"]
+
+
+def test_deeper_ordered_advice_cannot_fall_back_to_four_worlds(monkeypatch):
+    core = strategy.require_native()
+    assert core.ORDERED_16 == "ordered_outer_16_v1"
+    monkeypatch.delattr(core, "ORDERED_16")
+    with pytest.raises(RuntimeError, match="Rebuild for ordered"):
+        strategy.auction_tree_advice(
+            strategy.DECK[:13],
+            dealer=3,
+            turned_card="S2",
+            ordered_auction="ordered_outer_16_v1",
+        )
+    with pytest.raises(ValueError, match="Unknown ordered"):
+        strategy.auction_tree_advice(
+            strategy.DECK[:13], dealer=3, turned_card="S2", ordered_auction="unknown"
+        )

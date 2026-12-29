@@ -21,7 +21,7 @@ from experiments.position_data import (
     needs_confirmation as needs_confirmation,
 )
 from experiments.position_report import render
-from rl.measurement import digest, provenance
+from rl.measurement import ORDERED_ENGINES, digest, policy_identity, provenance
 from rl.player_names import LABELS as TABLE_LABELS
 from wiezen_core import _wiezen_core as native
 
@@ -70,7 +70,7 @@ ENGINES = (
     "uniform",
     "inference",
     "follow_count",
-    "ordered",
+    *ORDERED_ENGINES,
     "stratified",
     "stratified_ranks",
 )
@@ -222,13 +222,7 @@ def benchmark(args):
     kind = args.task
     cases = [json.loads(line) for line in data.read_text().splitlines()]
     engine = args.engine if kind == "run" else "review"
-    identity = engine
-    if engine == "ordered":
-        identity = getattr(native, "ORDERED_AUCTION", None)
-        if identity != "ordered_outer_v2":
-            raise SystemExit(
-                "Rebuild the Wiezen extension for ordered auction evidence"
-            )
+    identity = policy_identity(native, engine)
     name = LABELS[identity] if kind == "run" else "Deep review"
     if kind == "run":
         folder = d / "runs" / args.name

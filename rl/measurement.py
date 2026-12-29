@@ -9,6 +9,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+ORDERED_ENGINES = {
+    "ordered": ("ORDERED_AUCTION", "ordered_outer_v2"),
+    "ordered16": ("ORDERED_16", "ordered_outer_16_v1"),
+}
+
+
+def policy_identity(native, engine):
+    if engine not in ORDERED_ENGINES:
+        return engine
+    marker, identity = ORDERED_ENGINES[engine]
+    if getattr(native, marker, None) != identity:
+        raise SystemExit("Rebuild the Wiezen extension for ordered auction evidence")
+    return identity
+
+
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -45,6 +60,8 @@ def provenance(native):
         build["paired_review"] = native.PAIRED_REVIEW
     if hasattr(native, "ORDERED_AUCTION"):
         build["ordered_auction"] = native.ORDERED_AUCTION
+    if hasattr(native, "ORDERED_16"):
+        build["ordered_16"] = native.ORDERED_16
     return build
 
 

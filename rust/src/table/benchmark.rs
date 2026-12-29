@@ -34,7 +34,7 @@ pub(super) fn position_search<'py>(
         ));
     }
     let legal = g.legal();
-    let review = matches!(engine, "review" | "ordered_review");
+    let review = matches!(engine, "review" | "ordered_review" | "ordered16_review");
     let details_requested = ((review && legal.len() > 1) || comparisons || focus.is_some())
         && g.phase != Phase::Exchange;
     let focus = focus
@@ -48,7 +48,9 @@ pub(super) fn position_search<'py>(
         .transpose()?;
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let policy = match engine {
-        "ordered_review" => Policy::named("ordered").map_err(PyValueError::new_err)?,
+        "ordered_review" | "ordered16_review" => {
+            Policy::named(engine.trim_end_matches("_review")).map_err(PyValueError::new_err)?
+        }
         "review" | "bounded_replies" => Policy::RustA,
         "stratified" => Policy::FixedShortlist,
         "stratified_ranks" => Policy::ContractRanks,
@@ -97,8 +99,8 @@ pub(super) fn position_search<'py>(
         })
         .map_err(PyValueError::new_err)?;
     let out = PyDict::new(py);
-    if matches!(engine, "ordered" | "ordered_review") {
-        out.set_item("policy", crate::ordered::ID)?;
+    if let Some(baseline::Inference::Ordered(depth)) = counters.inference {
+        out.set_item("policy", depth.id())?;
     }
     if profile.is_some() {
         let hand = g.hands[g.actor().unwrap() as usize];
@@ -299,7 +301,14 @@ mod tests {
                 (true, None),
                 (false, Some(baseline::Inference::Pairwise)),
                 (false, Some(baseline::Inference::FollowCount)),
-                (false, Some(baseline::Inference::Ordered)),
+                (
+                    false,
+                    Some(baseline::Inference::Ordered(crate::ordered::Depth::Four)),
+                ),
+                (
+                    false,
+                    Some(baseline::Inference::Ordered(crate::ordered::Depth::Sixteen)),
+                ),
             ] {
                 assert_eq!(
                     run(&g, stratified, inference),

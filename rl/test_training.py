@@ -17,13 +17,13 @@ def test_weightless_duel_is_reserved_for_rust_players():
         native.rl_duel(None, None, 123, 0, 1000, 15000, 0, None, candidate, reference)
 
     rust = set(NATIVE_MODES.values())
-    assert rust == {0, 5, 6, 7, 8, 9}
+    assert rust == {0, 5, 6, 7, 8, 9, 10}
     for candidate in rust:
         for reference in rust:
             if candidate != reference:
                 with pytest.raises(ValueError, match="invalid seats"):
                     duel(candidate, reference)
-    for invalid in (1, 2, 3, 4, 10):
+    for invalid in (1, 2, 3, 4, 11):
         with pytest.raises(ValueError, match="invalid engine"):
             duel(invalid, 0)
         with pytest.raises(ValueError, match="invalid engine"):

@@ -148,7 +148,7 @@ impl PracticeTable {
             }
             let policy = match (engine.as_str(), weights) {
                 ("neural", Some(w)) => Policy::Neural(Net::new(w).map_err(PyValueError::new_err)?),
-                ("rust_a" | "ordered", None) => {
+                ("rust_a" | "ordered" | "ordered16", None) => {
                     Policy::named(&engine).map_err(PyValueError::new_err)?
                 }
                 _ => return Err(PyValueError::new_err("Invalid practice player or weights")),

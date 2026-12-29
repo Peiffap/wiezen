@@ -611,3 +611,30 @@ selection and stopping hooks were specific to this experiment.
    below its ticket count. Reuse the original continuation stream,
    correct the selected weight before relative scaling and keep all
    action comparisons on that deal.
+
+## Depth isolation at sixteen worlds
+
+Both settings use one Rust implementation. For a matched comparison
+use the same native binary and record its digest and exact identity.
+
+| Experiment | Strategy keyword `ordered_auction` | Native marker | Player | Duel | All-action oracle |
+|---|---|---|---|---:|---|
+| `ordered_outer_v2` | `True` | `ORDERED_AUCTION` | `ordered` | 9 | `ordered_review` |
+| `ordered_outer_16_v1` | `"ordered_outer_16_v1"` | `ORDERED_16` | `ordered16` | 10 | `ordered16_review` |
+
+The second setting changes four historical worlds to sixteen per
+informative bid. Invitation width stays two. Use the same likelihood
+stream, exponent, point scale and uniform mixture. Skip self evidence
+and fixed outer deals. A forced move has probability one and keeps
+its place in the denominator. Compulsory declarations remain public
+constraints. Bid and card searches share the existing turn budget with
+the scorer. Only completed common sweeps contribute estimates. More
+expensive likelihoods can reduce the number of completed sweeps,
+especially late in play.
+
+Both variants use the original private reply model. They remain
+experimental. Rust A stays the reference. There is no change to the
+default, archived results or deployment. Test estimates, effective
+samples, repeat stability and independent point quality as well as work
+before drawing conclusions. A fixed proposal count alone cannot show
+that the extra effort pays for itself at a fixed clock.

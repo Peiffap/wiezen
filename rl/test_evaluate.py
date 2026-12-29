@@ -238,6 +238,7 @@ def test_only_active_players_are_selectable():
             "uniform",
             "follow_count",
             "ordered",
+            "ordered16",
         }
     )
     for mode in ("paired", "adaptive", "incumbent", "auction", "stratified"):
@@ -254,6 +255,7 @@ def test_only_active_players_are_selectable():
         ("uniform", "uniform", 7),
         ("follow_count", "follow_count", 8),
         ("ordered", "ordered_outer_v2", 9),
+        ("ordered16", "ordered_outer_16_v1", 10),
     ],
 )
 def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index):
@@ -322,6 +324,7 @@ def test_rust_a_can_challenge_other_live_players_and_frozen_models():
     for reference, ref_weights, engine, expected in [
         ("live", None, "uniform", 7),
         ("live", None, "ordered", 9),
+        ("live", None, "ordered16", 10),
         ("net", (), "neural", 0),
     ]:
         args = evaluate.parse_args([*flags, reference, "--reference-engine", engine])

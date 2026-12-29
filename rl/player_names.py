@@ -6,6 +6,7 @@ from pathlib import Path
 LABELS = {
     "inference": "Rust · bid and card inference",
     "ordered": "Rust · ordered auction evidence v1",
+    "ordered_outer_16_v1": "Rust · ordered auction evidence · 16 worlds",
     "ordered_outer_v2": "Rust · ordered auction evidence v2",
     "follow_count": "Rust · follow-suit counts",
     "uniform": "Rust · uniform legal hands",

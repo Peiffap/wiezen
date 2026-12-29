@@ -15,7 +15,7 @@ use std::time::Instant;
 pub(super) enum Inference {
     Pairwise,
     FollowCount,
-    Ordered,
+    Ordered(crate::ordered::Depth),
     #[cfg(test)]
     Probe(crate::ordered::Config),
 }
@@ -23,8 +23,8 @@ pub(super) enum Inference {
 impl Inference {
     pub(super) fn prior(self, seed: u64) -> Belief {
         let mut belief = Belief::default();
-        if matches!(self, Self::Ordered) {
-            return Belief::ordered(crate::ordered::Config::candidate(seed, false));
+        if let Self::Ordered(depth) = self {
+            return Belief::ordered(depth.config(seed, false));
         }
         #[cfg(test)]
         if let Self::Probe(config) = self {

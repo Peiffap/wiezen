@@ -44,6 +44,11 @@ METHODS = {
         "how likely each earlier choice was for its bidder. Skips the acting seat's own bids. "
         "Simulated replies use the reference policy.",
     ),
+    "ordered_outer_16_v1": (
+        "Experimental auction evidence · 16 worlds",
+        "Each historical bidder prices its legal bids on sixteen private deals. "
+        "Only the outer deal weights change. The same turn budget covers the extra work.",
+    ),
     "ordered_outer_v2": (
         "Experimental auction evidence v2",
         "Uses the reference allocation with ordered evidence. Each historical bidder "
@@ -114,6 +119,7 @@ def method(engine, build):
         "follow_count",
         "ordered",
         "ordered_outer_v2",
+        "ordered_outer_16_v1",
         "stratified",
     ):
         description += (
@@ -619,6 +625,7 @@ def _section(cases, reviews, confirmations, runs, specs):
                 "follow_count": "inference",
                 "ordered": "rust_a",
                 "ordered_outer_v2": "rust_a",
+                "ordered_outer_16_v1": "rust_a",
                 "stratified": "rust_a",
                 "stratified_ranks": "contract_ranks",
             }

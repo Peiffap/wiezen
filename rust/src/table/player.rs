@@ -26,6 +26,7 @@ impl Policy {
             (7, None) => Ok(Self::Uniform),
             (8, None) => Ok(Self::Inference(baseline::Inference::FollowCount)),
             (9, None) => Self::named("ordered"),
+            (10, None) => Self::named("ordered16"),
             _ => Err("invalid engine mode or weights".into()),
         }
     }
@@ -37,7 +38,12 @@ impl Policy {
             "contract_ranks" => Ok(Self::ContractRanks),
             "inference" => Ok(Self::Inference(baseline::Inference::Pairwise)),
             "uniform" => Ok(Self::Uniform),
-            "ordered" => Ok(Self::Inference(baseline::Inference::Ordered)),
+            "ordered" => Ok(Self::Inference(baseline::Inference::Ordered(
+                crate::ordered::Depth::Four,
+            ))),
+            "ordered16" => Ok(Self::Inference(baseline::Inference::Ordered(
+                crate::ordered::Depth::Sixteen,
+            ))),
             "follow_count" => Ok(Self::Inference(baseline::Inference::FollowCount)),
             _ => Err("unknown Rust player".into()),
         }
@@ -64,7 +70,7 @@ impl Policy {
             auction: crate::auction::AuctionWork {
                 adaptive: matches!(
                     self,
-                    Self::RustA | Self::Inference(baseline::Inference::Ordered)
+                    Self::RustA | Self::Inference(baseline::Inference::Ordered(_))
                 ),
                 ..Default::default()
             },

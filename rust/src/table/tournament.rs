@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn modes_do_not_silently_change_engines() {
         for id in 0..=u8::MAX {
-            assert_eq!(Policy::duel(id, None).is_ok(), matches!(id, 0 | 5..=9));
+            assert_eq!(Policy::duel(id, None).is_ok(), matches!(id, 0 | 5..=10));
             assert_eq!(Policy::duel(id, Some(pass_weights())).is_ok(), id == 0);
         }
         assert!(Policy::named("stratified").is_err());

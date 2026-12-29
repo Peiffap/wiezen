@@ -6,7 +6,21 @@ mod measurements;
 #[cfg(all(test, feature = "rl"))]
 pub(crate) use measurements::*;
 
-pub(crate) const ID: &str = "ordered_outer_v2";
+/// Only the outer bidder's sample count varies. Keep the same action
+/// model, nested width, history normalization and deadline for both.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Depth {
+    Four,
+    Sixteen,
+}
+impl Depth {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Four => "ordered_outer_v2",
+            Self::Sixteen => "ordered_outer_16_v1",
+        }
+    }
+}
 
 /// Offline experiments may vary all five controls independently.
 #[derive(Clone, Copy, Debug)]
@@ -125,10 +139,20 @@ impl History {
         let seed = settings.seed
             ^ 0xc653_48ef_0125_9b71
             ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let bids = matches!(observed, Action::Bid(_)).then(|| prefix.legal_bids());
+        // A forced choice contributes log(1) and keeps its place in
+        // the v2 denominator. No private draws or policy estimates.
+        if let Some([bid]) = bids.as_deref() {
+            return Ok(vec![Price {
+                action: Action::Bid(*bid),
+                points: 0.,
+                probability: 1.,
+            }]);
+        }
         let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();
-        if matches!(observed, Action::Bid(_)) {
-            for bid in prefix.legal_bids() {
+        if let Some(bids) = bids {
+            for bid in bids {
                 let points = bidder.price(prefix, bid, settings.width)?;
                 menu.push(Price::new(Action::Bid(bid), points));
             }
@@ -202,13 +226,16 @@ pub(super) struct Model {
     pub history: History,
 }
 
-impl Config {
+impl Depth {
     /// Provisional #38 controls. Price only outer proposals in this candidate.
     /// No fitted ratios or voluntary card evidence, including in continuations.
-    pub fn candidate(search_seed: u64, fixed_outer: bool) -> Self {
-        Self {
+    pub fn config(self, search_seed: u64, fixed_outer: bool) -> Config {
+        Config {
             outer: Settings {
-                worlds: 4,
+                worlds: match self {
+                    Self::Four => 4,
+                    Self::Sixteen => 16,
+                },
                 width: 2,
                 scale: 2.,
                 mixture: 0.05,

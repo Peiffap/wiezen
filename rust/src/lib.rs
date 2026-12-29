@@ -555,7 +555,8 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     card_api::register(m)?;
     rules_api::register(m)?;
     public_auction::register(m)?;
-    m.add("ORDERED_AUCTION", ordered::ID)?;
+    m.add("ORDERED_AUCTION", ordered::Depth::Four.id())?;
+    m.add("ORDERED_16", ordered::Depth::Sixteen.id())?;
     m.add("PAIRED_REVIEW", 1)?;
     m.add("API_VERSION", 15)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;

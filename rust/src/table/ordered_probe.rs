@@ -1052,12 +1052,19 @@ fn paired_probe_reproduces_named_policies_and_duel_mode() {
         (15, &[79, 30]),
     ] {
         let g = positions::replay(deal, prefix).unwrap();
-        for (arm, name, mode) in [("A", "rust_a", 0), ("B", "ordered", 9)] {
+        for (arm, name, mode, worlds) in [
+            ("A", "rust_a", 0, 4),
+            ("B", "ordered", 9, 4),
+            ("B", "ordered16", 10, 16),
+        ] {
             let config = Sweep {
                 paired: true,
                 draws: 16,
                 seed,
-                outer: ordered::Config::candidate(seed, false).outer,
+                outer: Settings {
+                    worlds,
+                    ..ordered::Depth::Four.config(seed, false).outer
+                },
                 arm,
                 mode: "select",
                 effort: 4,
@@ -1072,9 +1079,12 @@ fn paired_probe_reproduces_named_policies_and_duel_mode() {
             let duel = Policy::duel(mode, None).unwrap().work();
             assert!(work.auction.adaptive && duel.auction.adaptive);
             assert_eq!(
-                matches!(duel.inference, Some(baseline::Inference::Ordered)),
+                matches!(duel.inference, Some(baseline::Inference::Ordered(_))),
                 arm == "B"
             );
+            if let Some(baseline::Inference::Ordered(depth)) = duel.inference {
+                assert_eq!(depth.config(seed, false).outer.worlds, worlds);
+            }
             let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, seed);
             plan.fixed = config.draws;
             let mut review = baseline::Review::default();
@@ -1208,7 +1218,7 @@ fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
                 .unwrap()
                 .log_weight(
                     proposal(&g, g.actor().unwrap()),
-                    ordered::Config::candidate(1731, false).outer,
+                    ordered::Depth::Four.config(1731, false).outer,
                     |_, event, _, menu, log| {
                         events.push((event.observed, menu.to_vec(), log.to_bits()));
                     },

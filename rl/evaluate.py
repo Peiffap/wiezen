@@ -12,7 +12,7 @@ from statistics import fmean
 
 from checkpoints import checkpoint
 from duel import elo_delta, estimate, interval, nomination
-from measurement import provenance, valid_scores
+from measurement import ORDERED_ENGINES, policy_identity, provenance, valid_scores
 from player_names import LABELS, player_name
 from rotations import ORDERS, rotations
 
@@ -23,7 +23,7 @@ ENGINES = {
     "inference": "inference",
     "uniform": "uniform",
     "follow_count": "follow_count",
-    "ordered": "ordered_outer_v2",
+    **{key: name for key, (_, name) in ORDERED_ENGINES.items()},
 }
 # Mode zero uses the supplied weights, or the live player without weights.
 NATIVE_MODES = {
@@ -34,6 +34,7 @@ NATIVE_MODES = {
     "uniform": 7,
     "follow_count": 8,
     "ordered": 9,
+    "ordered16": 10,
 }
 
 
@@ -329,11 +330,8 @@ def main(argv=None):
         or getattr(native, "API_VERSION", 0) < 12
     ):
         raise SystemExit("Rebuild the Wiezen extension with RL support")
-    if (
-        "ordered" in (args.engine, args.reference_engine)
-        and getattr(native, "ORDERED_AUCTION", None) != ENGINES["ordered"]
-    ):
-        raise SystemExit("Rebuild the Wiezen extension for ordered auction evidence")
+    for engine in (args.engine, args.reference_engine):
+        policy_identity(native, engine)
     args.auction_rules = getattr(native, "AUCTION_RULES", None)
     args.identity = dict(
         build=provenance(native),

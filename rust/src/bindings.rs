@@ -48,7 +48,7 @@ pub(super) struct SearchConfig {
 pyo3::import_exception!(concurrent.futures, CancelledError);
 
 #[pyfunction]
-#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=true, focus=None, ordered_auction=false))]
+#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=true, focus=None, ordered_auction=None))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate(
     py: Python<'_>,
@@ -58,7 +58,7 @@ pub(super) fn evaluate(
     cancel: Option<&budget::SearchCancelToken>,
     adaptive_auction: bool,
     focus: Option<&Bound<'_, PyAny>>,
-    ordered_auction: bool,
+    ordered_auction: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Rows> {
     budget::reset_visits();
     let check_cancel = || {
@@ -83,12 +83,22 @@ pub(super) fn evaluate(
     plan.profile = profile;
     plan.cancel = cancel;
     plan.review = config.exhaust_candidates;
-    let belief = ordered_auction.then(|| {
-        Belief::ordered(ordered::Config::candidate(
-            plan.seed,
-            config.fixed_hands.is_some(),
-        ))
-    });
+    let depth = match ordered_auction {
+        None => None,
+        Some(value) if value.is_instance_of::<pyo3::types::PyBool>() => {
+            value.extract::<bool>()?.then_some(ordered::Depth::Four)
+        }
+        Some(value) => {
+            let name = value.extract::<String>()?;
+            Some(
+                [ordered::Depth::Four, ordered::Depth::Sixteen]
+                    .into_iter()
+                    .find(|d| d.id() == name)
+                    .ok_or_else(|| PyValueError::new_err("unknown ordered auction policy"))?,
+            )
+        }
+    };
+    let belief = depth.map(|d| Belief::ordered(d.config(plan.seed, config.fixed_hands.is_some())));
     let rows = match (observation.phase.as_str(), observation.play.take()) {
         ("play", Some(state)) => cards(
             py,
@@ -670,7 +680,7 @@ fn ordered_card_prefix_keeps_only_replayable_observations() {
     let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
     let spec = ContractSpec::new(0, None, "Vraag alleen", 5, Some(Suit::Spades), 0).unwrap();
     let collect = |bids: &[(u8, &str, Option<u8>)]| {
-        let mut belief = Belief::ordered(ordered::Config::candidate(812, false));
+        let mut belief = Belief::ordered(ordered::Depth::Four.config(812, false));
         let actions: Vec<_> = bids
             .iter()
             .map(|&(p, name, asker)| (p, name.to_string(), asker, None))
