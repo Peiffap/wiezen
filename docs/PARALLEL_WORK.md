@@ -52,6 +52,26 @@ temporary databases for development. See [Codex worktrees](https://developers.op
 
 ## Recurring review
 
+At each handoff and scheduled pass, the orchestrator checks **all** open
+PRs, including drafts, oldest blockers first. Review the current diff,
+checks, dependencies and unresolved comments. Give the owner a decision
+and its reason on the PR or in their chat.
+
+- Merge ready, verified work in dependency order. Verify the landed tree,
+  then tell downstream owners which revision to use and what to recheck.
+- Close an obsolete or superseded change with the evidence and replacement,
+  preserving its branch and reproduction instructions.
+- For a defect or conflict, specify the failing case, requested change and
+  acceptance check. Recheck the fix promptly.
+- When a check, review or experiment is pending, record the owner, precise
+  blocker, next action and recheck trigger in the active request list.
+  Revisit it on the next pass and on new evidence. If it stalls, investigate
+  or reassign the blocker. A reminder alone does not resolve a dependency.
+
+Keep the queue separate from deployment. A merged UI request remains open
+until verified on the serving release. Never bypass checks or a hand guard
+to reduce queue age.
+
 At each integration pass, check the [merge rules](../AGENTS.md#rust-engine-merge-rule)
 and [reference decision](EVALUATION.md#choosing-the-reference). Assign one owner
 for each duplicate calculation, stale experiment or performance regression.

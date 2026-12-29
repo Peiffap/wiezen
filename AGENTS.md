@@ -30,6 +30,11 @@ branch on origin after relevant checks. Verify the remote commit ID. Stage
 only intended changes and keep personal data and generated logs out of Git.
 Report any push failure immediately. Respect later requests to work locally.
 
+The orchestrator owns the [PR queue](docs/PARALLEL_WORK.md#recurring-review)
+through verification and handoff. Clear work blocking another chat first.
+Explain each decision to its owner and notify dependent chats when they can
+proceed. Never let a change of topic silently drop a request or dependency.
+
 ## Protect the table
 
 - Check `git status --short` before and after work. Preserve unrelated edits.
