@@ -135,3 +135,22 @@ population by eventual contract. Neither fixed-work tier establishes
 performance at equal time. Keep the [reference criteria](EVALUATION.md#choosing-the-reference)
 and require independent [clock-matched games](EVALUATION.md#two-search-policies)
 before making a timed playing-strength claim.
+
+## Offline arithmetic
+
+The benchmark owner maintains [the precision checks](../experiments/duplicate_precision.py)
+and [synthetic examples](../tests/test_duplicate_precision.py) for this comparison.
+Use only after independently validating the complete original deal list,
+its four rotations at each assigned level and the frozen subset. The functions
+take unique board IDs and point gaps. They cannot establish provenance.
+`pilot` needs hours per board and a common hours budget. Include overhead
+once. An undefined or tied efficiency ratio cannot pass. `screen` needs
+the preassigned subset and a fixed independent resampling seed. Deletions
+hold the original weights of schedule and subset groups fixed. A collapsed
+interval is reported as unavailable. Severe losses describe only observed
+boards at their actual tier.
+
+These helpers neither launch games nor select boards. Retire the unused
+estimator and its dedicated tests at the feasibility decision. Archive
+any remaining study-specific reporting at the final decision with the
+input and reader revisions needed to reproduce it.
