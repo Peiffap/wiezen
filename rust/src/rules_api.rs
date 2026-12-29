@@ -195,8 +195,8 @@ fn swap((dealer, turned, requested, owner): Swap) -> sampling::Exchange {
     }
 }
 
-/// Prove that at least one complete deal exists. Construction counts
-/// legal allocations deterministically and never draws a hidden hand.
+/// Prove that at least one complete deal exists. Stop at the
+/// first legal allocation without drawing a hidden hand.
 #[pyfunction]
 #[pyo3(signature=(owners, plays, declared, opening, exchange))]
 fn validate_position(
@@ -208,16 +208,8 @@ fn validate_position(
 ) -> PyResult<()> {
     let records = parse_records(plays)?;
     let known = known_cards(owners, &records)?;
-    DealSampler::with_exchange(
-        known,
-        &records,
-        [0; 4],
-        declared,
-        opening,
-        true,
-        exchange.map(swap),
-    )
-    .map_err(|why| PyValueError::new_err(format!("Cannot form a legal deal: {why}")))?;
+    DealSampler::validate(known, &records, declared, opening, exchange.map(swap))
+        .map_err(|why| PyValueError::new_err(format!("Cannot form a legal deal: {why}")))?;
     Ok(())
 }
 

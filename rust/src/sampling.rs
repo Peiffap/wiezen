@@ -48,6 +48,7 @@ struct SuitSplit {
 // Keep the original allocation order so even indexed and stratified samples
 // map the same ticket to the same cards.
 struct Plan {
+    first_only: bool,
     voids: [u8; 4],
     rows: HashMap<State, Box<[SuitSplit]>>,
 }
@@ -56,7 +57,15 @@ impl Plan {
     fn new(voids: [u8; 4]) -> Self {
         Self {
             voids,
+            first_only: false,
             rows: HashMap::new(),
+        }
+    }
+
+    fn witness(voids: [u8; 4]) -> Self {
+        Self {
+            first_only: true,
+            ..Self::new(voids)
         }
     }
 
@@ -85,6 +94,10 @@ impl Plan {
                     let suffix = self.prepare(state.after(take))?;
                     if suffix == 0 {
                         continue;
+                    }
+                    if self.first_only {
+                        // A witness is enough. Never retain positive rows for a picker.
+                        return Ok(1);
                     }
                     let ways = multinomial4(n, take);
                     end = suffix
@@ -356,6 +369,42 @@ impl DealSampler {
         declarations_complete: bool,
         exchange: Option<Exchange>,
     ) -> Result<Self, String> {
+        Self::build(
+            known,
+            played,
+            Plan::new(voids),
+            declaration,
+            opening,
+            declarations_complete,
+            exchange,
+        )
+    }
+
+    /// Check the same ownership, auction and suit constraints as a draw.
+    /// A partial plan is never returned to a caller that could sample it.
+    pub(super) fn validate(
+        known: [Hand; 4],
+        records: &[(u8, Card)],
+        declaration: Option<(&str, u8, Option<u8>)>,
+        opening: Option<Card>,
+        exchange: Option<Exchange>,
+    ) -> Result<(), String> {
+        let mut voids = [0; 4];
+        let played = crate::play_history(records, &mut voids)?;
+        let plan = Plan::witness(voids);
+        Self::build(known, played, plan, declaration, opening, true, exchange).map(drop)
+    }
+
+    fn build(
+        known: [Hand; 4],
+        played: [Hand; 4],
+        plan: Plan,
+        declaration: Option<(&str, u8, Option<u8>)>,
+        opening: Option<Card>,
+        declarations_complete: bool,
+        exchange: Option<Exchange>,
+    ) -> Result<Self, String> {
+        let voids = plan.voids;
         let mut seen = 0;
         for i in 0..4 {
             for h in [known[i], played[i]] {
@@ -378,7 +427,7 @@ impl DealSampler {
         }
         let mut sampler = Self {
             branches: Vec::new(),
-            plan: Plan::new(voids),
+            plan,
             total: 0,
         };
         if let Some(swap) = exchange {
@@ -411,6 +460,9 @@ impl DealSampler {
         suit: u8,
         limits: [u8; 4],
     ) -> Result<(), String> {
+        if self.plan.first_only && self.total > 0 {
+            return Ok(());
+        }
         let aces = |p: usize| {
             fixed[p]
                 .cards()
@@ -442,6 +494,9 @@ impl DealSampler {
     }
 
     fn add(&mut self, fixed: [Hand; 4], played: [Hand; 4]) -> Result<(), String> {
+        if self.plan.first_only && self.total > 0 {
+            return Ok(());
+        }
         let mut used = 0;
         let mut needs = [0u8; 4];
         for i in 0..4 {
@@ -452,19 +507,23 @@ impl DealSampler {
             needs[i] = 13 - count as u8;
             used |= fixed[i].0 | played[i].0;
         }
-        let unseen: Vec<_> = (0..52)
-            .filter(|i| used & (1u64 << i) == 0)
-            .map(Card::from_index)
-            .collect();
-        let mut counts = [0u8; 4];
-        for c in &unseen {
-            counts[c.suit as usize] += 1;
-        }
+        let unseen = Hand(((1u64 << 52) - 1) & !used);
+        let counts =
+            std::array::from_fn(|suit| ((unseen.0 >> (13 * suit)) & 0x1fff).count_ones() as u8);
         let state = State {
             suit: 0,
             caps: needs,
             counts,
         };
+        if self.plan.first_only {
+            // With no void, the validated capacities can take any remaining cards.
+            self.total = if self.plan.voids == [0; 4] {
+                1
+            } else {
+                self.plan.prepare(state)?
+            };
+            return Ok(());
+        }
         let weight = if self.plan.voids == [0; 4] {
             // Multiply binomial coefficients incrementally. 52! alone overflows u128.
             let mut used = 0u128;
@@ -484,9 +543,11 @@ impl DealSampler {
                 .total
                 .checked_add(weight)
                 .ok_or("deal count overflow")?;
+            let mut cards = Vec::with_capacity(unseen.len() as usize);
+            cards.extend(unseen.cards());
             self.branches.push(Branch {
                 fixed,
-                unseen,
+                unseen: cards,
                 state,
                 weight,
             });
@@ -1045,14 +1106,17 @@ mod tests {
             .map(|m| m as u8);
             let mut choice = PrivateChoice::default();
             choice.consider(public, played, [1, 2, 3], voids);
-            let count = Plan::new(voids)
-                .prepare(State {
-                    suit: 0,
-                    caps: [0, 2, 2, 2],
-                    counts: [0, 2, 2, 2],
-                })
-                .unwrap();
+            let state = State {
+                suit: 0,
+                caps: [0, 2, 2, 2],
+                counts: [0, 2, 2, 2],
+            };
+            let count = Plan::new(voids).prepare(state).unwrap();
             assert_eq!(u128::from(choice.total()), count, "{voids:?}");
+            assert_eq!(
+                Plan::witness(voids).prepare(state).unwrap(),
+                u128::from(count > 0)
+            );
             if count > 0 {
                 let mut deal = choice.draw([1, 2, 3], &mut rng).unwrap();
                 for p in 0..4 {
@@ -1275,6 +1339,29 @@ mod tests {
             known[0].insert(Card::parse(card).unwrap()).unwrap();
         }
         assert!(DealSampler::new(known, &records, [0; 4], None, None, true).is_err());
+    }
+
+    #[test]
+    fn validation_stops_at_one_witness_without_materializing_the_deals() {
+        let records = [
+            (0, Card::parse("S2").unwrap()),
+            (1, Card::parse("H2").unwrap()),
+        ];
+        let mut voids = [0; 4];
+        let played = crate::play_history(&records, &mut voids).unwrap();
+        assert_eq!(voids, [0, 8, 0, 0]);
+        for declaration in [None, Some(("Troel", 0, None)), Some(("Troela", 0, None))] {
+            let plan = Plan::witness(voids);
+            let witness =
+                DealSampler::build([Hand(0); 4], played, plan, declaration, None, true, None)
+                    .unwrap();
+            assert_eq!(witness.total, 1);
+            assert!(witness.branches.is_empty());
+            assert!(witness.plan.rows.values().all(|row| row.is_empty()));
+        }
+        let mut known = [Hand(0); 4];
+        known[1] = Hand(1 << 40);
+        assert!(DealSampler::validate(known, &records, None, None, None).is_err());
     }
 
     #[test]
