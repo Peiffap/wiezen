@@ -126,8 +126,6 @@ pub(super) struct Ranks {
     pub declared: bool,
 }
 
-const ACES: u64 = (1 << 12) | (1 << 25) | (1 << 38) | (1 << 51);
-
 impl Ranks {
     pub fn new(strict: bool, public: u64, declared: bool) -> Self {
         Self {
@@ -358,6 +356,8 @@ impl Tree {
             #[cfg(all(test, feature = "rl"))]
             crate::ordered::meter::card(len == 0, index);
             len += 1;
+            #[cfg(all(test, feature = "rl"))]
+            crate::sampling::private_audit::step(pos.next, index);
             let card = Card::from_index(index);
             hand.remove(card);
             pos.play(card);
