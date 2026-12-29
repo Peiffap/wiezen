@@ -47,6 +47,10 @@ def arm_work(c, rows, n, arm):
         and costs["visits"] >= costs["score_visits"]
         and costs["bank_worlds"] == n * (1 + independent)
         and costs["calls"] == n * scored
+        # The paired arms both price at least the opening action. Each event
+        # uses four scoring worlds before any nested work, even at zero visits.
+        and costs["events"] >= costs["calls"]
+        and costs["score_worlds"] >= 4 * costs["events"]
         and (
             scored
             or not any(costs[k] for k in ("score_visits", "events", "score_worlds"))
@@ -80,7 +84,7 @@ def arm_work(c, rows, n, arm):
             not independent
             or (other4 not in (root4, ZERO) and other not in (root, ZERO))
         )
-        and (scored or score == ZERO),
+        and (score != ZERO) == scored,
         "Invalid bank or scorer",
     )
     bins = [

@@ -274,3 +274,31 @@ def test_no_opener_preserves_exits_and_skips_all_followups(tmp_path):
         "Done": 16
     }
     assert not list(pilot.requests(offers))
+
+
+@pytest.mark.parametrize(
+    "events,worlds,scorer",
+    [(0, 0, 0), (0, 16, 1), (3, 16, 1), (4, 15, 1), (5, 16, 1), (4, 16, 0)],
+)
+def test_joint_scorer_corruption(events, worlds, scorer):
+    offers, rows, commands = fake_rows()
+    for i in (22, 32):
+        fields = rows[i].split()
+        assert fields[8] == "4"
+        fields[9:11] = [str(events), str(worlds)]
+        rows[i] = " ".join(fields)
+        rows[i + 3] = rows[i + 3].rsplit(" ", 1)[0] + f" {scorer:016x}"
+    with pytest.raises(ValueError, match="Invalid arm charges|Invalid bank or scorer"):
+        pilot.costs_by_arm(offers, rows, commands)
+
+
+def test_scored_worlds_need_no_tree_visits():
+    offers, rows, commands = fake_rows()
+    for i in range(2, 82, 10):
+        fields = rows[i].split()
+        fields[6:8] = ["0", "0"]
+        rows[i] = " ".join(fields)
+    totals, detail = pilot.costs_by_arm(offers, rows, commands)
+    assert totals == [0]
+    assert detail["4-conditioned"]["score_worlds"] == 16
+    assert detail["8-independent"]["events"] == 8
