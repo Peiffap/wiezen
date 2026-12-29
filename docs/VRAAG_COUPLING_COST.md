@@ -226,3 +226,81 @@ independent verification. Never substitute a seed after looking at a hand.
    assignment checks, fresh isolated output paths and separate launch
    clearance. Seal counts, digests and the ledger only. No forecast
    comparison or truth export belongs to this pilot.
+
+## Staged cost harness
+
+The reader targets the [Rust cost interface](VRAAG_COUPLING.md#cost-only-rust-interface)
+at `f6054acc1d9cc12f4d98b39f191be3b75901452b4c3032afa5d54ea7f216ac9f`.
+Registration, collection and independent readback are separate steps.
+These commands do not grant clearance. Keep the current registration
+checkout clean and keep all output outside the checkout.
+
+### Read-only checks
+
+Use the original probe directory with `compiler.txt`, `files.sha256`
+and `smoke/`. The five inputs in order are the teacher and bank repeats
+0–3. The controls reader checks all 37 files. Each capped successful
+output must equal the corresponding plain output byte for byte. Verify
+the five one-short failures and all six native fixture checks.
+
+Use a separate clean checkout of `113d1b0` for archived inventory code.
+Use the #201 assessment parent containing `study/` and `truth/`.
+Supply the same [prior paths](https://github.com/Peiffap/wiezen/blob/113d1b0/docs/AUCTION_LENGTH.md#assessment-commands-and-gates)
+in the same order. Keep the original file multiplicities, including
+the six earlier meter aliases. Include all six #201 stage requests,
+the #202 replay request and the five new control requests. Only
+request files, pinned metadata and archived reservation logic are
+needed. The inventory reader never reads forecast or label outputs.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.vraag_cost controls "$PROBE_DIR/smoke"
+uv run --no-sync python -m experiments.vraag_history \
+  "$ARCHIVE_201" "$ASSESSMENT_201" "$LEAD_ARCHIVE" "$PATHS" \
+  "$LIBRARY" "$RESPONDER_FREEZE" "$PILOT_STUDY" "$OUTER" "$PRIVATE" "$PICKER" \
+  "$PROBE_DIR/smoke/teacher.in" "$PROBE_DIR"/smoke/bank{0,1,2,3}.in > "$INVENTORY"
+```
+
+The proposed inventory contains 752 request digests, 42,576 distinct
+large request and library keys, 883 sampler streams and 3,767 synthetic
+control slots including derived values. These counts can overlap.
+The 226,640 proposed pilot slots must all be distinct. Slots for skipped
+work still count. Recheck intervening studies before registration.
+
+| Artifact | SHA-256 |
+|---|---|
+| Rust executable | `03660d0c890b8602ba6ddde22ef1e306282a39e5cb7e7954803aaab32a9af132` |
+| Synthetic manifest | `377dadf71fffd702af66a2c9e67ba1802701f374653660ec51c6fa7d41ad0665` |
+| Archive and pilot inventory | `58e2d947884308528fba7aba9e3c220c948271d6366b608e401347c81fb640b5` |
+| Proposed slots in reservation order | `2853cd7deed1ddadf6dc3ed93b9f60f3f7ce365deb7c77a2dbf21924c6d6c717` |
+
+### Separate approval gates
+
+After independent inventory and source approval only, use a fresh
+absolute path for `ROOT`. Register the reviewed inventory by digest.
+Verify the resulting registration and obtain separate launch clearance.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.vraag_cost freeze \
+  "$ROOT" "$PROBE_DIR/probe" "$INVENTORY" "$INVENTORY_SHA"
+```
+
+After launch clearance only, use the same clean harness and approved
+registration hash. Share `index.html` at start. Keep one serial worker
+and stop at the first discrepancy. Run the independent audit only on
+a complete collection.
+
+```sh
+nice -n 15 uv run --no-sync python -m experiments.mechanism.vraag_cost run "$ROOT" "$FREEZE_SHA"
+nice -n 15 uv run --no-sync python -m experiments.mechanism.vraag_cost audit "$ROOT" "$FREEZE_SHA"
+```
+
+The ledger charges the complete teacher file first and passes the
+remaining balance to one bank process. The bank file uses four consecutive
+rows per qualifying view, in teacher order. In the summaries `I` and
+`C` are independent and balanced orientation, `B` is the shared v2.
+Report the three strong gates even when one fails. A complete record
+can still have `passed=false`. Missing denominators produce null ratios.
+A failed process instead retains partial files and `incomplete.json`.
+No stage can append to a previous attempt. Schedule counts are recorded
+separately. This reader measures neither allocator overhead nor elapsed
+speed and cannot authorize a performance claim.
