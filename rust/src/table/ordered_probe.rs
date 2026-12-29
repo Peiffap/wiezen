@@ -266,7 +266,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             "outer" => Some(Scope::Outer),
             "inner" => Some(Scope::Inner),
             "fixed" => Some(Scope::Fixed),
-            "sweep" | "joined" => None,
+            "sweep" | "joined" | "paired" => None,
             _ => return Err("unknown scope".into()),
         };
         let count = next()?.parse()?;
@@ -294,6 +294,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             Sweep {
                 joined: kind == "joined",
+                paired: kind == "paired",
                 draws: count,
                 seed: bank_seed,
                 outer: settings,
@@ -316,6 +317,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
 #[derive(Clone, Copy)]
 struct Sweep<'a> {
     joined: bool,
+    paired: bool,
     draws: usize,
     seed: u64,
     outer: Settings,
@@ -324,6 +326,10 @@ struct Sweep<'a> {
     effort: usize,
     inner_worlds: usize,
     inner_width: usize,
+}
+
+fn show(x: Option<f64>) -> String {
+    x.map_or_else(|| "-".into(), |n| n.to_string())
 }
 
 impl Sweep<'_> {
@@ -362,7 +368,7 @@ impl Sweep<'_> {
         };
         let inference = match self.arm {
             "A" | "U" if inner.is_none() => None,
-            "B" => Some(baseline::Inference::Ordered(ordered::Config {
+            "B" => Some(baseline::Inference::Probe(ordered::Config {
                 outer: self.outer,
                 inner,
                 fixed_outer,
@@ -375,6 +381,7 @@ impl Sweep<'_> {
             fixed_outer,
             ..Default::default()
         };
+        work.auction.adaptive = self.paired;
         let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, self.seed);
         plan.fixed = self.draws;
         plan.review = self.mode != "select";
@@ -384,7 +391,12 @@ impl Sweep<'_> {
             if forced_forecast {
                 baseline::play(g, g.actor().unwrap(), plan, &mut work, Some(&mut review))
             } else {
-                baseline::select(g, plan, &mut work, plan.review.then_some(&mut review))
+                baseline::select(
+                    g,
+                    plan,
+                    &mut work,
+                    (plan.review || self.paired).then_some(&mut review),
+                )
             }
         });
         let choice = choice?;
@@ -404,7 +416,7 @@ impl Sweep<'_> {
             work.estimate.unwrap(),
             work.positive.unwrap(),
             work.grouped_cards,
-            work.eliminated
+            work.eliminated + work.auction.eliminated
         )
         .unwrap();
         writeln!(
@@ -439,6 +451,26 @@ impl Sweep<'_> {
             .zip(&reps)
             .filter_map(|(&a, &r)| (a == r).then_some(a))
             .collect();
+        if self.paired {
+            for &a in &legal {
+                let i = review
+                    .actions
+                    .iter()
+                    .position(|r| r.0 == a)
+                    .ok_or("missing paired action")?;
+                let gap = review.gaps[i];
+                writeln!(
+                    out,
+                    "paired {a} {} {} {} {} {}",
+                    gap.stage,
+                    gap.samples,
+                    show(gap.points),
+                    show(gap.se),
+                    u8::from(gap.contender)
+                )
+                .unwrap();
+            }
+        }
         if self.joined {
             joined_rows(&mut out, g, &kept, &trace.samples);
         }
@@ -509,12 +541,7 @@ impl Sweep<'_> {
             for action in &legal {
                 let i = review.actions.iter().position(|r| r.0 == *action).unwrap();
                 let se = review.gaps[i].se;
-                writeln!(
-                    out,
-                    "gap_se {action} {}",
-                    se.map_or_else(|| "-".into(), |x| x.to_string())
-                )
-                .unwrap();
+                writeln!(out, "gap_se {action} {}", show(se)).unwrap();
             }
         }
         Ok(out)
@@ -703,6 +730,7 @@ fn reconstructed_bidding_hands_survive_play_and_exchange() {
 fn sweep() -> Sweep<'static> {
     Sweep {
         joined: false,
+        paired: false,
         draws: 2,
         seed: 501,
         outer: settings(),
@@ -1011,4 +1039,137 @@ fn joined_forecast_keeps_losses_and_table_seats_without_changing_search() {
     assert!(settled(0, &ids[..ids.len() - 1]).is_err());
     assert_eq!(settled(0, &[52; 4]).unwrap(), "other");
     assert!(!run(config, &positions::replay(0, &[53, 52, 52, 52]).unwrap()).contains("joined "));
+}
+
+#[test]
+fn paired_probe_reproduces_named_policies_and_duel_mode() {
+    use super::player::Policy;
+    let seed = 501;
+    for (deal, prefix) in [
+        (0, &[53][..]),
+        (0, &[53, 54, 52, 52]),
+        (0, &[53, 52, 52, 52]),
+        (15, &[79, 30]),
+    ] {
+        let g = positions::replay(deal, prefix).unwrap();
+        for (arm, name, mode) in [("A", "rust_a", 0), ("B", "ordered", 9)] {
+            let config = Sweep {
+                paired: true,
+                draws: 16,
+                seed,
+                outer: ordered::Config::candidate(seed, false).outer,
+                arm,
+                mode: "select",
+                effort: 4,
+                inner_worlds: 0,
+                inner_width: 0,
+                ..sweep()
+            };
+            let report = config.run(&g).unwrap();
+            let lines = |kind: &str| report.lines().filter(|l| l.starts_with(kind)).count();
+            assert_eq!(lines("paired "), g.legal().len());
+            let mut work = Policy::named(name).unwrap().work();
+            let duel = Policy::duel(mode, None).unwrap().work();
+            assert!(work.auction.adaptive && duel.auction.adaptive);
+            assert_eq!(
+                matches!(duel.inference, Some(baseline::Inference::Ordered)),
+                arm == "B"
+            );
+            let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, seed);
+            plan.fixed = config.draws;
+            let mut review = baseline::Review::default();
+            let action = baseline::select(&g, plan, &mut work, Some(&mut review)).unwrap();
+            assert!(report.starts_with(&format!(
+                "decision {arm} select {} {action} {} {} {} {} {} ",
+                g.actor().unwrap(),
+                work.estimate.unwrap(),
+                work.positive.unwrap(),
+                work.draws + work.auction.draws,
+                work.auction.confirmations,
+                work.full + work.auction.full
+            )));
+            assert!(report.contains(&format!("\nwork {} ", budget::last_tree_visits())));
+            for ((a, _, _, _), gap) in review.actions.iter().zip(review.gaps) {
+                assert!(report.contains(&format!(
+                    "paired {a} {} {} {} {} {}\n",
+                    gap.stage,
+                    gap.samples,
+                    show(gap.points),
+                    show(gap.se),
+                    u8::from(gap.contender)
+                )));
+            }
+        }
+    }
+}
+
+#[test]
+fn ordered_raise_and_reopened_auction_use_the_original_menu() {
+    // Match a lower suit with the turned one after two opening passes,
+    // a Vraag and a join. Keep each decision even when it is superseded.
+    let mut g = table(&[52, 52, 53, 52, 54, 55]);
+    let turned = g.auction.turned.suit as usize;
+    let lower = 60 + (turned + 1) % 4;
+    for id in [lower, 60 + turned, 52, 52, 52] {
+        g.step(id).unwrap();
+    }
+    let h = history(&g).unwrap();
+    let mut rows = Vec::new();
+    h.log_weight(proposal(&g, 0), settings(), |i, e, hand, menu, _| {
+        if e.actor == 0 {
+            assert!(hand.is_none());
+            return;
+        }
+        let expected: Vec<_> = e.prefix.legal_bids().into_iter().map(bid_id).collect();
+        let actual: Vec<_> = menu.iter().map(|p| id(p.action)).collect();
+        assert_eq!(actual, expected);
+        rows.push((i, id(e.observed)));
+        if i == 7 {
+            assert!(!actual.contains(&lower));
+            assert!(actual.contains(&(60 + turned)));
+        }
+    })
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (1, 52),
+            (2, 53),
+            (3, 52),
+            (5, 55),
+            (6, lower),
+            (7, 60 + turned),
+            (9, 52),
+            (10, 52)
+        ]
+    );
+}
+
+#[test]
+fn ordered_public_reveal_does_not_change_earlier_likelihoods() {
+    let start = (0..4096)
+        .map(Game::deal)
+        .find(|g| g.declaration.is_some())
+        .unwrap();
+    let mut g = start.clone();
+    for _ in 0..4 {
+        g.step(52).unwrap();
+    }
+    assert!(g.declaration.unwrap().2.is_some());
+    let before = |game: &Game| {
+        let mut out = Vec::new();
+        history(game)
+            .unwrap()
+            .log_weight(proposal(game, 1), settings(), |i, _, _, menu, log| {
+                out.push((i, menu.to_vec(), log));
+            })
+            .unwrap();
+        out
+    };
+    let revealed = before(&g);
+    let mut prefix = start;
+    for n in 1..=3 {
+        prefix.step(52).unwrap();
+        assert_eq!(before(&prefix), revealed[..n]);
+    }
 }

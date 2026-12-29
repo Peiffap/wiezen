@@ -21,7 +21,6 @@ impl LikelihoodScale {
 pub(super) struct Belief {
     scores: [[i16; 52]; 4],
     pub follows: Option<FollowCounts>,
-    #[cfg(all(test, feature = "rl"))]
     pub ordered: Option<ordered::Model>,
 }
 
@@ -67,7 +66,6 @@ impl Default for Belief {
         Self {
             scores: [[0; 52]; 4],
             follows: None,
-            #[cfg(all(test, feature = "rl"))]
             ordered: None,
         }
     }
@@ -78,8 +76,17 @@ fn feature(card: Card, trump: Option<Suit>) -> usize {
 }
 
 impl Belief {
+    pub fn ordered(config: ordered::Config) -> Self {
+        Self {
+            ordered: Some(ordered::Model {
+                config,
+                history: Default::default(),
+            }),
+            ..Default::default()
+        }
+    }
+
     pub fn continuation(&self) -> Option<&Self> {
-        #[cfg(all(test, feature = "rl"))]
         if self
             .ordered
             .as_ref()
@@ -94,21 +101,20 @@ impl Belief {
         &self,
         hands: &[Hand; 4],
         observer: u8,
-        _root: bool,
-        _played: &[Hand; 4],
-        _swap: Option<sampling::Exchange>,
+        root: bool,
+        played: &[Hand; 4],
+        swap: Option<sampling::Exchange>,
     ) -> Result<f64, String> {
-        #[cfg(all(test, feature = "rl"))]
         if let Some(model) = &self.ordered {
             return model.weight(
                 ordered::Proposal {
                     hands,
-                    played: _played,
-                    swap: _swap,
+                    played,
+                    swap,
                     observer,
-                    fixed_outer: _root && model.config.fixed_outer,
+                    fixed_outer: root && model.config.fixed_outer,
                 },
-                _root,
+                root,
             );
         }
         Ok(self.weight(hands, observer))
@@ -121,7 +127,6 @@ impl Belief {
     }
 
     pub fn bid(&mut self, prefix: AuctionState, seat: u8, bid: Bid) {
-        #[cfg(all(test, feature = "rl"))]
         if let Some(m) = &mut self.ordered {
             m.history.0.push(ordered::Event {
                 prefix,
@@ -153,7 +158,6 @@ impl Belief {
     }
 
     pub fn accepted(&mut self, seat: u8, prefix: AuctionState) {
-        #[cfg(all(test, feature = "rl"))]
         if let Some(m) = &mut self.ordered {
             m.history.0.push(ordered::Event {
                 prefix,
@@ -167,7 +171,6 @@ impl Belief {
 
     #[cfg(feature = "rl")]
     pub fn plays(&mut self, spec: ContractSpec, records: &[(u8, Card)]) {
-        #[cfg(test)]
         if self.ordered.is_some() {
             return;
         }

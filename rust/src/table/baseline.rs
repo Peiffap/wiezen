@@ -15,19 +15,20 @@ use std::time::Instant;
 pub(super) enum Inference {
     Pairwise,
     FollowCount,
+    Ordered,
     #[cfg(test)]
-    Ordered(crate::ordered::Config),
+    Probe(crate::ordered::Config),
 }
 
 impl Inference {
-    pub(super) fn prior(self) -> Belief {
+    pub(super) fn prior(self, seed: u64) -> Belief {
         let mut belief = Belief::default();
+        if matches!(self, Self::Ordered) {
+            return Belief::ordered(crate::ordered::Config::candidate(seed, false));
+        }
         #[cfg(test)]
-        if let Self::Ordered(config) = self {
-            belief.ordered = Some(crate::ordered::Model {
-                config,
-                history: Default::default(),
-            });
+        if let Self::Probe(config) = self {
+            return Belief::ordered(config);
         }
         if matches!(self, Self::FollowCount) {
             belief.follows = Some(Default::default());
@@ -100,14 +101,14 @@ fn auction(
     let declaration = g.declaration.map(|(label, p, _)| (label, rotate(p), None));
     let mut state = AuctionState::new(PlayerId(dealer), g.auction.turned, &[], declaration)?;
     state.ranks.strict = work.contract_ranks;
-    work.auction.belief = work.inference.map(Inference::prior);
+    work.auction.belief = work.inference.map(|m| m.prior(plan.seed));
     let mut history = Vec::with_capacity(g.bids.len());
     for &(seat, bid) in &g.bids {
         let p = rotate(seat);
         if let Some(b) = &mut work.auction.belief {
             b.bid(state, p, bid);
         }
-        if p != 0 && !work.uniform {
+        if p != 0 && !work.uniform && work.inference.is_none() {
             history.push((state, p, bid));
         }
         state.advance(p, bid);
@@ -189,7 +190,7 @@ pub(super) fn play(
     let pos = g.position();
     let mut ev = evidence(g);
     ev.contract_ranks = work.contract_ranks;
-    let mut belief = work.inference.map(Inference::prior);
+    let mut belief = work.inference.map(|m| m.prior(plan.seed));
     if let Some(b) = &mut belief {
         let declaration = g.declaration.map(|(kind, p, _)| (kind, p, None));
         let mut prefix = AuctionState::new(

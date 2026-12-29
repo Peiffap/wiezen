@@ -267,3 +267,155 @@ hands reach a joined contract. Selection into that branch, the actor's
 own view and the subsequent card play all affect observed role averages.
 A conditional split alone cannot identify the cause. The descriptive
 analysis and any independent comparison belong to benchmarking.
+
+## Opt-in candidate and paired allocation
+
+From the contracted, paired Rust A reference at `486660e`, the candidate
+`ordered_outer_v1` changes the likelihood applied to an outer proposal.
+Later bids replace the reference regret discount. Card decisions retain
+hard facts and use the same ordered evidence. The model uses neither
+the fitted pairwise table nor voluntary card weights. Real decisions
+reconstruct each bidder's original hand from the proposed holdings,
+plays by seat and any swap. Each event sees that bidder's hand, the
+anonymous declaration and the auction strictly before the event.
+A known outer deal bypasses pricing. The observer's own bids advance the
+state without entering the likelihood. Simulated replies retain the
+reference policy. Full inner updates remain a separate probe condition.
+
+The five provisional controls in `ordered::Config::candidate` use the
+[validation protocol](ORDERED_AUCTION_VALIDATION.md) prototype settings.
+Four private worlds and width two follow the reference's opening effort
+and square-root invitation width. The two-point softmax scale borrows the
+reference regret scale, without assuming that either estimates a bidder's
+decision noise. A 0.05 uniform mixture keeps unlikely actions possible.
+Division by the square root of the number of included observations
+tempers correlated choices. All five controls and common seeds across
+hypotheses need deep independent validation. No fit or promotion is implied.
+
+* Check `ORDERED_AUCTION == "ordered_outer_v1"` on the native module.
+  Use `ordered_auction=True` with `strategy.auction_tree_advice` or
+  `strategy.recommend`. The default remains Rust A. For isolated review,
+  copy a `practice_review.Turn` with that keyword in its `inputs` and
+  call `practice_review.search`. Keep candidate results out of the reference
+  archive. Focus, cancellation, fixed hands and the Redeal shape are unchanged.
+* In card advice with missing dealer or turn, use only hard evidence.
+  Otherwise replay the longest contiguous legal prefix. A recorded join
+  may omit its unique asker. Never fill gaps with passes or infer earlier
+  choices from the winner. Record unjoined acceptance only after the
+  completed auction establishes the asker and play has started.
+* With the `rl` build use practice seat `("ordered", card_ms, bid_ms, None)`,
+  duel mode 9 without weights on either side, or engine `ordered` for
+  position and duel runners. No menu or default player changes.
+  Native `position_search` accepts `ordered` and all-action
+  `ordered_review`, matched to `rust_a` and `review`. Use
+  `comparisons=True` for per-action estimates and common-prefix gaps,
+  and `trace_bids=True` for auction allocation.
+
+Use `paired` in field 3 instead of `sweep` to apply the current paired
+allocation to all arms. The 16 fields otherwise match the sweep table.
+For native parity use field 6 equal to the search seed XOR
+`0x2fee8749d38d86b4`, fields 7–11 equal to `4 2 2 0.05 0.5` and fields
+14–16 equal to `4 0 0`. Keep the same deal, prefix and search seed for
+A and B. Use independent search and likelihood streams for review.
+`select` includes the fresh confirmation stage when eligible. Each
+`paired action stage samples gap se contender` row compares that legal
+action to the eventual winner on shared draws from the indicated stage.
+Missing values use `-`. Aliases reuse work. Eliminated includes early
+auction and card cuts. A single legal ID, exchange or finished game is
+unsupported in paired mode. Multiple IDs with one representative are valid.
+
+## Synthetic teachers and scoring labels
+
+Use the same test binary and one worker. These two ignored tests have
+separate input and output files. Use fresh paths and synthetic deals only.
+Never pass scoring labels or the deal seed to an actor's policy.
+
+`ordered_teacher` reads `WIEZEN_TEACHER_INPUT` and creates
+`WIEZEN_TEACHER_OUTPUT`. Each whitespace-separated input row contains
+`deal_seed stream bid_sweeps card_sweeps max_actions`. For example,
+`0 50001 48 12 64` runs the Rust A policy for all seats. Each row emits
+
+```text
+step case turn phase fingerprint actor legal_count seed action visits draws played contract legal_csv groups
+end case phase
+```
+
+Indices start at zero. Append each executed action to the prior prefix,
+including exchanges and the actual sampled card within a rank group.
+Contract spaces become underscores. The search seed is stream plus turn.
+A forced single ID uses `-` and zero work. Groups count distinct legal
+representatives in play and equal the legal count otherwise. Exchanges
+use the usual request policy with zero outer sweeps. Draws include
+confirmation. Zero card sweeps stops before play. The final phase is
+`Done` on settlement or redeal, otherwise the next decision at cutoff.
+
+`ordered_labels` reads `WIEZEN_LABEL_INPUT` and creates
+`WIEZEN_LABEL_OUTPUT`. Each row is a deal seed followed by a space and
+a comma-separated prefix or `-`. A finished replay has no observer and
+is rejected. Output rows are
+
+```text
+case index phase fingerprint
+public actor dealer turned declaration caller declarer partner
+voids m0 m1 m2 m3
+legal id ...
+bids seat:id ...
+known card:seat ...
+feasible card:mask ...
+truth card:seat ...
+```
+
+Seats and card IDs are zero-based. Missing fields are `-`. The partner
+appears only after disclosure. Bids exclude the separate unjoined
+decision. Suit bits run H, C, D, S from low to high. Known includes the
+observer and public remaining cards. For each other remaining card the
+hard sampler checks each possible seat for a legal completion, including
+capacity, voids, declarations and pre-exchange ace limits. Its seat mask
+is independent of the teacher's hidden deal and of sampled support.
+Exclude one-bit masks from uncertain ownership scores. Join truth only
+in offline scoring after matching prefix and fingerprint.
+
+## Mechanism check on scripted prefixes
+
+This checks information flow and accounting. Scripts on just two deals
+cannot estimate calibration, generalization, playing strength or speed.
+Generate the following input and run `ordered_bank` as above.
+
+```python
+prefixes = ["-", "53", "53,54,52,52", "52,53,52,52,54", "72,64,52,52,52",
+            "52,64,52,52,52", "53,52,52,52", "53,52,52,52,80", "79,30"]
+for prefix in prefixes:
+    deal = 15 if prefix == "79,30" else 0
+    for seed in [501, 502]:
+        settings = f"{seed} {seed ^ 0x2fee8749d38d86b4} 4 2 2 0.05 0.5"
+        print(deal, prefix, "outer 16", settings)
+        for arm in "AUB":
+            print(deal, prefix, "paired 16", settings, arm, "select 4 0 0")
+        if seed == 501:
+            for mode in ["review", "fixed"]:
+                print(deal, prefix, "paired 3", settings, "B", mode, "4 0 0")
+```
+
+Input SHA-256 `06bded41b8b1fa02ff143fc6ec06d3e5bc55fd4bd8c98991e47646e9d87445f3`.
+Rust source tree `19cd1af477622eea609f2a54bc1733d8a69f8149ef34855c6f6aa03c4b147c9f`,
+release test executable `896435fa20f28e396520ab3cf9ceda72c879e12cd8baa3db2bd38e9e17a29abe`,
+single worker, Rust 1.101.0, feature `rl`. For each comparison, verify
+identical ordered world digests and compute half the sum of absolute
+differences of the two normalized B weight vectors.
+
+| Play after | Total variation, streams 501 / 502 | ESS out of 16 for 501 | ESS out of 16 for 502 |
+|---|---|---|---|
+| Vraag then join vs prior Pass then join, same partnership with roles reversed | 0.162 / 0.169 | 12.68 vs 13.45 | 11.83 vs 13.14 |
+| Misérie vs Pass before Abondance 11 | 0.134 / 0.134 | 14.92 vs 14.50 | 15.61 vs 14.46 |
+
+All 18 A selections agreed with the separately built `486660e` Rust tree
+(extension SHA-256 `cd3e394fa8a004dcae76047bfacd1547dd7e4d89f9cd1defe1b7119277e55dbd`)
+on actor EV, positive probability, chosen ID, work counts and paired rows.
+Use `position_search` with `rust_a`, 16 fixed draws and comparisons enabled.
+The empty prefix gave identical A and B results on both streams. Two A/B
+choices differed, both joined histories on stream 501 (18 → 46). Both
+arms chose 42 there on stream 502. The 18 selections per arm consumed
+24,841,952 visits under A, 24,336,804 under U and 26,449,440 under B.
+Subtracting the recorded pricing visits left 24,336,804 in every arm.
+Pricing alone accounted for 163,144 of the 164,224 B visits across the
+two single-group decisions. Actual clock costs still need measurement.

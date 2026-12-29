@@ -34,7 +34,7 @@ pub(super) fn position_search<'py>(
         ));
     }
     let legal = g.legal();
-    let review = engine == "review";
+    let review = matches!(engine, "review" | "ordered_review");
     let details_requested = ((review && legal.len() > 1) || comparisons || focus.is_some())
         && g.phase != Phase::Exchange;
     let focus = focus
@@ -48,6 +48,7 @@ pub(super) fn position_search<'py>(
         .transpose()?;
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let policy = match engine {
+        "ordered_review" => Policy::named("ordered").map_err(PyValueError::new_err)?,
         "review" | "bounded_replies" => Policy::RustA,
         "stratified" => Policy::FixedShortlist,
         "stratified_ranks" => Policy::ContractRanks,
@@ -295,6 +296,7 @@ mod tests {
                 (true, None),
                 (false, Some(baseline::Inference::Pairwise)),
                 (false, Some(baseline::Inference::FollowCount)),
+                (false, Some(baseline::Inference::Ordered)),
             ] {
                 assert_eq!(
                     run(&g, stratified, inference),
@@ -320,7 +322,7 @@ mod tests {
                 .unwrap();
             let g = positions::replay(seed, &prefix).unwrap();
             let spec = g.spec.unwrap();
-            let mut model = baseline::Inference::FollowCount.prior();
+            let mut model = baseline::Inference::FollowCount.prior(0);
             model.plays(spec, &g.records);
             for _ in 0..8 {
                 let mut sample = g.sample(&mut rng).unwrap();

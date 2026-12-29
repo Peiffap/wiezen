@@ -48,7 +48,8 @@ pub(super) struct SearchConfig {
 pyo3::import_exception!(concurrent.futures, CancelledError);
 
 #[pyfunction]
-#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=true, focus=None))]
+#[pyo3(signature = (observation, config, profile=None, *, cancel=None, adaptive_auction=true, focus=None, ordered_auction=false))]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate(
     py: Python<'_>,
     mut observation: Observation,
@@ -57,6 +58,7 @@ pub(super) fn evaluate(
     cancel: Option<&budget::SearchCancelToken>,
     adaptive_auction: bool,
     focus: Option<&str>,
+    ordered_auction: bool,
 ) -> PyResult<Rows> {
     budget::reset_visits();
     let check_cancel = || {
@@ -81,6 +83,12 @@ pub(super) fn evaluate(
     plan.profile = profile;
     plan.cancel = cancel;
     plan.review = config.exhaust_candidates;
+    let belief = ordered_auction.then(|| {
+        Belief::ordered(ordered::Config::candidate(
+            plan.seed,
+            config.fixed_hands.is_some(),
+        ))
+    });
     let rows = match (observation.phase.as_str(), observation.play.take()) {
         ("play", Some(state)) => cards(
             py,
@@ -90,10 +98,17 @@ pub(super) fn evaluate(
             plan,
             adaptive_auction,
             focus,
+            belief,
         ),
-        ("auction" | "ask_alone", None) => {
-            bids(py, observation, config, plan, adaptive_auction, focus)
-        }
+        ("auction" | "ask_alone", None) => bids(
+            py,
+            observation,
+            config,
+            plan,
+            adaptive_auction,
+            focus,
+            belief,
+        ),
         _ => return Err(PyValueError::new_err("phase and play state disagree")),
     };
     // A worker may have finished, timed out or stopped mid-sweep. Once
@@ -143,6 +158,7 @@ fn bids(
     mut plan: budget::Plan<'_>,
     adaptive_auction: bool,
     focus: Option<&str>,
+    mut belief: Option<Belief>,
 ) -> PyResult<Rows> {
     let Observation {
         hand,
@@ -211,9 +227,14 @@ fn bids(
             .map_err(PyValueError::new_err)?;
         // Replay every action for legality. No likelihood weighting when
         // the outer deal is known, even if an earlier choice was surprising.
-        if seat != 0 && !fixed {
+        if let Some(b) = &mut belief {
+            b.bid(prefix, seat, bid);
+        } else if seat != 0 && !fixed {
             history.push((prefix, seat, bid));
         }
+    }
+    if let (true, Some(b)) = (alone, &mut belief) {
+        b.accepted(0, state);
     }
     if let Some(name) = focus {
         plan.focus = Some(if alone {
@@ -241,6 +262,7 @@ fn bids(
                 plan,
                 &mut auction::AuctionWork {
                     adaptive: adaptive_auction,
+                    belief,
                     ..Default::default()
                 },
             )
@@ -301,6 +323,7 @@ fn bids(
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cards(
     py: Python<'_>,
     observation: Observation,
@@ -309,6 +332,7 @@ fn cards(
     mut plan: budget::Plan<'_>,
     adaptive: bool,
     focus: Option<&str>,
+    mut belief: Option<Belief>,
 ) -> PyResult<Rows> {
     let Observation {
         hand,
@@ -484,9 +508,19 @@ fn cards(
                 .ok_or_else(|| PyValueError::new_err("illegal focus card"))?,
         );
     }
+    for (p, label, _, suit) in &bids {
+        PlayerId::try_from(*p).map_err(PyValueError::new_err)?;
+        BidAction::parse(label).map_err(PyValueError::new_err)?;
+        parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
+    }
+    if let (Some(b), Some(d), Some(card)) = (&mut belief, dealer, turned_card) {
+        let anonymous = declared.map(|(label, p, _)| (label, p, None));
+        let state = AuctionState::new(d, card, &[], anonymous).map_err(PyValueError::new_err)?;
+        replay_card_bids(b, state, &bids, spec);
+    }
     let settled = position.settled();
     let evidence = search::Evidence {
-        belief: None,
+        belief: belief.as_ref(),
         contract_ranks,
         public,
         played: played_by,
@@ -497,11 +531,6 @@ fn cards(
         swap,
     };
     let declaring = seat == declarer || Some(seat) == partner;
-    for (p, label, _, suit) in bids {
-        PlayerId::try_from(p).map_err(PyValueError::new_err)?;
-        BidAction::parse(&label).map_err(PyValueError::new_err)?;
-        parse_trump(suit.as_deref()).map_err(PyValueError::new_err)?;
-    }
     let choices = decision::CardChoices::new(legal, evidence.ranks(), position.spent);
     let results = if settled {
         let points = score_for_seat(position.won, spec, seat.0).map_err(PyValueError::new_err)?;
@@ -623,4 +652,64 @@ pub(super) fn score_game_fast(
         .map_err(PyValueError::new_err)?;
     debug_assert_eq!(changes.iter().sum::<i32>(), 0);
     Ok((utility, changes.to_vec()))
+}
+
+/// Legacy card observations can omit parts of the auction. Only a
+/// contiguous prefix can establish what a bidder was choosing between.
+/// A later partner disclosure never enters that actor's initial view.
+fn replay_card_bids(
+    belief: &mut Belief,
+    mut state: AuctionState,
+    bids: &[Action],
+    spec: ContractSpec,
+) {
+    for (seat, label, joins, suit) in bids {
+        let prefix = state;
+        // Triple-only archives leave the asker implicit in a legal join.
+        let joins = if label == "Meegaan" {
+            joins.or(prefix.primary)
+        } else {
+            *joins
+        };
+        let Ok(bid) = state.replay(*seat, label, joins, suit.as_deref()) else {
+            return;
+        };
+        belief.bid(prefix, *seat, bid);
+    }
+    if spec.kind == ContractKind::VraagAlone
+        && state.bid.action == BidAction::Vraag
+        && state.primary == Some(spec.declarer.0)
+        && state.next_bidder().is_none()
+    {
+        belief.accepted(spec.declarer.0, state);
+    }
+}
+
+#[test]
+fn ordered_card_prefix_keeps_only_replayable_observations() {
+    let state = AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+    let spec = ContractSpec::new(0, None, "Vraag alleen", 5, Some(Suit::Spades), 0).unwrap();
+    let collect = |bids: &[(u8, &str, Option<u8>)]| {
+        let mut belief = Belief::ordered(ordered::Config::candidate(812, false));
+        let actions: Vec<_> = bids
+            .iter()
+            .map(|&(p, name, asker)| (p, name.to_string(), asker, None))
+            .collect();
+        replay_card_bids(&mut belief, state, &actions, spec);
+        belief.ordered.unwrap().history.0
+    };
+    let ask = (0, "Vraag", None);
+    assert!(collect(&[(1, "Meegaan", None)]).is_empty());
+    assert_eq!(
+        collect(&[ask, (2, "Pass", None), (1, "Pass", None)]).len(),
+        1
+    );
+    assert_eq!(collect(&[ask, (1, "Meegaan", Some(3))]).len(), 1);
+    let joined = collect(&[ask, (1, "Meegaan", None)]);
+    assert_eq!(joined.len(), 2);
+    assert_eq!(joined[1].prefix.primary, Some(0));
+    let events = collect(&[ask, (1, "Pass", None), (2, "Pass", None), (3, "Pass", None)]);
+    assert_eq!(events.len(), 5);
+    assert_eq!(events[4].observed, ordered::Action::Accept);
+    assert_eq!(events[4].actor, 0);
 }
