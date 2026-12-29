@@ -174,7 +174,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
         ? "Dealer · " + names[data.dealer]
         : retry || e.winner == null
           ? null
-          : names[e.winner] + (e.winner === 0 ? " take" : " takes") + " the trick",
+          : "Trick · " + trickWinner(data, e.winner),
     });
     if (e.kind === "end") return html;
     const actor = e.context ? e.seat : 0;
@@ -281,7 +281,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
   function coaching(e, i, groups, top) {
     if (e.kind === "end") {
       const total = scores[0];
-      return `<h2>${pts(total, 0)} points</h2><p>${esc(data.contract)} · Final settlement</p>
+      return `<h2>${pts(total, 0)} points</h2><small>Final settlement</small>${contractResult(data, e.won)}
         <table><thead><tr><th>Seat</th><th>Tricks</th><th>Points</th></tr></thead><tbody>${names.map((name, p) => `<tr><td>${esc(name)}</td><td>${e.won[p] ?? "—"}</td><td>${pts(scores[p], 0)}</td></tr>`).join("")}</tbody></table>`;
     }
     let html = `<small>${esc(e.label)} · ${esc(names[e.seat])}</small><h2>${move(e.action)}</h2>`;

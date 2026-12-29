@@ -107,7 +107,7 @@ analysis clocks and pending manual score in this session.
 deal** to skip review, **Review my moves** to analyze your own decisions or
 **Review all moves** to include the bots. Both requests use Rust A with up
 to 60 seconds per bid and 30 seconds per card per view. You can keep playing.
-**Review this deal** opens the replay without requesting anything.
+Open **Review** and select the saved game to replay it without starting analysis.
 
 **Assist** keeps a manual settlement available for correction until you
 apply the score. That saves the game and automatically queues every seat

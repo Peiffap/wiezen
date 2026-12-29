@@ -567,3 +567,11 @@ th:first-child {
 .hand:has(.unavailable) button.card:not(:focus-visible) {
   outline: 1px solid var(--suit);
 }
+
+.contract-result {
+  display: grid;
+  gap: 0.35rem;
+  margin-block: 0.6rem;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}

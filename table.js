@@ -60,6 +60,42 @@ function team(data, p) {
   return separate ? "solo" + i : "declarers";
 }
 
+// Plain text for both the live board and the replay caption.
+function trickWinner(data, winner) {
+  const who = data.names[winner] + " won";
+  if (!data.side?.length || data.independent == null) return who;
+  const declaring = data.side.includes(winner);
+  if (data.independent && declaring) return who + " · Individual declarer";
+  if (declaring && data.side.length === 1) return who + " · Declarer";
+  const members = data.names.filter((_, p) => data.side.includes(p) === declaring);
+  return who + (declaring ? " · Declaring team · " : " · Defense · ") + members.join(" + ");
+}
+
+// Show the public goal next to the recorded points. Never infer whether
+// an individual contract succeeded from a seat's combined payout.
+function contractResult(data, won) {
+  const { contract, target, side, independent } = data;
+  if (!contract || contract === "Redeal") return "";
+  const title = `<strong>${esc(contract)}</strong>`;
+  if (!side?.length || independent == null || !Number.isInteger(target) ||
+      won?.length !== 4 || !won.every(Number.isInteger)) return `<p>${title}</p>`;
+  const played = won.reduce((a, b) => a + b, 0);
+  const groups = independent ? side.map(p => [p]) : [side];
+  const lines = groups.map(seats => {
+    const names = seats.map(p => esc(data.names[p])).join(" + ");
+    const taken = seats.reduce((sum, p) => sum + won[p], 0);
+    const extra = taken - target;
+    const made = independent ? extra === 0 : extra >= 0;
+    const count = taken + (taken === 1 ? " trick" : " tricks");
+    let detail = independent ? `goal exactly ${target}` : `target ${target}`;
+    if (!independent && extra > 0) detail += ` · ${extra} overtrick${extra === 1 ? "" : "s"}`;
+    if (!independent && extra < 0 && played === 13) detail += ` · ${-extra} short`;
+    return `<div>${names} · <b>${made ? "Made" : "Failed"}</b><br>${count} · ${detail}</div>`;
+  });
+  const early = played < 13 ? `<small>Settled after ${played} of 13 tricks</small>` : "";
+  return `<div class="contract-result">${title}${lines.join("")}${early}</div>`;
+}
+
 function move(name) {
   if (/^[HCDS](10|[2-9JQKA])$/.test(name)) return card(name, "mini");
   return esc(name).replace(/ (H|C|D|S|NT)$/, (_, s) => " " + (glyph[s] || "· no trump"));

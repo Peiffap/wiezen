@@ -821,3 +821,17 @@ test("an interchangeable retry does not acquire the original played card's reche
   assert.match(feedback,/Equivalent to the card played/);
   assert.doesNotMatch(feedback,/Revisit/);
 });
+
+test("settlement shows separate exact goals, without guesses on read-only replay", () => {
+  const { root, data, key, paint } = fixture({ side: [0,2], target: 0, independent: true });
+  data.events.at(-1).won = [0,5,1,7];
+  key("End");
+  assert.match(root.innerHTML, /You · <b>Made<\/b><br>0 tricks · goal exactly 0/);
+  assert.match(root.innerHTML, /&lt;script&gt; · <b>Failed<\/b><br>1 trick · goal exactly 0/);
+  assert.doesNotMatch(root.innerHTML, /overtrick|<script>/);
+  data.events.at(-1).won = Array(4).fill(null);
+  data.independent = null;
+  data.read_only = true;
+  paint();
+  assert.doesNotMatch(root.innerHTML, /contract-result/);
+});

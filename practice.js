@@ -89,7 +89,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     if (completed) {
       const previous = g.records.slice(completed - 4, completed);
       const winner = trick.length ? trick[0][0] : g.leader;
-      html += `<div class="last"><small>Last trick · ${names[winner]} won</small>${previous
+      html += `<div class="last"><small>Last trick · ${esc(trickWinner(g, winner))}</small>${previous
         .map(([p, c]) => `<span data-team="${team(g, p)}">${names[p]} ${card(c, "mini")}</span>`)
         .join("")}</div>`;
     }
@@ -135,8 +135,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
     if (done) {
       const result =
         g.contract === "Redeal" ? "No points this deal" : "You scored " + pts(g.scores[0], 0) + " this deal";
-      html = `<small>Final settlement</small><h2>${result}</h2>`;
-      if (trick.length) html += `<p>Final trick · ${names[g.leader]} won</p>`;
+      html = `<small>Final settlement</small><h2>${result}</h2>${contractResult(g, g.won)}`;
+      if (trick.length) html += `<p>Final trick · ${esc(trickWinner(g, g.leader))}</p>`;
       html += button("next", "Next deal →", "primary");
     } else {
       const player = names[g.actor];

@@ -39,18 +39,20 @@ def finished_play():
     return app
 
 
-def test_direct_links_resolve_each_archive_number_once():
+def test_play_library_and_assist_link_resolve_saved_numbers(archive):
     review.save(review.HISTORY, "assist", dict(redeal(), source="manual"))
     with review_store.write(review.HISTORY) as db:
         review_store.insert(db, "invalid", "{")
     app = finished_play().run()
+    assert not any(b.label == "Review this deal" for b in app.button)
+    app.segmented_control[0].select("Review").run()
     with (
         patch.object(review_store, "card_data", wraps=review_store.card_data) as cards,
         patch.object(
             game_review, "downloads", wraps=game_review.downloads
         ) as downloads,
     ):
-        click(app, "Review this deal")
+        archive(app, "test-4")
         play = replay(app)
         assert play["source"] == "practice"
         app.run()
@@ -73,7 +75,7 @@ def test_direct_links_resolve_each_archive_number_once():
 
 
 @pytest.mark.parametrize("scope", [None, "personal", "everyone"])
-def test_finish_play_requests_only_the_chosen_scope(scope):
+def test_finish_play_requests_only_the_chosen_scope(scope, archive):
     app = finished_play()
     app.run().run()
     assert not app.exception and not review.pending(review.HISTORY)
@@ -84,7 +86,9 @@ def test_finish_play_requests_only_the_chosen_scope(scope):
             'data-review-state="requested">Review requested' in c.proto.body
             for c in app.get("html")
         )
-    click(app, "Review this deal")
+    assert not any(b.label == "Review this deal" for b in app.button)
+    app.segmented_control[0].select("Review").run()
+    archive(app, "test-4")
     assert not app.error
     if scope:
         assert any(
