@@ -1,4 +1,4 @@
-"""Reserve exact request and derived keys before the opening-lead pilot."""
+"""Reserve exact request and derived keys before the opening-lead assessment."""
 
 import argparse
 import hashlib
@@ -14,8 +14,13 @@ from rl.measurement import digest
 
 from .volunteer import teachers
 
-BASE = 0xDD20
-DEALS = 16
+BASE = 0xDD30
+DEALS = 144
+PILOT_FREEZE = "98579b1e39e84725cdbedefa77cdb6f72a175fc69992d01f38223b7e03bb5a6c"
+PILOT_FILES = "8275124417bd02741a9909ac7b855db70d8a377ad03cfcda6122579d672aa064"
+PILOT_LOG = "1a20f40ffb334af39ff5f49cfc9fa205c0f37722a55e55aba7f2e494fc1f5398"
+PILOT_DONE = "cdbd070e782c3bc8e5ec560465d559f417e63de7d06107e7685929c0c6a996b1"
+PILOT_KEYS = "5922d02ce4f6c31716b76541cd7dd820003b2a70f0513c284bd6ca226e824ac2"
 WORLDS = 64
 CALLS = 1
 DRAWS = 1
@@ -49,7 +54,7 @@ def teacher_jobs():
 
 
 def key(domain, i, base=BASE):
-    check(0 <= i < DEALS, "Unknown pilot deal")
+    check(0 <= i < DEALS, "Unknown deal")
     return ((base + domain) << 48) + i
 
 
@@ -73,10 +78,10 @@ def draw_keys(seed, draws):
         yield seed ^ ((j + 1) * STREAM & MASK)
 
 
-def pilot_keys(base=BASE, worlds=WORLDS, calls=CALLS, draws=DRAWS):
+def reserved_keys(base=BASE, deals=DEALS, worlds=WORLDS, calls=CALLS, draws=DRAWS):
     """Both branches intentionally use the same forecast streams, including skips."""
     yield key(10, 0, base)
-    for i, job in enumerate(teachers(base)[:DEALS]):
+    for i, job in enumerate(teachers(base)[:deals]):
         deal, start, *_ = map(int, job.split())
         yield deal
         yield from range(start, start + 256)
@@ -96,22 +101,28 @@ def pilot_keys(base=BASE, worlds=WORLDS, calls=CALLS, draws=DRAWS):
 
 
 def archived_keys():
-    """Recover every reserved key, even though only two dd00 banks finished."""
-    keys = set()
-    h = hashlib.sha256()
-    for seed in pilot_keys(0xDD00, 128, 4, 12):
-        h.update(seed.to_bytes(8, "big"))
-        keys.add(seed)
-    check(
-        len(keys) == 410097 and h.hexdigest() == OLD_KEYS, "Changed prior reservation"
-    )
-    return keys
+    """Recover every reserved key, even for skipped or interrupted banks."""
+    seen = set()
+    for seq, expected, size in (
+        (reserved_keys(0xDD00, 16, 128, 4, 12), OLD_KEYS, 410097),
+        (reserved_keys(0xDD20, 16), PILOT_KEYS, 18929),
+    ):
+        start = len(seen)
+        h = hashlib.sha256()
+        for seed in seq:
+            h.update(seed.to_bytes(8, "big"))
+            seen.add(seed)
+        check(
+            len(seen) - start == size and h.hexdigest() == expected,
+            "Changed prior reservation",
+        )
+    return seen
 
 
 def reserve(prior):
     check(
         not any(
-            BASE <= (seed ^ xor) >> 48 < BASE + 32
+            BASE <= (seed ^ xor) >> 48 < BASE + 16
             for seed in prior
             for xor in (0, ALIAS, V2)
         ),
@@ -120,15 +131,15 @@ def reserve(prior):
     old = archived_keys()
     seen = set()
     h = hashlib.sha256()
-    for seed in pilot_keys():
-        check(seed not in seen, "Repeated pilot key")
+    for seed in reserved_keys():
+        check(seed not in seen, "Repeated assessment key")
         check(
             all(seed ^ xor not in prior for xor in (0, ALIAS, V2)),
             "Prior key collision",
         )
         check(
             all(
-                (seed ^ xor) not in old and not 0xDD00 <= (seed ^ xor) >> 48 < 0xDD20
+                (seed ^ xor) not in old and not 0xDD00 <= (seed ^ xor) >> 48 < BASE
                 for xor in (0, ALIAS, V2)
             ),
             "Archived lead collision",
@@ -188,62 +199,87 @@ def sampler_keys(folders, pins):
     return result
 
 
-def archived_inputs(root):
-    """Include the four completed requests and the failed call. Never read predictions."""
-    pins = {
-        "freeze.json": OLD_FREEZE,
-        "inventory.json": OLD_FILES,
-        "ledger.jsonl": OLD_LOG,
-        "incomplete.json": OLD_STOP,
-    }
+def lead_inputs(root, domain, pins, expected):
+    """Check request digests in a pinned lead ledger without opening any forecasts."""
     check(
         all(digest(root / name) == pin for name, pin in pins.items()),
-        "Changed dd00 archive",
+        f"Changed {domain} archive",
     )
     (inventory,) = read(root / "inventory.json")
     files = []
     for row in read(root / "ledger.jsonl"):
         name = row["kind"] + ".in"
         path = root / row["name"] / name
-        check(digest(path) == row["hashes"][name], "Changed dd00 request")
+        check(digest(path) == row["hashes"][name], f"Changed {domain} request")
         files.append(path)
+    check(len(files) == len(set(files)) == expected, f"Missing {domain} requests")
+    return inventory["files"], files
+
+
+def archived_inputs(root):
+    """Include the four completed requests and the failed call."""
+    pins = {
+        "freeze.json": OLD_FREEZE,
+        "inventory.json": OLD_FILES,
+        "ledger.jsonl": OLD_LOG,
+        "incomplete.json": OLD_STOP,
+    }
+    hashes, files = lead_inputs(root, "dd00", pins, 4)
     (stop,) = read(root / "incomplete.json")
     last = root / stop["stage"] / "lead_bank.in"
-    check(
-        len(files) == 4 and digest(last) == OLD_LAST_INPUT, "Missing failed dd00 input"
-    )
-    return inventory["files"], [*files, last]
+    check(digest(last) == OLD_LAST_INPUT, "Missing failed dd00 input")
+    return hashes, [*files, last]
 
 
-def inventory(previous, truth, stopped, samplers, library, files):
+def pilot_inputs(root):
+    """Check all paired requests via the completed pilot's ledger, without outputs."""
+    pins = {
+        "freeze.json": PILOT_FREEZE,
+        "inventory.json": PILOT_FILES,
+        "ledger.jsonl": PILOT_LOG,
+        "complete.json": PILOT_DONE,
+    }
+    return lead_inputs(root, "dd20", pins, 54)
+
+
+def inventory(previous, truth, stopped, pilot, samplers, library, files):
     excluded, inputs = prior_inputs(previous, truth)
     check(digest(library) == LIBRARY, "Wrong position library")
     seeds = [row["seed"] for row in read(library)]
     check(len(seeds) == 3048, "Incomplete library")
     prior = set(seeds)
+    seen = set()
     hashes = []
-    check(len(set(files)) == len(files), "Repeated inventory path")
-    for path in files:
-        hashes.append(digest(path))
-        prior.update(historical_keys(path))
+
+    def include(paths):
+        for path in paths:
+            # Six recorded meter inputs alias earlier cases. Preserve request paths,
+            # including aliases, while deduplicating the keys themselves.
+            check(path not in seen, "Repeated inventory path")
+            seen.add(path)
+            hashes.append(digest(path))
+            prior.update(historical_keys(path))
+
+    include(files)
     check(
-        not (Counter(excluded["files"]) - Counter(hashes)),
-        "Missing historical request",
+        not (Counter(excluded["files"]) - Counter(hashes)), "Missing historical request"
     )
-    for path in inputs:
-        hashes.append(digest(path))
-        prior.update(historical_keys(path))
+    include(inputs)
     old_hashes, old_inputs = archived_inputs(stopped)
     check(
         not (Counter(old_hashes) + Counter(SMOKE) - Counter(hashes)),
         "Missing old or new controls",
     )
-    for path in old_inputs:
-        hashes.append(digest(path))
-        prior.update(historical_keys(path))
+    include(old_inputs)
+    pilot_hashes, requests = pilot_inputs(pilot)
+    check(not (Counter(pilot_hashes) - Counter(hashes)), "Missing dd20 exclusions")
+    include(requests)
     extra = sampler_keys(samplers, excluded["samplers"])
     check(len(extra) == excluded["sampler_streams"], "Missing sampler keys")
     return dict(
+        pilot=PILOT_DONE,
+        pilot_requests=PILOT_LOG,
+        pilot_keys=PILOT_KEYS,
         previous=PREVIOUS,
         stopped=OLD_STOP,
         archived=OLD_KEYS,
@@ -271,9 +307,9 @@ def historical_keys(path):
     }
 
 
-def load_inventory(previous, truth, stopped, samplers, library, paths):
+def load_inventory(previous, truth, stopped, pilot, samplers, library, paths):
     files = [Path(p) for p in paths.read_text().splitlines()]
-    return inventory(previous, truth, stopped, samplers, library, files)
+    return inventory(previous, truth, stopped, pilot, samplers, library, files)
 
 
 if __name__ == "__main__":
@@ -281,6 +317,7 @@ if __name__ == "__main__":
     parser.add_argument("previous", type=Path)
     parser.add_argument("truth", type=Path)
     parser.add_argument("stopped", type=Path)
+    parser.add_argument("pilot", type=Path)
     parser.add_argument("samplers", type=Path, nargs=3)
     parser.add_argument("library", type=Path)
     parser.add_argument("paths", type=Path)

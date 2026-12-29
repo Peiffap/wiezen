@@ -1,5 +1,6 @@
 """Synthetic file and work checks. No native jobs or label queries."""
 
+import hashlib
 import subprocess
 
 import pytest
@@ -12,21 +13,21 @@ from rl.measurement import digest
 
 
 def test_stream_endpoints_and_branch_pairing():
-    assert streams.teacher_jobs()[0] == f"{0xDD20 << 48} {0xDD21 << 48} 192 0 256"
+    assert streams.teacher_jobs()[0] == f"{0xDD30 << 48} {0xDD31 << 48} 192 0 256"
     assert (
         streams.teacher_jobs()[-1]
-        == f"{(0xDD20 << 48) + 15} {(0xDD21 << 48) + 15 * 256} 192 0 256"
+        == f"{(0xDD30 << 48) + 143} {(0xDD31 << 48) + 143 * 256} 192 0 256"
     )
-    assert streams.bank_keys(15, 1) == (
-        (0xDD25 << 48) + 15,
-        (0xDD27 << 48) + 15,
-        (0xDD29 << 48) + 15 * 64,
+    assert streams.bank_keys(143, 1) == (
+        (0xDD35 << 48) + 143,
+        (0xDD37 << 48) + 143,
+        (0xDD39 << 48) + 143 * 64,
     )
     jobs = list(
-        checks.jobs(checks.pairs([dict(cluster=15, actions=[79], end="Play")], [PAIR]))
+        checks.jobs(checks.pairs([dict(cluster=143, actions=[79], end="Play")], [PAIR]))
     )
     assert [j[0] for j in jobs] == [
-        f"deal-15-{r}-{a}" for r in range(2) for a in ("teacher", "uniform")
+        f"deal-143-{r}-{a}" for r in range(2) for a in ("teacher", "uniform")
     ]
     assert jobs[0][2] == jobs[1][2] != jobs[2][2] == jobs[3][2]
     assert jobs[0][3].split()[1] == "79,30"
@@ -34,10 +35,17 @@ def test_stream_endpoints_and_branch_pairing():
     assert "lead_truth" not in study.CAPPED_DRIVERS
 
 
-def test_exact_pilot_keys():
+def test_exact_assessment_keys():
+    inputs = streams.teacher_jobs()
+    assert len(inputs) == 144
+    assert (
+        hashlib.sha256(("\n".join(inputs) + "\n").encode()).hexdigest()
+        == "796cb3c2f57bd5cd7376e78dc778ba76d1f9e7efbf257e878272299799f93581"
+    )
+    assert study.LIMIT == 18_000_000_000
     assert streams.reserve({0, 1}) == dict(
-        count=18929,
-        sha256="5922d02ce4f6c31716b76541cd7dd820003b2a70f0513c284bd6ca226e824ac2",
+        count=170353,
+        sha256="2ff87240402d52327eb8c8440882581fab1acb34db58217439c7a158713df741",
     )
 
 
@@ -45,11 +53,11 @@ def test_exact_pilot_keys():
     "old",
     [
         0xDD3F << 48,
-        (0xDD23 << 48) ^ streams.ALIAS,
-        (0xDD20 << 48) ^ streams.V2,
-        ((0xDD24 << 48) + 63 * streams.GOLDEN) & streams.MASK,
-        streams.pricing_key(0xDD26 << 48, 9),
-        (0xDD28 << 48) ^ streams.STREAM,
+        (0xDD33 << 48) ^ streams.ALIAS,
+        (0xDD30 << 48) ^ streams.V2,
+        ((0xDD34 << 48) + 63 * streams.GOLDEN) & streams.MASK,
+        streams.pricing_key(0xDD36 << 48, 9),
+        (0xDD38 << 48) ^ streams.STREAM,
     ],
 )
 def test_direct_and_derived_exclusions(old):
@@ -249,7 +257,7 @@ def fixture(tmp_path, monkeypatch, fail=None):
                         f"end {i} {end}",
                     ]
                 )
-            spent = 80
+            spent = 720
         elif kind == "lead_pair":
             spent = 23
             data = [PAIR]
@@ -291,9 +299,11 @@ def fixture(tmp_path, monkeypatch, fail=None):
 def test_audit_keeps_all_exits_and_debits_every_bank(tmp_path, monkeypatch):
     pin = fixture(tmp_path, monkeypatch)
     summary = study.execute(tmp_path, pin)
-    assert summary["coverage"]["sufficient"] is False
-    assert summary["coverage"]["exits"] == {"Done": 15, "Play": 1}
-    assert summary["visits"] == 80 + 23 + 4 * 896
+    assert summary["coverage"]["voluntary"] == 1
+    assert summary["remaining"] + summary["visits"] == 18_000_000_000
+    assert "sufficient" not in summary["coverage"]
+    assert summary["coverage"]["exits"] == {"Done": 143, "Play": 1}
+    assert summary["visits"] == 720 + 23 + 4 * 896
     assert summary["pairs"] == 2 and summary["complete_deals"] == 1
     monkeypatch.setattr(
         study, "run", lambda *_a, **_k: pytest.fail("launched during audit")
@@ -320,27 +330,24 @@ def test_partial_pair_stops_without_refill(tmp_path, monkeypatch):
         record["pairs"] == 1 and record["complete_deals"] == 0 and record["banks"] == 3
     )
     assert record["total_cost"] == study.LIMIT + 39
-    assert record["completed_cost"] == 80 + 23 + 3 * 896
+    assert record["completed_cost"] == 720 + 23 + 3 * 896
     assert not (tmp_path / "complete.json").exists()
     with pytest.raises(ValueError, match="Incomplete"):
         study.execute(tmp_path, pin)
 
 
-@pytest.mark.parametrize(
-    "voluntary,different,expected", [(6, 4, True), (5, 5, False), (8, 3, False)]
-)
-def test_coverage_requires_both_repeats_and_distinct_deals(
-    voluntary, different, expected
-):
+@pytest.mark.parametrize("voluntary,different", [(6, 4), (5, 5), (8, 3), (0, 0)])
+def test_coverage_requires_both_repeats_and_distinct_deals(voluntary, different):
     entries = [
-        dict(kind="teacher", detail=dict(exits=dict(Play=10, Done=6))),
+        dict(kind="teacher", detail=dict(exits=dict(Play=10, Done=134))),
         dict(
             kind="lead_pair",
             detail=dict(forced=10 - voluntary, coincident=10 - different),
         ),
     ]
     entries.extend(dict(kind="lead_bank", name="test") for _ in range(40))
-    assert study.coverage(entries)["sufficient"] is expected
+    result = study.coverage(entries)
+    assert (result["voluntary"], result["different"]) == (voluntary, different)
     with pytest.raises(ValueError, match="coverage"):
         study.coverage(entries[:-1])
 
@@ -381,16 +388,44 @@ def test_unused_old_proposal_still_reserved():
     # The second repeat of the final deal was never reached.
     final_key = (0xDD09 << 48) + 16 * 512 - 1
     assert {final_key, final_key ^ streams.STREAM} <= archived
-    assert not archived.intersection(streams.pilot_keys())
+    last = (0xDD29 << 48) + 16 * 64 - 1
+    assert {
+        last,
+        last ^ streams.STREAM,
+        streams.pricing_key((0xDD27 << 48) + 15, 255),
+    } <= archived
+    assert not archived.intersection(streams.reserved_keys())
 
 
-def test_no_play_is_a_coverage_shortfall():
-    result = study.coverage([dict(kind="teacher", detail=dict(exits=dict(Done=16)))])
-    assert (result["voluntary"], result["different"], result["sufficient"]) == (
-        0,
-        0,
-        False,
-    )
+def test_no_play_is_reported():
+    result = study.coverage([dict(kind="teacher", detail=dict(exits=dict(Done=144)))])
+    assert (result["voluntary"], result["different"]) == (0, 0)
+
+
+def test_pilot_requests_include_the_final_uniform_repeat(tmp_path, monkeypatch):
+    prior = []
+    for i in range(54):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        request = folder / "test.in"
+        request.write_text(f"{i}\n")
+        prior.append(
+            dict(name=str(i), kind="test", hashes={"test.in": digest(request)})
+        )
+    for name, value, attribute in [
+        ("ledger.jsonl", prior, "PILOT_LOG"),
+        ("complete.json", [{}], "PILOT_DONE"),
+        ("freeze.json", [{}], "PILOT_FREEZE"),
+        ("inventory.json", [dict(files=["prior"])], "PILOT_FILES"),
+    ]:
+        path = tmp_path / name
+        lines(path, value)
+        monkeypatch.setattr(streams, attribute, digest(path))
+    hashes, paths = streams.pilot_inputs(tmp_path)
+    assert hashes == ["prior"] and len(paths) == 54 and paths[-1] == request
+    request.write_text("changed")
+    with pytest.raises(ValueError, match="Changed dd20 request"):
+        streams.pilot_inputs(tmp_path)
 
 
 def test_stopped_inputs_include_the_failed_bank(tmp_path, monkeypatch):
