@@ -103,3 +103,39 @@ All conclusions are conditional on two policies and two fixed bystanders.
 The four seat scores sum to zero. Gains for the two assigned seats come
 from the other players. Neither a general equilibrium nor a human
 convention follows from this comparison.
+
+## Audit completed settlements
+
+The [sampling plan](https://github.com/Peiffap/wiezen/pull/219) and
+[native fixture design](https://github.com/Peiffap/wiezen/pull/220)
+specify the upstream checks. Only use the following offline reader on
+verified complete terminal rows after release for analysis. It performs
+no play, reads no cards and cannot verify policy behavior or provenance.
+
+```sh
+uv run python -m experiments.vraag_incentives deals.json settlements.jsonl
+```
+
+Supply the frozen ordered JSON array of unique string deal IDs separately.
+Each JSON line has a string `deal`, integer `repeat` (0 or 1), distinct
+assigned absolute seats `asker` and `responder` (0–3) and `00`, `10`,
+`01`, `11` with four integer seat deltas in absolute order. Each deal needs
+12 ordered assignments × two repeats, even when the profiles agree.
+
+Within a repeat, changing the assigned roles cannot change ordinary play
+in 00. In 10, fixing the asker makes the other three assignments identical.
+Across all rotations each 00 role averages zero. In 10 the average responder
+gets minus one third of the assigned asker's mean, since the responder
+cycles through all other seats. Check these identities before interpreting
+any difference.
+
+The reader averages within each deal first. It resamples whole deals
+100,000 times together (seed 20261229), with linear percentile bounds at
+0.05/12 and 1−0.05/12 for the six effects. The nominal simultaneous target
+is 95%. The extra responder interaction measures how much the responder's
+gain from switching changes when the asker switches. Its ordinary 95%
+interval is separate. The reported pattern describes the interval signs
+only. A small or unrepresentative sample can give misleadingly narrow
+intervals. Check exposure, precision, downside and independent replication
+before drawing conclusions. Only artificial payoff matrices have been
+used to test this reader.
