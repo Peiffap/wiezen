@@ -91,15 +91,19 @@ In **Review**, expand **Session standings** to see earlier scoreboards.
 
 Open **Review** or `/?mode=review` to browse bot and manual games together.
 Switching between **Play**, **Review** and **Assist** keeps your live table,
-analysis clocks and pending manual score in this session. Bot results and
-redeals enter the review queue immediately. A manual settlement stays in
-this session for correction until you apply the score. That saves the
-record and queues the confirmed plays. Assist reviews go first. If a bot
-review is running, it finishes and saves its current estimate, then resumes
-after the waiting Assist games.
-You can start another deal immediately. In Play, select **Review this deal** or pick
-a game from **Saved deals**. **Review last deal** in Assist opens the most
-recent manual settlement in the session.
+analysis clocks and pending manual score in this session.
+
+**Play** saves each finished deal without starting analysis. Choose **Next
+deal** to skip review, **Review my moves** to analyze your own decisions or
+**Review all moves** to include the bots. Both requests use Rust A with up
+to 60 seconds per bid and 30 seconds per card per view. You can keep playing.
+**Review this deal** opens the replay without requesting anything.
+
+**Assist** keeps a manual settlement available for correction until you
+apply the score. That saves the game and automatically queues every seat
+when all hands are known. With partial hands it queues your player view.
+Assist reviews take priority after the current estimate finishes.
+**Review last deal** opens the most recent saved manual game in this session.
 
 Search the cards by **Play** or **Assist**, player, contract, suit, trick
 target, date or game number. Try `assist solo hearts` or `game 12`.
@@ -109,27 +113,22 @@ in a new session. Filter by session or type `session 2 game 1`. Earlier
 games without a session appear under **Unassigned**. The archive number (#)
 distinguishes saved deals.
 
-The progress bar counts decisions with every required view saved. It covers
-your decisions in Play and all seats in Assist when all hands are available.
-If only your hand is known, it counts your player view alone. Personal
-recalculations and individual bot requests leave this count unchanged.
+The progress bar counts requested moves with every required view saved.
+Untouched Play deals show **No review requested**. Open a game and choose
+**Review settings** to change the model and the seconds per bid and play.
+Rust A is the default. On supported builds, **Ordered bids v2** is an
+experimental alternative that uses earlier bids as evidence about unknown
+hands. It adds no evidence when all four hands are fixed.
 
-In **Play**, automatic review covers your own decisions. Select a bot bid
-or card in the move list to see any saved estimates. With all four hands
-recorded, **Analyze this position** requests just that decision in both
-views. Browsing moves and switching views never starts a search. Choose
-the time per view under **Review clocks and personal analysis**. You can
-keep navigating while the job runs. If interrupted, select the position
-and try again. Older bot estimates stay available.
+Choose **Review my moves** or **Review all moves**. In a Play game, you
+can also select any recorded bid or card and choose **Analyze this position**
+for that move alone. Requests reuse estimates from the same model, engine
+build and applicable clock. Browsing, changing settings and switching views
+start no searches. **Resume review** retries interrupted work.
 
-To review your own choices again, open that panel or **Recalculate my
-decisions** for a manual game. Choose the
-seconds per bid and per play, then select **Start personal review**.
-You can keep playing while the review runs. If the same settings and
-engine already have a result, **Show saved review** reopens it immediately.
-Choose **Saved review** to switch between the original and your completed
-personal reviews. The replay stays on the same move. This leaves other
-seats unchanged. **Resume review** retries interrupted work.
+Use **Saved review** to switch between completed versions. Turn off
+**Include individual reviews** to see a version without later single-move
+results. The replay stays on the same move as results arrive.
 
 Download a Markdown report or JSON for the selected game below the replay.
 Each file contains the estimates available when the view last updated.

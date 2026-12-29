@@ -67,7 +67,7 @@ def test_request_uses_seat_turn_and_clocks_and_rejects_stale_clicks(
     app.slider(key="review_play_seconds").set_value(2).run()
     click(initial["token"], 9)
     token = replay(app)["token"]
-    for index in (0, -1, 56, True, "1"):
+    for index in (-1, 56, True, "1"):
         click(token, index)
     assert not calls
     click(token, 9)
@@ -77,7 +77,13 @@ def test_request_uses_seat_turn_and_clocks_and_rejects_stale_clicks(
     click(replay(app)["token"], 9)
     assert (
         calls
-        == [((review.HISTORY, "deal", 1, 2), dict(bid_seconds=7, move_seconds=2))] * 2
+        == [
+            (
+                (review.HISTORY, "deal", 1, 2),
+                dict(bid_seconds=7, move_seconds=2, model="rust_a"),
+            )
+        ]
+        * 2
     )
     old = replay(app)["token"]
     app.segmented_control[0].select("Play").run()
@@ -115,13 +121,15 @@ def test_sparse_bot_estimates_in_replay_and_download(monkeypatch, component_clic
 
     data = replay(app)
     assert ticking()
-    for i in (5, 9):
+    for i in (5,):
         assert not data["events"][i]["position"]["requestable"]
         component_click(
             app, "wiezen_review", "position", dict(token=data["token"], index=i)
         )
     assert not calls
     assert data["events"][5]["position"]["seconds"] == 3
+    # Earlier estimates stay visible but have no matching saved settings.
+    assert data["events"][9]["position"]["requestable"]
     assert data["events"][9]["analysis"]["actual"] == 8
     assert data["events"][9]["fixed"]["actual"] == -7
     report = game_review.automatic_report(data["events"])

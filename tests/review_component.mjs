@@ -408,3 +408,19 @@ test("saved summaries and read-only replays do not invite bot analysis", () => {
   assert.doesNotMatch(root.innerHTML, /Analyze this position|Pending/);
   assert.deepEqual(requests, []);
 });
+
+test("my unreviewed choice can be requested without fixed hands or automatically opening a search", () => {
+  const { root, data, requests, paint, click } = fixture({ token:"K" });
+  Object.assign(data.events[0], {analysis:null, fixed:null, position:{total:1, requestable:true, seconds:7, model:"Rust A"}});
+  paint();
+  click({to:0});
+  assert.match(root.innerHTML, /Player view only · Rust A/);
+  assert.match(root.innerHTML, /Analyze this position/);
+  assert.doesNotMatch(root.innerHTML, /Bot decision/);
+  assert.deepEqual(requests, []);
+  data.events[0].position.reuse = true;
+  paint();
+  assert.match(root.innerHTML, /Show saved position/);
+  click({position:"0", token:"K"});
+  assert.deepEqual(requests, [["position", {token:"K", index:0}]]);
+});
