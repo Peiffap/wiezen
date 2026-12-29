@@ -223,14 +223,19 @@ function checkHelp(root, leaveOpen) {
   if (leaveOpen) root.querySelector(".legend button").click();
 }
 
-function checkRetry(root, preview) {
+function checkRetry(root, preview, poll) {
   const index = root.view.i;
   root.querySelector("[data-try]").click();
   if (root.querySelector(".moveset,.graph,.at-play,.feedback,[data-position],.others,.best,.current") ||
       root.querySelectorAll(".hand button").length !== 3 || root.querySelectorAll(".played").length !== 2)
     throw Error("Unexpected retry information");
+  const choice = root.querySelector('[aria-label="Q of Clubs"][data-id]');
+  choice.focus({preventScroll:true});
+  poll();
+  if (root.getRootNode().activeElement !== choice) throw Error("Lost retry focus on poll");
+  choice.blur();
   if (preview === "retry") return;
-  root.querySelector('[aria-label="Q of Clubs"][data-id]').click();
+  choice.click();
   if (root.view.i !== index || !root.querySelector(".feedback").textContent.includes("Same as played") || !root.querySelector("aside").textContent.includes("142 shared deals"))
     throw Error("Lost the saved paired comparison");
 }
@@ -245,7 +250,7 @@ ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, da
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
 ${id === "review" ? "(" + checkHelp.toString() + ")(root," + (preview === "help") + ");" : ""}
-${preview.startsWith("retry") ? "(" + checkRetry.toString() + ")(root," + JSON.stringify(preview) + ");" : ""}
+${preview.startsWith("retry") ? "(" + checkRetry.toString() + ")(root," + JSON.stringify(preview) + ",()=>render({parentElement,data:{...data,token:'poll'}}));" : ""}
 const first=root.firstElementChild, index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
 if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");

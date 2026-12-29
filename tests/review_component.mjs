@@ -562,6 +562,10 @@ test("card retry uses the public prefix, preserves equivalent choices and hides 
   click({id:1});
   assert.match(root.innerHTML,/Your retry.*3 of Spades.*Equivalent top choice/s);
   assert.equal(root.view.i,3);
+  click({try:3});
+  click({id:0});
+  assert.match(root.innerHTML,/Equivalent to the card played/);
+  assert.doesNotMatch(root.innerHTML,/Same as played/);
   turn.action = "S4";
   paint();
   click({try:3});

@@ -421,12 +421,17 @@ export default function ({ parentElement, data, setTriggerValue }) {
       `<div class="prior"><small>${esc(r.label)}</small>${r.moves.slice(0, i - r.first).map(t =>
         `<span>${esc(names[t.seat])} ${move(t.action)}</span>`).join("")}</div>`).join("");
     const prompt = menu.length ? bids ? "Choose a bid" : "Choose a card" : "No saved alternatives in this version";
-    root.innerHTML = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)}
+    const html = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)}
       ${bids ? "Bidding" : esc(data.contract)}</h1>${dealInfo(data, bids, opening)}</div>
       <button data-exit>Back to replay</button></header>
       <div class="workspace"><main>${table(e, i, null, menu)}</main>
       <aside aria-live="polite"><small>Try again · ${esc(e.label)}</small><h2>${prompt}</h2>${choices}
       ${log ? `<section class="prior-log" aria-label="Earlier moves">${log}</section>` : ""}</aside></div>`;
+    // A worker update elsewhere must not replace a focused choice mid-retry.
+    if (root.retry.prompt !== html || !root.firstElementChild) {
+      root.innerHTML = html;
+      root.retry.prompt = html;
+    }
   }
 
   function feedback(e, groups, top) {
@@ -438,13 +443,15 @@ export default function ({ parentElement, data, setTriggerValue }) {
       e.analysis.repeat?.paired && !e.analysis.repeat.unresolved && top?.actions.includes(e.analysis.repeat.best);
     let status;
     if (!row || !top) status = "Comparison unavailable";
-    else if (picked === top) status = top.actions.length > 1 ? "Equivalent top choice"
-      : groups.some(g => g !== top && (g.row.contender || g.row.unresolved)) ? "Top estimate · unresolved" : "Top estimate";
+    else if (picked === top) {
+      status = top.actions.length > 1 ? "Equivalent top choice" : "Top estimate";
+      if (groups.some(g => g !== top && (g.row.contender || g.row.unresolved))) status += " · unresolved";
+    }
     else if (!row.paired || !Number.isFinite(row.paired_gap)) status = "No paired comparison saved";
     else status = confirmed ? "Better alternative confirmed" : row.unresolved || row.contender ? "Unresolved" : "Saved comparison";
     const gap = picked !== top && row?.paired && Number.isFinite(row.paired_gap) ? comparison(row, row.paired_gap) : "";
     return `<div class="feedback" role="status"><b>Your retry · ${move(answer)}</b> · ${status}
-      ${picked?.chosen ? "<div>Same as played</div>" :
+      ${picked?.chosen ? `<div>${answer === e.action ? "Same as played" : "Equivalent to the card played"}</div>` :
         `<div>${pts(row?.ev)} pts expected · ${pct(row?.positive)} gain</div>
         ${picked !== top ? `<div>Top · ${best} · ${pts(top?.row.ev)} pts expected</div>` : ""}
         ${gap ? `<b>${gap}</b>` : ""}`}
