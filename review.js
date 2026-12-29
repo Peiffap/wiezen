@@ -37,6 +37,15 @@ function bidStage(o) {
   return o.confirmed === true ? "Rechecked" : o.confirmed === false ? "Initial only" : "";
 }
 
+// Saved rows alone define the exercise. Neither ordering nor button IDs
+// should hint at which option the search ranked first.
+function retryMenu(e) {
+  if (e.seat !== 0 || e.forced || !["card", "bid"].includes(e.kind)) return [];
+  const actions = [...new Set(e.analysis?.options?.map(o => o.name) ?? [])];
+  if (actions.length < 2 || !actions.includes(e.action) || !actions.includes(e.analysis.best)) return [];
+  return actions.sort(e.kind === "card" ? (a, b) => order(a) - order(b) : undefined);
+}
+
 function help(id, label, text) {
   return `<span class="help"><button type="button" aria-label="${esc(label)}" aria-describedby="help-${id}" aria-expanded="false">?</button><span id="help-${id}" role="tooltip" hidden>${esc(text)}</span></span>`;
 }
@@ -101,6 +110,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
     state = { key: data.key, revision: data.revision, i: flagged[0] ?? own[0] ?? 0, fixed: false };
   }
   root.view = state;
+  const exercises = own.filter(i => retryMenu(events[i]).length);
+  if (root.retry?.key !== data.key || root.retry?.revision !== data.revision) root.retry = null;
+  if (root.retry?.answer) {
+    state.i = root.retry.i;
+    state.fixed = false;
+  }
   if (!data.available) state.fixed = false;
   if (root.request && (root.request.token !== data.token || !events[root.request.index]?.position?.requestable))
     root.request = null;
@@ -111,7 +126,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
   const go = (i, label, title, css = "") =>
     `<button data-to="${i}" class="${css}" title="${esc(title)}" aria-label="${esc(title)}" ${i === state.i ? 'aria-current="step"' : ""} ${i < 0 || i > last ? "disabled" : ""}>${label}</button>`;
 
-  function table(e, i, top) {
+  function table(e, i, top, retry) {
     const playing = e.kind === "card" || e.kind === "end";
     const hands = data.hands.map((cards) => cards.slice());
     if (!playing && data.exchange) {
@@ -128,25 +143,27 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     const trick = new Map(),
       calls = new Map();
-    for (let j = 0; j <= i; j++) {
+    for (let j = 0; j < (retry ? i : i + 1); j++) {
       const t = events[j];
       if (t.kind === "card") {
         if (j < i) hands[t.seat] = hands[t.seat].filter((c) => c !== t.action);
         if (t.label === e.label) trick.set(t.seat, t.action);
       } else if (t.seat != null) calls.set(t.seat, t.action);
     }
+    // On the fourth play e.won already contains the result of this trick.
+    const before = events[i - 1]?.won ?? Array(4).fill(data.read_only ? null : 0);
     let html = felt(data, {
       actor: e.seat,
       current: e.seat,
       calls,
       trick: [...trick],
-      won: playing ? e.won : null,
+      won: playing ? retry ? before : e.won : null,
       scores: e.kind === "end" ? scores : null,
       label: e.kind === "end" ? "Final score" : e.label,
-      action: e.action,
+      action: retry ? "Your turn" : e.action,
       caption: !playing
         ? "Dealer · " + names[data.dealer]
-        : e.winner == null
+        : retry || e.winner == null
           ? null
           : names[e.winner] + (e.winner === 0 ? " take" : " takes") + " the trick",
     });
@@ -154,11 +171,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const actor = e.context ? e.seat : 0;
     const label = actor === 0 ? "Your hand" : names[actor] + " · hand";
     html += holding(label + " before the move", hands[actor], {
-      current: e.kind === "card" && e.seat === actor ? e.action : null,
+      legal: retry && playing ? new Map(retry.map((name, id) => [name, id])) : null,
+      current: !retry && e.kind === "card" && e.seat === actor ? e.action : null,
       best: e.kind === "card" ? top?.actions : [],
     });
     for (let p = 0; p < 4; p++) {
-      if (p === actor || !(state.fixed || (playing && data.exposed.includes(p)))) continue;
+      if (p === actor || !((!retry && state.fixed) || (playing && data.exposed.includes(p)))) continue;
       html += otherHand(names[p], hands[p]);
     }
     return html;
@@ -391,8 +409,52 @@ export default function ({ parentElement, data, setTriggerValue }) {
       .join("");
   }
 
+  function question(i) {
+    const e = events[i];
+    const menu = retryMenu(e);
+    const bids = e.kind === "bid";
+    const prior = events.slice(0, i);
+    const opening = prior.find(t => t.kind === "card")?.action;
+    const choices = bids ? `<div class="retry-bids">${menu.map((name, id) =>
+      `<button data-id="${id}">${move(name)}</button>`).join("")}</div>` : "";
+    const log = rounds.filter(r => r.first < i).map(r =>
+      `<div class="prior"><small>${esc(r.label)}</small>${r.moves.slice(0, i - r.first).map(t =>
+        `<span>${esc(names[t.seat])} ${move(t.action)}</span>`).join("")}</div>`).join("");
+    const prompt = menu.length ? bids ? "Choose a bid" : "Choose a card" : "No saved alternatives in this version";
+    root.innerHTML = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)}
+      ${bids ? "Bidding" : esc(data.contract)}</h1>${dealInfo(data, bids, opening)}</div>
+      <button data-exit>Back to replay</button></header>
+      <div class="workspace"><main>${table(e, i, null, menu)}</main>
+      <aside aria-live="polite"><small>Try again · ${esc(e.label)}</small><h2>${prompt}</h2>${choices}
+      ${log ? `<section class="prior-log" aria-label="Earlier moves">${log}</section>` : ""}</aside></div>`;
+  }
+
+  function feedback(e, groups, top) {
+    const answer = root.retry.answer;
+    const picked = groups.find(g => g.actions.includes(answer));
+    const row = picked?.row;
+    const best = top?.actions.map(move).join(" ") ?? "—";
+    const confirmed = picked?.chosen && revisit(e.analysis) && e.analysis.paired &&
+      e.analysis.repeat?.paired && !e.analysis.repeat.unresolved && top?.actions.includes(e.analysis.repeat.best);
+    let status;
+    if (!row || !top) status = "Comparison unavailable";
+    else if (picked === top) status = top.actions.length > 1 ? "Equivalent top choice"
+      : groups.some(g => g !== top && (g.row.contender || g.row.unresolved)) ? "Top estimate · unresolved" : "Top estimate";
+    else if (!row.paired || !Number.isFinite(row.paired_gap)) status = "No paired comparison saved";
+    else status = confirmed ? "Better alternative confirmed" : row.unresolved || row.contender ? "Unresolved" : "Saved comparison";
+    const gap = picked !== top && row?.paired && Number.isFinite(row.paired_gap) ? comparison(row, row.paired_gap) : "";
+    return `<div class="feedback" role="status"><b>Your retry · ${move(answer)}</b> · ${status}
+      ${picked?.chosen ? "<div>Same as played</div>" :
+        `<div>${pts(row?.ev)} pts expected · ${pct(row?.positive)} gain</div>
+        ${picked !== top ? `<div>Top · ${best} · ${pts(top?.row.ev)} pts expected</div>` : ""}
+        ${gap ? `<b>${gap}</b>` : ""}`}
+      ${exercises.length > 1 ? `<button data-try="${next(exercises, state.i)}">Try next decision</button>` : ""}
+      </div>`;
+  }
+
   let closeHelp;
-  function paint() {
+  function paint(remember = true) {
+    if (root.retry && !root.retry.answer) return question(root.retry.i);
     const i = state.i,
       e = events[i];
     const groups = optionGroups(e, estimate(e));
@@ -408,7 +470,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const focusArea = inside && focus.closest(".moveset, .graph, nav, .switch, .options");
     const focusIndex = focusArea ? [...focusArea.querySelectorAll("button")].indexOf(focus) : -1;
     try {
-      sessionStorage.setItem(storage, JSON.stringify(state));
+      if (remember && !root.retry) sessionStorage.setItem(storage, JSON.stringify(state));
     } catch {}
     const switches = `<div class="switch"><button data-mode="personal" aria-pressed="${!state.fixed}">Player view</button><button data-mode="fixed" aria-pressed="${state.fixed}" ${data.available ? "" : "disabled"}>Actual deal</button>${help("view", "How review views differ", "Player view uses the acting player’s hand and public information at that turn. Actual deal uses all hands and simulates future moves. Only player view contributes to coaching.")}</div>`;
     const note = !data.available
@@ -421,8 +483,10 @@ export default function ({ parentElement, data, setTriggerValue }) {
       <div class="workspace"><main>${table(e, i, top)}
       <nav>${go(0, "⇤", "First move")}${go(i - 1, "←", "Previous move")}<strong>${i + 1} / ${last + 1}</strong>${go(i + 1, "→", "Next move")}${go(last, "⇥", "Final score")}
       ${own.length ? go(next(own, i), "My turn", "Next personal decision") : ""}
+      ${!state.fixed && exercises.length ? exercises.includes(i) ? `<button data-try="${i}">Try again</button>`
+        : `<button data-try="${next(exercises, i)}">Try next decision</button>` : ""}
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
-      </main><aside aria-live="polite">${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
+      </main><aside aria-live="polite">${root.retry ? feedback(e, groups, top) : ""}${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
       <section class="moves"><small>Move list ${help("moves", "Move list and coaching", "Select a round or move, or use ← and →. Revisit marks a personal choice when two searches agree on a better alternative. Forced moves are excluded. Gaps overlap and cannot be added.")}</small><div class="moveset">${history()}</div></section>`;
     closeHelp = bindHelp(root);
     const active = root.querySelector?.(".moveset [aria-current]");
@@ -456,9 +520,30 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
   }
   root.tabIndex = 0;
+  function retryAction(button) {
+    if (button.dataset.try != null && !state.fixed) {
+      const i = Number(button.dataset.try);
+      if (!exercises.includes(i)) return;
+      root.retry = { key:data.key, revision:data.revision, i };
+    } else if (root.retry && !root.retry.answer) {
+      if (button.dataset.exit != null) root.retry = null;
+      else {
+        const i = root.retry.i;
+        const answer = retryMenu(events[i])[Number(button.dataset.id)];
+        if (!answer) return;
+        root.retry.answer = answer;
+        state.i = i;
+      }
+    } else return;
+    paint(false);
+    root.focus?.({preventScroll:true});
+    root.scrollIntoView?.({block:"start"});
+  }
   root.onclick = (event) => {
     const button = event.target.closest("button, .round");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || (root.contains && !root.contains(button))) return;
+    if (button.dataset.try != null || (root.retry && !root.retry.answer)) return retryAction(button);
+    if (button.dataset.id != null || button.dataset.exit != null) return;
     if (button.dataset.position != null) {
       const index = Number(button.dataset.position);
       if (root.request || root.view !== state || index !== state.i || !events[index].position?.requestable ||
@@ -470,6 +555,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       return;
     }
     const jump = button.closest?.(".moveset, .graph");
+    root.retry = null;
     if (button.dataset.mode) state.fixed = button.dataset.mode === "fixed" && data.available;
     else state.i = Number(button.dataset.to);
     paint();
@@ -479,11 +565,16 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
   };
   root.onkeydown = (event) => {
+    if (root.retry && !root.retry.answer) {
+      if (event.key === "Escape") retryAction({dataset:{exit:""}});
+      return;
+    }
     if (event.key === "Escape") return closeHelp();
     if (event.altKey || event.ctrlKey || event.metaKey || event.target?.closest(".options")) return;
     const destination = { ArrowRight: state.i + 1, ArrowLeft: state.i - 1, Home: 0, End: last }[event.key];
     if (destination == null) return;
     event.preventDefault();
+    root.retry = null;
     state.i = Math.min(last, Math.max(0, destination));
     paint();
   };
