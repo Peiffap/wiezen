@@ -37,8 +37,8 @@ See the [build guide](docs/ARCHITECTURE.md).
 
 ## Keep data across releases
 
-By default the app looks beside `app.py` for `wiezen_game_history.json`,
-`practice_history.sqlite3` and `tournament_results/`. To use a separate
+By default the app looks beside `app.py` for `practice_history.sqlite3`
+and `tournament_results/`. To use a separate
 location, point `WIEZEN_DATA_DIR` at an existing absolute directory
 before starting the server. For example, with an existing data folder,
 
@@ -236,10 +236,11 @@ and leaves your deal in place.
    to check the result or correct a card.
 
 [Table rules](docs/RULES.md) includes an auction diagram, IWWA scoring and
-the local Piccolo extension. Completed games are stored locally in
-`wiezen_game_history.json`. Back it up together with `practice_history.sqlite3`,
-which stores all new reviews. A copy of the JSON log alone will omit new
-recalculations. Standings follow
+the local Piccolo extension. Both tables save completed games, scores and
+reviews in `practice_history.sqlite3`. Back up this private database with
+SQLite's backup API. The first Assist scoreboard starts at Game 1 with
+zero points. Earlier SQLite games remain in Review. Existing files from
+the former manual log are left untouched. Standings follow
 trimmed, case-insensitive player names across seat changes. A different
 spelling can create a separate identity.
 

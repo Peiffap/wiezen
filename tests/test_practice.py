@@ -8,9 +8,10 @@ import pytest
 from safetensors.numpy import save_file
 from streamlit.testing.v1 import AppTest
 
-import game_history
 import practice
+import practice_review
 import rules
+import scoreboard
 import strategy
 from wiezen_core import _wiezen_core as native
 
@@ -107,7 +108,7 @@ def test_three_default_seats_without_any_published_checkpoint():
     fresh = app.session_state["practice_match"]
     assert fresh["number"] == 1 and fresh["totals"] == [0] * 4
     assert any("Play scores at zero" in caption.value for caption in app.caption)
-    assert not game_history.HISTORY_FILE.exists()
+    assert not practice_review.HISTORY.exists()
 
 
 @requires_table
@@ -119,7 +120,7 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
         lambda _: {"Net example": tmp_path / "az-example" / "0000320.safetensors"},
     )
     monkeypatch.setattr(
-        game_history, "load_history", lambda: pytest.fail("Touched manual history")
+        scoreboard, "load", lambda *_: pytest.fail("Touched manual history")
     )
     app = AppTest.from_file(str(APP), default_timeout=45)
     app.query_params["mode"] = "practice"

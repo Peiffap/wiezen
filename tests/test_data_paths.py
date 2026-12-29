@@ -45,7 +45,6 @@ def test_release_and_review_worker_share_data_across_working_directories(tmp_pat
         timeout=120,
     )
     assert {p.name for p in data.iterdir()} == {
-        "wiezen_game_history.json",
         "practice_history.sqlite3",
     }
 
@@ -53,16 +52,14 @@ def test_release_and_review_worker_share_data_across_working_directories(tmp_pat
 def exercise_release():
     from test_review_storage import redeal
 
-    import game_history
     import practice_review as review
     import review_store
+    import scoreboard
 
     data = Path.cwd() / "shared data"
-    assert game_history.HISTORY_FILE == data / "wiezen_game_history.json"
     assert review.HISTORY == data / "practice_history.sqlite3"
-    results = [{"game_no": 1, "score_changes": [3, -1, -1, -1]}]
-    game_history.save_history([], results)
-    assert game_history.load_history() == results
+    board = scoreboard.reset(review.HISTORY, 0, ["You", "B", "C", "D"], 2)
+    assert scoreboard.load(review.HISTORY) == board
 
     # A fully checkpointed manual redeal lets a real worker finish without search.
     view = redeal()

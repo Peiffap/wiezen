@@ -6,6 +6,20 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+ASSIST_FIELDS = (
+    "tricks_won",
+    "auction_log",
+    "decision_log",
+    "ended_early",
+    "dealer_withdrew",
+    "declarations",
+    "opening_leader",
+    "target",
+    "utility_per_opponent",
+    "scoring_version",
+    "advice_perspective",
+)
+
 
 def snapshot(view, picks):
     if view["phase"] != "Done":
@@ -27,6 +41,7 @@ def snapshot(view, picks):
         "refused",
         "scores",
         "remaining",
+        *ASSIST_FIELDS,
     )
     game = {k: view[k] for k in fields if k in view}
     game.update(
@@ -73,10 +88,10 @@ def write(path):
 
 
 def insert(db, key, game):
-    db.execute(
+    return db.execute(
         "INSERT OR IGNORE INTO deals(id, game, results) VALUES(?, ?, '[]')",
         (key, game),
-    )
+    ).rowcount
 
 
 def save(path, key, view, picks=()):

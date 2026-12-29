@@ -65,7 +65,7 @@ Report any push failure immediately. Respect later requests to work locally.
   Keep recorded results and downloads accessible without the engine.
   `rules.py` passes auction records and known cards to the Rust table rules.
   Use `validate_play` or `validate_open_hands` for deterministic feasibility.
-  `game_history.py` owns JSON storage and name-based standings.
+  `scoreboard.py` reads name-based standings from saved SQLite deals.
 - `strategy.py` is the Python entry point for scoring, simulation, advice
   and replay. `rust/src/sampling.rs` handles hidden hands. Keep declarations,
   forced leads, observed voids and the timing of open hands consistent.

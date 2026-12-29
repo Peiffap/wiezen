@@ -3,13 +3,13 @@ import sqlite3
 
 import streamlit as st
 
-import game_history
 import live_advice
 import manual_entry
 import practice
 import practice_coach
 import practice_review
 import rules
+import scoreboard
 import strategy
 from live_advice import SUIT_NAMES, card_name
 from manual_entry import parse_cards
@@ -29,7 +29,7 @@ def seat_order(start):
 def start_new_deal(*, rotate=False, scored=False):
     live_advice.discard(state)
     if rotate:
-        archive_review(
+        if not archive_review(
             dict(
                 phase="Done",
                 source="manual",
@@ -48,9 +48,11 @@ def start_new_deal(*, rotate=False, scored=False):
                 records=[],
                 bids=[(b["seat"], b["action"], b.get("trump")) for b in state.bids],
                 refused=state.refused,
+                auction_log=state.auction_log,
                 exchange=None,
             )
-        )
+        ):
+            return
     state.pop("previous_turned", None)
     if rotate or scored:
         state.dealer = next_seat(state.dealer)
@@ -98,21 +100,14 @@ def start_new_deal(*, rotate=False, scored=False):
 
 def archive_review(view):
     key = state.manual_key
-    if state.get("latest_manual") == key:
-        return
     try:
-        practice_review.archive_manual(key, view)
-        state.latest_manual = key
+        state.assist_board = practice_review.archive_manual(
+            key, view, state.assist_board
+        )
     except (OSError, sqlite3.Error, ValueError) as exc:
         state.archive_error = str(exc)
-
-
-def persist(updated):
-    try:
-        state.game_history = game_history.save_history(state.game_history, updated)
-    except (OSError, ValueError) as exc:
-        st.error(f"Could not save game history. {exc}")
         return False
+    state.latest_manual = key
     return True
 
 
@@ -124,8 +119,12 @@ def scoreboard_button():
 
 
 def reset_scoreboard(names, dealer):
-    start = game_history.scoreboard_start(names, dealer)
-    if not persist([*state.game_history, start]):
+    try:
+        state.assist_board = scoreboard.reset(
+            practice_review.HISTORY, state.assist_board.revision, names, dealer
+        )
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        st.error(f"Could not reset the scoreboard. {exc}")
         return False
     state.update(game_no=1, dealer=dealer)
     return True
@@ -233,11 +232,16 @@ def record_exchange():
 
 def assist():
     if "phase" not in state:
-        number, names, dealer = game_history.next_table(state.game_history)
-        state.update(game_no=number, players=names, dealer=dealer, phase="players")
+        board = state.assist_board
+        state.update(
+            game_no=board.game_no,
+            players=board.players,
+            dealer=board.dealer,
+            phase="players",
+        )
 
     players = state.players
-    state.scores = game_history.leaderboard(state.game_history, players)
+    state.scores = state.assist_board.scores(players)
 
     # Persistent table setup
     if state.phase == "players":
@@ -782,7 +786,6 @@ def assist():
         st.table(score_rows)
         record = {
             "game_no": state.game_no,
-            "review_key": state.manual_key,
             "players": list(players),
             "dealer": state.dealer,
             "turned_card": state.turned_card,
@@ -790,7 +793,6 @@ def assist():
             "declarations": state.declarations,
             "open_hands": state.open_hands,
             "exchange": state.exchange,
-            "pre_exchange_hand": state.pre_exchange_hand,
             "refused": state.refused,
             "dealer_withdrew": state.dealer_withdrew,
             "hand": list(state.your_hand),
@@ -816,10 +818,9 @@ def assist():
             "Check the last trick before applying the score. You can still undo cards. Applying saves the deal and starts review."
         )
         if st.button("Apply calculated score and start next game", type="primary"):
-            if persist([*state.game_history, record]):
-                archive_review(practice_review.manual_view(record))
+            if archive_review(practice_review.manual_view(record)):
                 start_new_deal(scored=True)
-                st.rerun()
+            st.rerun()
 
     return state.get("advice_job")
 
@@ -883,13 +884,11 @@ def main():
             st.error(f"Could not open reviews. {exc}")
         return
 
-    if "game_history" not in state:
+    if "assist_board" not in state:
         try:
-            state.game_history = game_history.load_history()
-        except (OSError, ValueError) as exc:
-            st.error(
-                f"Could not read the game log. Check the file before playing. {exc}"
-            )
+            state.assist_board = scoreboard.load(practice_review.HISTORY)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            st.error(f"Could not read the Assist scoreboard. {exc}")
             return
 
     with table:
