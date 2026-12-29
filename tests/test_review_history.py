@@ -279,6 +279,62 @@ def test_bot_unjoined_choice_occupies_its_own_turn_before_cards(tmp_path, monkey
     assert offline["index"].cards == index.cards
 
 
+@pytest.mark.parametrize("label", ["Alleen", "Vraag", "Vraag alleen (S)"])
+def test_archived_alias_uses_one_response_slot_for_replay_and_export(
+    tmp_path, monkeypatch, label
+):
+    import game_review
+    import practice_coach as coach
+
+    path = tmp_path / "old.db"
+    game = dict(
+        redeal(),
+        contract=label,
+        side=[0],
+        trump="S",
+        source="manual",
+        bids=[(0, "Vraag", None)],
+        records=[(0, "H2")],
+        at_play=[
+            dict(phase="ask_alone", index=1, chosen="Vraag alleen", expected_score=2),
+            dict(phase="ask_alone", index=1, chosen="Redeal", expected_score=9),
+        ],
+    )
+    game.pop("remaining")
+    game["hand"].remove("H2")
+    review.save(path, "old", game)
+    before = path.read_bytes()
+    snap = review.selected(path, "old")
+    index = snap["index"]
+    assert index.response == (0, 1) and index.cards == [(0, 2)]
+    assert index.clock(0, 1) == "bid_seconds" and index.clock(0, 2) == "move_seconds"
+    assert snap["at_play"][0, 1]["expected_score"] == 2
+    assert review.cards(path)["old"]["total"] == index.personal == 3
+    payload = coach.replay(snap["game"], [], index=index)
+    assert [event["action"] for event in payload["events"][:-1]] == [
+        "Vraag",
+        "Vraag alleen",
+        "H2",
+    ]
+    assert payload["contract"] == label
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    offline = review.selected(path, "old")
+    assert offline["index"] == index
+    assert offline["at_play"] == snap["at_play"]
+    raw = [dict(rows=[], seed=i) for i in range(3)]
+    monkeypatch.setattr(
+        review, "unjoined_asker", lambda *_: pytest.fail("Scanned bids again")
+    )
+    report = game_review.personal_report(game, {}, raw, index)
+    assert [(b["phase"], b["bid_index"]) for b in report["posthoc_auction"]] == [
+        ("auction", 0),
+        ("ask_alone", 1),
+    ]
+    (play,) = report["posthoc_analysis"]
+    assert (play["record_index"], play["chosen_card"], play["seed"]) == (0, "H2", 2)
+    assert path.read_bytes() == before
+
+
 def test_matching_many_saved_views_never_rescans_the_auction(queue, monkeypatch):
     path, _, _ = queue
     review.save(

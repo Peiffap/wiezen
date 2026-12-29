@@ -391,9 +391,13 @@ Rust `PublicCursor.coordinates` assigns a seat and a zero-based turn to
 each recorded bid, the separate unjoined Vraag response and each card.
 Exchanges, declarations and alternate names for equivalent moves add no
 slots. Replay, at-play estimates, review provenance and the effective
-clock for each checkpoint share this index. Without the extension,
-read-only display pairs saved rows in their original seat order. Opening
-a game does not run search or change the archive.
+clock for each checkpoint share this index, as do the personal downloads.
+For archived Vraag responses, Rust maps the recorded contract to the
+canonical action and identifies the standing bidder. The catalog reuses
+identical projections only within one read. Without the extension,
+read-only display pairs saved rows in their original seat order. An
+unrecognized outcome needs a matching saved action or player-view option.
+Opening a game does not run search or change the archive.
 
 An immediate SQLite transaction serializes enqueue, worker claims and
 the final empty-queue check. One subprocess uses one Rayon thread. It

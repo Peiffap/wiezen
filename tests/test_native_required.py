@@ -79,9 +79,12 @@ else:
     )
 
 
-@pytest.mark.parametrize("source", ["practice", "manual"])
+@pytest.mark.parametrize(
+    "source, label",
+    [("practice", "Vraag alleen"), ("manual", "Vraag alleen"), ("manual", "Alleen")],
+)
 def test_stored_review_and_both_downloads_without_play_rules(
-    monkeypatch, source, archive
+    monkeypatch, source, label, archive
 ):
     from streamlit.delta_generator import DeltaGenerator
 
@@ -96,7 +99,7 @@ def test_stored_review_and_both_downloads_without_play_rules(
         dealer=3,
         hand=["H" + r for r in "2 3 4 5 6 7 8 9 10 J Q K A".split()],
         turned_card="S2",
-        contract="Vraag alleen",
+        contract=label,
         target=5,
         declarer=0,
         trump="S",
@@ -180,6 +183,7 @@ def test_stored_review_and_both_downloads_without_play_rules(
     assert events[-2]["winner"] is None
     assert events[-1]["won"] == view.get("tricks_won", [None] * 4)
     data = json.loads(files["application/json"]())
+    assert data["contract"] == label
     assert data["target"] == 5
     assert data["posthoc_auction"][1]["phase"] == "ask_alone"
     assert data["posthoc_analysis"][0]["chosen_card"] == "H2"
@@ -193,6 +197,27 @@ def test_stored_review_and_both_downloads_without_play_rules(
         files["application/json"]()
     )
     assert path.read_bytes() == original
+
+
+def test_offline_padding_and_mismatched_captures_are_not_responses(monkeypatch):
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    entry = dict(phase="ask_alone", index=1, chosen="Vraag alleen", expected_score=2)
+    game = dict(
+        contract="Alleen",
+        bids=[(0, "Vraag", None)],
+        records=[(0, "H2")],
+        at_play=[
+            dict(entry, cancelled=True),
+            dict(entry, actor=1),
+            dict(entry, index=0),
+            dict(entry, index=True),
+            dict(entry, actor=False),
+            dict(entry, phase="auction"),
+            dict(entry, chosen="Redeal"),
+        ],
+    )
+    index = practice_review.DecisionIndex(game, [{}, {}, {"fixed": {"best": "H2"}}])
+    assert index.response is None and index.cards == [(0, 1)]
 
 
 def test_release_caption_uses_serving_revision_even_in_read_only_review(monkeypatch):

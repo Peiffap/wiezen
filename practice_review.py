@@ -229,21 +229,106 @@ def _settings(bid_seconds, move_seconds, model="rust_a"):
     )
 
 
+def _recorded_response(contract, joined, actions):
+    """Only seat and action affect the standing indices, never dealer or suit."""
+    try:
+        core = strategy.require_native()
+    except RuntimeError:
+        # Older archives store the outcome separately from the ordered bids.
+        # Match only a single named Vraag, never invent a bid from the side.
+        named = [p for p, name in actions if name != "Pass"]
+        if len(named) == 1 and not joined:
+            explicit = contract in ("Vraag alleen", "Redeal")
+            return named[0], contract if explicit else None
+        return None, None
+
+    try:
+        if contract != "Redeal":
+            contract = core.contract_info(contract, None, joined=joined)["contract"]
+            if contract != "Vraag alleen":
+                return None, None
+        view = core.auction_view([(p, name, None, None) for p, name in actions])
+    except ValueError:
+        # An unsupported historical label must not break the rest of the catalog.
+        return None, None
+    if len(view["standing"]) == 1:
+        seat, action = actions[view["standing"][0]]
+        if action == "Vraag":
+            return seat, contract
+    return None, None
+
+
+def _captures(game, human_cards=None):
+    """Recorded offsets and actors for completed advice in both table formats."""
+
+    def entries(field):
+        data = game.get(field)
+        if isinstance(data, list):
+            yield from (
+                e for e in data if isinstance(e, dict) and not e.get("cancelled")
+            )
+
+    for e in entries("auction_log"):
+        yield e, 0, e.get("phase"), e.get("bid_index"), e.get("advice")
+    if human_cards is not None:
+        for e in entries("decision_log"):
+            chosen = e.get("chosen_card")
+            index = e.get(
+                "play_index",
+                human_cards.get(chosen) if isinstance(chosen, str) else None,
+            )
+            yield e, 0, "play", index, e.get("recommendations")
+    for e in entries("at_play"):
+        yield e, e.get("actor", 0), e.get("phase"), e.get("index"), None
+    for e in entries("bot_decisions"):
+        yield e, e.get("seat"), e.get("phase"), e.get("index"), e.get("rows")
+
+
+def unjoined_asker(game, project=_recorded_response, human=()):
+    actions = tuple((p, name) for p, name, _ in game.get("bids", ()))
+    if sum(name == "Vraag" for _, name in actions) != 1:
+        return None, None
+    seat, outcome = project(game["contract"], rules.has_second_seat(game), actions)
+    if seat is not None and outcome is None:
+        # Offline, an unfamiliar label needs an explicitly saved response.
+        # Sparse rows can be padded, so length alone is not evidence.
+        for entry, actor, phase, i, _ in _captures(game):
+            if (
+                phase == "ask_alone"
+                and type(actor) is int
+                and actor == seat
+                and type(i) is int
+                and i == len(actions)
+                and entry.get("chosen") == "Vraag alleen"
+            ):
+                return seat, entry["chosen"]
+        rows = game.get("others", {}).get(seat, ()) if seat else human
+        turn = sum(p == seat for p, _ in actions)
+        options = rows[turn].get("options") if turn < len(rows) else None
+        if not isinstance(options, list) or not any(
+            isinstance(o, dict) and o.get("name") == "Vraag alleen" for o in options
+        ):
+            return None, None
+        outcome = "Vraag alleen"
+    return seat, outcome
+
+
 @dataclass(init=False)
 class DecisionIndex:
     """Join recorded phase offsets to immutable per-seat review slots."""
 
     bids: list[tuple[int, int]]
     response: tuple[int, int] | None
+    response_action: str | None
     cards: list[tuple[int, int]]
     plays: set[tuple[int, int]]
     total: int
     personal: int
 
-    def __init__(self, game):
+    def __init__(self, game, human=()):
         bids = [p for p, *_ in game.get("bids", ())]
         plays = [p for p, _ in game.get("records", ())]
-        alone = unjoined_asker(game) if bids else None
+        alone, self.response_action = unjoined_asker(game, human=human)
         try:
             cursor = strategy.require_native().PublicCursor
         except RuntimeError:
@@ -263,6 +348,15 @@ class DecisionIndex:
 
     def clock(self, seat, turn):
         return "move_seconds" if (seat, turn) in self.plays else "bid_seconds"
+
+    def slots(self):
+        """Recorded offsets shared by live capture and personal downloads."""
+        for i, pair in enumerate(self.bids):
+            yield "auction", i, pair
+        if self.response is not None:
+            yield "ask_alone", len(self.bids), self.response
+        for i, pair in enumerate(self.cards):
+            yield "play", i, pair
 
 
 def matching_positions(snapshot, bid_seconds, move_seconds, *, model="rust_a"):
@@ -887,20 +981,12 @@ def _project(game, results):
     return raw
 
 
-def unjoined_asker(game):
-    """Seat with a separate recorded play-alone or redeal choice after bidding."""
-    if game["contract"] in ("Vraag alleen", "Redeal") and all(
-        name in ("Pass", "Vraag") for _, name, _ in game["bids"]
-    ):
-        return next((p for p, name, _ in game["bids"] if name == "Vraag"), None)
-    return None
-
-
 def cards(path):
     """Newest first. Count a decision once, after all required views land."""
     games = {}
     # Older snapshots lack targets. Resolve each distinct label and side once per poll.
     goals = {}
+    response = cache(_recorded_response)
     for key, game in review_store.card_data(path).items():
         actors = game.pop("actors")
         bids = game["bids"] if game["bids"] is not None else []
@@ -941,18 +1027,20 @@ def cards(path):
             if lookup not in goals:
                 goals[lookup] = rules.table_goal(game)["target"]
             game["target"] = goals[lookup]
-        del game["side"], game["partner"]
         available = game["fixed_available"] = (
             bool(game.pop("known")) or len(actors) == 52
         )
         game["all_seats"] = available and (
             game["source"] == "manual" or game["scope"] == "everyone"
         )
-        actors.extend(p for p, *_ in game["bids"])
-        asker = unjoined_asker(game)
-        if asker is not None:
-            actors.append(asker)
-        del game["bids"]
+        if game["scope"] != "position" and (
+            game["scope"] or game["source"] == "manual"
+        ):
+            actors.extend(p for p, *_ in bids)
+            asker, _ = unjoined_asker(game, response)
+            if asker is not None:
+                actors.append(asker)
+        del game["bids"], game["side"], game["partner"]
         views = game.pop("views")
         if game["scope"] == "position":
             game["done"], game["total"] = game.pop("position_counts")
@@ -1001,21 +1089,18 @@ def _at_play(game, coordinates):
     ):
         return {}
     events = {}
-    for i, (_, name, trump) in enumerate(game["bids"]):
-        events["auction", i] = (
-            *coordinates.bids[i],
-            bid_label(dict(action=name, trump=trump)),
-        )
-    if coordinates.response is not None:
-        events["ask_alone", len(game["bids"])] = (
-            *coordinates.response,
-            game["contract"],
-        )
     human_cards = {}
-    for i, (actor, card) in enumerate(game["records"]):
-        events["play", i] = (*coordinates.cards[i], card)
-        if actor == 0:
-            human_cards[card] = i
+    for phase, i, pair in coordinates.slots():
+        if phase == "play":
+            chosen = game["records"][i][1]
+            if pair[0] == 0:
+                human_cards[chosen] = i
+        elif phase == "auction":
+            _, name, trump = game["bids"][i]
+            chosen = bid_label(dict(action=name, trump=trump))
+        else:
+            chosen = coordinates.response_action
+        events[phase, i] = (*pair, chosen)
 
     result = {}
 
@@ -1030,7 +1115,10 @@ def _at_play(game, coordinates):
         if not match or match[0] != actor:
             return
         _, turn, chosen = match
-        if entry.get("chosen", entry.get("chosen_card", chosen)) != chosen:
+        recorded = entry.get("chosen", entry.get("chosen_card", chosen))
+        if recorded != chosen and not (
+            phase == "ask_alone" and recorded == game["contract"]
+        ):
             return
         # A partial historical advice table is not a new ranking. Do not
         # silently promote a later row or infer actor EV from old utility.
@@ -1091,25 +1179,8 @@ def _at_play(game, coordinates):
             positive_probability=entry.get("positive_probability"),
         )
 
-    def entries(field):
-        data = game.get(field)
-        if isinstance(data, list):
-            yield from (
-                e for e in data if isinstance(e, dict) and not e.get("cancelled")
-            )
-
-    for e in entries("auction_log"):
-        capture(e, 0, e.get("phase"), e.get("bid_index"), e.get("advice"))
-    for e in entries("decision_log"):
-        chosen = e.get("chosen_card")
-        index = e.get(
-            "play_index", human_cards.get(chosen) if isinstance(chosen, str) else None
-        )
-        capture(e, 0, "play", index, e.get("recommendations"))
-    for e in entries("at_play"):
-        capture(e, e.get("actor", 0), e.get("phase"), e.get("index"), None)
-    for e in entries("bot_decisions"):
-        capture(e, e.get("seat"), e.get("phase"), e.get("index"), e.get("rows"))
+    for args in _captures(game, human_cards):
+        capture(*args)
     return result
 
 
@@ -1120,7 +1191,7 @@ def selected(path, key, run=None, *, include_positions=True, position_runs=None)
     )
     game, human = snapshot["game"], snapshot["results"]
     snapshot["raw"] = _project(game, human)
-    index = snapshot["index"] = DecisionIndex(game)
+    index = snapshot["index"] = DecisionIndex(game, human)
     snapshot["at_play"] = _at_play(game, index)
     snapshot["provenance"] = _provenance(snapshot)
     if not snapshot["positions"] and not snapshot["runs"]:

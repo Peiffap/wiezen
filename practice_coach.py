@@ -119,7 +119,7 @@ def _events(game, *, index=None, read_only=False):
             kind="bid",
             seat=index.response[0],
             turn=index.response[1],
-            action=game["contract"],
+            action=index.response_action,
             label="Unjoined Vraag",
         )
     for card, seat in game.get("refused", []):
@@ -896,6 +896,7 @@ def render():
             game,
             results,
             payload,
+            index=snapshot["index"],
             run=personal,
             raw=snapshot["raw"] if personal else (),
         )

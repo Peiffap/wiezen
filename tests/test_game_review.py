@@ -94,7 +94,9 @@ def test_pre_exchange_hand_and_vraag_decision():
             *view["records"][i : i + 3],
         ]
     raw = [dict(rows=[], seed=i) for i, _ in enumerate(practice_review.decisions(view))]
-    new = game_review.personal_report(view, {}, raw)
+    new = game_review.personal_report(
+        view, {}, raw, practice_review.DecisionIndex(view)
+    )
     assert new["posthoc_auction"][-1]["phase"] == "ask_alone"
     assert new["posthoc_auction"][-1]["bid_index"] == 4
 
@@ -134,7 +136,15 @@ def test_downloads_use_selected_run_without_replacing_saved_advice(monkeypatch, 
     monkeypatch.setattr(game_review.st, "caption", lambda *_: None)
     monkeypatch.setattr(game_review.st, "columns", lambda n: [game_review.st] * n)
     monkeypatch.setattr(game_review.st, "download_button", collect)
-    game_review.downloads("deal", view, [result], payload, run=run, raw=raw)
+    game_review.downloads(
+        "deal",
+        view,
+        [result],
+        payload,
+        index=practice_review.DecisionIndex(view),
+        run=run,
+        raw=raw,
+    )
     data = json.loads(files["application/json"]())
     assert data["review_settings"] == run
     assert [b["bid_index"] for b in data["posthoc_auction"]] == [0, 4]

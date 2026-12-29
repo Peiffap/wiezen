@@ -5,7 +5,6 @@ import re
 
 import streamlit as st
 
-import practice_review
 import rules
 import strategy
 
@@ -266,22 +265,19 @@ def automatic_report(events, run=None):
     return "\n\n".join(sections) if len(sections) > 2 else ""
 
 
-def personal_report(game, run, raw):
+def personal_report(game, run, raw, index):
     """Export saved personal search rows for either table without rerunning the engine."""
     auction, plays = [], []
-    # Saved rows follow recorded actions. Reconstructing legal choices here
-    # would make an existing report depend on the currently installed engine.
-    moves = [("auction", i, None) for i, (p, *_) in enumerate(game["bids"]) if p == 0]
-    if practice_review.unjoined_asker(game) == 0:
-        moves.append(("ask_alone", len(game["bids"]), None))
-    moves.extend(("play", i, c) for i, (p, c) in enumerate(game["records"]) if p == 0)
-    for (phase, index, card), saved in zip(moves, raw, strict=True):
+    moves = ((phase, i) for phase, i, (seat, _) in index.slots() if seat == 0)
+    for (phase, i), saved in zip(moves, raw, strict=True):
         fixed = saved.get("fixed") or []
         if phase == "play":
-            row = strategy._review_decision(index, card, saved["rows"], fixed)
+            row = strategy._review_decision(
+                i, game["records"][i][1], saved["rows"], fixed
+            )
             plays.append(row)
         else:
-            row = dict(bid_index=index, phase=phase, advice=saved["rows"])
+            row = dict(bid_index=i, phase=phase, advice=saved["rows"])
             if fixed:
                 row["hindsight_ranking"] = fixed
             auction.append(row)
@@ -296,7 +292,7 @@ def personal_report(game, run, raw):
     )
 
 
-def downloads(stem, game, results, payload, *, run=None, raw=()):
+def downloads(stem, game, results, payload, *, index, run=None, raw=()):
     """Build both downloads from the same selected deal and saved results."""
 
     def markdown():
@@ -328,7 +324,7 @@ def downloads(stem, game, results, payload, *, run=None, raw=()):
     def data():
         snapshot = dict(game, results=results)
         if run:
-            snapshot.update(personal_report(game, run, raw))
+            snapshot.update(personal_report(game, run, raw, index))
         return export_json(snapshot)
 
     st.caption(

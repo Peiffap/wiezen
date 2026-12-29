@@ -125,6 +125,85 @@ def test_inline_legacy_sparse_and_forced_without_an_engine(tmp_path):
     assert review.cards(path)["legacy"]["done"] == 2
 
 
+def test_response_projection_is_local_to_one_catalog_read(tmp_path, monkeypatch):
+    path = tmp_path / "archive.db"
+
+    def store(key, seat, **kwargs):
+        game = dict(
+            redeal(),
+            contract="Vraag",
+            side=[seat],
+            source="manual",
+            turned="HCDS"[seat] + "2",
+            trump="HCDS"[seat],
+            dealer=seat,
+            bids=[
+                ((seat + i) % 4, "Vraag" if i == 4 else "Pass", None)
+                for i in range(1, 8)
+            ],
+        )
+        review.save(path, key, dict(game, **kwargs))
+
+    store("old", 0)
+    store("copy", 0)
+    store("rotated", 2)
+    store("joined", 0, side=[0, 1])
+    store(
+        "reopened",
+        0,
+        side=[0, 1],
+        bids=[
+            (1, "Pass", None),
+            (2, "Pass", None),
+            (3, "Pass", None),
+            (0, "Vraag", None),
+            (1, "Meegaan", None),
+            (2, "Pass", None),
+            (3, "Pass", None),
+        ],
+    )
+    store("decline", 0, contract="Redeal", side=[], trump=None)
+    store("bad", 0, bids=[(0, "Vraag", None), (1, "unknown", None)])
+    store("sparse", 1, bids=[])
+    store(
+        "overcall",
+        1,
+        contract="Redeal",
+        bids=[(1, "Vraag", None), (2, "Miserie", None)],
+    )
+    calls = []
+    project = review._recorded_response
+
+    def count(*args):
+        calls.append(args)
+        return project(*args)
+
+    monkeypatch.setattr(review, "_recorded_response", count)
+    for iteration in (1, 2):
+        games = review.cards(path)
+        assert {k: g["total"] for k, g in games.items()} == dict(
+            old=8,
+            copy=8,
+            rotated=8,
+            joined=7,
+            reopened=7,
+            decline=8,
+            bad=2,
+            sparse=0,
+            overcall=2,
+        )
+        assert len(calls) == iteration * 7
+    for key in ["reopened", "overcall", "sparse", "joined"]:
+        assert review.selected(path, key)["index"].response is None
+    for key, seat in [("old", 0), ("rotated", 2), ("decline", 0)]:
+        snapshot = review.selected(path, key)
+        assert snapshot["index"].response == (seat, 1)
+        assert (
+            list(review.decisions(snapshot["game"], seat))[-1].inputs["phase"]
+            == "ask_alone"
+        )
+
+
 def test_bot_names_and_malformed_neighbors(queue):
     path, _, _ = queue
     picks = [("A", 200, 100), ("B", 250, 120), ("C", 300, 140)]
