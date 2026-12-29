@@ -52,7 +52,7 @@ def init(root, probe, source, native):
     )
 
 
-def run(root, folder, kind, inputs):
+def run(root, folder, kind, inputs, *, meter=None):
     """Run one ignored test on a fresh output. A failed stage cannot be appended."""
     check(not (root / "pause").exists(), "Study paused")
     target = root / "probe"
@@ -67,6 +67,11 @@ def run(root, folder, kind, inputs):
     env.update(RAYON_NUM_THREADS="1", RUST_TEST_THREADS="1", OMP_NUM_THREADS="1")
     env[f"WIEZEN_{key}_INPUT"] = str(src)
     env[f"WIEZEN_{key}_OUTPUT"] = str(out)
+    if meter is not None:
+        check(kind == "bank" and meter in range(4), "Unknown historical pricing mode")
+        env.update(
+            WIEZEN_PRICE_CUT=str(meter), WIEZEN_PRICES_OUTPUT=str(folder / "prices")
+        )
     cmd = [
         str(target),
         f"ordered_{kind}",
@@ -77,7 +82,12 @@ def run(root, folder, kind, inputs):
     put(
         folder / (kind + ".manifest"),
         dict(
-            binary=info, source=digest(src), revision=revision(), start=stamp(), cmd=cmd
+            binary=info,
+            source=digest(src),
+            revision=revision(),
+            start=stamp(),
+            cmd=cmd,
+            meter=meter,
         ),
     )
     log = folder / (kind + ".log")
@@ -87,7 +97,12 @@ def run(root, folder, kind, inputs):
     check("1 passed;" in log.read_text(), "Missing test execution")
     put(
         folder / (kind + ".done"),
-        dict(end=stamp(), seconds=time.monotonic() - start, output=digest(out)),
+        dict(
+            end=stamp(),
+            seconds=time.monotonic() - start,
+            output=digest(out),
+            prices=digest(folder / "prices") if meter is not None else None,
+        ),
     )
     return out
 
