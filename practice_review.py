@@ -971,6 +971,7 @@ def _provenance(snapshot):
                     run=run,
                     seconds=view.get("seconds"),
                     generated_utc=view.get("generated_utc"),
+                    completed_utc=source.get("completed_utc"),
                     **{k: source.get(k) for k in ("model", "policy", "build", "scope")},
                 )
     return result
@@ -1003,16 +1004,35 @@ def _at_play(game):
     result = {}
 
     def capture(entry, actor, phase, index, rows):
+        if (
+            type(actor) is not int
+            or type(index) is not int
+            or not isinstance(phase, str)
+        ):
+            return
         match = events.get((phase, index))
         if not match or match[0] != actor:
             return
         _, turn, chosen = match
         if entry.get("chosen", entry.get("chosen_card", chosen)) != chosen:
             return
+        # A partial historical advice table is not a new ranking. Do not
+        # silently promote a later row or infer actor EV from old utility.
         options = entry.get("options")
-        if not options and not rows and entry.get("expected_score") is None:
+        if rows:
+            if not isinstance(rows, list) or any(
+                not isinstance(row, dict)
+                or not isinstance(row.get("card", row.get("action")), str)
+                or not isinstance(row.get("expected_score"), (int, float))
+                for row in rows
+            ):
+                return
+            options = _options(rows)
+        if not options and entry.get("expected_score") is None:
             return
-        settings = dict(entry.get("settings") or {})
+        settings = (
+            dict(entry["settings"]) if isinstance(entry.get("settings"), dict) else {}
+        )
         generated = entry.get("generated_utc")
         model = entry.get("model")
         if actor:
@@ -1050,20 +1070,30 @@ def _at_play(game):
             model=model,
             settings=settings,
             generated_utc=generated,
-            options=options or _options(rows or []),
+            options=options or [],
             expected_score=entry.get("expected_score"),
             positive_probability=entry.get("positive_probability"),
         )
 
-    for e in game.get("auction_log") or ():
+    def entries(field):
+        data = game.get(field)
+        if isinstance(data, list):
+            yield from (
+                e for e in data if isinstance(e, dict) and not e.get("cancelled")
+            )
+
+    for e in entries("auction_log"):
         capture(e, 0, e.get("phase"), e.get("bid_index"), e.get("advice"))
-    for e in game.get("decision_log") or ():
-        index = e.get("play_index", human_cards.get(e.get("chosen_card")))
+    for e in entries("decision_log"):
+        chosen = e.get("chosen_card")
+        index = e.get(
+            "play_index", human_cards.get(chosen) if isinstance(chosen, str) else None
+        )
         capture(e, 0, "play", index, e.get("recommendations"))
-    for e in game.get("at_play") or ():
-        capture(e, 0, e["phase"], e["index"], None)
-    for e in game.get("bot_decisions") or ():
-        capture(e, e["seat"], e["phase"], e["index"], e.get("rows"))
+    for e in entries("at_play"):
+        capture(e, e.get("actor", 0), e.get("phase"), e.get("index"), None)
+    for e in entries("bot_decisions"):
+        capture(e, e.get("seat"), e.get("phase"), e.get("index"), e.get("rows"))
     return result
 
 
