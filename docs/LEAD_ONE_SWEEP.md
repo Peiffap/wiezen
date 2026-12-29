@@ -1,178 +1,133 @@
-# Can one search sweep explain an opening lead?
+# A single sweep made opening-lead forecasts worse
 
-**Test-only study.** The [first cost pilot](OPENING_LEAD_EVIDENCE.md) exhausted
-its budget with zero complete two-repeat deals. Try a cheaper model of
-the leader's choice. Keep the teacher, the paired negative control and
-the next player's information fixed. The question is whether one noisy
-search helps predict card owners. Rust A remains the reference. This
-protocol authorizes no build, data collection or change to play.
+**Decision · 29 December 2026 · Reject the one-sweep estimator.** Keep Rust A
+and the existing opt-in ordered auction model. Do not advance this estimator
+to a seat-value trial. It made ownership predictions worse on both strategic
+and uniformly random leads, while costing about ten times as many visits
+per voluntary teacher bank. Whether another estimator could learn useful
+information from a lead remains open.
 
-## Cost and coverage first
+## What the next player could infer
 
-Propose **16 consecutive fresh deals** under one **4,000,000,000 visit**
-ceiling. Run all auctions, then all paired leads, then in deal order two
-independent repeats, each teacher branch followed by its uniform branch.
-Keep every exit, including redeals, exchanges, refusals, compulsory leads,
-matching cards, unsupported votes and observers with only one legal reply.
+A Rust A teacher played 144 fresh synthetic auctions at 192 sweeps.
+There were 72 finished deals, 72 openings and three exchange steps.
+On each playable deal we observed two possible first cards from the same
+hand. The teacher used 12 sweeps and the usual random choice within an
+equivalent group. The control picked uniformly among legal physical cards.
+Both branches revealed the played card's owner. Only the teacher could
+also convey a preference.
 
-Require the entire ledger and every applicable bank to complete. For
-useful pilot coverage require at least **six distinct publicly voluntary
-deals** with both branches and repeats, including at least **four deals**
-where the teacher and uniform physical cards differ. These thresholds
-judge the pilot as a whole. Never select individual deals, change the
-primary sample or refill a stratum to meet them. On failure retain the
-records and stop. No pilot truth, forecast scores, tuning or retries.
+For each branch we sampled two independent banks of 64 legal hands from
+the next player's view. Each forecast in a bank used the same proposals
+and ordered bid weights. In each proposal the hypothetical leader saw
+only its own hand and the public record before leading. We replayed any
+exchange and respected the original disclosure timing.
 
-| Per voluntary bank | First design | Proposed |
+The raw estimate gave the observed card probability 1/m if one sweep
+selected its group of m cards, and zero otherwise. The primary estimate
+averaged that probability with 1/L for L physical legal cards. A single
+group required no search. A wholly unsupported raw bank fell back to
+the bid weights. Smoothing also left those banks unchanged.
+
+All 288 banks completed. The 29 compulsory openings gave exact identity
+controls. Of 43 voluntary openings, two had coincident physical cards
+and 41 differed. We kept both repeats and both branches of every deal.
+No voluntary deal had an empty score set or a single actual group.
+
+## Owner log loss
+
+The primary result is the change from bids alone to the smoothed estimate
+on voluntary teacher leads. Positive means worse. Exclude the played card,
+known cards and mechanically forced owners using Rust feasibility. For
+reporting, mix 0.001 uniform mass over feasible seats into each forecast.
+Average negative log probabilities over cards, then repeats, then deals.
+Intervals are descriptive 95% paired bootstrap intervals from 10,000
+whole-deal resamples. Loss is in natural log units per card.
+
+| Population | Bids alone | With lead | Change [95% interval] |
+|---|---:|---:|---:|
+| Teacher, all eligible cards | 1.135596 | 1.193134 | +0.057538 [+0.033072, +0.084060] |
+| Uniform, all eligible cards | 1.130929 | 1.164092 | +0.033163 [+0.016497, +0.051458] |
+| Teacher, common cards | 1.135748 | 1.192427 | +0.056679 [+0.032537, +0.083084] |
+| Uniform, common cards | 1.129557 | 1.161479 | +0.031922 [+0.015077, +0.050320] |
+
+On cards eligible under both leads, the teacher change minus the uniform
+change was **+0.024757 [−0.000610, +0.051491]**. That interval includes
+zero. Both comparisons show harm, but the difference between them remains
+uncertain. We cannot attribute the extra loss to strategic behavior.
+
+The teacher forecast worsened on 32 deals, improved on five and tied on
+six. Omitting one deal at a time gave +0.050374 to +0.060535. At evaluation
+mixtures 0.0001 and 0.01 the changes were +0.057670 and +0.056245.
+The largest loss was **Piccolo, deal 12** (zero-based), +0.358441.
+Only three and seven of the 64 proposals in the respective repeats
+matched the observed group. Effective sample sizes fell from 18.61 and
+13.21 to 3.06 and 4.02. Both repeats lost ground.
+
+| Across 86 banks per voluntary branch | Teacher | Uniform |
 |---|---:|---:|
-| Proposed deals | 128 | 64 |
-| Calls per hypothetical leader with a choice | 4 | 1 |
-| Fixed sweeps per call | 12 | 1 |
-| Maximum hypothetical lead sweeps | 6,144 | 64 |
+| Banks without any matching votes | 13 | 25 |
+| Mean bid weight on misses | 79.44% | 87.70% |
+| True-owner zeros before the evaluation mixture, raw estimate | 460 | 291 |
+| Mean effective sample size, bids → smoothed | 29.49 → 18.96 | 29.90 → 19.53 |
+| Mean visits per bank, bids → smoothed | 690,512 → 7,128,809 | 690,945 → 7,176,648 |
 
-Linear planning from the **only completed pair** gives about 10.95 million
-lead visits per voluntary bank (2,101,434,348 divided by 192) and 0.57
-million bid visits per bank (2,283,516 divided by four). At the previous
-mix of seven voluntary and five compulsory openings, allow 28 voluntary
-banks and 48 total banks. Adding the previous 1,111,889,472 visits for
-auctions and actual leads gives **about 1.45 billion visits**. This is
-a planning estimate from one contract. Search setup, early settlement,
-the number of legal groups and cutoffs can change work per sweep. There
-is no speed or completion guarantee.
+Raw zeros count card observations across both repeats. The bids-only
+and smoothed estimates had none. The raw diagnostic reused the same
+searches as the smoothed estimate. The ledger charged each search once.
 
-Debit every completed native call once, including checks and discarded
-work. Record nested private draws separately. Carry the remaining balance
-across stages. On overrun stop at the call boundary, report the overshoot
-and incomplete stage, and emit no success charge. Preserve the partial
-files. A missing charge, changed observation or ticket, incomplete sweep,
-invalid mass or replay error also stops the study.
+| Assessment stage | Tree visits |
+|---|---:|
+| Auctions | 10,077,543,692 |
+| Paired physical openings | 56,119,660 |
+| Bid evidence in all banks | 127,894,196 |
+| Hypothetical leads in all banks | 1,111,464,032 |
+| **Total against the 18 billion ceiling** | **11,373,021,580** |
 
-## Same deal, two physical cards
+The separate truth export used zero visits. The comparison measures
+forecast accuracy and search work. It gives no elapsed time, game
+strength or settlement estimate.
 
-1. Play Rust A auctions at 192 fixed sweeps with initial private effort
-   four, including unjoined decisions and exchanges. At zero cards down
-   use the leader's own hand and then-public state. The teacher still
-   uses **12** card sweeps and `Policy::execute`. Independently draw
-   uniformly among physical legal cards on the same hand. Apply both via
-   `Game::step`. Require the same contract, exchange, leader and next
-   actor. Forced cards must coincide.
-2. Observe exactly one card down at the next seat. On each branch and
-   repeat draw 64 legal completions. Within that bank share proposals,
-   tickets, event indices and ordered_outer_v2 weights (four worlds,
-   width two) across all forecasts. Require the original v2 bank to match
-   under the same seed. Pair seeds across branches. Different observed
-   cards can change legal completions. Identical observations must
-   produce identical records.
-3. For each proposal replay the opening from the proposed original hands
-   through the exchange. Restore the leader's pre-lead view, including
-   the actual timing of public disclosures. Check that the observed card
-   reproduces the observer's public state. The hypothetical leader sees
-   only its own proposed hand and the public prefix. Use Rust A through
-   `baseline::select` with **one** fixed sweep and private effort four.
-   It compares every legal representative on one newly sampled deal.
-   Keep the native tie break and check the number of evaluated groups.
-   Do not interpret that one vote as a calibrated 12-sweep choice.
-   Never supply the true hand, generator seed, future plays or another
-   seat's private evidence.
+## Archived reproduction
 
-Let L be the physical legal count and m the observed card's group size
-from Rust's `CardChoices` in this proposal. Let h be one if the search
-chooses that representative and zero otherwise. Use the actual uniform
-execution probability within the selected group. Multiply each v2
-weight once by the following factor, then normalize across the bank.
+The engine and benchmark reviewers checked the records independently.
+The coordinator confirmed both branch estimates at all three evaluation
+mixtures and the paired interval from the native rows before retirement.
 
-| Forecast | Factor |
+The study-specific Rust driver, cap and instrumentation, Python runners,
+reader and their fixtures were removed together. Preserve the sealed
+records. Use separate clean checkouts and fresh directories for any
+reproduction. The historical reader verifies a specific freeze and
+binary. A rebuild requires independent verification and its own pins.
+
+1. Read the [registered design](https://github.com/Peiffap/wiezen/blob/b624207/docs/LEAD_ONE_SWEEP.md).
+   Follow the [3fc19fb Rust preflight](https://github.com/Peiffap/wiezen/blob/3fc19fb/docs/LEAD_ONE_SWEEP.md#synthetic-rust-preflight)
+   with the locked release test build, feature `rl`, one thread and the
+   synthetic capped, uncapped and short-cap controls.
+2. Follow [d48897d](https://github.com/Peiffap/wiezen/blob/d48897d/docs/LEAD_COSTS.md)
+   for the separate 16-deal dd20 cost pilot. It spent 1,347,631,016 visits.
+   Eight voluntary deals completed both repeats and seven had different
+   leads. No pilot labels or scores entered the decision. Preserve all
+   18,929 pilot keys and the 410,097 [earlier reservations](OPENING_LEAD_EVIDENCE.md).
+3. Use [af6271f](https://github.com/Peiffap/wiezen/blob/af6271f/docs/LEAD_COSTS.md)
+   for the disjoint dd30 collection. Check the 440 input hashes, 35,123
+   historical keys, 883 sampler streams and 170,353 reserved keys.
+   Verify all 290 stages, 1,450 file hashes and the completion seal.
+4. Use [37494d4](https://github.com/Peiffap/wiezen/blob/37494d4/docs/LEAD_COSTS.md#reader-checkpoint)
+   for the separate export and scoring steps. Check the five export files
+   and all 144 physical requests against both repeats before scoring.
+   Each pair must reconstruct the same complete hands. Keep all used,
+   unused and derived keys from dd00 through dd3f out of later panels.
+
+| Record | SHA-256 |
 |---|---|
-| Bids alone | 1 |
-| Primary lead estimate | `(h / m + 1 / L) / 2` |
-| Raw support diagnostic | `h / m` |
-| Uniform physical identity check | `1 / L` |
-
-The uniform term is expected mass. A single legal group has h = 1 and
-m = L without search. Forced, absent or own leads give exact identity
-without a search. Positive constant factors must preserve v2 exactly.
-Never exclude a legal deal after a miss. If the entire raw bank misses,
-flag unsupported and copy v2 for its unconditional diagnostic. Keep
-supported-only results separate. Actual private group counts cannot
-select cases or enter forecasts. Verify physical probabilities sum to
-one on synthetic aliases and require identical choices and charges
-after changing hidden cards outside a fixed leader view.
-
-## What a later assessment would measure
-
-Freeze fresh size, work, inputs and hashes separately using pilot cost
-and coverage only. Keep labels sealed until forecasts and all charges
-are verified. The sole primary comparison is **smoothed minus bids-only
-mean owner log loss on the teacher branch**. Lower favors lead evidence.
-Use every publicly voluntary opening with scoreable cards, including
-coincident leads and zero differences. Exclude the played card, known
-cards and mechanically forced owners using Rust feasibility. Mix 0.001
-uniform mass over feasible owners for reporting only. Repeat the loss
-calculation at 0.0001 and 0.01 as sensitivity checks. Average over cards,
-then repeats, then equally over deals. Count empty score sets. Report
-10,000 paired whole-deal bootstrap resamples, 95% descriptive intervals,
-leave-one-deal ranges, worst losses and unfloored true-owner zeros.
-
-Repeat that contrast on the uniform physical branch. There the observed
-ownership is informative but intent should add nothing. Show both full
-branch populations and the intersection of eligible deals and scoreable
-cards. Investigate apparent gains on uniform leads before attributing
-any teacher gain to inference. Report hits, group sizes, v2 mass on
-misses, all-zero frequency, fallback, effective sample size, largest
-weight, between-bank variation, visits and visits per effective sample.
-Separate compulsory and single-group controls. Even a forecast gain
-would require a separate matched-work decision study.
-
-## Streams and responsibilities
-
-Provisionally reserve dd20–dd2f for cost and dd30–dd3f for assessment.
-Exclude dd00–dd0f in full, including skipped and derived keys. Leave
-dd10–dd1f unused. Bench checks all prior requests, reserved slots,
-sampler streams, companion keys and intervening work before any freeze.
-Use the [original derivations](https://github.com/Peiffap/wiezen/blob/539b1df/docs/OPENING_LEAD_EVIDENCE.md#streams-and-cost-gate)
-with the new high words. Keep offsets 0–7 and a–f. For offsets 8 and 9
-reserve one request per proposal at low word `64*i + j` for deal i
-and proposal j from 0 through 63. Keep all 12 teacher draws and the
-physical alias key. Reserve draw zero and its continuation for each
-one-sweep call, even for skipped controls. Derive streams by position,
-never by prior hits or choices.
-
-Engine owns any reviewed test-only Rust comparison and its retirement.
-Bench owns inventory, manifests, independent checks and scheduling.
-Require separate review of the proposed probe and exact disjoint inputs
-before requesting a pilot.
-
-## Synthetic Rust preflight
-
-Use the locked release test binary with feature `rl`, one test thread
-and unrelated Wiezen options cleared. Use `--exact --ignored --show-output`
-for each file driver. Each consumes a fresh input file and creates a new
-output file. Retain the [record layout and hash conventions](https://github.com/Peiffap/wiezen/blob/539b1df/docs/OPENING_LEAD_EVIDENCE.md#native-probe-interface)
-with the one-sweep settings above. The four-call mode is absent.
-
-| Test | File variable prefix | Synthetic input |
-|---|---|---|
-| `table::ordered_fixtures::ordered_teacher` | `WIEZEN_TEACHER` | `0 810 192 0 256` |
-| `table::opening_lead::lead_pair` | `WIEZEN_LEAD` | `15 79 700 701` |
-| `table::opening_lead::lead_bank` | `WIEZEN_LEAD` | `15 79,30 800 900 1000` |
-| `table::opening_lead::lead_truth` | `WIEZEN_LEAD` | `15 79,30` |
-
-Append `_INPUT` and `_OUTPUT` to each prefix. The bank fixture is an
-independent physical prefix. Only the synthetic fixture may exercise
-the label exporter during preflight. Keep its file separate.
-
-Each bank now has exactly 64 votes. Proposal j reserves call key
-`first + j`. For a searched proposal, hits are 0 or 1 and calls and
-draws are both 1. For a single group, hits are 1 with no calls. Forced
-votes report `-`, unit factors and zero work. Check all 64 rows even
-when the raw forecast falls back. Fold only executed calls into the
-key digest. Verify both support flags and the per-proposal charges.
-
-Compare uncapped output with the same requests under a sufficient
-`WIEZEN_VISIT_CAP`. Require byte equality and one final
-`charged total remaining` line in each successful capped log. Check a
-limit of one on each positive-cost fixture for failure without a
-success charge. Also run the nonignored `table::opening_lead::`
-controls and `table::ordered_probe::opening_instrumentation_keeps_original_v2_bank`.
-The cost pilot may use only the first three drivers after its separate
-freeze and clearance. Retire the probe with the study decision.
+| Rust executable | `6150049e66a8ccb0c83b9336e71e1e451fe1b7a841f08907d46f28b008302709` |
+| Pilot freeze | `98579b1e39e84725cdbedefa77cdb6f72a175fc69992d01f38223b7e03bb5a6c` |
+| Pilot ledger | `1a20f40ffb334af39ff5f49cfc9fa205c0f37722a55e55aba7f2e494fc1f5398` |
+| Pilot completion | `cdbd070e782c3bc8e5ec560465d559f417e63de7d06107e7685929c0c6a996b1` |
+| Assessment exclusions | `137c0aaff14894405c6e4014d6525f7141a2d6ec04b45a0d239bac9756362182` |
+| Assessment freeze | `cc6523e864a17d0d33bddff7bd5f688b557cd5c5513d7d19f770f150fb702ce7` |
+| Assessment ledger | `93ecd66c91c82e560c67c241ccaf4535c5bb112da275d0f496cb9a2acdbec46e` |
+| Assessment completion | `f0232644db56769bffe4d78e05e622d9711a33e5e6f969508da3954febbad183` |
+| Truth seal | `351dee7e099a486ecb001e8a61fbd44c60c79a16c0af4f5d9d316fd632c25458` |
+| Report manifest | `181efcd708e60321dcfcab75c56f4881076adda18d031f3d15e45c44c80aecbb` |

@@ -39,11 +39,7 @@ fn feasible(g: &Game, known: [Hand; 4], card: Card) -> u8 {
     mask
 }
 
-pub(super) fn labels(
-    out: &mut impl Write,
-    i: usize,
-    g: &Game,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn labels(out: &mut impl Write, i: usize, g: &Game) -> Result<(), Box<dyn std::error::Error>> {
     let actor = g.actor().ok_or("finished replay")?;
     let mut known = g.public;
     known[actor as usize] = g.hands[actor as usize];
@@ -144,7 +140,7 @@ pub(super) struct Matched {
 }
 
 pub(super) enum Teacher<'a, 'b> {
-    Standard(&'a mut crate::ordered::VisitCap),
+    Standard,
     Matched(Matched),
     Frozen(&'a mut super::aware::Mixed<'b>),
 }
@@ -154,11 +150,10 @@ pub(super) fn teach(
     params: [u64; 5],
     teacher: Teacher<'_, '_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut uncapped = crate::ordered::VisitCap::default();
-    let (matched, mut mixed, cap) = match teacher {
-        Teacher::Standard(cap) => (None, None, cap),
-        Teacher::Matched(m) => (Some(m), None, &mut uncapped),
-        Teacher::Frozen(m) => (None, Some(m), &mut uncapped),
+    let (matched, mut mixed) = match teacher {
+        Teacher::Standard => (None, None),
+        Teacher::Matched(m) => (Some(m), None),
+        Teacher::Frozen(m) => (None, Some(m)),
     };
     let [deal, stream, bids, cards, limit] = params;
     if !(1..=4096).contains(&bids)
@@ -249,14 +244,14 @@ pub(super) fn teach(
             } else {
                 let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, key);
                 plan.fixed = if game.bidding() { bids } else { cards } as usize;
-                let search = || baseline::select(&game, plan, &mut work, None);
+                let mut search = || baseline::select(&game, plan, &mut work, None);
                 let chosen = if let Some(m) = mixed.as_deref() {
                     arm = "A";
                     m.play(search)?
                 } else if let Some(m) = &matched {
                     crate::ordered::collect(m.effort, search).0?
                 } else {
-                    cap.call(search)?
+                    search()?
                 };
                 policy.execute(&game, &legal, chosen, key)
             }
@@ -331,7 +326,6 @@ pub(super) fn teach(
 #[test]
 #[ignore = "explicit synthetic teacher trajectories only"]
 fn ordered_teacher() -> Result<(), Box<dyn std::error::Error>> {
-    let mut cap = crate::ordered::VisitCap::read()?;
     let cases = fs::read_to_string(env::var("WIEZEN_TEACHER_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_TEACHER_OUTPUT")?)?;
     for (i, line) in cases.lines().enumerate() {
@@ -345,24 +339,16 @@ fn ordered_teacher() -> Result<(), Box<dyn std::error::Error>> {
             fields
                 .try_into()
                 .map_err(|_| "expected five teacher fields")?,
-            Teacher::Standard(&mut cap),
+            Teacher::Standard,
         )?;
     }
-    out.flush()?;
-    cap.finish();
     Ok(())
 }
 
 #[test]
 fn ordered_labels_only_cover_remaining_unknowns_and_teacher_steps_replay() {
     let mut log = Vec::new();
-    teach(
-        &mut log,
-        0,
-        [0, 810, 1, 1, 64],
-        Teacher::Standard(&mut Default::default()),
-    )
-    .unwrap();
+    teach(&mut log, 0, [0, 810, 1, 1, 64], Teacher::Standard).unwrap();
     let mut g = Game::deal(0);
     for line in std::str::from_utf8(&log)
         .unwrap()
@@ -547,13 +533,7 @@ fn matched_uniform_uses_only_public_bidding_menus() {
 #[test]
 fn matched_opening_repeats_only_the_screened_decision() {
     let mut screen = Vec::new();
-    teach(
-        &mut screen,
-        0,
-        [0, 901, 4, 0, 1],
-        Teacher::Standard(&mut Default::default()),
-    )
-    .unwrap();
+    teach(&mut screen, 0, [0, 901, 4, 0, 1], Teacher::Standard).unwrap();
     let screen = std::str::from_utf8(&screen)
         .unwrap()
         .lines()

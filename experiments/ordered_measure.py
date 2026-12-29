@@ -222,7 +222,7 @@ def bank(case, block, count, exponent=0.5):
     )
 
 
-def score(case, forecast, label, *, restrict_to=None):
+def score(case, forecast, label):
     """Equal weight per uncertain card. The floor is for reporting only."""
     truth = label["truth"]
     # Standalone acceptance is outside the saved auction. It is always
@@ -239,8 +239,6 @@ def score(case, forecast, label, *, restrict_to=None):
     )
     check(forecast["events"] == expected, "Event order or actor differs from replay")
     cards = [c for c in truth if label["feasible"][c].bit_count() > 1]
-    if restrict_to is not None:
-        cards = [c for c in cards if c in restrict_to]
     result = dict(
         cards=len(cards),
         unique=len(set(forecast["keys"])),
@@ -305,7 +303,7 @@ def score(case, forecast, label, *, restrict_to=None):
     return result
 
 
-def estimate(pairs, *, bootstrap_seed=20270103):
+def estimate(pairs):
     """Mean within each deal, then resample paired whole deals."""
     grouped = defaultdict(list)
     for seed, value in pairs:
@@ -316,7 +314,7 @@ def estimate(pairs, *, bootstrap_seed=20270103):
     mean = data.mean(axis=0)
     if len(data) == 1:
         return dict(n=1, mean=mean.tolist(), low=None, high=None)
-    rng = np.random.default_rng(bootstrap_seed)
+    rng = np.random.default_rng(20270103)
     samples = np.concatenate(
         [
             data[rng.integers(len(data), size=(500, len(data)))].mean(axis=1)
