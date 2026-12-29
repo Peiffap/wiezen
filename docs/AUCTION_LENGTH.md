@@ -118,13 +118,13 @@ in later bidding before attributing benefit to informed bids.
 
 ## Work and release gates
 
-Registration requires three test-only additions before any pilot.
+Registration requires verification of three [test-only controls](ORDERED_PROBE.md#paired-auction-length-checks)
+before any pilot.
 
-1. Tokens 5 and 4 select the opener and third bidder respectively.
-   Resolve second and fourth in Rust via relative tokens or a public
-   dealer lookup without search. Verify all four on synthetic fixtures.
-2. The bank reports private world counts directly. Stream identity can
-   currently only be inferred from fixed inputs. Check actual event keys
+1. Use relative tokens 5, 6, 4 and 7 in opening order. Verify all four
+   against absolute seats on synthetic fixtures.
+2. The bank reports private world counts directly. Without the optional
+   key rows, stream identity is inferred from fixed inputs. Check actual event keys
    against the pinned Rust derivation, preserving absolute indices across
    skipped slots. Compare native ticket and call traces on synthetic
    controls. Use the one-proposal `fixed` bypass only for synthetic
@@ -250,7 +250,7 @@ uv run --no-sync python -m experiments.mechanism.length_cost audit "$ROOT" "$FRE
 
 The ledger carries one balance from the teacher file through at most
 five bank files. Each view has adjacent 0.5 and 1 requests. Audit
-observed actor order against the teacher and actual pricing keys against
+each actor and ordered menu against the teacher and actual pricing keys against
 the requested seed. Check each arm's work, both charges, proposal order,
 weight moments, short-history identities, constant predictions, and the
 first bank's unit controls on extra pricing repeats. The terminal record

@@ -115,6 +115,12 @@ fn summarize(
     weights
 }
 
+#[derive(Default)]
+struct BankAudit {
+    cap: ordered::VisitCap,
+    keys: bool,
+}
+
 fn bank(
     g: &Game,
     scope: Scope,
@@ -122,6 +128,7 @@ fn bank(
     bank_seed: u64,
     settings: Settings,
     matched: bool,
+    audit: &mut BankAudit,
 ) -> Result<String, String> {
     settings.validate()?;
     if !(1..=4096).contains(&count)
@@ -169,63 +176,75 @@ fn bank(
             observer,
             fixed_outer: scope == Scope::Fixed,
         };
-        let before = (ordered::worlds(), budget::last_tree_visits());
-        let a = if g.bidding() && scope == Scope::Outer {
-            let mut relative = hands;
-            relative.rotate_left(origin as usize);
-            auction::evidence_weight(
-                &reference,
-                &relative,
-                declaration,
-                settings.seed ^ offset,
-                false,
-            )?
-            .ln()
-        } else {
-            0.
-        };
-        let mid = (ordered::worlds(), budget::last_tree_visits());
-        let mut event_work = mid;
-        let b = history.log_weight(proposal, settings, |j, event, hand, menu, factor| {
-            let why = if proposal.fixed_outer {
-                "fixed"
-            } else if event.actor == observer {
-                "own"
+        let (before, mid, a, b) = audit.cap.call(|| {
+            let before = ordered::snapshot();
+            let a = if g.bidding() && scope == Scope::Outer {
+                let mut relative = hands;
+                relative.rotate_left(origin as usize);
+                auction::evidence_weight(
+                    &reference,
+                    &relative,
+                    declaration,
+                    settings.seed ^ offset,
+                    false,
+                )?
+                .ln()
             } else {
-                "include"
+                0.
             };
-            let digest = hand.map_or(0, |h| view(&history, j, h));
-            let now = (ordered::worlds(), budget::last_tree_visits());
-            write!(
-                out,
-                "event {i} {j} {} {} {why} {digest:016x} {factor} {} {}",
-                event.actor,
-                id(event.observed),
-                now.0 - event_work.0,
-                now.1 - event_work.1
-            )
-            .unwrap();
-            event_work = now;
-            if menu.is_empty() {
-                if matches!(event.observed, Action::Bid(_)) {
-                    for bid in event.prefix.legal_bids() {
-                        write!(out, " {}", bid_id(bid)).unwrap();
-                    }
+            let mid = ordered::snapshot();
+            let mut event_work = mid;
+            let b = history.log_weight(proposal, settings, |j, event, hand, menu, factor| {
+                let why = if proposal.fixed_outer {
+                    "fixed"
+                } else if event.actor == observer {
+                    "own"
                 } else {
-                    write!(out, " {ACCEPT} {DECLINE}").unwrap();
+                    "include"
+                };
+                if audit.keys {
+                    let actual = ordered::meter::take_key();
+                    assert_eq!(actual.map(|(index, _)| index), hand.map(|_| j));
+                    match actual {
+                        Some((_, seed)) => writeln!(out, "key {i} {j} {seed}"),
+                        None => writeln!(out, "key {i} {j} -"),
+                    }
+                    .unwrap();
                 }
-            }
-            for price in menu {
+                let digest = hand.map_or(0, |h| view(&history, j, h));
+                let now = ordered::snapshot();
                 write!(
                     out,
-                    " {}:{}:{}",
-                    id(price.action),
-                    price.points,
-                    price.probability
+                    "event {i} {j} {} {} {why} {digest:016x} {factor} {} {}",
+                    event.actor,
+                    id(event.observed),
+                    now.0 - event_work.0,
+                    now.1 - event_work.1
                 )
                 .unwrap();
-            }
-            out.push('\n');
+                event_work = now;
+                if menu.is_empty() {
+                    if matches!(event.observed, Action::Bid(_)) {
+                        for bid in event.prefix.legal_bids() {
+                            write!(out, " {}", bid_id(bid)).unwrap();
+                        }
+                    } else {
+                        write!(out, " {ACCEPT} {DECLINE}").unwrap();
+                    }
+                }
+                for price in menu {
+                    write!(
+                        out,
+                        " {}:{}:{}",
+                        id(price.action),
+                        price.points,
+                        price.probability
+                    )
+                    .unwrap();
+                }
+                out.push('\n');
+            })?;
+            Ok((before, mid, a, b))
         })?;
         let key = hands.map(|h| h.0);
         let digest = if proposal.fixed_outer {
@@ -272,14 +291,25 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
     ordered::meter::setup();
     let text = fs::read_to_string(env::var("WIEZEN_ORDERED_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_ORDERED_OUTPUT")?)?;
-    ordered_rows(&text, &mut out)?;
+    let mut audit = BankAudit {
+        cap: ordered::VisitCap::read()?,
+        keys: match env::var("WIEZEN_EVENT_KEYS").as_deref() {
+            Ok("1") => true,
+            Err(env::VarError::NotPresent) => false,
+            _ => return Err("expected WIEZEN_EVENT_KEYS=1 or unset".into()),
+        },
+    };
+    ordered_rows(&text, &mut out, &mut audit)?;
+    std::io::Write::flush(&mut out)?;
     ordered::meter::finish();
+    audit.cap.finish();
     Ok(())
 }
 
 fn ordered_rows(
     text: &str,
     mut out: impl std::io::Write,
+    audit: &mut BankAudit,
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
         ordered::meter::reset(index);
@@ -303,6 +333,9 @@ fn ordered_rows(
             "sweep" | "joined" | "paired" | "tricks" | "actor" | "volunteer" => None,
             _ => return Err("unknown scope".into()),
         };
+        if scope.is_none() && (audit.cap.limit.is_some() || audit.keys) {
+            return Err("bank audit requires outer, inner or fixed proposals".into());
+        }
         let count = next()?.parse()?;
         let bank_seed = next()?.parse()?;
         let settings = Settings {
@@ -400,7 +433,15 @@ fn ordered_rows(
             }
             body
         } else if let Some(scope) = scope {
-            bank(&game, scope, count, bank_seed, settings, fixture.is_some())?
+            bank(
+                &game,
+                scope,
+                count,
+                bank_seed,
+                settings,
+                fixture.is_some(),
+                audit,
+            )?
         } else {
             Sweep {
                 joined: matches!(kind, "joined" | "tricks"),
@@ -757,7 +798,18 @@ fn displaced_bids_and_reopened_joins_reweight_the_same_proposals() {
         assert_eq!(a.hands, b.hands);
         assert_eq!(a.public, b.public);
         assert_eq!(a.voids, b.voids);
-        let run = |game| bank(game, Scope::Outer, 4, 311, settings(), false).unwrap();
+        let run = |game| {
+            bank(
+                game,
+                Scope::Outer,
+                4,
+                311,
+                settings(),
+                false,
+                &mut BankAudit::default(),
+            )
+            .unwrap()
+        };
         let worlds = |s: &str| {
             s.lines()
                 .filter(|l| l.starts_with("world "))
@@ -836,15 +888,22 @@ fn reconstructed_bidding_hands_survive_play_and_exchange() {
             mechanism::facts(&g, &g.hands).unwrap(),
             mechanism::facts(&Game::deal(seed), &original).unwrap()
         );
-        let o = bank(&g, Scope::Outer, 2, 918, settings(), false).unwrap();
-        assert_eq!(
-            o,
-            bank(&g, Scope::Outer, 2, 918, settings(), false).unwrap()
-        );
-        assert!(!o.contains("NaN"));
-        assert!(!bank(&g, Scope::Inner, 2, 918, settings(), false)
+        let run = |scope| {
+            bank(
+                &g,
+                scope,
+                2,
+                918,
+                settings(),
+                false,
+                &mut BankAudit::default(),
+            )
             .unwrap()
-            .contains("NaN"));
+        };
+        let o = run(Scope::Outer);
+        assert_eq!(o, run(Scope::Outer));
+        assert!(!o.contains("NaN"));
+        assert!(!run(Scope::Inner).contains("NaN"));
     }
 }
 
@@ -1475,6 +1534,131 @@ fn meter_shared_repeated_public_prefixes() {
 }
 
 #[test]
+fn compulsory_declarations_and_own_actions_add_no_event_weight() {
+    let declared = (0..256)
+        .map(Game::deal)
+        .find(|g| g.declaration.is_some())
+        .unwrap();
+    let own = table(&[53]);
+    for (g, seat) in [(&declared, declared.actor().unwrap()), (&own, 0)] {
+        let history = history(g).unwrap();
+        let before = ordered::snapshot();
+        for exponent in [0.5, 1.] {
+            let log = history
+                .log_weight(
+                    proposal(g, seat),
+                    Settings {
+                        exponent,
+                        ..settings()
+                    },
+                    |_, e, hand, menu, factor| {
+                        assert_eq!(e.actor, seat);
+                        assert!(hand.is_none() && menu.is_empty());
+                        assert_eq!(factor, 0.);
+                        assert!(ordered::meter::take_key().is_none());
+                    },
+                )
+                .unwrap();
+            assert_eq!(log, 0.);
+        }
+        assert_eq!(ordered::snapshot(), before);
+    }
+}
+
+#[test]
+fn bank_audit_preserves_fixed_and_single_event_identities() {
+    for request in [
+        "0@5@171 - outer 2",
+        "0@6@171 53 outer 2",
+        "0@4@171 52,52 fixed 1",
+    ] {
+        let run = |exponent| {
+            let mut out = Vec::new();
+            let mut audit = BankAudit {
+                keys: true,
+                ..Default::default()
+            };
+            ordered_rows(
+                &format!("{request} 501 601 4 2 2 0.05 {exponent}"),
+                &mut out,
+                &mut audit,
+            )
+            .unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let first = run(0.5);
+        assert_eq!(first, run(1.));
+        if request.contains("fixed") {
+            assert!(first.contains("key 0 0 -\n") && first.contains("key 0 1 -\n"));
+            assert!(!first.contains("forecast ") && !first.contains("owner "));
+        } else if request.contains(" 53 ") {
+            assert!(first.contains("key 0 0 14290846233930340648\n"));
+        } else {
+            assert!(!first.contains("key "));
+        }
+    }
+}
+
+#[test]
+fn paired_banks_preserve_absolute_keys_and_charge_both_prices() {
+    let run = |exponent: f64, limit, keys| {
+        let input = format!("0@5@171 52,53,52,52 outer 2 501 601 4 2 2 0.05 {exponent}");
+        let mut audit = BankAudit {
+            cap: ordered::VisitCap { limit, used: 0 },
+            keys,
+        };
+        let mut out = Vec::new();
+        ordered::meter::toggle(0);
+        let result = ordered_rows(&input, &mut out, &mut audit);
+        let tickets = ordered::meter::digest_and_clear();
+        result.map(|()| (String::from_utf8(out).unwrap(), tickets, audit.cap.used))
+    };
+    let (a, tickets, _) = run(0.5, None, true).unwrap();
+    let mut visits = 0;
+    for line in a.lines().filter(|l| l.starts_with("world ")) {
+        let cells: Vec<_> = line.split_whitespace().collect();
+        for i in [6, 8] {
+            let n = cells[i].parse::<u64>().unwrap();
+            assert!(n > 0);
+            visits += n;
+        }
+    }
+    assert!(visits > 1 && tickets != 0);
+    let (b, paired, used) = run(1., Some(visits), true).unwrap();
+    assert_eq!((paired, used), (tickets, visits));
+    let raw = |s: &str| {
+        s.lines()
+            .filter(|l| l.starts_with("key ") || l.starts_with("event "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(raw(&a), raw(&b));
+    for i in 0..2 {
+        for (j, seed) in [
+            "-",
+            "6369270020566934845",
+            "18031774770335408386",
+            "2086615523901762839",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(a.contains(&format!("key {i} {j} {seed}\nevent {i} {j} ")));
+        }
+    }
+    let (plain, _, _) = run(0.5, Some(visits), false).unwrap();
+    assert_eq!(
+        plain.trim_end(),
+        a.lines()
+            .filter(|l| !l.starts_with("key "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let error = run(1., Some(visits - 1), true).unwrap_err();
+    assert_eq!(error.to_string(), "visit cap exceeded by 1");
+}
+
+#[test]
 fn matched_forecasts_ignore_hidden_labels_and_keep_full_support() {
     let replay = |suffix: &str| {
         Fixture::parse(&format!("0@4@171{suffix}"))
@@ -1486,7 +1670,18 @@ fn matched_forecasts_ignore_hidden_labels_and_keep_full_support() {
     let g = replay("");
     let other = replay("@199");
     assert_ne!(g.hands, other.hands);
-    let forecast = |g: &Game| bank(g, Scope::Outer, 3, 918, settings(), true).unwrap();
+    let forecast = |g: &Game| {
+        bank(
+            g,
+            Scope::Outer,
+            3,
+            918,
+            settings(),
+            true,
+            &mut BankAudit::default(),
+        )
+        .unwrap()
+    };
     let data = forecast(&g);
     assert_eq!(data, forecast(&other));
     let mut count = 0;
@@ -1510,7 +1705,7 @@ fn meter_retains_ordinary_actor_and_matched_outputs() {
         ordered::meter::toggle(flag);
         let mut data = Vec::new();
         let text=format!("{fixture} 52,52 outer 3 501 601 4 2 2 0.05 0.5\n{fixture} 52,52 actor 1 701 801 4 2 2 0.05 0.5");
-        ordered_rows(&text, &mut data).unwrap();
+        ordered_rows(&text, &mut data, &mut BankAudit::default()).unwrap();
         ordered::meter::digest_and_clear();
         String::from_utf8(data).unwrap()
     };
@@ -1586,6 +1781,7 @@ fn shared_price_replicates_keep_worlds_and_actor_views() {
             311,
             Settings { seed, ..settings() },
             false,
+            &mut BankAudit::default(),
         )
         .unwrap()
     };
@@ -1646,6 +1842,7 @@ fn matched_volunteer_prices_the_responder_before_their_choice() {
         ordered_rows(
             &format!("{view} volunteer 1 800 900 4 2 2 0.05 0.5"),
             &mut out,
+            &mut BankAudit::default(),
         )?;
         Ok::<_, Box<dyn std::error::Error>>(String::from_utf8(out)?)
     };
@@ -1694,7 +1891,7 @@ fn matched_tricks_preserve_paired_choices_and_keep_settlement_separate() {
         let mut out = Vec::new();
         let text =
             format!("0@5@{world} 53,54,52,52 {report} 4 501 601 4 2 2 0.05 0.5 {arm} select 4 0 0");
-        ordered_rows(&text, &mut out).unwrap();
+        ordered_rows(&text, &mut out, &mut BankAudit::default()).unwrap();
         String::from_utf8(out).unwrap()
     };
     for arm in ["A", "B"] {

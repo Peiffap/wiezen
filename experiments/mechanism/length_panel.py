@@ -85,11 +85,9 @@ def trajectories(text):
         if c["stages"] == ["first", "void"]:
             coverage[f"{c['generator']}-{c['cluster'] % 4 + 1}"]["overlap"] += 1
         preceding = steps_by_game[c["cluster"], c["generator"]][: c["turn"]]
-        c["events"] = [
-            (s["actor"], s["choice"])
-            for s in preceding
-            if s["phase"] in ("bid", "alone")
-        ]
+        auction = [s for s in preceding if s["phase"] in ("bid", "alone")]
+        c["events"] = [(s["actor"], s["choice"]) for s in auction]
+        c["menus"] = [s["legal"] for s in auction]
     return games, views, coverage
 
 

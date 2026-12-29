@@ -9,8 +9,14 @@ from experiments.ordered_measure import ARMS, bank, blocks, check
 from . import length_panel as panel
 
 
-def event_work(block, price):
+def event_work(block, price, case):
     """Check all event keys and the two independent work columns per proposal."""
+    menus = case["menus"]
+    bids = (
+        sum(actor != case["actor"] for actor, _ in case["events"])
+        if case["phase"] in ("bid", "alone")
+        else 0
+    )
     ix = j = worlds = visits = 0
     pending = None
     for row in block:
@@ -29,6 +35,10 @@ def event_work(block, price):
                 and re.fullmatch("[0-9a-f]{16}", fp)
                 and math.isfinite(float(factor)),
                 "Broken event order",
+            )
+            check(
+                j < len(menus) and [int(t.split(":")[0]) for t in menu] == menus[j],
+                "Changed teacher menu",
             )
             if reason == "include":
                 check(
@@ -61,6 +71,12 @@ def event_work(block, price):
                 and (int(bw), int(bv)) == (worlds, visits),
                 "Unbalanced proposal",
             )
+            check(
+                (int(aw) >= 4 * bids and float(a) <= 0)
+                if bids
+                else int(aw) == int(av) == float(a) == 0,
+                "Reference work mismatch",
+            )
             ix += 1
             j = worlds = visits = 0
         else:
@@ -69,7 +85,7 @@ def event_work(block, price):
 
 
 def totals(case, block, price, power, count):
-    event_work(block, price)
+    event_work(block, price, case)
     result = bank(
         case,
         [r for r in block if r[0] not in ("key", "forecast")],
@@ -258,6 +274,12 @@ def preflight(half, full):
             phase="bid",
             prefix=actions,
             events=[((opener + j) % 4, action) for j, action in enumerate(actions)],
+            # These synthetic prefix controls do not have a matched teacher file.
+            menus=[
+                [int(t.split(":")[0]) for t in r[10:]]
+                for r in a[i]
+                if r[:2] == ["event", "0"]
+            ],
         )
         m, cost = pair(case, a[i], b[i], 601, 2)
         check(m == (0, 1, 0, 3)[i], "Wrong control length")

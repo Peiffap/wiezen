@@ -95,6 +95,7 @@ def fixture(m=2):
         phase="bid",
         prefix=[52] * (m + 1),
         events=[(j, 52) for j in range(m + 1)],
+        menus=[[52, 53] for _ in range(m + 1)],
         stages=["later"],
         cluster=0,
         generator="strong",
@@ -113,7 +114,7 @@ def rows(m, power):
             yield f"key {i} {j} {panel.event_key(price, j)}"
             yield f"event {i} {j} {j} 52 include 0000000000000001 {factor} 4 7 52:0:{probability} 53:2:{1 - probability}"
         logs.append(m * factor / max(1, m) ** power)
-        yield f"world {i} {i:016x} 0 {logs[-1]} 4 3 {m * 4} {m * 7}"
+        yield f"world {i} {i:016x} 0 {logs[-1]} {m * 4} {3 if m else 0} {m * 4} {m * 7}"
     yield "support 0 2 2"
     for arm in "AUB":
         shift = max(logs) if arm == "B" else 0
@@ -140,7 +141,11 @@ def test_skips_absolute_indices_and_nonconstant_weights(m):
     n, work = audit(m)
     assert n == m
     assert work == dict(
-        A_worlds=8, A_visits=6, B_worlds=8 * m, B_visits=14 * m, visits=6 + 14 * m
+        A_worlds=8 * m,
+        A_visits=6 if m else 0,
+        B_worlds=8 * m,
+        B_visits=14 * m,
+        visits=(6 if m else 0) + 14 * m,
     )
 
 
@@ -153,6 +158,8 @@ def test_skips_absolute_indices_and_nonconstant_weights(m):
         ("event", 10, "52:nan:0.4"),
         ("world", 8, "15"),
         ("world", 5, "-1"),
+        ("world", 5, "7"),
+        ("world", 5, "0"),
         ("owner", 2, "52"),
         ("forecast", 4, "0:0"),
     ],
@@ -310,3 +317,40 @@ mass B 0 1 1 1 1 1 0"""
     block[3][-1] = "7"
     with pytest.raises(ValueError):
         checks.fixed_control(block, 2)
+
+
+@pytest.mark.parametrize("event", ["own", "include"])
+@pytest.mark.parametrize("change", ["reorder", "replace", "remove"])
+def test_identical_wrong_menus_in_both_exponents(event, change):
+    def edit(lines):
+        for r in lines:
+            if r[0] == "event" and r[5] == event:
+                if change == "reorder":
+                    r[10:] = reversed(r[10:])
+                elif change == "replace":
+                    r[11] = r[11].replace("53", "999", 1)
+                else:
+                    r.pop()
+
+    with pytest.raises(ValueError, match="Changed teacher menu"):
+        audit(change=edit)
+
+
+def test_reference_may_price_at_zero_visits_but_must_draw():
+    def edit(lines):
+        for row in lines:
+            if row[0] == "world":
+                row[6] = "0"
+
+    assert audit(change=edit)[1]["A_visits"] == 0
+
+
+@pytest.mark.parametrize("column,value", [(3, "-1"), (5, "4"), (6, "1")])
+def test_empty_reference_history_neutral_in_both_banks(column, value):
+    def edit(lines):
+        for row in lines:
+            if row[0] == "world":
+                row[column] = value
+
+    with pytest.raises(ValueError, match="Reference work"):
+        audit(m=0, change=edit)
