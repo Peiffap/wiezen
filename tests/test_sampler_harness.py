@@ -520,7 +520,8 @@ def test_compact_staged_hooks(tmp_path):
 def test_compact_controls(monkeypatch, tmp_path):
     checks = []
 
-    def record(*args, expected):
+    def record(*args, expected, source):
+        assert source == build.PINS["compact"][build.SIDES.index(args[2])]
         checks.append((args[-1], expected))
 
     monkeypatch.setattr(run, "native", record)
@@ -535,3 +536,37 @@ def test_compact_controls(monkeypatch, tmp_path):
         "sampling::tests::suit_split_preserves_endpoints_and_all_suit_counts",
         "sampling::tests::private_ace_fallback_keeps_the_exact_deal_and_rng_position",
     ]
+
+
+def test_only_historical_control_prints_fingerprints(tmp_path, monkeypatch):
+    fingerprints = [f"0x{i:032x}" for i in range(12)]
+    monkeypatch.setattr(
+        build, "capture", lambda *_: "// Frozen on 73afc04\n" + ", ".join(fingerprints)
+    )
+    output = "declaration=None rows=220 splits=1143 split_bytes=36576 draws=32"
+
+    def success(cmd, *, stdout, **kwargs):
+        n = 2 if cmd[4].endswith("::fixtures") else 1
+        print(f"test {cmd[4]} ... ok", file=stdout)
+        if cmd[4].endswith("constrained_sampling_streams"):
+            assert "--exact" in cmd and "--show-output" in cmd
+            print(output, file=stdout)
+        print(f"test result: ok. {n} passed; 0 failed; 0 ignored;", file=stdout)
+
+    monkeypatch.setattr(run.subprocess, "run", success)
+
+    def check(pair, side, label):
+        out = tmp_path / label
+        out.mkdir()
+        run.checks(tmp_path, "counted", side, out, pair)
+
+    check("compact", "before", "left")
+    check("compact", "after", "right")
+    check("outer", "after", "modern")
+    with pytest.raises(ValueError, match="reference mismatch"):
+        check("outer", "before", "missing")
+    output = ", ".join(fingerprints[:-1])
+    with pytest.raises(ValueError, match="reference mismatch"):
+        check("outer", "before", "short")
+    output = ", ".join(fingerprints)
+    check("outer", "before", "complete")

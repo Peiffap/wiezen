@@ -25,7 +25,17 @@ REPLAY_VIEWS = {
 
 
 def native(
-    root, kind, side, folder, label, test, *, suite=None, views=None, expected=1
+    root,
+    kind,
+    side,
+    folder,
+    label,
+    test,
+    *,
+    suite=None,
+    views=None,
+    expected=1,
+    source=None,
 ):
     cmd = ["nice", "-n", "15", root / kind / side / "probe", test, "--test-threads=1"]
     env = {
@@ -55,7 +65,12 @@ def native(
         "Missing native check",
     )
 
-    if test.endswith("constrained_sampling_streams") and side == "before":
+    # Only 73afc04 prints hashes. Later revisions assert the same twelve
+    # constants in Rust and emit construction metrics on success.
+    if (
+        test.endswith("constrained_sampling_streams")
+        and source == build.PINS["outer"][0]
+    ):
         check = build.capture(
             "git", "show", build.PINS["outer"][1] + ":rust/src/sampling.rs"
         )
@@ -98,6 +113,7 @@ def checks(root, kind, side, out, pair):
             out,
             f"{side}-check-{i}",
             test,
+            source=build.PINS[pair][build.SIDES.index(side)],
             expected=2
             if pair not in ("private", "buffer") and test.endswith("::fixtures")
             else 1,
