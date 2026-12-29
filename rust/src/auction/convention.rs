@@ -1,6 +1,9 @@
 //! Vraag, including after passes. Use only a hypothetical asker's hand and public information.
 use super::*;
 
+#[cfg(all(test, feature = "rl"))]
+pub(crate) mod learned;
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Profile {
     pub anticipate: bool,
@@ -52,10 +55,15 @@ pub(super) fn signal(
     {
         return Err("not an invitation".into());
     }
+    let t = potential(state, asker, proposal[asker as usize])?;
+    #[cfg(all(test, feature = "rl"))]
+    if let Some(weight) = learned::factor(t) {
+        return Ok(weight);
+    }
     // Centre at the per-seat average to keep weights near one. This
     // common factor cancels on normalization and specifies no target split.
     let average = 13.0 / 4.0;
-    Ok((potential(state, asker, proposal[asker as usize])? - average).exp2())
+    Ok((t - average).exp2())
 }
 
 pub(super) fn response(
