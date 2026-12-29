@@ -75,59 +75,11 @@ check alignment within a pinned build.
   single proposal. Exclude forced owners separately before calibration.
   No realized or sampled hand is printed.
 
-## Paired auction length checks
-
-The [length protocol](AUCTION_LENGTH.md) uses the existing Rust
-`History::log_weight` and the [relative seat fixtures](EVIDENCE_MECHANISM.md).
-These checks apply only to the serial test executable with feature `rl`.
-Keep study labels separate. No trial is authorized by this example.
-
-With `WIEZEN_EVENT_KEYS=1`, each `event` has an immediately preceding
-`key proposal index seed` row. Rust captures the decimal seed passed to
-the historical bidder. Expect a dash for `own` and `fixed`. Check the
-actual seed against field 6 XOR `0xc65348ef01259b71` XOR the absolute
-zero-based event index times `0x9e3779b97f4a7c15` modulo 2⁶⁴. Skips
-consume positions. The same index has the same seed across proposals.
-World counts include nested draws. For synthetic controls also set
-`WIEZEN_PRICES_OUTPUT` to a fresh path for each run and compare the
-complete meter rows including action order and ticket digests.
-
-Pass the remaining file balance in `WIEZEN_VISIT_CAP`. In
-`table::ordered_fixtures::mechanism_teacher`, sum every step's visits
-including exchange and play. Forced single actions and uniform legal
-bids have zero search cost. In `table::ordered_probe::ordered_bank`
-sum both A and B visits in every `world`, including repeated A calls.
-The bank rejects other modes than `outer`, `inner` and `fixed` when either
-the cap or event keys are requested. Unset both for the original format.
-
-Use the exact test name with `--ignored --exact --test-threads=1 --show-output`.
-Require a single `charged used remaining` line on capped success and
-reconcile with the incoming balance. Check at each search or complete
-A+B proposal boundary. Stop before another call at zero balance.
-An overrun reports `visit cap exceeded by N` and exits without a success
-line. Preserve failed files and overshoot. No refill or partial scoring.
-
-For a separately cleared synthetic check, compare these teacher rows
-with the cap unset, at the exact total and one visit short.
-
-```text
-0@6@171 1000 1 4 UniformLegal 1 128 2000
-0@7@171 3000 2 4 A 1 1 4000
-```
-
-Apply the same checks to the following bank file, then repeat changing
-only the last field to 1. Use new paths each time. The first three
-cases must match across exponents. The reopened invitation skips index
-zero and must preserve every event, key, proposal, ticket and charge.
-
-```text
-0@5@171 - outer 2 501 601 4 2 2 0.05 0.5
-0@6@171 53 outer 2 501 601 4 2 2 0.05 0.5
-0@4@171 52,52 fixed 1 501 601 4 2 2 0.05 0.5
-0@5@171 52,53,52,52 outer 2 501 601 4 2 2 0.05 0.5
-```
-
 ## Controls and limits
+
+The [auction length comparison](AUCTION_LENGTH.md) varied field 11
+on paired banks. Its temporary seed tracing, relative seat extensions
+and cross-process budget checks are archived at the recorded revisions.
 
 A, U and B share every proposal in a bank. The reference prices are
 computed on those proposals in table seat order. This measures weights,

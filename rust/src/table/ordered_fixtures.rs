@@ -7,7 +7,7 @@ use super::{
     player::Policy,
     positions,
 };
-use crate::{budget, ordered::VisitCap, Card, DealSampler, Hand};
+use crate::{budget, Card, DealSampler, Hand};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::{env, fs, io::Write};
 
@@ -131,8 +131,7 @@ fn ordered_labels() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-pub(super) struct Matched<'a> {
-    cap: &'a mut VisitCap,
+pub(super) struct Matched {
     fixture: Fixture,
     uniform: bool,
     play_seed: u64,
@@ -142,7 +141,7 @@ pub(super) struct Matched<'a> {
 
 pub(super) enum Teacher<'a, 'b> {
     Standard,
-    Matched(Matched<'a>),
+    Matched(Matched),
     Frozen(&'a mut super::aware::Mixed<'b>),
 }
 pub(super) fn teach(
@@ -151,7 +150,7 @@ pub(super) fn teach(
     params: [u64; 5],
     teacher: Teacher<'_, '_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let (mut matched, mut mixed) = match teacher {
+    let (matched, mut mixed) = match teacher {
         Teacher::Standard => (None, None),
         Teacher::Matched(m) => (Some(m), None),
         Teacher::Frozen(m) => (None, Some(m)),
@@ -249,8 +248,8 @@ pub(super) fn teach(
                 let chosen = if let Some(m) = mixed.as_deref() {
                     arm = "A";
                     m.play(search)?
-                } else if let Some(m) = &mut matched {
-                    m.cap.call(|| crate::ordered::collect(m.effort, search).0)?
+                } else if let Some(m) = &matched {
+                    crate::ordered::collect(m.effort, search).0?
                 } else {
                     search()?
                 };
@@ -418,18 +417,6 @@ fn ordered_support_survives_voids_disclosures_and_swaps() {
 fn mechanism_teacher() -> Result<(), Box<dyn std::error::Error>> {
     let cases = fs::read_to_string(env::var("WIEZEN_MECHANISM_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_MECHANISM_OUTPUT")?)?;
-    let mut cap = VisitCap::read()?;
-    mechanism_rows(&cases, &mut out, &mut cap)?;
-    out.flush()?;
-    cap.finish();
-    Ok(())
-}
-
-fn mechanism_rows(
-    cases: &str,
-    out: &mut impl Write,
-    cap: &mut VisitCap,
-) -> Result<(), Box<dyn std::error::Error>> {
     for (i, line) in cases.lines().enumerate() {
         let fields: Vec<_> = line.split_whitespace().collect();
         let [token, stream, bids, effort, policy, cards, limit, play, rest @ ..] =
@@ -449,7 +436,7 @@ fn mechanism_rows(
             _ => return Err("unknown teacher".into()),
         };
         teach(
-            out,
+            &mut out,
             i,
             [
                 fixture.base,
@@ -459,7 +446,6 @@ fn mechanism_rows(
                 limit.parse()?,
             ],
             Teacher::Matched(Matched {
-                cap,
                 fixture,
                 uniform,
                 play_seed: play.parse()?,
@@ -469,35 +455,6 @@ fn mechanism_rows(
         )?;
     }
     Ok(())
-}
-
-#[test]
-fn matched_teacher_charges_every_search_once_and_stops_on_overrun() {
-    let rows = "0@6@171 1000 1 4 UniformLegal 1 128 2000\n0@7@171 3000 2 4 A 1 1 4000";
-    let mut plain = Vec::new();
-    mechanism_rows(rows, &mut plain, &mut VisitCap::default()).unwrap();
-    let visits = std::str::from_utf8(&plain)
-        .unwrap()
-        .lines()
-        .filter(|s| s.starts_with("step "))
-        .map(|s| s.split_whitespace().nth(9).unwrap().parse::<u64>().unwrap())
-        .sum::<u64>();
-    assert!(visits > 1);
-    for limit in [visits, visits - 1] {
-        let mut cap = VisitCap {
-            limit: Some(limit),
-            used: 0,
-        };
-        let mut out = Vec::new();
-        let result = mechanism_rows(rows, &mut out, &mut cap);
-        assert_eq!(cap.used, visits);
-        if limit == visits {
-            result.unwrap();
-            assert_eq!(out, plain);
-        } else {
-            assert_eq!(result.unwrap_err().to_string(), "visit cap exceeded by 1");
-        }
-    }
 }
 
 #[test]
@@ -542,7 +499,6 @@ fn matched_uniform_uses_only_public_bidding_menus() {
             0,
             [fixture.base, 800, 2, 1, 128],
             Teacher::Matched(Matched {
-                cap: &mut VisitCap::default(),
                 fixture,
                 uniform: true,
                 effort: 2,
@@ -594,7 +550,6 @@ fn matched_opening_repeats_only_the_screened_decision() {
                 0,
                 [0, stream, 4, 1, 2],
                 Teacher::Matched(Matched {
-                    cap: &mut VisitCap::default(),
                     fixture,
                     uniform: false,
                     play_seed,

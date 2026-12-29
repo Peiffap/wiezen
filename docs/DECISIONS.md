@@ -152,6 +152,12 @@ Keep that evidence. The [one-sweep estimate of the leader's choice](LEAD_ONE_SWE
 worsened owner forecasts on both teacher and uniform leads. Do not apply
 that extra weight in play, advice or review.
 
+Keep the square-root divisor for the opt-in ordered model. [Averaging
+log evidence over the full history](AUCTION_LENGTH.md) increased effective
+sample size but weakened both strength forecasts. The primary ownership
+comparison was inconclusive. Keep Rust A as the reference and close this
+comparison without a decision trial.
+
 Separate decisions made with the evidence then available from diagnostics
 using revealed hands. Timed runs can draw different numbers of deals with
 the same seed. A rollout match checks a policy implementation. It does not
