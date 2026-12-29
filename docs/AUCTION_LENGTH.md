@@ -159,3 +159,100 @@ shallow first-play and strong after-void losses, and the independently
 defined sensitivity cases. Apply the [scenario downside rule](ORDERED_MECHANISM.md#decision-rule)
 per stage. Keep the [timing and reference gates](EVALUATION.md#choosing-the-reference)
 separate. No forecast result establishes strength or permits promotion.
+
+## Proposed cost pilot
+
+This registration covers cost and support only. Approval of the source
+or the synthetic checks does not authorize collection. The collector
+has no label or decision driver. Preserve every failure and never refill
+or resume an attempt.
+
+Assign 16 observers in four blocks, one legal redraw each. Relative
+tokens 5, 6, 4 and 7 select first through fourth in opening order. For
+each hand use all three generators in the order strong, shallow, public.
+The teacher file contains 48 rows. Preserve every full trajectory,
+including an immediate redeal, and report missing opportunities in
+each position. The unjoined choice is its own stage. Give a first play
+that also follows a void both tags and charge it once.
+
+The provisional ceiling is **4,000,000,000 tree visits**. For scale,
+128 redraws in the earlier third-position study cost 11,764,041,604
+teacher visits across all three generators. One 128-proposal bank
+at 823 eligible views cost 374,480,380 A visits plus 917,790,912 B
+visits. Multiplying that bank work by 5.5 for both exponents, two
+regular streams and three extra pricing streams on one quarter of
+hands projects about **2.36 billion** visits for 16 redraws including
+the teachers. Position mix, eligibility and tail costs can all change.
+An overrun ends the pilot incomplete at the native call boundary.
+
+### Request schedule
+
+Use the high 16 bits for the domain. The zero-based observer hand
+index is i. Generators share the underlying redraw, auction keys
+and card keys within a hand. All offsets are absolute, including
+forced and skipped slots.
+
+| Domain | Low bits |
+|---|---|
+| dd40, dd41 | Base deal and redraw i |
+| dd42 | Auction 256i + turn |
+| dd43 | Card 256i + number played, or 256i + 52 for exchange |
+| dd44, dd45 | Proposal banks zero and one, indexed by view |
+| dd46, dd47 | Pricing for these two banks, indexed by view |
+| dd48 through dd4a | Three additional pricing streams on bank zero for hands 0 through 3 |
+| dd4b through dd4f | Unused |
+
+Index views by 12i + 4g + s for generator g and stage s in order
+later bid, unjoined choice, first play, first play after a void. Use
+the first slot on an overlap. Enumerate skipped slots too. Reserve
+the physical alias keys, each proposal offset, both forms of the A
+pricing seed and all 256 absolute event offsets per pricing stream.
+The schedule contains 325,296 distinct keys. Keep dd50 through dd5f
+provisional for separate review.
+
+### Reproduction and verification
+
+Follow the [native preflight](ORDERED_PROBE.md#paired-auction-length-checks)
+on a separately approved test executable. Save plain and exact-budget
+outputs and meter rows. Require byte equality and one-visit-short
+failures. Only synthetic requests can exercise the fixed bypass. Keep the 28-file
+`smoke/` directory and its sibling `files.sha256` next to the executable
+for the freeze. Include its teacher, half and one request files in
+the paths list. These controls are outside the pilot budget.
+
+Use the same clean, pinned checkout for the following commands. All
+output paths must be fresh and outside the checkout. The paths list
+contains the prior 440 request paths with multiplicity and any newer
+synthetic controls. Reconstruct those 440 from the previous 372-path
+list, the eight responder inputs and one truth request, five stopped
+pilot inputs including the failed bank, and 54 single-sweep pilot
+inputs. The lead archive adds another 290 stage inputs and its truth
+request. The inventory reads requests and seals only. It also checks
+the position library, six sampler seals and all 599,379 earlier lead
+reservations. Require a separate digest review before freezing.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.length_history \
+  "$LEAD_ARCHIVE" "$PATHS" "$LIBRARY" "$RESPONDER_FREEZE" \
+  "$OUTER" "$PRIVATE" "$PICKER" > "$INVENTORY"
+uv run --no-sync python -m experiments.mechanism.length_cost freeze \
+  "$ROOT" "$PROBE" "$SOURCE" "$SHA" "$INVENTORY" "$INVENTORY_SHA"
+```
+
+Only after separate approval of the exact source, executable, exclusions
+and freeze, run the single serial collector. Share the local index at
+startup. Audit reads the saved stages without invoking Rust.
+
+```sh
+nice -n 15 uv run --no-sync python -m experiments.mechanism.length_cost run "$ROOT" "$FREEZE_SHA"
+uv run --no-sync python -m experiments.mechanism.length_cost audit "$ROOT" "$FREEZE_SHA"
+```
+
+The ledger carries one balance from the teacher file through at most
+five bank files. Each view has adjacent 0.5 and 1 requests. Audit
+each actor and ordered menu against the teacher and actual pricing keys against
+the requested seed. Check each arm's work, both charges, proposal order,
+weight moments, short-history identities, constant predictions, and the
+first bank's unit controls on extra pricing repeats. The terminal record
+covers costs and coverage. Forecast accuracy needs new disjoint data
+and a separately reviewed reader.
