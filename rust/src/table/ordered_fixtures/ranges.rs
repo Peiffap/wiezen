@@ -343,3 +343,91 @@ fn no_evidence_leaves_the_legal_distribution_intact() {
     assert_eq!(weights, vec![1. / DRAWS as f64; DRAWS]);
     assert_eq!(score(&b, &weights).1, DRAWS as f64);
 }
+
+// Separate information about the asker from incidental changes to defenders.
+// This uses archived development auctions only. Seat style labels never enter bank().
+#[test]
+#[ignore = "archived Vraag observer diagnostic"]
+fn asker_strength() -> Result<(), Box<dyn std::error::Error>> {
+    let input = fs::read_to_string(env::var("WIEZEN_RANGE_INPUT")?)?;
+    assert_eq!(input.lines().count(), 408 * 4);
+    let mut out = fs::File::create_new(env::var("WIEZEN_RANGE_OUTPUT")?)?;
+    let mut ledger = Ledger {
+        limit: Some(4_000_000_000),
+        used: 0,
+    };
+    budget::reset_visits();
+    let mut kept = BTreeSet::new();
+    for (row, line) in input.lines().enumerate() {
+        let mut fields = line.split_whitespace();
+        let seed: u64 = fields.next().unwrap().parse()?;
+        let mask: u8 = fields.next().unwrap().parse()?;
+        let board = row / 4;
+        assert_eq!(
+            seed,
+            [31010000, 31030000, 31040000, 31050000][board / 102] + (board % 102) as u64
+        );
+        assert!(mask < 16 && mask.count_ones() == 2);
+        let mut g = Game::deal(seed);
+        for (turn, id) in fields.enumerate() {
+            assert!(turn < 128 && g.phase == Phase::Auction);
+            let observer = g.actor().unwrap();
+            if g.declaration.is_none() && mask & (1 << observer) == 0 && g.legal().contains(&54) {
+                let asker = g.auction.primary.unwrap();
+                let style = (mask >> asker) & 1;
+                if kept.insert((board, style)) {
+                    let key = 0xeb98_0000_0000_0000 + row as u64 * 256 + turn as u64 * 2;
+                    let first = bank(&g, board, key, &mut ledger)?;
+                    let second = bank(&g, board, key + 1, &mut ledger)?;
+                    let relative = ((asker + 4 - observer) % 4) as usize;
+                    assert_ne!(relative, 0);
+                    let describe = |deal: &Deal| {
+                        let mut hcp = 0;
+                        let mut trumps = 0;
+                        for c in deal[relative].cards() {
+                            hcp += (c.rank as usize).saturating_sub(Rank::Ten as usize);
+                            trumps += usize::from(c.suit == g.auction.turned.suit);
+                        }
+                        [hcp as f64, trumps as f64]
+                    };
+                    let values: Vec<_> = first
+                        .proposals
+                        .iter()
+                        .chain(&second.proposals)
+                        .map(describe)
+                        .collect();
+                    let logs: Vec<_> = [&first, &second]
+                        .into_iter()
+                        .flat_map(|b| b.prior.iter().zip(&b.current))
+                        .map(|(&a, &b)| [0., a, 0.5 * (a + b), b])
+                        .collect();
+                    let mut estimates = vec![];
+                    for n in [64, 128] {
+                        for arm in 0..4 {
+                            let p = probabilities(logs[..n].iter().map(|row| row[arm]));
+                            for j in 0..2 {
+                                estimates.push(
+                                    p.iter().zip(&values).map(|(w, x)| w * x[j]).sum::<f64>(),
+                                );
+                            }
+                        }
+                    }
+                    let [hcp, trumps] = describe(&first.truth);
+                    write!(out, "{board} {style} {} {hcp} {trumps}", kind(&g))?;
+                    for prediction in estimates {
+                        write!(out, " {prediction}")?;
+                    }
+                    writeln!(out)?;
+                }
+            }
+            g.step(id.parse()?)?;
+        }
+        assert!(g.phase != Phase::Auction);
+        if row % 24 == 23 {
+            println!("progress {} {} {}", row + 1, kept.len(), ledger.used);
+        }
+    }
+    assert_eq!(ledger.used, budget::last_tree_visits());
+    writeln!(out, "complete {} {}", kept.len(), ledger.used)?;
+    Ok(())
+}
