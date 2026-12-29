@@ -278,3 +278,13 @@ nav button:nth-of-type(-n + 4) {
     gap: 5px;
   }
 }
+aside button[data-position] {
+  width: 100%;
+  min-height: 44px;
+  background: var(--jade);
+  border-color: var(--jade);
+  color: white;
+}
+aside button[data-position]:hover:enabled {
+  background: #074639;
+}

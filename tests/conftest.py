@@ -57,3 +57,33 @@ def review_report():
         return dict(record, **game_review.personal_report(view, settings, raw))
 
     return report
+
+
+@pytest.fixture
+def component_click():
+    """Submit a real Streamlit v2 trigger through AppTest, including its fragment."""
+    import json
+
+    from streamlit.components.v2.bidi_component.main import _make_trigger_id
+
+    def send(app, name, event, value):
+        component = next(
+            e for e in app.get("bidi_component") if e.proto.component_name == name
+        )
+        states = app._tree.get_widget_states()
+        states.widgets.add(
+            id=_make_trigger_id(component.proto.id, "events"),
+            json_trigger_value=json.dumps([dict(event=event, value=value)]),
+        )
+        fragment = next(
+            (
+                m.delta.fragment_id
+                for m in app._last_run_msgs
+                if m.delta.new_element.bidi_component.id == component.proto.id
+            ),
+            "",
+        )
+        app._run(states, fragment_id=fragment)
+        assert not app.exception
+
+    return send

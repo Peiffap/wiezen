@@ -1,4 +1,4 @@
-// Feed complete immutable snapshots. No replay operation should contact Python.
+// Feed complete immutable snapshots. Navigation stays local. Only explicit requests contact Python.
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -46,10 +46,12 @@ function fixture(values = {}) {
     ...values,
   };
   const root = {};
-  const paint = () => render({ parentElement: { querySelector: () => root }, data });
+  const requests = [];
+  const paint = () => render({ parentElement: { querySelector: () => root }, data,
+    setTriggerValue: (key, value) => requests.push([key, value]) });
   paint();
   return {
-    root,
+    root, requests,
     data,
     paint,
     click: (dataset) => root.onclick({ target: { closest: () => ({ dataset }) } }),
@@ -353,4 +355,56 @@ test("read-only replay leaves missing trick totals blank and shows stored points
   assert.doesNotMatch(root.innerHTML, /null tricks|0 tricks|undefined tricks/);
   click({ to: 5 });
   assert.match(root.innerHTML, /<td>You<\/td><td>—<\/td><td>\+21<\/td>/);
+});
+
+test("bot position requests are explicit, tied to the visible move and leave hindsight selected", () => {
+  const { root, data, requests, paint, key, click } = fixture({ token: "first" });
+  for (const i of [1, 3]) Object.assign(data.events[i], {
+    context: "Bot decision", position: { requestable: true, seconds: i === 1 ? 25 : 4 },
+  });
+  paint();
+  key("ArrowRight");
+  assert.match(root.innerHTML, /Just this bid .*25s per view/);
+  assert.match(root.innerHTML, /Analyze this position/);
+  click({ mode: "fixed" });
+  click({ to: 3 });
+  assert.match(root.innerHTML, /Just this card .*4s per view/);
+  assert.doesNotMatch(root.innerHTML, /Pending/);
+  click({ position: "1", token: "first" });
+  click({ position: "3", token: "old" });
+  assert.deepEqual(requests, []);
+  const button = { position: "3", token: "first" };
+  click(button);
+  key("ArrowLeft");
+  key("ArrowRight");
+  click(button);
+  assert.deepEqual(requests, [["position", { token: "first", index: 3 }]]);
+  data.token = "second";
+  data.events[3].position = { state: "running", done: 1, seconds: 4 };
+  paint();
+  assert.match(root.innerHTML, /Analyzing · 1\/2 views/);
+  assert.doesNotMatch(root.innerHTML, /Analyze this position/);
+  data.events[3].position = { requestable: true, seconds: 4, error: "Try <again>" };
+  paint();
+  assert.match(root.innerHTML, /Try &lt;again&gt;/);
+  assert.match(root.innerHTML, /Analyze this position/);
+  data.events[3].position = { saved: 4 };
+  data.events[3].fixed = data.events[0].fixed;
+  paint();
+  assert.equal(root.view.i, 3);
+  assert.ok(root.view.fixed);
+  assert.match(root.innerHTML, /Saved analysis · 4s per view/);
+  assert.match(root.innerHTML, /\+12.00/);
+  assert.doesNotMatch(root.innerHTML, /Analyze this position/);
+  assert.equal(requests.length, 1);
+});
+
+test("saved summaries and read-only replays do not invite bot analysis", () => {
+  const { root, data, click, requests, paint } = fixture({ read_only: true });
+  Object.assign(data.events[1], { context: "Recorded", position: {}, analysis: { actual: 8 } });
+  paint();
+  click({ to: 1 });
+  assert.match(root.innerHTML, /\+8.00 pts expected · Saved summary/);
+  assert.doesNotMatch(root.innerHTML, /Analyze this position|Pending/);
+  assert.deepEqual(requests, []);
 });

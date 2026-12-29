@@ -296,7 +296,9 @@ def render(native):
     hint = st.empty()
     if saved:
         st.button("Review this deal", on_click=practice_coach.open_deal, args=(token,))
-        st.caption("Saved to Review. Analysis runs in the background while you play.")
+        st.caption(
+            "Saved to Review. Your decisions are analyzed automatically. Select a bot move in Review to analyze it."
+        )
     move = result.move
     if assist and not move and view["actor"] == 0:
         with hint.container():
