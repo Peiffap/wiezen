@@ -188,6 +188,7 @@ def test_deal_play_score_and_rotation(tmp_path):
         v = t.view()
         if v["actor"] is None:
             break
+        assert "bot_decisions" not in v
         if v["actor"] == 0:
             assert v["phase"] == "Play"
             cards = v["records"]
@@ -204,7 +205,36 @@ def test_deal_play_score_and_rotation(tmp_path):
         v["scores"]
         == strategy.score_game("Solo slim", 13, v["won"], 0)["score_changes"]
     )
+    estimates = v["bot_decisions"]
+    assert t.view()["bot_decisions"] == estimates
+    assert len({r["index"] for r in estimates}) == len(estimates)
+    for r in estimates:
+        assert r["phase"] == "play"
+        assert r["seat"] in (1, 2, 3)
+        assert tuple(v["records"][r["index"]]) == (r["seat"], r["chosen"])
+        assert strategy.DECK[r["action"]] == r["chosen"]
+        assert (r["card_ms"], r["bid_ms"]) == (100, 500)
+        assert r["generated_ms"] > 0 and r["elapsed_ms"] >= 0
+        assert not {"seed", "hand", "hands", "weights"} & r.keys()
+        if r["seat"] == 1:
+            assert r["policy"] == native.RL_SEARCH
+            assert "rows" not in r and "positive_probability" not in r
+            assert r["tree_visits"] > 0
+        else:
+            assert r["policy"] == native.AUCTION_POLICY
+            options = r["rows"]
+            choice = next(x for x in options if x["card"] == r["chosen"])
+            assert (
+                choice["expected_score"]
+                == options[0]["expected_score"]
+                == r["expected_score"]
+            )
+            assert choice["positive_probability"] == r["positive_probability"]
+            assert choice["representative"] == options[0]["representative"]
+            assert choice["tree_visits"] == r["tree_visits"]
+            assert len(options) > 1
     t.next_deal(v["version"])
+    assert "bot_decisions" not in t.view()
     assert t.view()["dealer"] == 0 and len(t.view()["hand"]) == 13
     with pytest.raises(ValueError):
         t.next_deal(v["version"])
