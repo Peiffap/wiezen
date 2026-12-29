@@ -7,15 +7,15 @@ import time
 from concurrent.futures import CancelledError as SearchCancelled
 from dataclasses import dataclass
 
-import card_codec as codec
 import rules
+from rules import codec
 
 _BUILD_INSTRUCTIONS = (
     "Wiezen requires the current Rust engine for play, scoring and simulations. "
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 14
+_NATIVE_API_VERSION = 15
 REVIEW_CARD_SECONDS = 30
 
 _native_error = None
@@ -30,8 +30,8 @@ else:
 
 SUITS = rules.SUITS
 RANKS = rules.RANKS
-DECK = list(codec.LABELS)
-CARD_RANK = {card: i % 13 for i, card in enumerate(DECK)}
+DECK = getattr(codec, "DECK", [])
+CARD_RANK = getattr(codec, "RANK", {})
 
 
 def require_native():
@@ -69,8 +69,10 @@ def require_native():
             "Refreshing the browser keeps the old engine loaded. Otherwise run "
             "`uv sync --locked --reinstall-package wiezen-assistant` and restart Streamlit."
         )
-    if loaded is None or any(
-        not callable(getattr(_rust_core, name, None)) for name in required
+    if (
+        loaded is None
+        or not hasattr(_rust_core, "cards")
+        or any(not callable(getattr(_rust_core, name, None)) for name in required)
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
     if (
@@ -126,7 +128,9 @@ def _evaluate(
 
 def legal_cards(hand, trick, trump):
     """Follow suit when possible. Trump affects trick strength only."""
-    return require_native().legal_cards(list(hand), trick[0][1] if trick else None)
+    native = require_native()
+    lead = codec.card_id(trick[0][1]) if trick else None
+    return [DECK[i] for i in native.legal_cards(codec.ids(list(hand)), lead)]
 
 
 def _seat(seat):
@@ -135,16 +139,15 @@ def _seat(seat):
     return seat
 
 
-def _cards(cards):
-    hand = set(cards)
-    if len(hand) != len(cards) or not hand.issubset(rules.DECK):
-        raise ValueError("Invalid or duplicate card")
-    return hand
+def _hands(hands):
+    return codec.hands({_seat(p): list(cards) for p, cards in hands.items()})
 
 
 def trick_winner(trick, trump):
     """Return the leading seat, including for a partially played trick."""
-    return require_native().trick_winner([(_seat(p), card) for p, card in trick], trump)
+    return require_native().trick_winner(
+        codec.records([(_seat(p), card) for p, card in trick]), trump
+    )
 
 
 _TARGETS = rules.TARGETS
@@ -365,8 +368,9 @@ def _check_position(
     _seat(seat)
     for player, _ in records:
         _seat(player)
+    encoded = codec.records(records)
     totals, expected, actor, voids = require_native().play_prefix(
-        records,
+        encoded,
         records[0][0] if records else leader,
         trump,
         contract,
@@ -378,7 +382,7 @@ def _check_position(
         raise ValueError("Trick totals disagree with played_records")
     if leader != expected or seat != actor:
         raise ValueError("Acting seat or leader disagrees with played_records")
-    return {p: set(suits) for p, suits in enumerate(voids)}
+    return encoded, {p: set(suits) for p, suits in enumerate(voids)}
 
 
 def _forced_opening(contract, partner, hand, seat, records):
@@ -391,7 +395,7 @@ def _forced_opening(contract, partner, hand, seat, records):
         return card
     if seat != partner:
         raise ValueError("The partner must lead Troel/Troela")
-    return require_native().partner_lead(list(hand), contract)
+    return DECK[require_native().partner_lead(codec.mask(list(hand)), contract)]
 
 
 def _public_owners(contract, players, dealer, turned_card, exchange, refused):
@@ -435,7 +439,7 @@ class PlayState:
     """Public contract and ordered plays. Rust derives the trick, leader and totals."""
 
     seat: int
-    played_records: list[tuple[int, str]]
+    played_records: list[tuple[int, int]]
     trump: str | None
     voids: dict[int, list[str]]
     contract: str
@@ -443,18 +447,18 @@ class PlayState:
     declarer: int
     partner: int | None
     miserie_players: list[int] | None
-    open_hands: dict[int, list[str]]
-    exchange: tuple[str, str, int] | None
-    refused: list[tuple[str, int]]
+    open_hands: dict[int, int]
+    exchange: tuple[int, int, int] | None
+    refused: list[tuple[int, int]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Observation:
     """The acting seat's private hand and the information available at this turn."""
 
-    hand: list[str]
+    hand: int
     dealer: int | None
-    turned_card: str | None
+    turned_card: int | None
     bids: list[tuple[int, str, int | None, str | None]]
     declaration: tuple[str, int, int | None] | None = None
     phase: str = "auction"
@@ -469,7 +473,7 @@ class SearchConfig:
     exhaust_candidates: bool = False
     contract_ranks: bool = False
     # Postgame only. Never copy other hands into a simulated seat's observation.
-    fixed_hands: dict[int, list[str]] | None = None
+    fixed_hands: dict[int, int] | None = None
 
 
 def _remaining_ms(started, seconds):
@@ -548,13 +552,10 @@ def recommend(
         raise ValueError("Provide positive sample count and time budget")
     if dealer is not None:
         _seat(dealer)
-    hand, played = _cards(hand), _cards(played)
+    require_native()
+    holding = codec.mask(list(hand))
     played_records = [tuple(row) for row in played_records]
     trick = [tuple(row) for row in trick]
-    if played != _cards([card for _, card in played_records]) or hand & played:
-        raise ValueError("Known cards conflict with played_records")
-    if len(hand) + sum(p == seat for p, _ in played_records) != 13:
-        raise ValueError("The acting seat must supply its complete remaining hand")
     if declaration is not None:
         declaration = tuple(declaration)
         if (
@@ -575,7 +576,7 @@ def recommend(
     elif declaration and declaration[2] is not None:
         raise ValueError("An overcalled declaration must keep the partner anonymous")
     _validate_trump(contract, trump)
-    observed = _check_position(
+    encoded, observed = _check_position(
         played_records,
         trick,
         tricks_won,
@@ -592,48 +593,22 @@ def recommend(
             raise ValueError("Invalid void suit")
         observed[_seat(p)].update(suits)
     voids = observed
-    known = {seat: hand}
-    players = multi or (declarer,)
-    visible = {_seat(p): _cards(cs) for p, cs in (open_hands or {}).items()}
-    if contract == "Miserie op tafel":
-        if seat in players:
-            visible.setdefault(seat, hand)
-        if set(visible) != set(players):
-            raise ValueError("All open declarers must expose their hands before play")
-    elif visible:
-        raise ValueError("Only open Miserie exposes hands")
-    for p, cards in visible.items():
-        if (
-            len(cards) + sum(s == p for s, _ in played_records) != 13
-            or (p == seat and hand != cards)
-            or cards & played
-            or any(cards & h for s, h in known.items() if s != p)
-        ):
-            raise ValueError("Inconsistent remaining revealed hand")
-        known[p] = cards
-
-    owners = _public_owners(contract, players, dealer, turned_card, exchange, refused)
-    for card, owner in owners.items():
-        if any(c == card and p != owner for p, c in played_records):
-            raise ValueError("Wrong player of a public card")
-        if card not in played:
-            if owner in known and card not in known[owner]:
-                raise ValueError("A public card is missing from its owner's hand")
-            if any(card in h and p != owner for p, h in known.items()):
-                raise ValueError("Wrong owner of a public card")
+    codec.position(holding, codec.mask(list(played)), encoded, seat)
+    # Rust validates public ownership, open declarers and exchange evidence.
+    visible = _hands(open_hands or {})
     if not hand:
         _check_cancel(cancel)
         return []
     observation = Observation(
-        hand=sorted(hand),
+        hand=holding,
         dealer=dealer,
-        turned_card=turned_card,
+        turned_card=codec.card_id(turned_card) if turned_card is not None else None,
         bids=rules.bid_records(bids),
         phase="play",
         declaration=declaration,
         play=PlayState(
             seat=seat,
-            played_records=played_records,
+            played_records=encoded,
             trump=trump,
             voids={p: sorted(suits) for p, suits in voids.items()},
             contract=contract,
@@ -641,9 +616,15 @@ def recommend(
             declarer=declarer,
             partner=partner,
             miserie_players=list(multi) or None,
-            open_hands={p: sorted(cards) for p, cards in visible.items()},
-            exchange=tuple(exchange) if exchange else None,
-            refused=[tuple(pair) for pair in refused or ()],
+            open_hands=visible,
+            exchange=(
+                codec.card_id(exchange[0]),
+                codec.card_id(exchange[1]),
+                _seat(exchange[2]),
+            )
+            if exchange
+            else None,
+            refused=[(codec.card_id(c), _seat(p)) for c, p in refused or ()],
         ),
     )
     config = SearchConfig(
@@ -652,19 +633,22 @@ def recommend(
         min_samples=samples,
         exhaust_candidates=exhaust_candidates,
         contract_ranks=contract_ranks,
-        fixed_hands=fixed_hands,
+        fixed_hands=_hands(fixed_hands) if fixed_hands is not None else None,
     )
     rows = _evaluate(
         observation,
         config,
         profile,
         cancel,
-        focus=focus,
+        focus=codec.card_id(focus) if focus is not None else None,
         ordered_auction=ordered_auction,
     )
     # Compatibility with single-game exports that used per-opponent values.
     multiplier = _actor_multiplier(seat, declarer, partner, multi)
     for row in rows:
+        row["card"] = DECK[row["card"]]
+        if "representative" in row:
+            row["representative"] = DECK[row["representative"]]
         row["expected_value"] = row["expected_score"] / multiplier
     _check_cancel(cancel)
     return rows
@@ -695,20 +679,24 @@ def review_hands(
     """Reconstruct only the hindsight world. Bidding precedes any exchange."""
     if remaining is None and len(records) < 52:
         return None
-    hands = {int(p): _cards(cards) for p, cards in (remaining or {}).items()}
-    for p in range(4):
-        hands.setdefault(p, set())
-    for p, card in records[index:]:
-        hands[p].add(card)
+    snapshots = review_positions(records, remaining)
+    return fixed_view(snapshots[index], actor, dealer, undo_exchange)
+
+
+def review_positions(records, remaining):
+    return require_native().cards.timeline(
+        codec.records([tuple(row) for row in records]),
+        codec.hands({int(p): list(h) for p, h in (remaining or {}).items()}),
+    )
+
+
+def fixed_view(hands, actor, dealer, undo_exchange):
     if undo_exchange:
         turned, requested, owner = undo_exchange
-        if requested not in hands[dealer] or turned not in hands[owner]:
-            raise ValueError("Exchange disagrees with the recorded hands")
-        hands[dealer].remove(requested)
-        hands[owner].remove(turned)
-        hands[dealer].add(turned)
-        hands[owner].add(requested)
-    return {(p - actor) % 4: sorted(cards) for p, cards in hands.items()}
+        hands = codec.restore(
+            hands, dealer, codec.card_id(turned), codec.card_id(requested), owner
+        )
+    return {(p - actor) % 4: sorted(codec.labels(h)) for p, h in enumerate(hands)}
 
 
 def replay_cards(records, hand, *, trump, open_hands, **context):
@@ -717,21 +705,24 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
     The caller rotates the acting seat to zero. A trailing (0, None) represents
     a pending live choice. No future opponent cards enter the yielded inputs.
     """
-    remaining = set(hand)
-    played = set()
+    remaining = codec.mask(list(hand))
+    visible = _hands(open_hands)
+    played = []
     won = [0] * 4
     for i, (p, card) in enumerate(records):
         if p == 0:
             trick = records[i - i % 4 : i]
-            if card is not None and card not in legal_cards(remaining, trick, trump):
+            used = codec.from_ids(played)
+            cards = sorted(codec.remaining(remaining, used))
+            if card is not None and card not in legal_cards(cards, trick, trump):
                 raise ValueError(f"Illegal recorded move {i + 1} ({card})")
             yield (
                 i,
                 card,
                 dict(
                     context,
-                    hand=sorted(remaining),
-                    played=sorted(played),
+                    hand=cards,
+                    played=sorted(codec.labels(used)),
                     played_records=records[:i],
                     trick=trick,
                     tricks_won=won.copy(),
@@ -739,13 +730,14 @@ def replay_cards(records, hand, *, trump, open_hands, **context):
                     leader=records[i - i % 4][0],
                     trump=trump,
                     voids={},
-                    open_hands={s: sorted(h - played) for s, h in open_hands.items()},
+                    open_hands={
+                        s: sorted(codec.remaining(h, used)) for s, h in visible.items()
+                    },
                 ),
             )
             if card is None:
                 return
-            remaining.remove(card)
-        played.add(card)
+        played.append(codec.card_id(card))
         if i % 4 == 3:
             won[trick_winner(records[i - 3 : i + 1], trump)] += 1
 
@@ -822,7 +814,8 @@ def _review_decision(index, card, ranked, hindsight):
 def validate_recorded_game(game):
     """Check a manual log before reducing it to the shared replay snapshot."""
     records = [(int(seat), card) for seat, card in game.get("played_records", [])]
-    hand = _cards(game.get("hand", []))
+    hand = game.get("hand", [])
+    holding = require_native().cards.mask(list(hand))
     complete = len(records) == 52
     if len(hand) != 13 or not 0 < len(records) <= 52 or len(records) % 4:
         raise ValueError(
@@ -841,12 +834,10 @@ def validate_recorded_game(game):
     dealer = game.get("dealer")
     turned = game.get("turned_card")
     declaration = game.get("declaration")
-    _cards([c for _, c in records])
-    actual_hands = {p: set() for p in range(4)}
-    for p, card in records:
-        actual_hands[_seat(p)].add(card)
+    masks = review_positions(records, None)[0]
+    actual_hands = {p: codec.labels(h) for p, h in enumerate(masks)}
     if complete and (
-        actual_hands[0] != hand or any(len(h) != 13 for h in actual_hands.values())
+        masks[0] != holding or any(len(h) != 13 for h in actual_hands.values())
     ):
         raise ValueError(
             "Recorded cards do not reconstruct four complete 13-card hands"
@@ -870,16 +861,16 @@ def validate_recorded_game(game):
         if records[0] != (partner, forced) or forced[0] != trump:
             raise ValueError("Invalid recorded Troel/Troela opening")
     revealed = {
-        _seat(int(p)): _cards(cs) for p, cs in (game.get("open_hands") or {}).items()
+        _seat(int(p)): list(cs) for p, cs in (game.get("open_hands") or {}).items()
     }
     public = set(players) if contract == "Miserie op tafel" else set()
     if set(revealed) != public or any(
-        len(cards) != 13 or not actual_hands[p] <= cards
+        len(cards) != 13 or not codec.subset(masks[p], codec.mask(cards))
         for p, cards in revealed.items()
     ):
         raise ValueError("Inconsistent exposed declarer hands")
     replay_totals, *_ = require_native().play_prefix(
-        records, leader, trump, contract, target, declarer, partner
+        codec.records(records), leader, trump, contract, target, declarer, partner
     )
     if "tricks_won" in game and game["tricks_won"] != replay_totals:
         raise ValueError("Logged trick totals do not match the recorded plays")
@@ -945,7 +936,8 @@ def auction_tree_advice(
     started = time.perf_counter()
     if not math.isfinite(time_budget) or time_budget <= 0:
         raise ValueError("Provide a positive auction search budget")
-    hand = _cards(hand)
+    require_native()
+    holding = codec.mask(list(hand))
     if len(hand) != 13:
         raise ValueError("Auction analysis requires the original 13-card hand")
     if turned_card is not None:
@@ -965,9 +957,9 @@ def auction_tree_advice(
     base = base_contract, base_declarer, base_partner
     rules.validate_auction(dealer, turned_card, bids, phase, order, *base)
     observation = Observation(
-        hand=sorted(hand),
+        hand=holding,
         dealer=dealer,
-        turned_card=turned_card,
+        turned_card=codec.card_id(turned_card) if turned_card is not None else None,
         bids=rules.bid_records(bids),
         phase=phase,
         declaration=base if troel_overcall else None,
@@ -977,7 +969,7 @@ def auction_tree_advice(
         seed=int(seed),
         contract_ranks=contract_ranks,
         exhaust_candidates=exhaust_candidates,
-        fixed_hands=fixed_hands,
+        fixed_hands=_hands(fixed_hands) if fixed_hands is not None else None,
     )
     results = _evaluate(
         observation,

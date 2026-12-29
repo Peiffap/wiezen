@@ -45,6 +45,13 @@ Report any push failure immediately. Respect later requests to work locally.
 
 ## Implementation
 
+Keep Streamlit for the UI. Give each rule and game computation one Rust
+implementation shared by play, advice, review and offline evaluation.
+Keep typed state and replay usable independently of PyO3. Python handles
+input, presentation, storage and orchestration. Use the native cards
+module for label conversion. Never implement a parallel card encoding,
+simulation, legality check or payoff calculation in Python.
+
 - `practice.py`, `practice.js` and `practice.css` render both live modes.
   Share the seat layout, cards and styling with replay via `table_ui.py`,
   `table.js` and `table.css`.
@@ -83,8 +90,6 @@ Report any push failure immediately. Respect later requests to work locally.
   full-depth tree in `rust/src/tree.rs` and the shared deadline in
   `rust/src/budget.rs` at all budgets. Use the current full-rollout
   reference for advice and review. Keep experimental policies out of live play.
-  Keep simulations and scoring in Rust. Python orchestrates tables,
-  checks input and displays results. Never add a Python scoring fallback.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
   duplicate rotations together when comparing performance. Share the
   live scoreboard during a run. After each benchmark give a short review

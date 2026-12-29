@@ -1,10 +1,17 @@
 """Shared table rules for manual entry, simulations and tournament play."""
 
-from card_codec import LABELS, RANKS, SUITS
+try:
+    from wiezen_core import _wiezen_core
+except (ImportError, OSError):
+    _wiezen_core = None
 
-DECK = frozenset(LABELS)
-ACES = frozenset(s + "A" for s in SUITS)
-HEARTS = tuple("H" + r for r in reversed(RANKS))
+# Display metadata is optional when opening an archive without an engine.
+codec = getattr(_wiezen_core, "cards", None)
+SUITS = getattr(codec, "SUITS", "")
+RANKS = tuple(getattr(codec, "RANKS", ()))
+DECK = frozenset(getattr(codec, "DECK", ()))
+ACES = frozenset(getattr(codec, "ACES", ()))
+HEARTS = tuple(getattr(codec, "HEARTS", ()))
 TARGETS = {
     "Vraag alleen": 5,
     "Vraag + meegaan": 8,
@@ -35,7 +42,7 @@ def validate_declarations(hand, declarations, dealer=None, turned_card=None):
     """Check all public facts, including those known before seat zero speaks."""
     _seats(*declarations)
     labels = {"Troel (3 aces)": "Troel", "Troela (4 aces)": "Troela", "No Troel": None}
-    own = _native().declaration(list(hand))
+    own = _native().declaration(codec.mask(list(hand)))
     if 0 in declarations and labels.get(declarations[0], "") != own:
         raise ValueError(f"Your hand requires {own or 'No Troel'}")
     announced = [
@@ -60,7 +67,7 @@ def validate_partner(hand, contract, declarer, partner, dealer=None, turned_card
 def _opening(hands, contract, declarer):
     _seats(declarer, *hands)
     return _native().forced_opening(
-        {p: list(h) for p, h in hands.items()}, contract, declarer
+        codec.hands({p: list(h) for p, h in hands.items()}), contract, declarer
     )
 
 
@@ -74,7 +81,7 @@ def forced_card(hands, contract, declarer, partner):
     holder, card = _opening(hands, contract, declarer)
     if partner != holder:
         raise ValueError("Forced opening card must belong to the declared partner")
-    return card
+    return codec.label(card)
 
 
 MULTI = {"Piccolo", "Miserie", "Miserie op tafel"}
@@ -104,7 +111,12 @@ def auction_view(bids, turned_card=None, base_contract=None, preview=None):
         dealer, caller, partner = preview
         _seats(dealer, *(p for p in (caller, partner) if p is not None))
     records = bid_records(bids)
-    return _native().auction_view(records, turned_card, base_contract, preview)
+    return _native().auction_view(
+        records,
+        codec.card_id(turned_card) if turned_card is not None else None,
+        base_contract,
+        preview,
+    )
 
 
 def bidding_rounds(bids):
@@ -165,7 +177,7 @@ def validate_auction(
         raise ValueError("Unexpected declarer")
     _native().validate_auction(
         dealer,
-        turned_card,
+        codec.card_id(turned_card),
         bid_records(bids),
         phase == "ask_alone",
         bid_order,
@@ -252,11 +264,13 @@ def _check_position(
         _seats(caller, *(p for p in partner if p is not None))
     _seats(*(p for p, _ in owners), *(p for p, _ in records))
     _native().validate_position(
-        owners,
-        [tuple(play) for play in records],
+        codec.records(owners),
+        codec.records([tuple(play) for play in records]),
         declaration,
-        opening,
-        (dealer, *exchange) if exchange else None,
+        codec.card_id(opening) if opening is not None else None,
+        (dealer, codec.card_id(exchange[0]), codec.card_id(exchange[1]), exchange[2])
+        if exchange
+        else None,
     )
 
 
@@ -304,10 +318,10 @@ def validate_open_hands(
     hand, dealer, turned_card, open_hands, declaration=None, *, partial=False
 ):
     _seats(*open_hands)
-    if not partial and any(
-        len(cards) != 13 or len(set(cards)) != 13 for cards in open_hands.values()
-    ):
+    if not partial and any(len(cards) != 13 for cards in open_hands.values()):
         raise ValueError("Expose all 13 distinct cards before trick one")
+    for cards in open_hands.values():
+        codec.mask(list(cards))
     _check_position(hand, [], dealer, turned_card, declaration, None, open_hands)
 
 
@@ -324,7 +338,7 @@ def validate_refusal(hand, dealer, turned_card, card, owner, players, refused=()
 def validate_exchange(hand, dealer, turned_card, exchange, refused=()):
     """Validate original ownership and return a new post-exchange user hand."""
     validate_turned(hand, dealer, turned_card)
-    destinations = exchange_owners(dealer, exchange)
+    exchange_owners(dealer, exchange)
     turned, requested, owner = exchange
     if (
         turned != turned_card
@@ -334,7 +348,12 @@ def validate_exchange(hand, dealer, turned_card, exchange, refused=()):
         raise ValueError(
             "Requested card conflicts with the original hand or previous refusal"
         )
-    result = set(hand) - set(destinations)
-    result.update(c for c, p in destinations.items() if p == 0)
+    result = codec.exchange(
+        codec.mask(list(hand)),
+        codec.card_id(turned),
+        codec.card_id(requested),
+        dealer,
+        owner,
+    )
     _check_position(result, [], dealer, turned_card, None, None, {}, exchange, refused)
-    return result
+    return set(result)

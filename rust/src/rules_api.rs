@@ -14,20 +14,13 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-pub(super) fn parse_records(played_records: Vec<(u8, String)>) -> PyResult<Vec<(u8, Card)>> {
-    let records: Vec<(u8, Card)> = played_records
-        .into_iter()
-        .map(|(p, s)| {
-            PlayerId::try_from(p).map_err(PyValueError::new_err)?;
-            Ok((p, Card::parse(&s).map_err(PyValueError::new_err)?))
-        })
-        .collect::<PyResult<_>>()?;
-    if records.len() > 52
-        || records.iter().map(|(_, c)| c).collect::<HashSet<_>>().len() != records.len()
-    {
-        return Err(PyValueError::new_err("invalid or duplicate played cards"));
+pub(super) fn parse_records(played_records: Vec<(u8, Card)>) -> PyResult<Vec<(u8, Card)>> {
+    let mut seen = Hand::default();
+    for &(seat, card) in &played_records {
+        PlayerId::try_from(seat).map_err(PyValueError::new_err)?;
+        seen.insert(card).map_err(PyValueError::new_err)?;
     }
-    Ok(records)
+    Ok(played_records)
 }
 
 pub(super) fn totals(tricks_won: Vec<u8>) -> PyResult<[u8; 4]> {
@@ -42,27 +35,18 @@ pub(super) fn totals(tricks_won: Vec<u8>) -> PyResult<[u8; 4]> {
 }
 
 #[pyfunction]
-fn legal_cards(hand: Vec<String>, lead: Option<&str>) -> PyResult<Vec<String>> {
-    let mut cards = Hand::default();
-    let mut ordered = Vec::with_capacity(hand.len());
-    for text in hand {
-        let card = Card::parse(&text).map_err(PyValueError::new_err)?;
-        cards.insert(card).map_err(PyValueError::new_err)?;
-        ordered.push(card);
-    }
-    let legal = match lead {
-        Some(text) => cards.following(Card::parse(text).map_err(PyValueError::new_err)?.suit),
-        None => cards,
-    };
-    Ok(ordered
+fn legal_cards(hand: Vec<Card>, lead: Option<Card>) -> PyResult<Vec<u8>> {
+    let cards = card_api::collect(&hand)?;
+    let legal = lead.map_or(cards, |card| cards.following(card.suit));
+    Ok(hand
         .into_iter()
         .filter(|&c| legal.contains(c))
-        .map(Card::text)
+        .map(Card::index)
         .collect())
 }
 
 #[pyfunction]
-fn trick_winner(plays: Vec<(u8, String)>, trump: Option<&str>) -> PyResult<u8> {
+fn trick_winner(plays: Vec<(u8, Card)>, trump: Option<&str>) -> PyResult<u8> {
     let mut trick = Trick::default();
     for (p, card) in parse_records(plays)? {
         trick
@@ -83,7 +67,7 @@ type Prefix = ([u32; 4], u8, u8, [String; 4]);
 #[pyfunction]
 #[pyo3(signature=(plays, leader, trump, contract, target, declarer, partner))]
 fn play_prefix(
-    plays: Vec<(u8, String)>,
+    plays: Vec<(u8, Card)>,
     leader: u8,
     trump: Option<&str>,
     contract: &str,
@@ -139,38 +123,25 @@ fn payouts_fixed(
     ))
 }
 
-fn parse_hand(cards: Vec<String>) -> PyResult<Hand> {
-    let mut hand = Hand::default();
-    for text in cards {
-        hand.insert(Card::parse(&text).map_err(PyValueError::new_err)?)
-            .map_err(PyValueError::new_err)?;
-    }
-    Ok(hand)
+#[pyfunction]
+fn declaration(cards: Hand) -> Option<&'static str> {
+    cards.declaration()
 }
 
 #[pyfunction]
-fn declaration(cards: Vec<String>) -> PyResult<Option<&'static str>> {
-    Ok(parse_hand(cards)?.declaration())
-}
-
-#[pyfunction]
-fn partner_lead(cards: Vec<String>, label: &str) -> PyResult<String> {
-    Ok(parse_hand(cards)?
+fn partner_lead(cards: Hand, label: &str) -> PyResult<u8> {
+    Ok(cards
         .partner_lead(label)
         .map_err(PyValueError::new_err)?
-        .text())
+        .index())
 }
 
 #[pyfunction]
-fn forced_opening(
-    hands: HashMap<u8, Vec<String>>,
-    label: &str,
-    caller: u8,
-) -> PyResult<(u8, String)> {
+fn forced_opening(hands: HashMap<u8, Hand>, label: &str, caller: u8) -> PyResult<(u8, u8)> {
     let deal = evidence::parse_seat_map(hands).map_err(PyValueError::new_err)?;
     (0..4)
         .find_map(|p| {
-            bidding::troel_forced_card(&deal, label, caller, p).map(|card| (p, card.text()))
+            bidding::troel_forced_card(&deal, label, caller, p).map(|card| (p, card.index()))
         })
         .ok_or_else(|| PyValueError::new_err("No matching Troel/Troela partner"))
 }
@@ -180,29 +151,24 @@ fn forced_opening(
 #[pyfunction]
 #[pyo3(signature=(owners, plays, declared, opening, exchange))]
 fn validate_position(
-    owners: Vec<(u8, String)>,
-    plays: Vec<(u8, String)>,
+    owners: Vec<(u8, Card)>,
+    plays: Vec<(u8, Card)>,
     declared: Option<(&str, u8, Option<u8>)>,
-    opening: Option<&str>,
-    exchange: Option<(u8, String, String, u8)>,
+    opening: Option<Card>,
+    exchange: Option<(u8, Card, Card, u8)>,
 ) -> PyResult<()> {
     let records = parse_records(plays)?;
     let mut known = [Hand::default(); 4];
-    for (p, text) in owners {
+    for (p, card) in owners {
         let owner = PlayerId::try_from(p).map_err(PyValueError::new_err)?;
-        let card = Card::parse(&text).map_err(PyValueError::new_err)?;
         evidence::record_owner(&mut known, &records, owner, card).map_err(PyValueError::new_err)?;
     }
-    let opening = opening
-        .map(Card::parse)
-        .transpose()
-        .map_err(PyValueError::new_err)?;
     let swap = if let Some((dealer, turned, requested, owner)) = exchange {
         Some(sampling::Exchange {
             dealer: PlayerId::try_from(dealer).map_err(PyValueError::new_err)?,
             owner: PlayerId::try_from(owner).map_err(PyValueError::new_err)?,
-            turned: Card::parse(&turned).map_err(PyValueError::new_err)?,
-            requested: Card::parse(&requested).map_err(PyValueError::new_err)?,
+            turned,
+            requested,
         })
     } else {
         None

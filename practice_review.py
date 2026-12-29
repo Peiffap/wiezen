@@ -370,17 +370,19 @@ def decisions(game, seat=0):
     phase = game.get("phase", "Done")
     dealer, turned = game["dealer"], game["turned"]
     records = [(p, c) for p, c in game["records"]]
-    remaining = set(game["hand"]) | {c for p, c in records if p == 0}
-    original = remaining.copy()
+    remaining = [*game["hand"], *(c for p, c in records if p == 0)]
+    original = remaining
     exchange = (turned, *game["exchange"]) if game["exchange"] else None
     if exchange:
         _, requested, owner = exchange
-        if dealer == 0:
-            original.remove(requested)
-            original.add(turned)
-        elif owner == 0:
-            original.remove(turned)
-            original.add(requested)
+        codec = strategy.require_native().cards
+        original = codec.exchange(
+            codec.mask(remaining),
+            codec.card_id(requested),
+            codec.card_id(turned),
+            dealer,
+            owner,
+        )
     declaration, caller = game["declaration"] or (None, None)
     auction = dict(
         hand=sorted(original),
@@ -468,10 +470,10 @@ def decisions(game, seat=0):
     if not spec or spec["contract"] != contract:
         raise ValueError("Practice contract disagrees with the auction")
     trump = game["trump"]
-    exposed = {int(p): set(cards) for p, cards in game.get("open", {}).items()}
+    exposed = {int(p): list(cards) for p, cards in game.get("open", {}).items()}
     for p, c in records:
         if p in exposed:
-            exposed[p].add(c)
+            exposed[p].append(c)
     if phase == "Play":
         records.append((0, None))
     turns = strategy.replay_cards(
@@ -630,20 +632,18 @@ def automatic_seats(game):
     return range(4 if game.get("source") == "manual" and fixed_available(game) else 1)
 
 
-def _fixed_turn(game, turn):
-    exchange = game["exchange"]
-    fixed = strategy.review_hands(
-        game["records"],
-        game.get("remaining"),
-        len(turn.inputs.get("played_records", ())),
-        actor=turn.actor,
-        dealer=game["dealer"],
-        undo_exchange=(game["turned"], *exchange)
-        if exchange and not turn.card
-        else None,
-    )
-    if fixed is None:
+def _fixed_turn(game, turn, positions=None):
+    if not fixed_available(game):
         raise ValueError("A fixed review requires all four hands")
+    if positions is None:
+        positions = strategy.review_positions(game["records"], game.get("remaining"))
+    exchange = game["exchange"]
+    fixed = strategy.fixed_view(
+        positions[len(turn.inputs.get("played_records", ()))],
+        turn.actor,
+        game["dealer"],
+        (game["turned"], *exchange) if exchange and not turn.card else None,
+    )
     return replace(turn, inputs=dict(turn.inputs, fixed_hands=fixed))
 
 
@@ -667,7 +667,7 @@ def _updates(game, seat, results, only=None):
         if player:
             yield i, False, turn
         if fixed:
-            yield i, True, _fixed_turn(game, turn)
+            yield i, True, turn
         if only is not None:
             return
     if only is not None:
@@ -693,6 +693,7 @@ def review_deal(path, key):
 
     def updates(game, human, db, settings):
         nonlocal paused
+        positions = None
         position = settings and settings["scope"] == "position"
         if position:
             seats = (settings["seat"],)
@@ -723,6 +724,12 @@ def review_deal(path, key):
                             "opponent_" + clock if seat and not position else clock
                         ],
                     )
+                if fixed:
+                    if positions is None:
+                        positions = strategy.review_positions(
+                            game["records"], game.get("remaining")
+                        )
+                    turn = _fixed_turn(game, turn, positions)
                 result = review(turn)
                 if "rows" in result:
                     # New runs store only native rows. Old archives expect options.

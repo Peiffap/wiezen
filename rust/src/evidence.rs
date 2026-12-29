@@ -1,14 +1,12 @@
 //! Validate public ownership and separately supplied postgame hands at ingress.
 use crate::{sampling, Card, ContractKind, Hand, PlayerId};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-pub(super) fn parse_seat_map(raw: HashMap<u8, Vec<String>>) -> Result<[Hand; 4], String> {
+pub(super) fn parse_seat_map(raw: HashMap<u8, Hand>) -> Result<[Hand; 4], String> {
     let mut hands = [Hand::default(); 4];
     for (seat, cards) in raw {
         let p = PlayerId::try_from(seat)?;
-        for text in cards {
-            hands[p.0 as usize].insert(Card::parse(&text)?)?;
-        }
+        hands[p.0 as usize] = cards;
     }
     Ok(hands)
 }
@@ -17,7 +15,7 @@ pub(super) fn parse_seat_map(raw: HashMap<u8, Vec<String>>) -> Result<[Hand; 4],
 /// decision-time evidence before replacing it. DealSampler then checks
 /// exclusivity, voids, declarations and pre-exchange ownership as usual.
 pub(super) fn review_hands(
-    raw: HashMap<u8, Vec<String>>,
+    raw: HashMap<u8, Hand>,
     known: [Hand; 4],
     played: [Hand; 4],
 ) -> Result<[Hand; 4], String> {
@@ -68,9 +66,9 @@ pub(super) fn play_evidence(
     players: [bool; 4],
     dealer: Option<PlayerId>,
     turned: Option<Card>,
-    visible: HashMap<u8, Vec<String>>,
-    exchange: Option<(String, String, u8)>,
-    refused: Vec<(String, u8)>,
+    visible: HashMap<u8, Hand>,
+    exchange: Option<(Card, Card, u8)>,
+    refused: Vec<(Card, u8)>,
 ) -> Result<Option<sampling::Exchange>, String> {
     let shown: [bool; 4] = std::array::from_fn(|i| visible.contains_key(&(i as u8)));
     let mut exposed = parse_seat_map(visible)?;
@@ -100,15 +98,15 @@ pub(super) fn play_evidence(
         return Ok(None);
     };
     let dealer = dealer.ok_or("turned card requires dealer")?;
-    let mut public = HashSet::from([turned]);
-    let swap = if let Some((given, wanted, holder)) = exchange {
+    let mut public = Hand::default();
+    public.insert(turned)?;
+    let swap = if let Some((given, requested, holder)) = exchange {
         let owner = PlayerId::try_from(holder)?;
-        let requested = Card::parse(&wanted)?;
         if kind != ContractKind::Miserie
             || !players[dealer.0 as usize]
             || owner == dealer
-            || Card::parse(&given)? != turned
-            || !public.insert(requested)
+            || given != turned
+            || public.insert(requested).is_err()
         {
             return Err("invalid closed Miserie dealer exchange".into());
         }
@@ -125,13 +123,12 @@ pub(super) fn play_evidence(
         None
     };
     // A dealer who withdrew after a refusal need not be a declarer anymore.
-    for (text, holder) in refused {
+    for (card, holder) in refused {
         let owner = PlayerId::try_from(holder)?;
-        let card = Card::parse(&text)?;
         if kind != ContractKind::Miserie
             || !players[owner.0 as usize]
             || owner == dealer
-            || !public.insert(card)
+            || public.insert(card).is_err()
         {
             return Err("invalid refused exchange request".into());
         }
@@ -164,9 +161,7 @@ mod tests {
     #[test]
     fn hindsight_requires_exact_remaining_sizes_and_all_known_owners() {
         let hands = std::array::from_fn(|p| Hand(0x1fff << (13 * p)));
-        let raw: HashMap<u8, Vec<String>> = (0..4)
-            .map(|p| (p, hands[p as usize].cards().map(Card::text).collect()))
-            .collect();
+        let raw: HashMap<u8, Hand> = (0..4).map(|p| (p, hands[p as usize])).collect();
         let mut known = [Hand::default(); 4];
         known[0] = hands[0];
         known[3] = Hand(1 << 39);
@@ -174,11 +169,11 @@ mod tests {
         assert_eq!(review_hands(raw.clone(), known, played).unwrap(), hands);
 
         let mut wrong_owner = raw.clone();
-        wrong_owner.insert(3, raw[&2].clone());
-        wrong_owner.insert(2, raw[&3].clone());
+        wrong_owner.insert(3, raw[&2]);
+        wrong_owner.insert(2, raw[&3]);
         assert!(review_hands(wrong_owner, known, played).is_err());
         let mut remaining = raw;
-        remaining.insert(1, vec![]);
+        remaining.insert(1, Hand::default());
         assert!(review_hands(remaining.clone(), known, played).is_err());
         played[1] = hands[1];
         assert!(review_hands(remaining.clone(), known, played).is_ok());
@@ -197,12 +192,7 @@ mod tests {
     #[test]
     fn all_open_declarers_are_required_before_play() {
         let mut known = [Hand::default(); 4];
-        let mut visible = HashMap::from([(
-            1,
-            (13..26)
-                .map(|i| Card::from_index(i).text())
-                .collect::<Vec<_>>(),
-        )]);
+        let mut visible = HashMap::from([(1, Hand(0x1fff << 13))]);
         let validate = |hands: &mut [Hand; 4], shown| {
             play_evidence(
                 hands,
@@ -218,7 +208,7 @@ mod tests {
             )
         };
         assert!(validate(&mut known, visible.clone()).is_err());
-        visible.insert(2, (26..39).map(|i| Card::from_index(i).text()).collect());
+        visible.insert(2, Hand(0x1fff << 26));
         assert!(validate(&mut known, visible).is_ok());
         assert!(known[1].contains(Card::parse("CA").unwrap()));
         assert!(known[2].contains(Card::parse("DA").unwrap()));
@@ -241,8 +231,8 @@ mod tests {
                 Some(PlayerId(0)),
                 Some(turned),
                 HashMap::new(),
-                Some((turned.text(), requested.text(), 1)),
-                vec![(refused.text(), owner)],
+                Some((turned, requested, 1)),
+                vec![(refused, owner)],
             )
         };
         assert!(evidence(&mut known, 1).is_err());
@@ -271,7 +261,7 @@ mod tests {
             Some(turned),
             HashMap::new(),
             None,
-            vec![(refused.text(), 1)],
+            vec![(refused, 1)],
         )
         .unwrap();
         assert!(known[0].contains(turned) && known[1].contains(refused));

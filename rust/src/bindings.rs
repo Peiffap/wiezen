@@ -4,15 +4,15 @@ use super::*;
 use evidence::{play_evidence, review_hands};
 use pyo3::{exceptions::PyValueError, types::PyDict};
 
-type Hands = HashMap<u8, Vec<String>>;
+type Hands = HashMap<u8, Hand>;
 type Rows = Vec<Py<PyDict>>;
 use public_auction::Action;
 
 #[derive(FromPyObject)]
 pub(super) struct Observation {
-    hand: Vec<String>,
+    hand: Hand,
     dealer: Option<u8>,
-    turned_card: Option<String>,
+    turned_card: Option<Card>,
     bids: Vec<Action>,
     declaration: Option<(String, u8, Option<u8>)>,
     phase: String,
@@ -22,17 +22,17 @@ pub(super) struct Observation {
 #[derive(FromPyObject)]
 struct PlayState {
     seat: u8,
-    played_records: Vec<(u8, String)>,
+    played_records: Vec<(u8, Card)>,
     trump: Option<String>,
-    voids: Hands,
+    voids: HashMap<u8, Vec<String>>,
     contract: String,
     target: u8,
     declarer: u8,
     partner: Option<u8>,
     miserie_players: Option<Vec<u8>>,
     open_hands: Hands,
-    exchange: Option<(String, String, u8)>,
-    refused: Vec<(String, u8)>,
+    exchange: Option<(Card, Card, u8)>,
+    refused: Vec<(Card, u8)>,
 }
 
 #[derive(FromPyObject)]
@@ -57,7 +57,7 @@ pub(super) fn evaluate(
     profile: Option<&profile::SearchProfile>,
     cancel: Option<&budget::SearchCancelToken>,
     adaptive_auction: bool,
-    focus: Option<&str>,
+    focus: Option<&Bound<'_, PyAny>>,
     ordered_auction: bool,
 ) -> PyResult<Rows> {
     budget::reset_visits();
@@ -97,7 +97,7 @@ pub(super) fn evaluate(
             config,
             plan,
             adaptive_auction,
-            focus,
+            focus.map(|x| x.extract()).transpose()?,
             belief,
         ),
         ("auction" | "ask_alone", None) => bids(
@@ -106,7 +106,7 @@ pub(super) fn evaluate(
             config,
             plan,
             adaptive_auction,
-            focus,
+            focus.map(|x| x.extract::<String>()).transpose()?.as_deref(),
             belief,
         ),
         _ => return Err(PyValueError::new_err("phase and play state disagree")),
@@ -175,23 +175,14 @@ fn bids(
         ..
     } = config;
     let dealer = dealer.ok_or_else(|| PyValueError::new_err("auction requires a dealer"))?;
-    let turned_card = turned_card.as_deref();
     let dealer = PlayerId::try_from(dealer).map_err(PyValueError::new_err)?;
     let mut known = [Hand::default(); 4];
-    for text in hand {
-        known[0]
-            .insert(Card::parse(&text).map_err(PyValueError::new_err)?)
-            .map_err(PyValueError::new_err)?;
-    }
+    known[0] = hand;
     if known[0].len() != 13 {
         return Err(PyValueError::new_err(
             "auction analysis requires exactly 13 cards",
         ));
     }
-    let turned_card = turned_card
-        .map(Card::parse)
-        .transpose()
-        .map_err(PyValueError::new_err)?;
     if let Some(card) = turned_card {
         if dealer.0 == 0 {
             if !known[0].contains(card) {
@@ -331,7 +322,7 @@ fn cards(
     config: SearchConfig,
     mut plan: budget::Plan<'_>,
     adaptive: bool,
-    focus: Option<&str>,
+    focus: Option<Card>,
     mut belief: Option<Belief>,
 ) -> PyResult<Rows> {
     let Observation {
@@ -364,7 +355,6 @@ fn cards(
     } = config;
     let contract = contract.as_str();
     let trump = trump.as_deref();
-    let turned_card = turned_card.as_deref();
     let seat = PlayerId::try_from(seat).map_err(PyValueError::new_err)?;
     let declarer = PlayerId::try_from(declarer).map_err(PyValueError::new_err)?;
     let partner = partner
@@ -373,17 +363,9 @@ fn cards(
         .map_err(PyValueError::new_err)?;
     let trump = parse_trump(trump).map_err(PyValueError::new_err)?;
     let mut known = [Hand::default(); 4];
-    for text in hand {
-        known[seat.0 as usize]
-            .insert(Card::parse(&text).map_err(PyValueError::new_err)?)
-            .map_err(PyValueError::new_err)?;
-    }
+    known[seat.0 as usize] = hand;
     let dealer = dealer
         .map(PlayerId::try_from)
-        .transpose()
-        .map_err(PyValueError::new_err)?;
-    let turned_card = turned_card
-        .map(Card::parse)
         .transpose()
         .map_err(PyValueError::new_err)?;
     let records = rules_api::parse_records(played_records)?;
@@ -499,8 +481,7 @@ fn cards(
     if legal.len() == 0 {
         return Ok(Vec::new());
     }
-    if let Some(name) = focus {
-        let card = Card::parse(name).map_err(PyValueError::new_err)?;
+    if let Some(card) = focus {
         plan.focus = Some(
             legal
                 .cards()
@@ -566,7 +547,7 @@ fn cards(
                 r.effective,
                 r.standard_error,
             )?;
-            row.set_item("card", r.card.text())?;
+            row.set_item("card", r.card.index())?;
             comparison(&row, r.gap)?;
             row.set_item(
                 "success_probability",
@@ -582,7 +563,7 @@ fn cards(
                 "evaluated_samples",
                 if r.alias.is_some() { 0 } else { r.samples },
             )?;
-            row.set_item("representative", r.alias.unwrap_or(r.card).text())?;
+            row.set_item("representative", r.alias.unwrap_or(r.card).index())?;
             Ok(row.unbind())
         })
         .collect()

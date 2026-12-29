@@ -8,7 +8,6 @@ import time
 import streamlit as st
 from safetensors import SafetensorError
 
-import card_codec as codec
 import data_paths
 import live_advice
 import manual_entry
@@ -388,8 +387,8 @@ def validate_manual_card(state, actor, card):
 
 def possible_cards(state, actor):
     """Offer only cards consistent with the recorded facts, never a guessed hand."""
-    unavailable = codec.mask(state.your_hand) | codec.mask(state.played)
-    for card in codec.labels(codec.FULL & ~unavailable):
+    codec = strategy.require_native().cards
+    for card in codec.unseen([codec.mask(state.your_hand), codec.mask(state.played)]):
         try:
             validate_manual_card(state, actor, card)
         except ValueError:
@@ -409,7 +408,7 @@ def manual_table(state, actor, *, bids=None, cards=()):
     else:
         if actor != 0:
             cards = possible_cards(state, actor)
-        menu = [(codec.card_id(c), c, None) for c in cards]
+        menu = [(rules.codec.card_id(c), c, None) for c in cards]
     known = manual_entry.known_hands(state)
     token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}-{state.play_revision}"
     view = dict(
