@@ -22,38 +22,8 @@ pub(crate) struct Cost {
     pub visits: u64,
 }
 
-/// Only the fixed, serial outer diagnostic varies the price RNG. Each
-/// completed call consumed exactly one accepted outer deal. Ticket retries,
-/// pruning and confirmation never advance or restart a separate counter.
-#[derive(Clone, Copy, PartialEq, Default)]
-pub(crate) enum Streams {
-    #[default]
-    Shared,
-    Proposal,
-}
-impl Streams {
-    pub fn at(self, mut settings: super::Settings, i: u64) -> super::Settings {
-        if self == Self::Proposal {
-            assert!(u32::try_from(i).is_ok());
-            settings.seed ^= (i << 32).wrapping_mul(super::EVENT_STRIDE);
-        }
-        settings
-    }
-}
-pub(super) fn proposal_settings(settings: super::Settings) -> super::Settings {
-    TRACE.with_borrow_mut(|trace| {
-        let Some(t) = trace else { return settings };
-        let settings = t.streams.at(settings, t.outer.calls);
-        if t.streams == Streams::Proposal {
-            t.price_seeds.push(settings.seed);
-        }
-        settings
-    })
-}
 #[derive(Default)]
 pub(crate) struct Trace {
-    pub streams: Streams,
-    pub price_seeds: Vec<u64>,
     pub outer: Cost,
     pub inner: Cost,
     pub effort: usize,
