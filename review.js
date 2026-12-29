@@ -151,10 +151,48 @@ export default function ({ parentElement, data, setTriggerValue }) {
       <small>Your choices only · Select a dot to jump to that decision.</small></section>`;
   }
 
+  function sourceLine(title, origin) {
+    if (!origin) return "";
+    const id = origin.run ? " #" + origin.run : "";
+    const info = [origin.policy, origin.build && "Build " + origin.build,
+      origin.checkpoint && "Checkpoint " + origin.checkpoint].filter(Boolean).join("\n");
+    return `<small class="origin" title="${esc(info)}"><b>${esc(title + id)}</b> · ${esc(origin.model)} · ${esc(origin.clock)}
+      <br>${esc(origin.time)}</small>`;
+  }
+
+  function atPlay(e) {
+    if (state.fixed || !["bid", "card"].includes(e.kind)) return "";
+    const live = e.live;
+    if (!live) return '<small class="at-play">At play · Estimate unavailable</small>';
+    const settings = live.settings;
+    const groups = optionGroups(e, live);
+    const chosen = groups.find((g) => g.chosen)?.row;
+    const value = chosen?.ev ?? live.expected_score;
+    const gain = chosen?.positive ?? live.positive_probability;
+    const single = groups.length === 1 && chosen?.samples === 1;
+    const estimate = single ? "One sample · Estimate unavailable"
+      : Number.isFinite(value) ? `${pts(value)} pts expected${Number.isFinite(gain) ? " · " + pct(gain) + " gain" : ""}`
+      : "Estimate unavailable for this move";
+    const label = e.seat ? "At play · Bot" : settings.displayed === false
+      ? "At play · Completed before display" : settings.displayed ? "At play · Advice shown" : "At play · Advice";
+    const details = [
+      settings.checkpoint && "Checkpoint " + settings.checkpoint.slice(0, 12),
+      settings.automatic === true ? "Automatic" : settings.automatic === false ? "On demand" : "",
+      Number.isFinite(settings.elapsed_ms) && Math.round(settings.elapsed_ms) + " ms elapsed",
+      settings.tree_visits != null && settings.tree_visits + " visits",
+    ].filter(Boolean);
+    const rows = groups.map(({actions, row, chosen}) =>
+      `<tr class="${chosen ? "chosen" : ""}"><td>${actions.map(move).join(" ")}${chosen ? " · Played" : ""}</td>
+       <td>${pts(row.ev)}</td><td>${pct(row.positive)}</td><td>${esc(row.samples ?? "—")}</td></tr>`).join("");
+    const table = rows && !single ? `<table><thead><tr><th>Move</th><th>Pts</th><th>Gain</th><th>Samples</th></tr></thead><tbody>${rows}</tbody></table>` : "";
+    return `<div class="at-play">${sourceLine(label, live.origin)}<b>${estimate}</b>
+      ${details.length || table ? `<details><summary>Recorded at play</summary><small>${esc(details.join(" · "))}</small>${table}</details>` : ""}</div>`;
+  }
+
   function positionControl(e, i) {
     const p = e.position;
     if (!p) return "";
-    const saved = p.saved ? `<small data-review-state="done">Saved analysis · ${p.saved}s per view${p.saved_model ? " · " + esc(p.saved_model) : ""}</small>` : "";
+    const saved = p.saved && !(state.fixed ? e.fixed_origin : e.analysis_origin) ? `<small data-review-state="done">Saved analysis · ${p.saved}s per view${p.saved_model ? " · " + esc(p.saved_model) : ""}</small>` : "";
     const model = p.model ? " · " + esc(p.model) : "";
     if (data.read_only) return saved;
     if (p.state === "queued" || p.state === "running")
@@ -175,6 +213,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
         <table><thead><tr><th>Seat</th><th>Tricks</th><th>Points</th></tr></thead><tbody>${names.map((name, p) => `<tr><td>${esc(name)}</td><td>${e.won[p] ?? "—"}</td><td>${pts(scores[p], 0)}</td></tr>`).join("")}</tbody></table>`;
     }
     let html = `<small>${esc(e.label)} · ${esc(names[e.seat])}</small><h2>${move(e.action)}</h2>`;
+    html += state.fixed ? sourceLine("Hindsight", e.fixed_origin) : sourceLine("Review", e.analysis_origin);
     if (!e.context) {
       html += `<p>${e.kind === "exchange" ? "Exchanges change card ownership. They are not graded." : e.kind === "declare" ? "This declaration precedes the bidding." : "This archive does not contain the cards needed to review this seat."}</p>`;
       const j = own.find((j) => j > i);
@@ -341,7 +380,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       <nav>${go(0, "⇤", "First move")}${go(i - 1, "←", "Previous move")}<strong>${i + 1} / ${last + 1}</strong>${go(i + 1, "→", "Next move")}${go(last, "⇥", "Final score")}
       ${own.length ? go(next(own, i), "My turn", "Next personal decision") : ""}
       ${flagged.length && !state.fixed ? go(next(flagged, i), "Revisit !", "Jump to flagged choice", "warn") : ""}</nav>
-      </main><aside aria-live="polite">${coaching(e, i, groups, top)}</aside>${chart(i)}</div>
+      </main><aside aria-live="polite">${coaching(e, i, groups, top)}${atPlay(e)}</aside>${chart(i)}</div>
       <section class="moves"><small>Move list · select a round or move, or use ← and →</small><div class="moveset">${history()}</div></section>`;
     const active = root.querySelector?.(".moveset [aria-current]");
     if (active) {

@@ -50,6 +50,12 @@ Report any push failure immediately. Respect later requests to work locally.
 
 ## Rust engine merge rule
 
+Give each piece of game logic one authoritative implementation in Rust.
+This includes the meaning of recorded actions, evaluation, comparison and
+coaching decisions. UI, storage and experiment adapters consume its results.
+If a second caller needs the same calculation, expose the existing Rust
+operation. Two copies inside Rust also violate this rule.
+
 **Block any change that implements production engine behavior outside Rust.**
 This includes opt-in models and experimental policies. If a change can alter
 a legal action, a simulated trajectory, a belief about a hand, the search
@@ -69,6 +75,21 @@ that affected callers agree on a fixed synthetic position. Test the actual
 native code. When promoting an experiment, remove any superseded decision
 path and keep historical reproduction pinned to its original revision.
 Check all in-repository callers together.
+
+## Reference changes and maintenance
+
+Follow [reference selection](docs/EVALUATION.md#choosing-the-reference).
+A clear mechanism and credible evidence against meaningful harm can justify
+promotion even when Elo is inconclusive. Build a test of the mechanism
+from first principles whenever the broad comparison is insensitive.
+
+At each PR and after each experiment, look for both algorithmic and
+implementation savings. Check allocations, copying, repeated validation,
+conversions and caches as well as search quality. Prefer the smallest
+shared path. Give temporary alternatives an owner, a comparison and an exit
+condition. When the decision is made, collapse to the winner and remove
+dead flags, branches, adapters, fixtures and instructions in the same change.
+Retain regression coverage, recorded identifiers and pinned historical builds.
 
 ## Implementation
 
@@ -111,7 +132,7 @@ Check all in-repository callers together.
   Give each future actor only their hand and public evidence. Use the
   full-depth tree in `rust/src/tree.rs` and the shared deadline in
   `rust/src/budget.rs` at all budgets. Use the current full-rollout
-  reference for advice and review. Keep experimental policies out of live play.
+  reference for advice and review. Keep unpromoted policies explicitly opt-in.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
   duplicate rotations together when comparing performance. Share the
   live scoreboard during a run. After each benchmark give a short review

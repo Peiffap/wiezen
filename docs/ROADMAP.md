@@ -48,9 +48,9 @@ In the 102-board [comparison league](EXPERIMENTS.md#clockwise-reopening-league),
 paired elimination across bidding and play drew 13/76/13 and was retired.
 Strict adjacency scored +0.38 points per seat with a 95% interval from
 −0.39 to +1.30. Rust A now also bridges completed ranks. Its strength
-with randomized execution within a group needs separate evaluation. The inference experiment
-needs a direct match and independent confirmation against the live reference
-before promotion. Historical trials are recorded in [the research log](EXPERIMENTS.md).
+with randomized execution within a group needs separate evaluation. Assess inference with the
+[reference criteria](EVALUATION.md#choosing-the-reference), including
+informative and uninformative auctions at comparable total cost. Historical trials are recorded in [the research log](EXPERIMENTS.md).
 
 ## Recommended next work
 
