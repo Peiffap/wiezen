@@ -236,22 +236,62 @@ fn reference_listens_through_passes_only_on_private_proposals() {
 }
 
 #[test]
-fn later_request_is_an_identity() {
-    let mut g = Game::deal(0);
-    g.step(52).unwrap();
-    assert!(g.legal().contains(&ASK));
-    assert!(!profile(&g, &g.legal(), true, true).anticipate);
-    assert_eq!(
-        estimate_work(&g, Policy::RustA.work()),
-        estimate(&g, false, false)
-    );
-    g.step(ASK).unwrap();
-    assert!(g.legal().contains(&JOIN));
-    assert!(!profile(&g, &g.legal(), true, true).listen);
-    assert_eq!(
-        estimate_work(&g, Policy::RustA.work()),
-        estimate(&g, false, false)
-    );
+fn reference_uses_both_the_pass_evidence_and_the_later_invitation() {
+    let mut before = Game::deal(0);
+    let mut repriced = false;
+    for passes in 1..=3 {
+        before.step(52).unwrap();
+        assert!(before.legal().contains(&ASK));
+        // The archived experiment changes first-seat offers only.
+        let old = estimate(&before, true, true);
+        let reference = estimate_work(&before, Policy::RustA.work());
+        assert!(reference.1 > old.1);
+
+        // Replay the very same Vraag outcomes without the earlier Pass weights.
+        // Price every option to avoid changing which bids enter confirmation.
+        let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 1234);
+        plan.fixed = 32;
+        plan.review = true;
+        let mut work = Policy::RustA.work();
+        let mut review = crate::table::baseline::Review::default();
+        let (_, trace) = crate::ordered::collect(4, || {
+            crate::table::baseline::select(&before, plan, &mut work, Some(&mut review)).unwrap()
+        });
+        assert_eq!(trace.outer.events, passes * 32);
+        let i = before
+            .auction
+            .legal_bids()
+            .iter()
+            .position(|b| bid_id(*b) == ASK)
+            .unwrap();
+        let rows: Vec<_> = trace.samples.iter().filter(|s| s.index == i).collect();
+        assert_eq!(rows.len(), 32);
+        let neutral = rows.iter().map(|s| s.points).sum::<f64>() / 32.;
+        let value = review.actions.iter().find(|a| a.0 == ASK).unwrap().1;
+        let weighted = rows.iter().map(|s| s.points * s.weight).sum::<f64>()
+            / rows.iter().map(|s| s.weight).sum::<f64>();
+        assert!((value - weighted).abs() < 1e-10);
+        assert!(rows.iter().any(|s| s.weight < 1.));
+        repriced |= (neutral - value).abs() > 1e-10;
+        println!("{passes} passes, Vraag without evidence {neutral}, with evidence {value}");
+
+        let mut after = before.clone();
+        after.step(ASK).unwrap();
+        for _ in 0..3 {
+            assert!(after.legal().contains(&JOIN));
+            let ordinary = estimate(&after, true, true);
+            let current = estimate_work(&after, Policy::RustA.work());
+            assert!(current.1 > ordinary.1);
+            assert_ne!(current.2, ordinary.2);
+            after.step(52).unwrap();
+        }
+        assert_eq!(after.phase, Phase::Alone);
+        assert_eq!(
+            estimate_work(&after, Policy::RustA.work()),
+            estimate(&after, false, false)
+        );
+    }
+    assert!(repriced);
 }
 
 #[test]

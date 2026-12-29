@@ -50,11 +50,12 @@ or equilibrium claim.
 | 01 | Ordinary | Strength signal |
 | 11 | Strength signal | Strength signal |
 
-Rust A now uses cell 11 as the reference (`opening_vraag_v1`). The
-other cells remain test controls. Historical `paired_screen_v2` results
-predate the convention.
+The reference (`vraag_signal_v1`) uses both assumptions from cell 11.
+It also applies them when one, two or three players have passed before
+Vraag. The archived experiment below isolates first-seat Vraag only.
+Historical `paired_screen_v2` results predate the convention.
 
-Only the player to the dealer's left can change the opening forecast.
+In this experiment only the player to the dealer's left can change the opening forecast.
 For its candidate Vraag, the simulated responders can put more weight
 on hands with stronger askers. Independently, all three real responders
 can use that signal while this specific invitation is open. They keep

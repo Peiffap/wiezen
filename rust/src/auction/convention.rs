@@ -1,4 +1,4 @@
-//! Opening Vraag. Use only a hypothetical asker's hand and public information.
+//! Vraag, including after passes. Use only a hypothetical asker's hand and public information.
 use super::*;
 
 #[derive(Clone, Copy, Default)]
@@ -12,24 +12,6 @@ impl Profile {
         anticipate: true,
         listen: true,
     };
-
-    // Vraag is legal only before any bid, once per opening position.
-    // Meegaan closes the offer. An earlier Pass cannot reopen it for the opener.
-    pub(super) fn at(self, state: AuctionState, roots: &[Bid], use_history: bool) -> Self {
-        let first = AuctionState::after(state.dealer);
-        Self {
-            anticipate: self.anticipate
-                && first == 0
-                && state.primary.is_none()
-                && roots.iter().any(|b| b.action == BidAction::Vraag),
-            // Hindsight fixes the outer deal and omits history weighting.
-            // Private replies to a simulated opening still use the convention.
-            listen: self.listen
-                && use_history
-                && state.primary == Some(first)
-                && roots.iter().any(|b| b.action == BidAction::Meegaan),
-        }
-    }
 }
 
 // An inexpensive private hand feature, not a forecast of the actual partner.
@@ -70,7 +52,10 @@ pub(super) fn signal(
     {
         return Err("not an invitation".into());
     }
-    Ok((potential(state, asker, proposal[asker as usize])? - 3.25).exp2())
+    // Centre at the per-seat average to keep weights near one. This
+    // common factor cancels on normalization and specifies no target split.
+    let average = 13.0 / 4.0;
+    Ok((potential(state, asker, proposal[asker as usize])? - average).exp2())
 }
 
 pub(super) fn response(

@@ -280,7 +280,7 @@ def test_profile_preserves_fixed_work_and_accounts_for_individual_actions(scenar
 def test_archived_deals_and_fixed_draws(
     i, offset, scenario, prefix, fingerprint, choice, value, visits
 ):
-    """Archived bec929d7473b prefixes, with completed_tricks_v1 and opening_vraag_v1."""
+    """Archived bec929d7473b prefixes, with completed_tricks_v1 and vraag_signal_v1."""
     seed = (1 << 60) + offset
     view = native.position_view(seed, prefix)
     assert view[-1] == fingerprint
@@ -393,7 +393,7 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
                 assert row["confirm_n"] == trial["confirmations"]
     assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
-    assert native.AUCTION_POLICY == "opening_vraag_v1"
+    assert native.AUCTION_POLICY == "vraag_signal_v1"
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)

@@ -817,8 +817,11 @@ pub(super) fn evaluate(
     let contract_ranks = state.ranks.strict;
     let seed = plan.seed;
     let roots = state.roots(alone)?;
-    // Both app observations and table positions have already rotated the actor to zero.
-    let convention = work.convention.at(state, &roots, !history.is_empty());
+    // Passes do not close Vraag. Weight the open offer on top of all prior
+    // opponent bids, including passes. Hindsight omits that history entirely.
+    let listen = work.convention.listen
+        && !history.is_empty()
+        && roots.iter().any(|b| b.action == BidAction::Meegaan);
     let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
     let belief = work.belief.as_ref();
     let continuation = belief.and_then(Belief::continuation);
@@ -888,7 +891,7 @@ pub(super) fn evaluate(
                     Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
                     None => evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?,
                 };
-                let weight = if convention.listen {
+                let weight = if listen {
                     weight * convention::signal(0, state, deal)?
                 } else {
                     weight
@@ -905,7 +908,7 @@ pub(super) fn evaluate(
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
                         reply.expect_signal =
-                            convention.anticipate && roots[i].action == BidAction::Vraag;
+                            work.convention.anticipate && roots[i].action == BidAction::Vraag;
                         reply.bounded = work.bounded;
                         reply.belief = continuation.cloned();
                         #[cfg(all(test, feature = "rl"))]

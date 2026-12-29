@@ -39,7 +39,7 @@ for changes to a running table.
 
 ## Current reference
 
-Rust A now treats [opening Vraag](DECISIONS.md#reference-for-opening-vraag)
+Rust A now treats [Vraag](DECISIONS.md#reference-for-vraag)
 as evidence of strength and anticipates that interpretation when asking.
 Evaluate both roles on unseen deals and check human choices separately.
 
