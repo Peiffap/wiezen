@@ -1,3 +1,4 @@
+import os
 import secrets
 import sqlite3
 
@@ -831,6 +832,14 @@ def reference():
 
 def main():
     page = practice.navigation()
+    # The launcher knows which immutable checkout is serving this browser.
+    revision = os.environ.get("WIEZEN_REVISION", "")
+    if len(revision) in (40, 64) and all(c in "0123456789abcdef" for c in revision):
+        released = os.environ.get("WIEZEN_RELEASED_AT")
+        st.sidebar.caption(
+            f"UI [{revision[:8]}](https://github.com/Peiffap/wiezen/commit/{revision})"
+            + (f" · {released}" if released else "")
+        )
     # Keep both fragment parents stable even if a refresh is already in flight.
     # Return normally so Streamlit unregisters the previous page's fragments.
     table = st.container()

@@ -49,3 +49,7 @@ temporary databases for development. See [Codex worktrees](https://developers.op
   strength or throughput experiment at a time. Use fixed work for parity
   checks during other activity. Keep development cases separate from held-out
   deals used to decide whether to promote a candidate.
+
+The launcher for a staged UI sets `WIEZEN_REVISION` to the full Git commit
+and `WIEZEN_RELEASED_AT` to the local release time. The sidebar links to
+that exact commit. Local checkouts without a revision omit the badge.
