@@ -74,9 +74,10 @@ input:focus-visible {
   white-space: nowrap;
 }
 .people {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .stamp {
   margin-bottom: 8px;

@@ -14,17 +14,23 @@ function gameCard(g, selected) {
   const suit = Object.hasOwn(suits, g.trump) ? g.trump : null;
   const goal = g.target == null ? "" : g.target + (g.target === 1 ? " trick" : " tricks");
   const players = g.players.join(" · ");
+  const sameBots = !manual && g.players.length === 4 && new Set(g.players.slice(1)).size === 1;
+  const roster = sameBots ? `${g.players[0]} · 3 × ${g.players[1]}` : players;
   const status = g.status.split(":")[0];
   const label = { queued: "Queued", running: "Running", paused: "Paused", error: "Error", pending: "Pending score" }[status] ??
     (g.total == null ? "Log only" : g.done === g.total ? "Complete" : "Incomplete");
-  const tip = g.total == null ? "No automatic review" :
+  const coverage = g.total == null ? "No automatic review" :
     `${seat} · ${g.done} of ${g.total} automatic decisions saved with ${views}. Individual requests and personal recalculations are excluded.`;
+  const tip = [players, coverage].filter(Boolean).join("\n");
   const current = g.key === selected;
   const details = [stamp, g.entry && g.game_no != null ? "Entry " + g.entry : "", g.number && g.game_no != null ? "#" + g.number : ""].filter(Boolean).join(" · ");
   const search = fold([source, manual ? "manual" : "practice bot", players, g.contract,
     suit ? [suit, suits[suit], glyph[suit]].join(" ") : ["Troel", "Troela", "Redeal"].includes(g.contract) ? "" : "NT no trump",
     goal, details, title, stamp.replace(/[-:]/g, " "), "game " + number, "#" + number, label, score, seat].join(" "));
   const matches = (term) => {
+    if (term === "complete" || term === "incomplete") return term === label.toLowerCase();
+    if (term === "play" || term === "practice") return !manual;
+    if (term === "assist" || term === "manual") return manual;
     if (/^game=\d+$/.test(term)) return Number(term.slice(5)) === number;
     if (/^#\d+$/.test(term)) return [g.number, g.game_no].includes(Number(term.slice(1)));
     if (/^\d+$/.test(term)) return search.split(/\D+/).includes(term);
@@ -32,9 +38,9 @@ function gameCard(g, selected) {
   };
   return { key: g.key, matches, html: () =>
     `<button type="button" class="deal" data-key="${esc(g.key)}" ${current ? 'aria-current="true"' : ""} title="${esc(tip)}">
-      <span class="line"><span>${source} · ${esc(title)}</span><strong>${score} pts</strong></span>
+      <span class="line"><span>${current ? '<span aria-hidden="true">✓ </span>' : ""}${source} · ${esc(title)}</span><strong>${score} pts</strong></span>
       <span class="contract">${esc(g.contract)}${suit ? ` <span data-suit="${suit}">${glyph[suit]} ${suits[suit]}</span>` : ""}</span>
-      <span class="people">${esc(players || (manual ? "Manual table" : "You · Three bots"))}</span>
+      <span class="people">${esc(roster || (manual ? "Manual table" : "You · Three bots"))}</span>
       <span class="stamp">${esc(details)}</span>
       <span class="line progress ${label === "Error" || label === "Paused" ? "attention" : ""}">
         <span>${label}</span>${g.total == null ? "" : `<span class="track"><span style="width:${g.total ? 100*g.done/g.total : 0}%"></span></span><span>${g.done}/${g.total}</span>`}

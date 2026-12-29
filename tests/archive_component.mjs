@@ -104,3 +104,28 @@ test("game numbers match exactly and older log identities use explicit fallbacks
   assert.match(list.innerHTML,/Deal #25/);
   assert.match(list.innerHTML,/Incomplete/);
 });
+
+test("complete excludes incomplete games and source searches ignore player names", () => {
+  const { data, search, list, paint } = fixture(2);
+  Object.assign(data.games[0], {status:"", players:["Manual", "A", "B", "C"]});
+  Object.assign(data.games[1], {players:["Player", "A", "B", "C"]});
+  paint();
+  search("complete");
+  assert.match(list.innerHTML, /Complete/);
+  assert.doesNotMatch(list.innerHTML, /Incomplete/);
+  search("play");
+  assert.match(list.innerHTML, /Incomplete/);
+  assert.doesNotMatch(list.innerHTML, /Assist/);
+  search("manual");
+  assert.match(list.innerHTML, /Assist/);
+  assert.doesNotMatch(list.innerHTML, /Incomplete/);
+});
+
+test("repeated practice opponents collapse without losing searchable labels", () => {
+  const { data, search, list, paint } = fixture(2);
+  data.games[0].players = ["You", "Rust · full rollouts", "Rust · full rollouts", "Rust · full rollouts"];
+  paint();
+  search("rust");
+  assert.match(list.innerHTML, /You · 3 × Rust · full rollouts/);
+  assert.doesNotMatch(list.innerHTML, /Assist/);
+});
