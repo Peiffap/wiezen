@@ -35,8 +35,9 @@ experiments over time. Compare versions by revision and method.
 | [Forced moves and early settlement](SETTLEMENT_AUDIT.md) | Live | Stopping when every payout is fixed saved 357 of 1,885 tricks in one match. This counts omitted tricks, including forced plays. |
 | [Bid evidence and fresh rechecks including Pass](SETTLEMENT_AUDIT.md) | Live | First-bid point errors fell at both clocks. Probability errors got worse. The combined experiment gained 0.54 points per seat per game [−0.47, +1.57]. |
 | [Settlement timing as a tie-break](RARE_CONTRACTS.md) | Retired | No clear points advantage on 60 boards. Live and simulated seats now rank by the same seat points. |
-| [Consecutive private ranks](SEARCH_PERFORMANCE.md#consecutive-ranks-at-equal-clocks) | Research only | B sampled 8.6% more deals per matched bid and 17.7% more per matched play, with only 13 matched card choices. The [102-board follow-up](#rank-contraction-in-the-reopening-league) also left the strength difference unresolved. |
-| [Late card elimination](ARCHITECTURE.md#where-a-card-decision-spends-its-time) | Live outside deep review | At least 120 common deals are required. No eliminations in 980 decisions with seven or more legal moves in the four-clock study. |
+| [Equivalent private ranks](#relative-ranks-inside-the-rust-search) | Rust A | Search evaluates the lowest representative, bridging ranks spent in completed tricks. A bot draws a physical card within the winning group. The [earlier adjacency comparison](#rank-contraction-in-the-reopening-league) left strength unresolved. |
+| [Paired screening](PAIRED_ALLOCATION_AUDIT.md) | Rust A | Cards and bids use differences on shared draws. Bidding rechecks Pass and up to three surviving alternatives. Focused reviews use the same allocation. On 24 development hands the capped bid search matched the old shortlist's choice in all 96 comparisons. |
+| [Ordered auction evidence](ORDERED_FINDINGS.md) | Opt-in | Better forecasts of partner strength did not rule out material losses after a void or on first play against shallow bidders. [Sharpening the probabilities](VOLUNTEER_SCALE.md#decision-on-scale) worsened individual response forecasts. |
 | [Paired v1 and adaptive v2](../rl/RESULTS.md#paired-search-pilot-100--2500-ms) | Retired | Both used frozen neural estimates to schedule work and full scores to choose. The six-board pilots against A were inconclusive. |
 | Full-settlement shortlist | Fixed-work study | Rechecking discarded cards changed the shortlist in about 61% of the fresh Vraag replay decisions. |
 | Incumbent v1 | Retired | Compare each card with the current leader and stop when paired evidence rules it out. Superseded by the combined pruning trial. |
@@ -47,6 +48,26 @@ found the highest total score at the longest clock on its sample.
 The [forecast audit](FORECAST_AUDIT.md) shows that the same action's
 estimated success probability becomes more repeatable with extra time.
 Systematic forecast gaps on rare bids remain a separate problem.
+
+## Next experiments in priority order
+
+1. **Separate price noise from conversion error.** The [fixed-work test](VOLUNTEER_SCALE.md#next-test-on-fresh-hands)
+   reuses the same 16 worlds. Two forecasts share every price call.
+   The comparison costs two summaries of one set of prices. Generating
+   those prices still costs four blocks per view and stream.
+2. **Check the historical bidder against continuing auctions.** If the
+   same wrong favorites persist, compare standing prices and a frozen
+   actor-aware search on identical public prefixes. Include passes,
+   invitations, later overcalls and both strong and weak hands with the
+   same menu. Use independent actual decisions and charge all inner work.
+   The [first frozen generations](AWARE_NATURAL.md) were expensive, so
+   verify reuse within each sweep before scaling up.
+3. **Test one voluntary opening lead as evidence.** After bidding, price
+   the lead from the leader's pre-action view. Account for the probability
+   of the physical card within its group. Skip forced or single-group
+   choices and the observer's own lead. Compare subsequent owner forecasts
+   and seat points with bids alone. This adds a private card search and
+   requires a separate budget check.
 
 ## Controlled comparison for each change
 
