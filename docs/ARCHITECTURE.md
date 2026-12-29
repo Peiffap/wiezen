@@ -202,8 +202,15 @@ payout depends on play. A timed decision can first prove an invariant
 payout across legal continuations. With up to eight cards left it can
 check up to 90 compatible deals. Longer endings need a unique deal
 and follow only compulsory replies outside the last three tricks.
-The proof is bounded by the decision clock and a node cap. If it cannot
-prove every option, normal search proceeds. Exact rows have zero samples.
+The proof shares one deadline and node cap across all representatives.
+A card that settles all payouts can be scored immediately even when
+another card needs a rollout. Keep each proved payout and sample only
+the unresolved representatives. Two proved payouts give an exact gap.
+Against a proved payout, shift the sampled comparison with zero by the
+known constant. Its paired sample count and error come solely from the
+uncertain card. Exact rows have zero samples and attempts of their own.
+The elapsed time and tree visits on a row describe the whole decision.
+Fixed-work benchmarks and profiling keep their original sweep schedules.
 
 Rust A removes completed tricks from rank order and evaluates the lowest
 card of each remaining run of same-suit legal private cards. This applies

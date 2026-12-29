@@ -308,6 +308,10 @@ cards together and count samples once. Leave rows without that evidence
 separate, even if estimates tie. Publicly identified cards and missing
 ranks can break a run. Keep the played card distinct within a top group.
 
+Display an exact payout separately for each proved card, even when
+the other cards need samples. A known score can still have an uncertain
+gap to the best estimate. Preserve earlier reviews as recorded.
+
 Show the standard error for an individual estimate where available. It
 does not measure uncertainty in the gap between correlated options. Use
 the paired difference on shared trials against the final recommendation.

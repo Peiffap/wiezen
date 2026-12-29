@@ -963,3 +963,52 @@ def test_only_settled_matching_contract_accepts_missing_passes():
         list(review.decisions(dict(game, phase="Play")))
     with pytest.raises(ValueError, match="disagrees with the auction"):
         list(review.decisions(dict(game, contract="Piccolo")))
+
+
+@pytest.mark.skipif(strategy._rust_core is None, reason="Native postgame review")
+@pytest.mark.parametrize("declarers", [[0], [0, 2]])
+def test_piccolo_settled_cards_beside_a_sampled_choice(declarers):
+    # After winning hearts, the declarer can duck or take a second trick.
+    # A second Piccolo player would still have a live contract.
+    records = list(enumerate("HA H2 H3 H4".split()))
+    records += list(enumerate("D2 DA D3 D4".split()))
+    trick = [(1, "C7"), (2, "C4"), (3, "C5")]
+    records += trick
+    rows = strategy.recommend(
+        "C2 C3 C9 C10 CQ S2 S3 S4 S5 S6 S7".split(),
+        [card for _, card in records],
+        records,
+        trick,
+        [1, 1, 0, 0],
+        0,
+        1,
+        None,
+        {},
+        contract="Piccolo",
+        target=1,
+        declarer=0,
+        miserie_players=declarers,
+        time_budget_seconds=0.25,
+        focus="CQ",
+        samples=1,
+        seed=42,
+    )
+    by_card = {r["card"]: r for r in rows}
+    low = by_card["C2"]
+    assert low["samples"] > 0 and not low["exact"]
+    assert by_card["C3"]["evaluated_samples"] == 0
+    assert by_card["C10"]["representative"] == "C9"
+    for card in ("C9", "C10", "CQ"):
+        high = by_card[card]
+        if len(declarers) == 2:
+            assert high["samples"] > 0 and not high["exact"]
+            continue
+        assert high["exact"] and high["expected_score"] == -15
+        assert high["standard_error"] == high["positive_probability"] == 0
+        assert high["attempts"] == high["samples"] == high["evaluated_samples"] == 0
+        assert not high["pruned_early"]
+        assert high["paired_samples"] == low["samples"]
+        assert high["paired_gap"] == pytest.approx(low["expected_score"] + 15)
+        assert high["paired_se"] == pytest.approx(
+            (1 - 1 / low["samples"]) ** -0.5 * low["standard_error"]
+        )
