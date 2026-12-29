@@ -117,3 +117,50 @@ margins only within identical ordered prefixes and legal menus, report
 support including missing classes and keep neutral and adverse cases.
 Use the asker's original turned-suit count and high-card points for
 separate unnormalized ranked probability scores. No production change.
+
+## Separate assessment reader
+
+Keep the clean generation checkout at 04aa010, the test executable at
+0ba091a and the verified assessment freeze at f91ad907. The reader
+only accepts this assessment. The pilot has no label export.
+
+First run the collection audit from the generation checkout. Independently
+check the collection’s complete.json digest, the freeze and ledger, the
+eight stages with their input, output, manifest, status and log digests,
+and the final balance. Set COMPLETE to the verified digest of complete.json.
+Use a separate clean checkout of this reader. Set TRUTH and REPORT to
+fresh paths outside the sealed evidence. Never modify ROOT.
+
+Only after independent verification and clearance, export the native
+asker labels once. It replays the first stream's exact inputs, emitting
+the original asker's turned-suit length and high-card points for each
+view. A nonzero charge, inconsistent repeated facts, changed seat,
+mismatched view or incomplete count fails verification.
+
+```bash
+nice -n 15 uv run --no-sync python -m experiments.mechanism.responder_seal "$ROOT" "$COMPLETE" "$TRUTH"
+```
+
+Check the resulting truth seal separately, including the zero visit
+charge and all five file digests. Set LABEL_SEAL to that verified digest.
+The reporting command can then read both sealed sources. It never
+launches a native job.
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run --no-sync python -m experiments.mechanism.responder_report \
+    "$ROOT" "$COMPLETE" "$TRUTH" "$LABEL_SEAL" "$REPORT"
+```
+
+The Markdown report contains the primary comparison, effort sensitivity
+and seat and offer summaries. The JSON summary includes each of the
+nine independent pairings and three original comparisons, leave-one-hand
+ranges, class support per ordered prefix and menu, ranking intervals
+and every adverse join change. The per-offer download keeps the input
+prefix and seat metadata, choices, weights summarized by effective
+sample size and maximum share, native work and individual forecast
+losses. It omits the private cards. Measure teacher disagreement across
+all six pairs of four choices, and separately across the three pairs
+of independent labels. The verification replay is never an extra label.
+Compare mean margins within identical prefixes and menus using distinct
+ordered pairs of hands, scoring ties as half. No interval is available
+without enough independent support.

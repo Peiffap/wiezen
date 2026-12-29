@@ -56,6 +56,7 @@ CAPPED_DRIVERS = {
     "teacher": "table::ordered_fixtures::ordered_teacher",
     "bank": "table::ordered_probe::ordered_bank",
     "replies": "table::responder::private_replies",
+    "truth": "table::responder::private_truth",
 }
 
 
@@ -65,12 +66,16 @@ def run(root, folder, kind, inputs, *, meter=None, cap=None):
     target = root / "probe"
     info = json.loads((root / "probe.json").read_text())
     check(digest(target) == info["sha"], "Binary mismatch")
-    check(kind != "replies" or cap is not None, "Replies require a remaining budget")
+    check(
+        kind not in ("replies", "truth") or cap is not None,
+        "Replies require a remaining budget",
+    )
     key = {
         "teacher": "TEACHER",
         "labels": "LABEL",
         "bank": "ORDERED",
         "replies": "ORDERED",
+        "truth": "ORDERED",
         "mechanism": "MECHANISM",
         "joined_settlement": "SETTLED",
     }[kind]
