@@ -296,10 +296,10 @@ def score(case, forecast, label):
                 role = 54 if roles[53] == case["actor"] else 53
                 seat = roles[role]
                 trumps = [c for c in cards if c // 13 == label["turned"] // 13]
+                result["observer"] = "asker" if role == 54 else "volunteer"
                 if trumps:
                     error = sum(dist[c][seat] - int(truth[c] == seat) for c in trumps)
                     stat.update(partner_bias=error, partner_mae=abs(error))
-                    result["observer"] = "asker" if role == 54 else "volunteer"
     return result
 
 

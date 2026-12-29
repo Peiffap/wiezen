@@ -44,6 +44,13 @@ def compact(row):
     banks = row["banks"]
     check(len(banks) == 2 and banks[0]["cards"] == banks[1]["cards"], "Unpaired banks")
     compacted = {k: v for k, v in row.items() if k != "banks"}
+    # JavaScript cannot represent adjacent high 64-bit seeds numerically.
+    compacted["seed"] = str(row["seed"])
+    check(
+        banks[0].get("observer") == banks[1].get("observer"),
+        "Inconsistent observer role",
+    )
+    compacted["observer"] = banks[0].get("observer")
     compacted["cards"] = banks[0]["cards"]
     compacted["history"] = " · ".join(
         f"{p + 1} {action_name(a, 'bid')}" for p, a in row["bids"]
@@ -59,9 +66,11 @@ def compact(row):
     return compacted
 
 
-def owner_summary(rows):
+def owner_summary(rows, *, partner=False):
     results = {}
     for metric in METRICS:
+        if metric.startswith("partner_") != partner:
+            continue
         values = []
         for r in rows:
             if metric in r["A"]:
@@ -107,6 +116,12 @@ def summarize(stage, raw, cases):
         metrics=metrics,
         support={a: support(raw, a) for a in ARMS},
         reliability=reliability,
+        partners={
+            role: owner_summary(
+                [r for r in summaries if r["observer"] == role], partner=True
+            )
+            for role in ("asker", "volunteer")
+        },
     )
 
 

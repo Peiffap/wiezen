@@ -47,3 +47,27 @@ def test_cohort_counts_deduplicate_stage_and_keep_redeals():
         report(raw + raw, games)
     with pytest.raises(ValueError, match="Missing source"):
         report(raw, [])
+
+
+def test_display_round_trip_preserves_adjacent_u64_seeds_and_separate_partner_views():
+    base = 0xD981 << 48
+    raw = []
+    games = []
+    for i, role in enumerate(("asker", "volunteer")):
+        row = fixture()
+        row.update(seed=base + i, id=str(i))
+        for b in row["banks"]:
+            b["observer"] = role
+            for arm in "AUB":
+                b[arm].update(partner_bias=2 * i - 1, partner_mae=1.0)
+        raw.append(row)
+        games.append(dict(cohort="natural", seed=base + i))
+    html = render(report(raw, games))
+    embedded = json.loads(html.split("const data=")[1].split(";\n")[0])
+    downloaded = json.loads(json.dumps(embedded["cases"]))
+    assert [r["seed"] for r in downloaded] == [str(base), str(base + 1)]
+    assert [r["observer"] for r in downloaded] == ["asker", "volunteer"]
+    roles = embedded["panels"]["natural"]["stages"][0]["partners"]
+    assert roles["asker"]["partner_bias"]["n"] == 1
+    assert roles["volunteer"]["partner_bias"]["mean"][2] == 1
+    assert roles["asker"]["partner_bias"]["mean"][2] == -1
