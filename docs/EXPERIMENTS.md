@@ -71,7 +71,7 @@ forecasts worse on both teacher and uniform leads. Retire that estimator
 without a seat-value trial.
 
 1. **Check the strength of accumulated bid evidence.** First compare
-   the existing Rust likelihood settings on the same proposed deals.
+   the [two existing Rust settings](AUCTION_LENGTH.md) on the same proposed deals.
    Measure whether less concentrated weights preserve information about
    hand strength before spending more visits on each historical bidder.
 2. **Check opponent rank groups.** Audit simulated replies before
