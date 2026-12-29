@@ -370,6 +370,7 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(
     app = AppTest.from_file(str(APP), default_timeout=20)
     app.query_params["mode"] = "practice"
     app.run()
+    app.button(key="deal_practice").click().run()
     original = app.session_state["practice_match"]["table"].view()
     app.segmented_control(key="practice_page").select("Review").run()
     assert not app.exception
@@ -441,6 +442,7 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     app = AppTest.from_file(str(APP), default_timeout=45)
     app.query_params["mode"] = "practice"
     app.run()
+    app.button(key="deal_practice").click().run()
     original = app.session_state["practice_match"]["table"].view()
     app.toggle(key="practice_help").set_value(True).run()
     app.slider(key="practice_bid_seconds").set_value(3).run()
