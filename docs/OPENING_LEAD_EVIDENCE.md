@@ -191,3 +191,86 @@ keys and seat utility. Retain ties and losses. Apply the
 any future test-only Rust comparison and its retirement. Bench owns
 manifests, independent scoring and scheduling. No build, pilot or
 policy change is authorized by this design.
+
+## Native probe interface
+
+The ignored tests use the locked Rust release test binary with feature
+`rl`, one test thread, `--exact --ignored --show-output` and fresh
+output files. Clear unrelated Wiezen options. A subprocess receives
+`WIEZEN_VISIT_CAP` equal to the remaining ledger, including for a
+zero-cost label pass. Require successful exit, complete rows and one
+`charged total remaining` line. Debit each completed teacher search,
+proposal history and hypothetical opening search once. A failed
+process never supplies success credit. Preserve partial records and
+the overrun diagnostic. No retries. Unset the cap only in isolated
+synthetic parity checks.
+
+1. `table::ordered_fixtures::ordered_teacher` keeps the standard
+   `WIEZEN_TEACHER_INPUT` and `WIEZEN_TEACHER_OUTPUT` format.
+   Request `deal stream 192 0 256` through the auction and exchange,
+   including any unjoined decision. A complete exit is Play or Done.
+2. The remaining tests under `table::opening_lead::` use
+   `WIEZEN_LEAD_INPUT` and `WIEZEN_LEAD_OUTPUT`. Each whitespace
+   request starts with the decimal deal seed and comma-separated
+   physical action IDs. Row index i is zero-based within that file.
+   `lead_pair` takes the pre-lead prefix followed by offset 2 and 3
+   keys. Apply both resulting physical IDs separately to that prefix,
+   retaining duplicates.
+3. `lead_bank` takes the post-lead prefix, bank seed, pre-XOR pricing
+   seed and first hypothetical lead key for this repeat. Run both
+   branches for each repeat within deal order. A single bank per file
+   permits a bounded stop. Only the next observer's private hand
+   survives redaction. Within each proposal reconstruct and check the
+   complete pre-lead state, then redact again for the leader.
+4. Only after independent seal approval, `lead_truth` takes the
+   post-lead prefix with no more fields. It emits the existing
+   `ordered_labels` block through `truth`, then `actual leader groups m`
+   and four `facts seat T H` records. Exclude public and forced owners
+   using the native feasible masks, never sampled support.
+
+The pair and bank extensions use these positional fields.
+
+```text
+pair i preHash leader contract forced L teacherCard teacherPostHash uniformCard uniformPostHash observer teacherDraws teacherVisits teacherPrivateDraws
+
+case i Play postHash
+... matched event/world/support and mass/owner/forecast A U B ...
+vote j preHash L m groups h calls draws visits smooth raw
+lead leader card forced fallback
+... mass/owner/forecast S R ...
+cost total bidVisits leadVisits controlVisits bidWorlds leadCalls leadDraws privateDraws rootTicketHash pricingKeyHash leadKeyHash zeroCount
+```
+
+Flags are 0 or 1. Contract spaces become underscores. The observer
+is the support seat. A and U coincide on play. B is unmodified v2,
+S is smoothed and R is the raw diagnostic including fallback. The
+128 votes use proposal-local memberships. Forced votes have h equal
+to `-`, unit factors and zero work. A private singleton has h equal
+to four and zero calls. zeroCount counts zero raw factors before
+fallback. All visit fields include nested work. The last world field
+sums to bidVisits. Vote visits sum to leadVisits. The analytic
+uniform identity costs zero visits. privateDraws counts nested play
+samples inside lead searches. Do not add them as visits.
+
+The three 16-digit hexadecimal digests start at zero and fold x with
+`(hash XOR x) * 0x100000001b3` modulo 2^64. Fold one native sampler
+ticket digest per proposal, each included event key in proposal and
+event order, and each actual lead call key respectively. Reserve all
+skipped keys. Proposal j uses bank seed plus j times
+`0x9e3779b97f4a7c15`. The absolute zero-based history event r includes
+own actions in indexing. Its key is the pricing seed XOR
+`0x2fee8749d38d86b4` XOR `0xc65348ef01259b71` XOR
+`(r * 0x9e3779b97f4a7c15)`. Physical execution uses the teacher key
+XOR `0x72616e6b706c6179`. The uniform branch uses native `seeded::pick`.
+For a card search with key s and draw d, the existing sampler uses
+`s + d * 0x9e3779b97f4a7c15` and the continuation uses
+`s XOR ((d+1) * 0xd6e8feb86659fd93)`. All arithmetic wraps at 64 bits.
+
+Synthetic preflight after clearance only. Check the nonignored module
+tests and `table::ordered_probe::opening_instrumentation_keeps_original_v2_bank`.
+Compare plain and capped bytes in fresh files for the teacher on
+`0 810 192 0 256`, pair on `15 79 700 701` and a legal post-lead bank
+on `15 79,30 800 900 1000`. Verify exact debit and failure with a
+short cap, no success marker and no truth output. Use only synthetic
+fixture labels to check the separate exporter. Keep every preflight
+key outside the study.
