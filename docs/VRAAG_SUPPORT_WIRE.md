@@ -1,9 +1,10 @@
 # Ordinary Vraag decisions on the same private view
 
 The [voluntary sender](VRAAG_POLICIES.md) needs two independent ordinary
-decisions that disagree on whether to ask. This is a synthetic CI check
-of that measurement only. There is no study launcher, visit allowance,
-potential estimator, switch or listener change.
+decisions that disagree on whether to ask. This is a synthetic check
+of that measurement only. The [screen proposal](VRAAG_SUPPORT.md)
+sets no active visit allowance. No potential, switch or listener model
+is involved.
 
 ## What is repeated
 
@@ -26,7 +27,7 @@ the chosen action to select a repeat.
 ## In-memory fixture records
 
 Use `teach` with `[deal, D_base, sweeps, 0, limit]` and
-`Teacher::Support { repeat: E_base, effort }`. The two unsigned key
+`Teacher::Support { repeat: E_base, effort, ledger }`. The two unsigned key
 ranges each reserve `limit` slots, including forced, skipped and unused
 turns. Require disjoint ranges, no wraparound and no reuse of the deal
 seed. Keys are base plus absolute zero-based turn. These checks cover
@@ -63,8 +64,40 @@ end i phase contract opportunities D_visits E_visits
   nested acceptances. These subsets add no further charges. Tickets give
   the private stream checksum. This meter does not count storage lifetimes.
 - Require a final Play, Exchange or Done and both work totals. Reject
-  incomplete auctions. A later study must separately handle caps, failed
-  work, one-short failures and exact debits before collecting anything.
+  incomplete auctions. Require E's choice in the same ordered legal
+  menu even though only D executes.
+
+## Synthetic file controls
+
+The ignored test is `table::ordered_fixtures::support::vraag_support`.
+Use `--exact --ignored --nocapture --test-threads=1` on the isolated
+test binary. It reads `WIEZEN_SUPPORT_INPUT` and creates a new file at
+`WIEZEN_SUPPORT_OUTPUT`. Each nonempty file has six unsigned decimal
+fields per line, in this order.
+
+```text
+deal D_base E_base sweeps effort limit
+```
+
+Limit counts turns. Reject a malformed row, duplicate deal or any
+overlap of the reserved ranges and deal keys across the file before
+the first search. A future study still requires a separate registration
+covering historical, derived and unused keys.
+
+Use one unsigned `WIEZEN_VISIT_CAP` for the entire file. Omit only for
+uncapped synthetic parity. Each completed D or E search consumes its
+full visit count before any subsequent search, even on failure. A zero
+balance blocks a pending search. Skips and final records are free.
+On successful capped completion only, after flushing all records,
+stdout contains one `charged used remaining` marker. Require test success
+as well. The uncapped control must emit identical records.
+
+On a search stop the test fails with no success marker. Its error includes
+`stopped i turn arm call_visits used excess reason`. Uses are cumulative
+across cases. For `exhausted` no call started, so visits and excess are
+zero. For `overrun` the completed call's actual debit includes the excess.
+For `failed` the reason continues with the native error. Preserve the
+partial output, including D's work if E stopped. Never resume that file.
 
 The [Rust controls](../rust/src/table/ordered_fixtures/support.rs) compare
 D steps with the ordinary teacher, vary legal hidden completions, check

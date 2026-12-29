@@ -4,6 +4,7 @@ use super::{
     Write,
 };
 use crate::{ordered, table::ordered_probe::mix, Bid, BidAction};
+use std::{collections::HashSet, env, fs};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Paid = ([u64; 12], u64);
@@ -16,27 +17,45 @@ fn vraag(g: &Game) -> usize {
     })
 }
 
-pub(super) struct Pair {
+#[derive(Default)]
+pub(in crate::table) struct Ledger {
+    limit: Option<u64>,
+    used: u64,
+}
+
+pub(super) struct Pair<'a> {
     case: usize,
     params: [u64; 5],
     repeat: u64,
     effort: usize,
     seen: u8,
     visits: [u64; 2],
+    ledger: &'a mut Ledger,
 }
 
-impl Pair {
-    pub(super) fn new(case: usize, params: [u64; 5], repeat: u64, effort: usize) -> Result<Self> {
-        let [deal, stream, _, cards, limit] = params;
-        if cards != 0
-            || !(1..=budget::MAX_EFFORT).contains(&effort)
-            || !(1..=256).contains(&limit)
-            || repeat.checked_add(limit).is_none()
-            || stream.abs_diff(repeat) < limit
-            || (repeat..repeat + limit).contains(&deal)
-        {
-            return Err("invalid support settings or overlapping streams".into());
-        }
+fn settings(params: [u64; 5], repeat: u64, effort: usize) -> Result<()> {
+    let [deal, stream, _, cards, limit] = params;
+    if cards != 0
+        || !(1..=budget::MAX_EFFORT).contains(&effort)
+        || !(1..=256).contains(&limit)
+        || repeat.checked_add(limit).is_none()
+        || stream.abs_diff(repeat) < limit
+        || (repeat..repeat + limit).contains(&deal)
+    {
+        return Err("invalid support settings or overlapping streams".into());
+    }
+    Ok(())
+}
+
+impl<'a> Pair<'a> {
+    pub(super) fn new(
+        case: usize,
+        params: [u64; 5],
+        repeat: u64,
+        effort: usize,
+        ledger: &'a mut Ledger,
+    ) -> Result<Self> {
+        settings(params, repeat, effort)?;
         Ok(Self {
             case,
             params,
@@ -44,6 +63,7 @@ impl Pair {
             effort,
             seen: 0,
             visits: [0; 2],
+            ledger,
         })
     }
 
@@ -65,19 +85,40 @@ impl Pair {
     }
 
     pub(super) fn measure(
-        &self,
+        &mut self,
         turn: u64,
         arm: &str,
         search: impl FnOnce() -> std::result::Result<usize, String>,
     ) -> Result<(usize, Paid)> {
+        let case = self.case;
+        if self
+            .ledger
+            .limit
+            .is_some_and(|limit| self.ledger.used >= limit)
+        {
+            return Err(format!(
+                "stopped {case} {turn} {arm} 0 {} 0 exhausted",
+                self.ledger.used
+            )
+            .into());
+        }
         let (result, counts, tickets) =
             ordered::meter::measured(|| ordered::collect(self.effort, search).0);
-        let action = result.map_err(|why| {
-            format!(
-                "case {} turn {turn} {arm} after {} visits: {why}",
-                self.case, counts[0]
-            )
-        })?;
+        let visits = counts[0];
+        let used = self
+            .ledger
+            .used
+            .checked_add(visits)
+            .ok_or("visit overflow")?;
+        self.ledger.used = used;
+        let excess = used.saturating_sub(self.ledger.limit.unwrap_or(u64::MAX));
+        if excess != 0 {
+            return Err(
+                format!("stopped {case} {turn} {arm} {visits} {used} {excess} overrun").into(),
+            );
+        }
+        let action = result
+            .map_err(|why| format!("stopped {case} {turn} {arm} {visits} {used} 0 failed {why}"))?;
         Ok((action, (counts, tickets)))
     }
 
@@ -154,11 +195,15 @@ impl Pair {
         }
         let before = positions::fingerprint(g);
         let mut work = Policy::RustA.work();
-        let (action, paid) =
-            self.measure(turn, "E", || fixed(g, key, self.params[2], &mut work))?;
-        if before != positions::fingerprint(g) || g.legal() != legal {
-            return Err("challenger changed the private view".into());
-        }
+        let sweeps = self.params[2];
+        let (action, paid) = self.measure(turn, "E", || {
+            let choice = fixed(g, key, sweeps, &mut work)?;
+            if !legal.contains(&choice) || before != positions::fingerprint(g) || g.legal() != legal
+            {
+                return Err("invalid challenger choice or changed private view".into());
+            }
+            Ok(choice)
+        })?;
         self.record(out, turn, true, Some((action, &work, paid)))
     }
 
@@ -179,6 +224,190 @@ impl Pair {
     }
 }
 
+/// Validate the entire file before spending the first visit, including
+/// reserved turns that will never be reached. Never reuse a previous output.
+fn rows(
+    input: &str,
+    out: &mut impl Write,
+    status: &mut impl Write,
+    ledger: &mut Ledger,
+) -> Result<()> {
+    let mut keys = HashSet::new();
+    let mut requests = Vec::new();
+    for line in input.lines() {
+        let fields = line
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<std::result::Result<Vec<u64>, _>>()?;
+        let [deal, stream, repeat, sweeps, effort, limit]: [u64; 6] = fields
+            .try_into()
+            .map_err(|_| "expected six support fields")?;
+        let params = [deal, stream, sweeps, 0, limit];
+        let effort = usize::try_from(effort)?;
+        super::validate(params)?;
+        settings(params, repeat, effort)?;
+        if !keys.insert(deal)
+            || !(stream..stream + limit).all(|s| keys.insert(s))
+            || !(repeat..repeat + limit).all(|s| keys.insert(s))
+        {
+            return Err("reused deal or support stream".into());
+        }
+        requests.push((params, repeat, effort));
+    }
+    if requests.is_empty() {
+        return Err("empty support request".into());
+    }
+    for (i, (params, repeat, effort)) in requests.into_iter().enumerate() {
+        teach(
+            out,
+            i,
+            params,
+            Teacher::Support {
+                repeat,
+                effort,
+                ledger,
+            },
+        )?;
+    }
+    out.flush()?;
+    if let Some(limit) = ledger.limit {
+        writeln!(status, "charged {} {}", ledger.used, limit - ledger.used)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "explicit synthetic support controls only, see docs/VRAAG_SUPPORT_WIRE.md"]
+fn vraag_support() -> Result<()> {
+    let input = fs::read_to_string(env::var("WIEZEN_SUPPORT_INPUT")?)?;
+    let limit = env::var_os("WIEZEN_VISIT_CAP")
+        .map(|s| s.to_string_lossy().parse())
+        .transpose()?;
+    let mut out = fs::File::create_new(env::var("WIEZEN_SUPPORT_OUTPUT")?)?;
+    rows(
+        &input,
+        &mut out,
+        &mut std::io::stdout(),
+        &mut Ledger { limit, used: 0 },
+    )
+}
+
+#[test]
+fn charge_each_arm_and_stop_at_the_last_paid_boundary() {
+    // The last deal has no E calls. Exhausting the balance on its last D
+    // still permits the E skip and terminal records.
+    let declared = (1..810)
+        .find(|&seed| Game::deal(seed).declaration.is_some())
+        .unwrap();
+    let input = format!("0 810 1000 2 4 64\n{declared} 1200 1400 2 4 64\n");
+    let run = |limit| {
+        let mut ledger = Ledger { limit, used: 0 };
+        let (mut output, mut status) = (Vec::new(), Vec::new());
+        let result = rows(&input, &mut output, &mut status, &mut ledger);
+        if result.is_err() || limit.is_none() {
+            assert!(status.is_empty());
+        } else if let Some(n) = limit {
+            assert_eq!(
+                String::from_utf8(status).unwrap(),
+                format!("charged {} {}\n", ledger.used, n - ledger.used)
+            );
+        }
+        (result, String::from_utf8(output).unwrap(), ledger.used)
+    };
+    let (result, plain, total) = run(None);
+    result.unwrap();
+    let calls: Vec<_> = plain
+        .lines()
+        .filter(|l| l.starts_with("work "))
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .collect();
+    let cost = |r: &[&str]| r[8].parse::<u64>().unwrap();
+    let (d, e) = (cost(&calls[0]), cost(&calls[1]));
+    assert!(d > 0 && e > 0 && total > d + e);
+    assert_eq!(total, calls.iter().map(|r| cost(r)).sum::<u64>());
+    assert_eq!(calls.last().unwrap()[3], "D");
+    assert!(plain.lines().last().unwrap().starts_with("end 1 "));
+    for limit in [total, total + 1] {
+        let (result, output, used) = run(Some(limit));
+        result.unwrap();
+        assert_eq!((output.as_str(), used), (plain.as_str(), total));
+    }
+    for (limit, call, spent, excess, why) in [
+        (0, 0, 0, 0, "exhausted"),
+        (d - 1, 0, d, 1, "overrun"),
+        (d, 1, d, 0, "exhausted"),
+        (d + e - 1, 1, d + e, 1, "overrun"),
+        (d + e, 2, d + e, 0, "exhausted"),
+        (total - 1, calls.len() - 1, total, 1, "overrun"),
+    ] {
+        let (result, output, used) = run(Some(limit));
+        let row = &calls[call];
+        let debit = if excess == 0 { 0 } else { cost(row) };
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            format!(
+                "stopped {} {} {} {debit} {spent} {excess} {why}",
+                row[1], row[2], row[3]
+            )
+        );
+        assert_eq!(used, spent);
+        assert!(plain.starts_with(&output));
+        assert_eq!(
+            output.lines().filter(|s| s.starts_with("work ")).count(),
+            call
+        );
+        if call == 1 {
+            assert!(output.lines().last().unwrap().starts_with("work 0 0 D "));
+        }
+    }
+}
+
+#[test]
+fn paid_error_and_idle_guard_preserve_the_ledger() {
+    let mut ledger = Ledger {
+        limit: Some(5),
+        used: 0,
+    };
+    let mut pair = Pair::new(0, [0, 810, 2, 0, 64], 1000, 4, &mut ledger).unwrap();
+    let err = pair
+        .measure(0, "D", || {
+            budget::record_visits(2);
+            budget::record_visits(3);
+            Err("synthetic".into())
+        })
+        .unwrap_err();
+    assert_eq!(err.to_string(), "stopped 0 0 D 5 5 0 failed synthetic");
+    assert!(pair
+        .measure(0, "E", || panic!("idle call executed"))
+        .is_err());
+    assert_eq!(ledger.used, 5);
+}
+
+#[test]
+fn invalid_tail_never_spends_an_earlier_request() {
+    for suffix in [
+        "",
+        "0 1200 1400 1 4 64",
+        "1 1063 1400 1 4 64",
+        "873 1200 1400 1 4 64",
+        "1 1200 1400 0 4 64",
+    ] {
+        let mut ledger = Ledger {
+            limit: Some(10),
+            used: 0,
+        };
+        let (mut out, mut status) = (Vec::new(), Vec::new());
+        assert!(rows(
+            &format!("0 810 1000 1 4 64\n{suffix}\n"),
+            &mut out,
+            &mut status,
+            &mut ledger
+        )
+        .is_err());
+        assert!(out.is_empty() && status.is_empty() && ledger.used == 0);
+    }
+}
+
 #[test]
 fn ordinary_steps_and_work_survive_repetition() {
     let declared = (1..810)
@@ -196,6 +425,7 @@ fn ordinary_steps_and_work_survive_repetition() {
             Teacher::Support {
                 repeat: 1000,
                 effort: 4,
+                ledger: &mut Ledger::default(),
             },
         )
         .unwrap();
@@ -268,8 +498,9 @@ fn both_searches_ignore_hidden_completion() {
         .unwrap();
     assert_ne!(g.hands, alt.hands);
     assert_eq!(positions::fingerprint(&g), positions::fingerprint(&alt));
-    let pair = Pair::new(0, [0, 810, 2, 0, 64], 1000, 4).unwrap();
-    let check = |game: &Game, key, arm| {
+    let mut ledger = Ledger::default();
+    let mut pair = Pair::new(0, [0, 810, 2, 0, 64], 1000, 4, &mut ledger).unwrap();
+    let mut check = |game: &Game, key, arm| {
         let mut work = Policy::RustA.work();
         pair.measure(0, arm, || fixed(game, key, 2, &mut work))
             .unwrap()
@@ -299,17 +530,21 @@ fn opportunities_end_with_the_first_live_bid() {
     let mut alone = positions::replay(0, &[53, 52, 52, 52]).unwrap();
     assert!(alone.bidding() && !alone.legal().contains(&vraag(&alone)));
     let params = [0, 810, 2, 0, 64];
-    let pair = || Pair::new(0, params, 1000, 4).unwrap();
-    assert!(pair().end(&mut Vec::new(), &alone).is_err());
+    let end = |g: &Game| {
+        Pair::new(0, params, 1000, 4, &mut Ledger::default())
+            .unwrap()
+            .end(&mut Vec::new(), g)
+    };
+    assert!(end(&alone).is_err());
     alone.step(super::super::game::DECLINE).unwrap();
     assert_eq!(alone.phase, Phase::Done);
-    pair().end(&mut Vec::new(), &alone).unwrap();
+    end(&alone).unwrap();
 }
 
 #[test]
 fn reject_reserved_overlap_and_truncated_auctions() {
     for repeat in [0, 747, 810, 873, u64::MAX - 1] {
-        assert!(Pair::new(0, [0, 810, 1, 0, 64], repeat, 4).is_err());
+        assert!(Pair::new(0, [0, 810, 1, 0, 64], repeat, 4, &mut Ledger::default()).is_err());
     }
     for (deal, stream) in [(0, 1000), (0, u64::MAX), (810, 810)] {
         let mut log = Vec::new();
@@ -320,10 +555,12 @@ fn reject_reserved_overlap_and_truncated_auctions() {
             Teacher::Support {
                 repeat: 1000,
                 effort: 4,
+                ledger: &mut Ledger::default(),
             },
         );
         assert!(result.is_err() && log.is_empty());
     }
-    let pair = Pair::new(0, [0, 810, 1, 0, 1], 1000, 4).unwrap();
+    let mut ledger = Ledger::default();
+    let pair = Pair::new(0, [0, 810, 1, 0, 1], 1000, 4, &mut ledger).unwrap();
     assert!(pair.end(&mut Vec::new(), &Game::deal(0)).is_err());
 }
