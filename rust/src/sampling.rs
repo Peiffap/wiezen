@@ -825,7 +825,7 @@ impl PrivateDraws {
         #[cfg(all(test, feature = "rl"))]
         private_audit::start(declaration, opening, voids);
         let known = (0..4)
-            .find(|&p| public[p].len() + played[p].len() == 13)
+            .find(|&p| public[p].complete_after(played[p].len() as usize))
             .ok_or("a private draw needs the acting hand")?;
         let seats = std::array::from_fn(|offset| (known + 1 + offset) % 4);
         let mut choice = PrivateChoice::default();
