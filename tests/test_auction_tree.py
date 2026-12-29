@@ -336,6 +336,44 @@ def test_unjoined_asker_can_compare_playing_to_redeal():
 
 
 @native
+def test_native_redeal_first_matches_fixed_review_without_second_search(monkeypatch):
+    hands = {i: [s + r for r in strategy.RANKS] for i, s in enumerate("CDSH")}
+    bids = [{"seat": 0, "action": "Vraag"}] + [
+        {"seat": seat, "action": "Pass"} for seat in (1, 2, 3)
+    ]
+    evaluate = _wiezen_core.evaluate
+    native_rows = []
+
+    def capture(*args, **kwargs):
+        rows = evaluate(*args, **kwargs)
+        native_rows.extend(row.copy() for row in rows)
+        return rows
+
+    monkeypatch.setattr(_wiezen_core, "evaluate", capture)
+    rows = strategy.auction_tree_advice(
+        hands[0],
+        dealer=3,
+        turned_card="H2",
+        phase="ask_alone",
+        bids=bids,
+        focus="Vraag alleen",
+        fixed_hands=hands,
+        time_budget=0.15,
+    )
+    assert native_rows == rows
+    decline, play = rows
+    assert decline.keys() == play.keys()
+    assert decline["action"] == "Redeal" and decline["exact"]
+    assert decline["expected_score"] == decline["paired_gap"] == 0
+    assert decline["samples"] == decline["evaluated_samples"] == 0
+    assert decline["tree_visits"] == decline["elapsed_seconds"] == 0
+    assert play["action"] == "Vraag alleen"
+    assert play["expected_score"] < 0
+    assert play["paired_gap"] == pytest.approx(-play["expected_score"])
+    assert decline["paired_samples"] == play["paired_samples"] == play["samples"] > 0
+
+
+@native
 def test_pass_scores_defense_when_it_closes_the_auction():
     # Dealer holds all hearts and is last to speak. A Solo in hearts
     # by seat one must fail because our trump takes the first trick.

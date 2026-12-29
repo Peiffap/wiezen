@@ -558,7 +558,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     public_auction::register(m)?;
     m.add("ORDERED_AUCTION", ordered::ID)?;
     m.add("PAIRED_REVIEW", 1)?;
-    m.add("API_VERSION", 15)?;
+    m.add("API_VERSION", 16)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;
     m.add("AUCTION_POLICY", "paired_screen_v2")?;
     #[cfg(feature = "rl")]

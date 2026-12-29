@@ -261,7 +261,7 @@ impl Bidder {
             if !invite || state.next_bidder().is_none() {
                 return Ok(value.max(0.0));
             }
-            Some(value > 0.0)
+            Some(accepts_alone(value))
         } else {
             None
         };
@@ -299,7 +299,7 @@ impl Bidder {
                     None => world
                         .vraag_actor(asker, next, width)?
                         .price_until(next, bounded.then_some(0.))?
-                        .is_some_and(|v| v > 0.),
+                        .is_some_and(accepts_alone),
                 };
                 if !play {
                     continue;
@@ -599,11 +599,11 @@ fn auction_terminal(
     }
     if state.bid.action == BidAction::Vraag {
         let p = state.primary.ok_or("unjoined Vraag has no asker")?;
-        if replies
-            .bidder(p, deal[p as usize], state)?
-            .standing_value(state)?
-            <= 0.
-        {
+        if !accepts_alone(
+            replies
+                .bidder(p, deal[p as usize], state)?
+                .standing_value(state)?,
+        ) {
             return Ok((None, false));
         }
         if let Some(b) = &mut replies.belief {
@@ -628,6 +628,17 @@ pub(super) fn label(bid: Bid, alone: bool) -> String {
     }
 }
 
+// The outside option settles at zero. Decline wins an exact tie.
+pub(super) fn accepts_alone(points: f64) -> bool {
+    points > 0.
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Redeal {
+    pub first: bool,
+    pub gap: decision::Gap,
+}
+
 pub(super) struct BidResult {
     pub bid: Bid,
     pub stats: OnlineStats,
@@ -636,7 +647,7 @@ pub(super) struct BidResult {
     pub initial_count: usize,
     pub finalist: Option<bool>,
     pub gap: decision::Gap,
-    pub decline: Option<decision::Gap>,
+    pub redeal: Option<Redeal>,
     pub confirmed_count: usize,
     index: usize,
 }
@@ -913,7 +924,7 @@ pub(super) fn evaluate(
             bid: *root,
             index: i,
             gap: decision::Gap::default(),
-            decline: None,
+            redeal: None,
             confirmed_count,
             stats: st,
             played,
@@ -936,9 +947,13 @@ pub(super) fn evaluate(
     let best = output[0].index;
     for r in &mut output {
         if alone {
-            let winner = usize::from(r.stats.mean() <= 0.);
+            let first = !accepts_alone(r.stats.mean());
+            let winner = usize::from(first);
             r.gap = fresh.gap(winner, 0, "screen", 180.);
-            r.decline = Some(fresh.gap(winner, 1, "screen", 180.));
+            r.redeal = Some(Redeal {
+                first,
+                gap: fresh.gap(winner, 1, "screen", 180.),
+            });
         } else if r.confirmed_count > 0 {
             r.gap = fresh.gap(best, r.index, "confirm", 180.);
         } else if let Some(screen) = &screen {
@@ -951,6 +966,14 @@ pub(super) fn evaluate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unjoined_vraag_needs_a_strict_gain() {
+        assert!(!accepts_alone(-1.));
+        assert!(!accepts_alone(-0.));
+        assert!(!accepts_alone(0.));
+        assert!(accepts_alone(f64::EPSILON));
+    }
 
     fn suit(suit: Suit) -> Hand {
         let mut hand = Hand::default();
