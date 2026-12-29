@@ -191,8 +191,6 @@ def audit(plan, receipts, *, approved, end, readings):
         and plan.requests == schedule([row[:2] for row in plan.requests[::2]]),
         "Changed plan",
     )
-    check(type(end) is int and 0 < end <= HOST, "Host ceiling exceeded")
-    _guard(readings, end)
     used = last = idle = 0
     work = defaultdict(Counter)
     pairs = {}
@@ -205,8 +203,7 @@ def audit(plan, receipts, *, approved, end, readings):
             keys = dict(enumerate(plan.keys[i // 2]))
         a, b, c, d = receipt.prepare, receipt.launch, receipt.exit, receipt.verified
         check(
-            all(type(x) is int for x in (a, b, c, d))
-            and last <= a <= b < c <= d <= end,
+            all(type(x) is int for x in (a, b, c, d)) and last <= a <= b < c <= d,
             "Overlapping or invalid host intervals",
         )
         idle += a - last
@@ -235,7 +232,6 @@ def audit(plan, receipts, *, approved, end, readings):
         visits[tier].append(result["visits"])
         costs[tier].append((d - a) / SECOND)
         pairs.setdefault(request[0], {})[tier] = result["gap"]
-    components["idle"] = idle + end - last
     stats = pilot(
         {
             board: (g[LOW], g[HIGH], lo / 3600, hi / 3600)
@@ -245,6 +241,13 @@ def audit(plan, receipts, *, approved, end, readings):
         },
         hours=1,
     )
+    # Live verification takes its final health sample only after the full
+    # readback. Offline replay uses the stored endpoint and never polls.
+    if callable(end):
+        end = end()
+    check(type(end) is int and last <= end <= HOST, "Host ceiling exceeded")
+    _guard(readings, end)
+    components["idle"] = idle + end - last
     return dict(
         visits=used,
         work=dict(work),

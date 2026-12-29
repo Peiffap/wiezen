@@ -194,6 +194,11 @@ class Guard:
             quiet(reading) and reading["healthy"] is True, "Contested or unhealthy host"
         )
 
+    def finish(self):
+        self.sample()
+        check(read(self.path) == [list(s) for s in self.samples], "Changed host log")
+        return self.last
+
     def wait(self, proc, current, show):
         try:
             while proc.poll() is None:
@@ -265,6 +270,27 @@ def verify(root, approved, completion):
     return report
 
 
+def interrupted(current):
+    """Report only complete records. A terminated worker can leave a torn line."""
+    if current is None:
+        return None
+    folder = current.path.parent
+    files = hashes(folder, [name for name in OUTPUT if (folder / name).is_file()])
+    rc = read(folder / "exit")[0] if "exit" in files else None
+    try:
+        current.update()
+    except (ValueError, IndexError):
+        # The incremental reader retains the intact prefix. Never let a
+        # malformed tail overwrite the original reason for stopping.
+        pass
+    return dict(
+        files=files,
+        returncode=rc,
+        recorded_visits=current.used,
+        final_debit="unknown" if not current.stopped else "stopped",
+    )
+
+
 def run(root, approved):
     """Stop the entire campaign at the first discrepancy. No resume path."""
     check(digest(root / "registration.json") == approved, "Unapproved registration")
@@ -305,9 +331,11 @@ def run(root, approved):
             check(digest(root / "game") == GAME, "Changed game executable")
             launch = guard.check_time()
             with native(stage, root / "game", wire.TEST, cap) as proc:
-                exit_ns = guard.wait(proc, current, show)
-                rc = proc.returncode
-            put(stage / "exit", rc)
+                try:
+                    exit_ns = guard.wait(proc, current, show)
+                finally:
+                    rc = proc.returncode
+                    put(stage / "exit", rc)
             if rc:
                 if not current.path.exists():
                     raise ValueError(
@@ -348,15 +376,11 @@ def run(root, approved):
         guard.sample()
         check(approved_plan(root, approved) == plan, "Changed registration during run")
         guard.sample()
-        check(
-            read(folder / "load.jsonl") == [list(s) for s in guard.samples],
-            "Changed host log",
-        )
         report = pilot.audit(
             plan,
             saved(folder, complete),
             approved=plan.pin(),
-            end=guard.last,
+            end=guard.finish,
             readings=guard.samples,
         )
         put(folder / "summary.json", report)
@@ -382,14 +406,10 @@ def run(root, approved):
                 verified_visits=used,
                 elapsed_ns=guard.now(),
                 reason=reason,
+                partial=interrupted(current),
             ),
         )
         if plan is not None:
-            if current is not None:
-                try:
-                    current.update()
-                except (ValueError, IndexError):
-                    current = None
             show(reason)
         raise
 

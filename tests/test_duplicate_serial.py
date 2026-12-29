@@ -47,7 +47,7 @@ def bench(tmp_path, monkeypatch):
             if timeout is not None and (state.busy or state.hang):
                 advance(2500 if state.hang else 1)
                 raise subprocess.TimeoutExpired("synthetic", timeout)
-            self.returncode = 101 if state.stop else 0
+            self.returncode = -9 if state.killed else (101 if state.stop else 0)
             return self.returncode
 
     def fake(folder, binary, test, cap=None):
@@ -60,7 +60,12 @@ def bench(tmp_path, monkeypatch):
             assert test == p.wire.TEST and binary.name == "game"
             item = next(state.items)
             assert cap == item.cap
-            if state.stop:
+            if state.busy:
+                item = replace(item, log="")
+                (folder / "records").write_bytes(
+                    b"step 0 0 0 auction 0 2 53 5 0.1 0.5\nstep 0 0 1 play 1"
+                )
+            elif state.stop:
                 item = replace(item, log="")
                 (folder / "records").write_text("stopped 0 0 0 0 1000 2 2 0 failed\n")
             else:
@@ -140,3 +145,58 @@ def test_changed_plan_rejected_before_launch(bench):
     with pytest.raises(ValueError, match="Changed registration"):
         s.run(base, pin)
     assert state.calls == [(p.EXPORT, None)]
+
+
+def test_interrupted_stage_preserves_partial_cost_and_veto(bench):
+    state, base, pin = bench
+    state.busy = True
+    with pytest.raises(ValueError, match="Contested"):
+        s.run(base, pin)
+    folder = base / "pilot"
+    (failed,) = s.read(folder / "failed.json")
+    assert "Contested" in failed["reason"]
+    assert failed["verified_visits"] == 0 and failed["complete"] == 0
+    assert failed["partial"] == dict(
+        files=s.hashes(folder / "00", s.OUTPUT),
+        returncode=-9,
+        recorded_visits=5,
+        final_debit="unknown",
+    )
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_last_receipt_included_in_guard(bench, monkeypatch, busy):
+    state, base, pin = bench
+    original = s.saved
+
+    def saved(folder, count):
+        yield from original(folder, count)
+        state.now += 2 * p.SECOND
+        state.finished = state.now
+
+    monkeypatch.setattr(s, "saved", saved)
+    monkeypatch.setattr(
+        s,
+        "host",
+        lambda *_: dict(
+            healthy=True,
+            max_cpu=1,
+            sum_cpu=60 if busy and hasattr(state, "finished") else 1,
+        ),
+    )
+    folder = base / "pilot"
+    if busy:
+        with pytest.raises(ValueError, match="Contested"):
+            s.run(base, pin)
+        assert not (folder / "complete.json").exists()
+        assert not (folder / "summary.json").exists()
+    else:
+        s.run(base, pin)
+        (done,) = s.read(folder / "complete.json")
+        (summary,) = s.read(folder / "summary.json")
+        assert (
+            done["end"]
+            == s.read(folder / "load.jsonl")[-1][0]
+            == sum(summary["host_ns"].values())
+        )
+        assert summary["host_ns"]["idle"] >= 17 * p.SECOND
