@@ -110,7 +110,11 @@ export default function ({ parentElement, data, setTriggerValue }) {
     state = { key: data.key, revision: data.revision, i: flagged[0] ?? own[0] ?? 0, fixed: false };
   }
   root.view = state;
-  const exercises = own.filter(i => retryMenu(events[i]).length);
+  // The replay projection supplies the original hands. A saved exchange
+  // without a restored hand must never show later ownership in the auction.
+  const biddingHands = data.exchange ? data.bidding_hands : data.hands;
+  const menuFor = e => e.kind === "bid" && !biddingHands?.[0]?.length ? [] : retryMenu(e);
+  const exercises = own.filter(i => menuFor(events[i]).length);
   if (root.retry?.key !== data.key || root.retry?.revision !== data.revision) root.retry = null;
   if (root.retry?.answer) {
     state.i = root.retry.i;
@@ -128,19 +132,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
 
   function table(e, i, top, retry) {
     const playing = e.kind === "card" || e.kind === "end";
-    const hands = data.hands.map((cards) => cards.slice());
-    if (!playing && data.exchange) {
-      // The stored cards are post-exchange. Bidding uses the original hands.
-      const [requested, owner] = data.exchange;
-      for (const [seat, remove, add] of [
-        [data.dealer, requested, data.turned],
-        [owner, data.turned, requested],
-      ]) {
-        hands[seat] = hands[seat].filter((c) => c !== remove);
-        hands[seat].push(add);
-        hands[seat].sort((a, b) => order(a) - order(b));
-      }
-    }
+    const hands = playing ? data.hands.slice() : biddingHands;
     const trick = new Map(),
       calls = new Map();
     for (let j = 0; j < (retry ? i : i + 1); j++) {
@@ -169,6 +161,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
     });
     if (e.kind === "end") return html;
     const actor = e.context ? e.seat : 0;
+    if (!playing && !hands?.[actor]?.length)
+      return html + "<p>Original hand unavailable for this turn.</p>";
     const label = actor === 0 ? "Your hand" : names[actor] + " · hand";
     html += holding(label + " before the move", hands[actor], {
       legal: retry && playing ? new Map(retry.map((name, id) => [name, id])) : null,
@@ -411,7 +405,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
 
   function question(i) {
     const e = events[i];
-    const menu = retryMenu(e);
+    const menu = menuFor(e);
     const bids = e.kind === "bid";
     const prior = events.slice(0, i);
     const opening = prior.find(t => t.kind === "card")?.action;
@@ -536,7 +530,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       if (button.dataset.exit != null) root.retry = null;
       else {
         const i = root.retry.i;
-        const answer = retryMenu(events[i])[Number(button.dataset.id)];
+        const answer = menuFor(events[i])[Number(button.dataset.id)];
         if (!answer) return;
         root.retry.answer = answer;
         state.i = i;

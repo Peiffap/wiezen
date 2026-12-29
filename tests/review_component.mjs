@@ -28,6 +28,7 @@ function fixture(values = {}) {
     dealer: 0,
     turned: "H5",
     exchange: ["S3", 1],
+    bidding_hands: [["H5", "D7"], ["S3", "C2"], ["HA"], ["C6"]],
     exposed: [],
     available: true,
     scores: [21, -7, -7, -7],
@@ -80,6 +81,48 @@ test("replay swaps only after bidding, jumps to recorded actions and preserves s
   assert.equal(root.view.i, 5);
   key("Home");
   assert.equal(root.view.i, 0);
+});
+
+test("the projection alone supplies exchanged auction hands in both views and retries", () => {
+  const {root, data, paint, click, hand, requests} = fixture();
+  data.events[0].analysis.options.push({name:"Pass",ev:0});
+  data.bidding_hands = [["H5", "D7"], ["S3", "C2"], ["D8"], ["C6"]];
+  data.hands[0] = ["S3","H9"];
+  paint();
+  assert.match(hand(), /7 of Diamonds/);
+  assert.doesNotMatch(hand(), /9 of Hearts|3 of Spades/);
+  click({mode:"fixed"});
+  assert.match(root.innerHTML, /class="others".*8 of Diamonds/s);
+  assert.doesNotMatch(root.innerHTML, /A of Hearts|9 of Hearts/);
+  click({mode:"personal"});
+  click({try:0});
+  assert.match(hand(), /7 of Diamonds/);
+  assert.doesNotMatch(root.innerHTML, /8 of Diamonds|9 of Hearts|3 of Spades/);
+  click({exit:""});
+  click({to:4});
+  assert.match(hand(), /9 of Hearts/);
+  assert.deepEqual(requests, []);
+});
+
+test("unavailable original hands hide only the auction holding and bid retry", () => {
+  const {root, data, click, paint, hand, requests} = fixture({read_only:true, bidding_hands:null});
+  data.events[0].analysis.options.push({name:"Pass",ev:0});
+  paint();
+  assert.match(root.innerHTML,/Original hand unavailable/);
+  assert.match(root.innerHTML,/-5.00 pts expected/);
+  assert.doesNotMatch(root.innerHTML,/class="holding"|class="others"|data-try/);
+  click({mode:"fixed"});
+  assert.match(root.innerHTML,/\+12.00 pts expected/);
+  assert.doesNotMatch(root.innerHTML,/class="holding"|class="others"/);
+  click({mode:"personal"});
+  data.bidding_hands = [["H5","D7"],[],[],[]];
+  data.available = false;
+  paint();
+  assert.match(hand(),/5 of Hearts/);
+  assert.match(root.innerHTML,/data-try="0"/);
+  click({to:4});
+  assert.match(hand(),/3 of Spades/);
+  assert.deepEqual(requests, []);
 });
 
 test("a missing turned card stays unknown and does not prevent replay", () => {
