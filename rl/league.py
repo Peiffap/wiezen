@@ -21,6 +21,7 @@ LIVE_MODES = {
     "contract_ranks",
     "inference",
     "follow_count",
+    "ordered",
     "uniform",
     "incumbent_v1",
     "incumbent_v2",

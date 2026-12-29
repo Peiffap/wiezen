@@ -70,6 +70,7 @@ ENGINES = (
     "uniform",
     "inference",
     "follow_count",
+    "ordered",
     "stratified",
     "stratified_ranks",
 )
@@ -221,6 +222,11 @@ def benchmark(args):
     kind = args.task
     cases = [json.loads(line) for line in data.read_text().splitlines()]
     engine = args.engine if kind == "run" else "review"
+    if (
+        engine == "ordered"
+        and getattr(native, "ORDERED_AUCTION", None) != "ordered_outer_v1"
+    ):
+        raise SystemExit("Rebuild the Wiezen extension for ordered auction evidence")
     name = LABELS[engine] if kind == "run" else "Deep review"
     if kind == "run":
         folder = d / "runs" / args.name

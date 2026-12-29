@@ -13,7 +13,6 @@ mod budget;
 mod decision;
 mod evidence;
 mod likelihoods;
-#[cfg(all(test, feature = "rl"))]
 mod ordered;
 mod profile;
 mod public_auction;
@@ -552,6 +551,7 @@ mod tests {
 fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     rules_api::register(m)?;
     public_auction::register(m)?;
+    m.add("ORDERED_AUCTION", "ordered_outer_v1")?;
     m.add("PAIRED_REVIEW", 1)?;
     m.add("API_VERSION", 14)?;
     m.add("RANK_GROUPING", "completed_tricks_v1")?;

@@ -148,7 +148,9 @@ impl PracticeTable {
             }
             let policy = match (engine.as_str(), weights) {
                 ("neural", Some(w)) => Policy::Neural(Net::new(w).map_err(PyValueError::new_err)?),
-                ("rust_a", None) => Policy::RustA,
+                ("rust_a" | "ordered", None) => {
+                    Policy::named(&engine).map_err(PyValueError::new_err)?
+                }
                 _ => return Err(PyValueError::new_err("Invalid practice player or weights")),
             };
             bots.push(Player::timed(policy, (cards, bids)));

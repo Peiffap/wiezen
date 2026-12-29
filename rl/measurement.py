@@ -43,6 +43,8 @@ def provenance(native):
         build["rust_a_auction"] = native.AUCTION_POLICY
     if hasattr(native, "PAIRED_REVIEW"):
         build["paired_review"] = native.PAIRED_REVIEW
+    if hasattr(native, "ORDERED_AUCTION"):
+        build["ordered_auction"] = native.ORDERED_AUCTION
     return build
 
 
