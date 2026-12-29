@@ -142,17 +142,24 @@ struct Case {
     draws: usize,
     effort: usize,
 }
+fn mask(g: &mut Game) {
+    assert!(g.bidding());
+    g.declaration = g.declaration.map(|(kind, caller, _)| (kind, caller, None));
+    let actor = g.actor().unwrap() as usize;
+    for (p, h) in g.hands.iter_mut().enumerate() {
+        if p != actor {
+            *h = g.public[p];
+        }
+    }
+}
+
 impl Case {
+    fn settings(&self) -> (u64, usize, usize) {
+        (self.stream, self.draws, self.effort)
+    }
     fn game(&self) -> Game {
         let mut g = positions::replay(self.deal, &self.ids).unwrap();
-        assert!(g.bidding());
-        g.declaration = g.declaration.map(|(kind, caller, _)| (kind, caller, None));
-        let actor = g.actor().unwrap() as usize;
-        for (p, h) in g.hands.iter_mut().enumerate() {
-            if p != actor {
-                *h = g.public[p];
-            }
-        }
+        mask(&mut g);
         g
     }
     fn proxy(g: &Game, worlds: usize, seed: u64) -> Vec<Price> {
@@ -188,26 +195,26 @@ struct Outcome {
 }
 fn measure(
     g: &Game,
-    case: &Case,
+    (stream, draws, effort): (u64, usize, usize),
     model: Option<&Frozen>,
     worlds: usize,
     cap: u64,
 ) -> Result<Outcome, String> {
     assert!(!active());
-    let mut config = ordered::Config::candidate(case.stream, false);
+    let mut config = ordered::Config::candidate(stream, false);
     config.outer.worlds = worlds;
     let mut work = super::player::Policy::RustA.work();
     if worlds > 0 {
         work.inference = Some(baseline::Inference::Probe(config));
     }
-    let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, case.stream);
-    plan.fixed = case.draws;
+    let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, stream);
+    plan.fixed = draws;
     plan.review = true;
     let mut review = baseline::Review::default();
     MODEL.set(model.cloned());
     EXTRA.set(Counts::ZERO);
     CAP.set(cap);
-    let (result, trace) = ordered::collect(case.effort, || {
+    let (result, trace) = ordered::collect(effort, || {
         baseline::select(g, plan, &mut work, Some(&mut review))
     });
     CAP.set(u64::MAX);
@@ -218,11 +225,11 @@ fn measure(
     assert!(extra.invitation_visits + extra.opt_out_visits <= trace.inner.visits);
     assert!(trace.inner.visits + trace.outer.visits <= visits);
     if worlds > 0 {
-        assert_eq!(trace.outer.calls, case.draws as u64);
+        assert_eq!(trace.outer.calls, draws as u64);
     }
     assert_eq!(review.actions.len(), g.legal().len());
     assert_eq!(review.gaps.len(), review.actions.len());
-    assert!(review.actions.iter().all(|r| r.2 == case.draws));
+    assert!(review.actions.iter().all(|r| r.2 == draws));
     if model.is_some() {
         assert_eq!(extra.calls, [trace.outer.events, trace.inner.events]);
     }
@@ -361,13 +368,16 @@ fn frozen_auction() {
     );
 }
 
-fn run(arm: &str, input: &Path, output: &Path, parent: Option<&Path>, mut left: u64) -> u64 {
-    let worlds = match arm {
+fn outer_worlds(arm: &str) -> usize {
+    match arm {
         "A" => 0,
         "G16" | "V16" => 16,
         "V2" | "G0" | "G1" | "G2" => 4,
         _ => panic!("unknown policy"),
-    };
+    }
+}
+fn run(arm: &str, input: &Path, output: &Path, parent: Option<&Path>, mut left: u64) -> u64 {
+    let worlds = outer_worlds(arm);
     let (model, seen, streams) = match arm {
         "G1" | "G2" => replay_fit(&fs::read_to_string(parent.unwrap()).unwrap(), arm),
         _ => {
@@ -414,7 +424,7 @@ fn run(arm: &str, input: &Path, output: &Path, parent: Option<&Path>, mut left: 
         let g = case.game();
         let result = measure(
             &g,
-            &case,
+            case.settings(),
             arm.starts_with('G').then_some(&model),
             worlds,
             left,
@@ -543,7 +553,7 @@ fn frozen_information() {
         positions::fingerprint(&view)
     );
     let model = Frozen::default();
-    let run = |g: &Game| measure(g, &case, Some(&model), 4, 30_000_000).unwrap();
+    let run = |g: &Game| measure(g, case.settings(), Some(&model), 4, 30_000_000).unwrap();
     let left = run(&actual);
     let right = run(&view);
     assert_eq!(left.choice, right.choice);
@@ -553,9 +563,9 @@ fn frozen_information() {
     assert_eq!(left.extra.calls, left.extra.unsupported);
     assert_eq!(left.extra.calls[0], 2); // Only the opening Vraag in two sweeps.
     assert!(left.extra.invitations > 0 && left.extra.opt_outs > 0);
-    assert!(measure(&view, &case, Some(&model), 4, 1).is_err());
+    assert!(measure(&view, case.settings(), Some(&model), 4, 1).is_err());
     assert!(!active());
-    let v = measure(&view, &case, None, 4, u64::MAX).unwrap();
+    let v = measure(&view, case.settings(), None, 4, u64::MAX).unwrap();
     assert_eq!(v.trace.outer.visits, left.trace.outer.visits);
     assert_eq!(v.trace.inner.visits, 0);
     let mut work = super::player::Policy::named("ordered").unwrap().work();
@@ -577,8 +587,8 @@ fn frozen_information() {
         ..case
     };
     let view = unjoined.game();
-    let plain = measure(&view, &unjoined, None, 4, u64::MAX).unwrap();
-    let aware = measure(&view, &unjoined, Some(&model), 4, u64::MAX).unwrap();
+    let plain = measure(&view, unjoined.settings(), None, 4, u64::MAX).unwrap();
+    let aware = measure(&view, unjoined.settings(), Some(&model), 4, u64::MAX).unwrap();
     assert_eq!(aware.extra.calls, [6, 0]);
     assert_eq!(aware.review.actions[0].0, super::game::ACCEPT);
     assert_eq!(
@@ -678,4 +688,243 @@ fn frozen_pilot() {
         );
         println!("{arm} visits {} remaining {left}", before - left);
     }
+}
+
+// Use the same frozen policies for complete, independently seeded
+// histories. The driver owns the full game. Only the acting view enters
+// the decision, and all subsequent observations use the real action.
+struct Parent {
+    model: Frozen,
+    deals: Vec<u64>,
+    streams: Vec<u64>,
+}
+impl Parent {
+    fn load(key: &str) -> Option<Self> {
+        let path = std::env::var_os(format!("WIEZEN_MIXED_{key}"))?;
+        let (model, deals, streams) = replay_fit(&fs::read_to_string(path).unwrap(), key);
+        Some(Self {
+            model,
+            deals,
+            streams,
+        })
+    }
+}
+pub(super) struct Mixed<'a> {
+    arms: [&'a str; 4],
+    teachers: &'a [Option<Parent>; 2],
+    effort: usize,
+    pub left: u64,
+}
+impl<'a> Mixed<'a> {
+    pub fn bid(
+        &self,
+        g: &Game,
+        stream: u64,
+        draws: usize,
+    ) -> Result<(usize, &'a str, f64), String> {
+        let p = g.actor().ok_or("missing bidder")?;
+        let arm = self.arms[p as usize];
+        let raw = Frozen::default();
+        let model = match arm {
+            "A" | "V2" => None,
+            "G0" => Some(&raw),
+            "G1" | "G2" => Some(
+                &self.teachers[usize::from(arm == "G2")]
+                    .as_ref()
+                    .ok_or("missing frozen teacher")?
+                    .model,
+            ),
+            _ => return Err("unknown teacher".into()),
+        };
+        let mut view = g.clone();
+        mask(&mut view);
+        let result = measure(
+            &view,
+            (stream, draws, self.effort),
+            model,
+            outer_worlds(arm),
+            self.left,
+        )?;
+        Ok((result.choice, arm, result.review.effective))
+    }
+    pub fn play<T>(&self, run: impl FnOnce() -> T) -> T {
+        CAP.set(self.left);
+        let result = ordered::collect(self.effort, run).0;
+        CAP.set(u64::MAX);
+        result
+    }
+}
+#[test]
+#[ignore = "explicit frozen bidder trajectories"]
+fn frozen_mixed() -> Result<(), Box<dyn std::error::Error>> {
+    let input = fs::read_to_string(std::env::var("WIEZEN_MIXED_INPUT")?)?;
+    let mut out = fs::File::create_new(std::env::var("WIEZEN_MIXED_OUTPUT")?)?;
+    let left = std::env::var("WIEZEN_AWARE_CAP")?.parse::<u64>()?;
+    let parents = [Parent::load("G1"), Parent::load("G2")];
+    generate(&input, &mut out, left, &parents)
+}
+fn generate(
+    input: &str,
+    out: &mut impl Write,
+    mut left: u64,
+    parents: &[Option<Parent>; 2],
+) -> Result<(), Box<dyn std::error::Error>> {
+    if input.trim().is_empty() {
+        return Err("empty teacher input".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut deals = std::collections::HashSet::new();
+    for (i, line) in input.lines().enumerate() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        let [deal, stream, draws, effort, a, b, c, d] = fields.as_slice() else {
+            return Err("expected eight mixed fields".into());
+        };
+        let deal = deal.parse::<u64>()?;
+        let stream = stream.parse::<u64>()?;
+        let draws = draws.parse::<u64>()?;
+        let effort = effort.parse::<usize>()?;
+        let arms = [*a, *b, *c, *d];
+        if !(1..=budget::MAX_EFFORT).contains(&effort) || !(1..=4096).contains(&draws) {
+            return Err("unsupported fixed budget".into());
+        }
+        let end = stream
+            .checked_add(256)
+            .ok_or("overflow in teacher stream")?;
+        for &arm in &arms {
+            match arm {
+                "A" | "V2" | "G0" => (),
+                "G1" | "G2" => {
+                    let parent = parents[usize::from(arm == "G2")]
+                        .as_ref()
+                        .ok_or("missing parent")?;
+                    if parent
+                        .deals
+                        .iter()
+                        .chain(&parent.streams)
+                        .any(|s| *s == deal || (stream..end).contains(s))
+                    {
+                        return Err("overlapping teacher lineage".into());
+                    }
+                }
+                _ => return Err("unknown teacher".into()),
+            }
+        }
+        deals.insert(deal);
+        if seen.contains(&deal) || !(stream..end).all(|s| !deals.contains(&s) && seen.insert(s)) {
+            return Err("overlapping teacher streams".into());
+        }
+        let mut mixed = Mixed {
+            arms,
+            teachers: parents,
+            effort,
+            left,
+        };
+        super::ordered_fixtures::teach(
+            out,
+            i,
+            [deal, stream, draws, draws, 256],
+            super::ordered_fixtures::Teacher::Frozen(&mut mixed),
+        )?;
+        left = mixed.left;
+    }
+    writeln!(out, "done {} {left}", input.lines().count())?;
+    Ok(())
+}
+
+#[test]
+fn frozen_mixed_actions_replay_and_match_separate_search() {
+    let parents = [None, None];
+    for arms in [["A", "V2", "G0", "A"], ["V2"; 4]] {
+        let start = 50_000_000;
+        let mut mixed = Mixed {
+            arms,
+            teachers: &parents,
+            effort: 2,
+            left: start,
+        };
+        let mut text = Vec::new();
+        super::ordered_fixtures::teach(
+            &mut text,
+            0,
+            [0, 1000, 2, 2, 256],
+            super::ordered_fixtures::Teacher::Frozen(&mut mixed),
+        )
+        .unwrap();
+        let mut g = Game::deal(0);
+        let mut total = 0u64;
+        let mut done = false;
+        for row in std::str::from_utf8(&text).unwrap().lines() {
+            let fields: Vec<_> = row.split_whitespace().collect();
+            if fields[0] == "end" {
+                assert_eq!(total, fields[4].parse::<u64>().unwrap());
+                assert_eq!(total, start - mixed.left);
+                assert!(g.records.len() == 1 || g.phase == Phase::Done);
+                done = true;
+                continue;
+            }
+            assert_eq!(fields[0], "step");
+            assert_eq!(fields[4], positions::fingerprint(&g));
+            let action = fields[8].parse().unwrap();
+            let visits = fields[9].parse::<u64>().unwrap();
+            total += visits;
+            let turn = fields[2].parse::<u64>().unwrap();
+            if fields[7] == "-" {
+                assert_eq!(g.legal(), vec![action]);
+                assert_eq!(visits, 0);
+            } else if g.bidding() {
+                let arm = arms[g.actor().unwrap() as usize];
+                assert_eq!(fields[15], arm);
+                let raw = Frozen::default();
+                let result = measure(
+                    &g,
+                    (1000 + turn, 2, 2),
+                    (arm == "G0").then_some(&raw),
+                    outer_worlds(arm),
+                    start,
+                )
+                .unwrap();
+                assert_eq!((action, visits), (result.choice, result.visits));
+                assert_eq!(fields[16], result.review.effective.to_string());
+            } else {
+                assert_eq!(&fields[15..], &["A", "-"]);
+            }
+            g.step(action).unwrap();
+        }
+        assert!(done);
+    }
+}
+
+#[test]
+fn frozen_mixed_requires_disjoint_complete_inputs() {
+    let empty = [None, None];
+    let example = "0 1000 2 2 A G1 G2 V2";
+    let parent = || {
+        Some(Parent {
+            model: Frozen::default(),
+            deals: vec![99],
+            streams: vec![500, 501],
+        })
+    };
+    let models = [parent(), parent()];
+    let mut out = Vec::new();
+    assert!(generate(example, &mut out, 50_000_000, &empty).is_err());
+    for line in [
+        "99 1000 2 2 G1 A A A",
+        "0 250 2 2 A G2 A A",
+        "0 1000 0 2 A A A A",
+        "0 1000 1 1 missing A A A",
+    ] {
+        assert!(generate(line, &mut out, 50_000_000, &models).is_err());
+    }
+    assert!(out.is_empty());
+    assert!(generate(example, &mut out, 1, &models).is_err());
+    assert!(!String::from_utf8(out).unwrap().contains("done "));
+    let mut out = Vec::new();
+    generate(example, &mut out, 50_000_000, &models).unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .last()
+        .unwrap()
+        .starts_with("done 1 "));
 }

@@ -131,19 +131,29 @@ fn ordered_labels() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-struct Matched {
+pub(super) struct Matched {
     fixture: Fixture,
     uniform: bool,
     play_seed: u64,
     effort: usize,
 }
 
-fn teach(
+pub(super) enum Teacher<'a, 'b> {
+    Standard,
+    Matched(Matched),
+    Frozen(&'a mut super::aware::Mixed<'b>),
+}
+pub(super) fn teach(
     out: &mut impl Write,
     i: usize,
     params: [u64; 5],
-    matched: Option<Matched>,
+    teacher: Teacher<'_, '_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let (matched, mut mixed) = match teacher {
+        Teacher::Standard => (None, None),
+        Teacher::Matched(m) => (Some(m), None),
+        Teacher::Frozen(m) => (None, Some(m)),
+    };
     let [deal, stream, bids, cards, limit] = params;
     if !(1..=4096).contains(&bids)
         || cards > 4096
@@ -185,18 +195,23 @@ fn teach(
     } else {
         Game::deal(deal)
     };
+    let initial = mixed.as_ref().map(|m| m.left);
     let policy = Policy::RustA;
     for turn in 0..limit {
         let Some(actor) = game.actor() else {
             break;
         };
-        if game.phase == Phase::Play && cards == 0 {
+        if game.phase == Phase::Play
+            && (cards == 0 || (mixed.is_some() && !game.records.is_empty()))
+        {
             break;
         }
         let legal = game.legal();
         let groups = mechanism::groups(&game, legal.len());
         let mut work = policy.work();
         let mut seed = "-".to_owned();
+        let mut arm = "-";
+        let mut effective = None;
         budget::reset_visits();
         let action = if let [only] = legal.as_slice() {
             *only
@@ -207,20 +222,33 @@ fn teach(
                 _ => stream + turn,
             };
             seed = key.to_string();
-            if game.bidding() && matched.as_ref().is_some_and(|m| m.uniform) {
+            if let Some(m) = mixed.as_deref().filter(|_| game.bidding()) {
+                let (chosen, name, ess) = m.bid(&game, key, bids as usize)?;
+                arm = name;
+                effective = Some(ess);
+                chosen
+            } else if game.bidding() && matched.as_ref().is_some_and(|m| m.uniform) {
                 legal[StdRng::seed_from_u64(key).random_range(0..legal.len())]
             } else {
                 let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, key);
                 plan.fixed = if game.bidding() { bids } else { cards } as usize;
                 let mut search = || baseline::select(&game, plan, &mut work, None);
-                let chosen = match &matched {
-                    Some(m) => crate::ordered::collect(m.effort, search).0?,
-                    None => search()?,
+                let chosen = if let Some(m) = mixed.as_deref() {
+                    arm = "A";
+                    m.play(search)?
+                } else if let Some(m) = &matched {
+                    crate::ordered::collect(m.effort, search).0?
+                } else {
+                    search()?
                 };
                 policy.execute(&game, &legal, chosen, key)
             }
         };
-        let draws = work.draws + work.auction.draws + work.auction.confirmations;
+        let draws = if effective.is_some() {
+            bids
+        } else {
+            work.draws + work.auction.draws + work.auction.confirmations
+        };
         let menu = legal
             .iter()
             .map(usize::to_string)
@@ -236,6 +264,19 @@ fn teach(
             game.records.len(),
             game.contract().replace(' ', "_")
         )?;
+        if mixed.is_some() {
+            write!(
+                out,
+                " {arm} {}",
+                effective.map_or_else(|| "-".into(), |x| x.to_string())
+            )?;
+        }
+        if let Some(m) = mixed.as_deref_mut() {
+            m.left = m
+                .left
+                .checked_sub(budget::last_tree_visits())
+                .ok_or("mixed cap exceeded")?;
+        }
         if matched.is_some() {
             let [a, b, c, d] = game.voids;
             write!(out, " {a} {b} {c} {d}")?;
@@ -243,7 +284,21 @@ fn teach(
         writeln!(out)?;
         game.step(action)?;
     }
-    if matched.is_some() {
+    if let Some(m) = mixed {
+        let reason = if game.records.len() == 1 {
+            "lead"
+        } else if game.phase == Phase::Done {
+            "redeal"
+        } else {
+            return Err("mixed step limit".into());
+        };
+        writeln!(
+            out,
+            "end {i} {reason} {} {}",
+            game.contract().replace(' ', "_"),
+            initial.unwrap() - m.left
+        )?;
+    } else if matched.is_some() {
         writeln!(
             out,
             "end {i} {:?} {}",
@@ -272,7 +327,7 @@ fn ordered_teacher() -> Result<(), Box<dyn std::error::Error>> {
             fields
                 .try_into()
                 .map_err(|_| "expected five teacher fields")?,
-            None,
+            Teacher::Standard,
         )?;
     }
     Ok(())
@@ -281,7 +336,7 @@ fn ordered_teacher() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn ordered_labels_only_cover_remaining_unknowns_and_teacher_steps_replay() {
     let mut log = Vec::new();
-    teach(&mut log, 0, [0, 810, 1, 1, 64], None).unwrap();
+    teach(&mut log, 0, [0, 810, 1, 1, 64], Teacher::Standard).unwrap();
     let mut g = Game::deal(0);
     for line in std::str::from_utf8(&log)
         .unwrap()
@@ -371,7 +426,7 @@ fn mechanism_teacher() -> Result<(), Box<dyn std::error::Error>> {
                 cards.parse()?,
                 limit.parse()?,
             ],
-            Some(Matched {
+            Teacher::Matched(Matched {
                 fixture,
                 uniform,
                 play_seed: play.parse()?,
@@ -391,7 +446,7 @@ fn matched_uniform_uses_only_public_bidding_menus() {
             &mut data,
             0,
             [fixture.base, 800, 2, 1, 128],
-            Some(Matched {
+            Teacher::Matched(Matched {
                 fixture,
                 uniform: true,
                 effort: 2,
