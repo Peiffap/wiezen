@@ -100,6 +100,7 @@ pub(crate) struct Bidder {
     #[cfg(all(test, feature = "rl"))]
     heard: Option<Box<Belief>>,
     scores: Vec<(Standing, Price)>,
+    reusable: bool,
     bounded: bool,
 }
 
@@ -135,9 +136,13 @@ impl Bidder {
         declaration: Declaration<'_>,
         seed: u64,
     ) -> Result<Self, String> {
-        Self::sample(seat, hand, state, declaration, seed, search::effort())
+        let mut bidder = Self::sample(seat, hand, state, declaration, seed, search::effort())?;
+        bidder.reusable = true;
+        Ok(bidder)
     }
 
+    /// One actor menu or one nested Vraag decision. Only Replies keeps a
+    /// bidder across candidate roots, where the same contract can recur.
     pub(crate) fn sample(
         seat: u8,
         hand: Hand,
@@ -190,6 +195,7 @@ impl Bidder {
             #[cfg(all(test, feature = "rl"))]
             heard: None,
             scores: Vec::new(),
+            reusable: false,
             bounded: false,
         })
     }
@@ -218,11 +224,19 @@ impl Bidder {
             match &self.scores[i].1 {
                 Price::Exact(v) => {
                     #[cfg(all(test, feature = "rl"))]
+                    cache_check::hit(self.reusable, |c| c.hits += 1);
+                    #[cfg(all(test, feature = "rl"))]
                     ordered::meter::add(2, 1);
                     return Ok(Some(*v));
                 }
-                Price::Paused(p) if incumbent.is_some_and(|c| p.upper <= c) => return Ok(None),
+                Price::Paused(p) if incumbent.is_some_and(|c| p.upper <= c) => {
+                    #[cfg(all(test, feature = "rl"))]
+                    cache_check::hit(self.reusable, |c| c.bounds += 1);
+                    return Ok(None);
+                }
                 Price::Paused(_) => {
+                    #[cfg(all(test, feature = "rl"))]
+                    cache_check::hit(self.reusable, |c| c.resumes += 1);
                     let (_, Price::Paused(saved)) = self.scores.swap_remove(i) else {
                         unreachable!()
                     };
@@ -257,8 +271,7 @@ impl Bidder {
                     .fold(prefix.sum, |sum, w| sum + w.weight * max)
                     / n as f64;
                 if upper <= cut {
-                    // One-shot join and acceptance bidders cannot be reused.
-                    if self.bounded {
+                    if self.bounded && self.save_price(true) {
                         prefix.used = i + 1;
                         prefix.upper = upper;
                         self.scores.push((key, Price::Paused(Box::new(prefix))));
@@ -268,8 +281,17 @@ impl Bidder {
             }
         }
         let value = prefix.sum / n as f64;
-        self.scores.push((key, Price::Exact(value)));
+        if self.save_price(false) {
+            self.scores.push((key, Price::Exact(value)));
+        }
         Ok(Some(value))
+    }
+
+    fn save_price(&self, _paused: bool) -> bool {
+        #[cfg(all(test, feature = "rl"))]
+        return cache_check::save(self.reusable, &self.scores, _paused);
+        #[cfg(not(all(test, feature = "rl")))]
+        self.reusable
     }
 
     /// At the extra bidding layer, compare joining with letting the asker
@@ -1050,6 +1072,9 @@ pub(super) fn evaluate(
     Ok(output)
 }
 
+#[cfg(all(test, feature = "rl"))]
+pub(crate) mod cache_check;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1363,6 +1388,7 @@ mod tests {
             #[cfg(all(test, feature = "rl"))]
             heard: None,
             scores: vec![],
+            reusable: false,
             bounded: false,
         };
         assert_eq!(responder.standing_value(state).unwrap(), 12.0);
@@ -1472,6 +1498,7 @@ mod tests {
         }
         // Seat zero leads. No opponent can ever lead a heart.
         let mut asker = Bidder::sample(1, suit(Suit::Hearts), state, None, 123, 2).unwrap();
+        asker.reusable = true;
         asker.bounded = true;
         assert_eq!(asker.price_until(state, Some(0.)).unwrap(), None);
         assert!(matches!(&asker.scores[0].1, Price::Paused(p) if p.upper == -4.5 && p.used == 1));
@@ -1485,6 +1512,7 @@ mod tests {
         hand.remove(Card::parse("HA").unwrap());
         hand.insert(Card::parse("SA").unwrap()).unwrap();
         let mut bidder = Bidder::sample(0, hand, state, None, 123, 8).unwrap();
+        bidder.reusable = true;
         bidder.bounded = true;
         let bid = state.legal_bids()[0];
         assert_eq!(bid.action, BidAction::SoloSlim);

@@ -121,3 +121,46 @@ where A chose Miserie and B passed.
 Keep A live. Confirm any strength claim with independent shuffles,
 longer clocks and more matched play positions. See the [forecast
 audit](FORECAST_AUDIT.md) for a separate check on the effect of time.
+
+## Standing price lifetime check
+
+At each historical bid the scorer visits one menu, with distinct
+standing contracts. A nested invitation or unjoined decision also has
+no second use for its price. In contrast, the same private responder
+can price a contract for several root candidates. Keep both exact and
+resumable prices for that bidder within the sweep. Changing its evidence
+still clears both.
+
+Use the instrumented revision for the following fixed-work check. The
+test runs one pricing implementation with and without storage for
+single-use bidders. It records exact hits, rejections from a stored bound,
+resumes, writes, initial vector allocations, capacity growths and boxed
+partial prices. It compares all root sample points, weights, standing and
+joined outcomes, action values, paired gaps, work and sampler ticket digests.
+It counts vector requests at capacity and boxes on insertion. It does
+not measure allocator overhead, peak memory or elapsed time.
+
+```sh
+export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+    --release --features rl --lib one_menu_cache_lifetime -- --nocapture
+uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
+    --release --features rl --lib auction::tests
+```
+
+For the recorded [volunteer study](VOLUNTEER_SCALE.md), point ROOT at
+its sealed directory and PROBE at the instrumented release test executable.
+Use a fresh destination. Replay the scale-two actor requests only.
+
+```sh
+D=$(mktemp -d)
+for k in 0 1 2
+do
+    src="$ROOT/prices-2-$k"
+    WIEZEN_ORDERED_INPUT="$src/bank.in" WIEZEN_ORDERED_OUTPUT="$D/out-$k" \
+        WIEZEN_PRICES_OUTPUT="$D/prices-$k" WIEZEN_PRICE_CUT=0 \
+        "$PROBE" --exact table::ordered_probe::ordered_bank --ignored --test-threads=1 || exit 1
+    cmp "$D/out-$k" "$src/bank.out" || exit 1
+    cmp "$D/prices-$k" "$src/prices" || exit 1
+done
+```
