@@ -233,11 +233,11 @@ def test_heap_marks_only_on_reusable_private_plan(tmp_path):
 
 def test_buffer_uses_same_adapter_on_both_sources():
     for kind in ("counted", "heap"):
-        assert (
-            build.files("buffer", "before", kind)
-            == build.files("buffer", "after", kind)
-            == build.files("private", "after", kind)
+        assert build.files("buffer", "before", kind) == build.files(
+            "buffer", "after", kind
         )
+        _, patches = build.files("buffer", "before", kind)
+        assert ("search.patch" in [p.name for p in patches]) == (kind == "heap")
         assert build.flags("before", kind, "buffer") == build.flags(
             "after", kind, "buffer"
         )
@@ -319,12 +319,24 @@ def test_private_profile_checks_each_stream():
                 f"digest {tag} {k} 5 0000000000000001"
                 for k in ("tickets", "deals", "path")
             ]
-            rows.extend([f"decision {arm}", "work 1"])
+            rows.extend(
+                [
+                    f"decision {arm}",
+                    "work 1",
+                    "paired 52 screen 4 0 0 1",
+                    "action 52 52 0 4 4 4 4 4 4 2 0 2 0 4",
+                ]
+            )
     log = "\n".join(rows)
     assert audit.profile(log) == audit.profile(log.replace("0 0 0 0", "0 1 4 4"))
     assert audit.profile(log) != audit.profile(
         log.replace("0000000000000001", "0000000000000002", 1)
     )
+    assert audit.profile(log) != audit.profile(
+        log.replace("4 4 4 2 0 2", "4 4 4 2 0 3", 1)
+    )
+    with pytest.raises(ValueError, match="actions"):
+        audit.profile(log.replace("action 52", "lost 52", 1))
     with pytest.raises(ValueError, match="digests"):
         audit.profile(log.replace("digest opening_A path", "digest opening_A tickets"))
 
@@ -345,3 +357,18 @@ def test_buffer_first_tree_spare_only(tmp_path):
     a[0]["view"]["id"] = 2
     with pytest.raises(ValueError, match="Residual"):
         audit.buffer_parity("heap", a, a)
+
+
+@pytest.mark.parametrize(
+    "file", ["auction.rs", "decision.rs", "table/ordered_probe.rs"]
+)
+def test_buffer_staged_trace_guard(tmp_path, file):
+    (tmp_path / "table").mkdir()
+    for path in ("auction.rs", "decision.rs", "table/ordered_probe.rs"):
+        (tmp_path / path).write_bytes(
+            (build.HERE.parents[1] / "rust/src" / path).read_bytes()
+        )
+    build.check_profile_trace(tmp_path)
+    (tmp_path / file).write_text("")
+    with pytest.raises(ValueError, match="Missing"):
+        build.check_profile_trace(tmp_path)

@@ -335,7 +335,8 @@ def profile(text):
                 "cost ",
                 "vraag ",
                 "paired ",
-                "gap ",
+                "action ",
+                "gap_se ",
             )
         )
     ]
@@ -368,6 +369,17 @@ def profile(text):
         ),
         "Missing profile digests",
     )
+    starts = [i for i, line in enumerate(rows) if line.startswith("case ")]
+    for start, end in zip(starts, [*starts[1:], len(rows)], strict=True):
+        case = rows[start:end]
+        actions = [r.split() for r in case if r.startswith("action ")]
+        menu = [r.split()[1] for r in case if r.startswith("paired ")]
+        require(
+            menu
+            and list(dict.fromkeys(r[1] for r in actions)) == menu
+            and all(len(r) == 15 for r in actions),
+            "Incomplete private profile actions",
+        )
     for tag in ("decision ", "work "):
         require(
             sum(r.startswith(tag) for r in rows) == len(labels),

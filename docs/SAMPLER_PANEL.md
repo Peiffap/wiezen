@@ -212,8 +212,10 @@ fixed panel of rare constructed positions about ordinary play frequency.
 The separate buffer comparison checks whether carrying an empty split
 vector across replies in one rollout reduces allocation work. Use
 `dec28cd` and `336764d` as recorded in build.PINS. Both already have
-the reusable plan. Use the same candidate flag, private adapter, search
-overlay and private counter patches on each side. The updated context
+the reusable plan. Use the same candidate flag and private adapter and patches on
+each side. Keep native sample tracing intact for the counted profile.
+Only the heap overlay applies search.patch to this pair. Require exact
+decision summaries between the two instrumentation modes. The updated context
 in private-after.patch also applies to 01119aa without changing its
 staged source. Keep all existing historical studies on fc0c354.
 

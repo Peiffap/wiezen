@@ -58,6 +58,8 @@ def flags(side, kind, pair):
 
 
 def files(pair, side, kind):
+    # Sweep::run checks every auction and play sample in the dc30 controls.
+    trace = pair == "buffer" and kind == "counted"
     if pair == "buffer":
         if kind == "plain":
             raise ValueError("Buffer comparison is counted and heap only")
@@ -73,7 +75,7 @@ def files(pair, side, kind):
         modules["heap_meter.rs"] = HERE.parent / "heap_meter.rs"
     if kind == "counted" and pair != "private":
         modules["counted.rs"] = HERE / "counted.rs"
-    patches = [] if pair == "picker" else [HERE / "search.patch"]
+    patches = [] if pair == "picker" or trace else [HERE / "search.patch"]
     names = [pair, f"{pair}-{side}"]
     if kind == "counted":
         names += [n + "-counted" for n in names]
@@ -86,6 +88,17 @@ def files(pair, side, kind):
 
 def fingerprint(files):
     return {f.name: digest(f) for f in files}
+
+
+def check_profile_trace(src):
+    for path in ("auction.rs", "decision.rs"):
+        if "t.samples.push(ordered::Sample" not in (src / path).read_text():
+            raise ValueError(f"Missing native profile trace in {path}")
+    if (
+        "full as usize != trace.samples.len()"
+        not in (src / "table/ordered_probe.rs").read_text()
+    ):
+        raise ValueError("Missing complete sweep assertion")
 
 
 def stage(destination, pair, side, kind):
@@ -103,6 +116,8 @@ def stage(destination, pair, side, kind):
             ["git", "apply", "--whitespace=error", patch], cwd=destination, check=True
         )
     table = destination / "rust/src/table"
+    if pair == "buffer" and kind == "counted":
+        check_profile_trace(table.parent)
     for target, path in modules.items():
         shutil.copyfile(path, table / target)
     with (table / "mod.rs").open("a") as out:
