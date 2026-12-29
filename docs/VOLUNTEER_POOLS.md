@@ -161,17 +161,18 @@ pre-action turn t including forced turns. Require t below 256.
 
 Use the first key in each forecast range for the pilot. At assessment
 pair replicate k across the three forecast ranges. Keep Rust's ordinary
-sweep ordinal and stream derivation in `budget::batch`. Use the same
+sweep ordinal and stream derivation in `Budget::batch`. Use the same
 search seed for A and U. Preserve the actor seeds from `Replies::new`
 and the original play seed for every candidate on that deal. Restart
 that play seed for any additional partnership play. Do not select
 streams by branch, bid ID, observed action or hidden hand. Check the
 derived parity and control keys as well as root domains.
 
-The initial reservation check covered 26,845 distinct large decimal
-keys across 292 archived input paths, plus all 3,048 positions-001
-deal seeds. A separate check covered 361 distinct large keys from 36 local
-engine pilot and fixture files. Neither check found a key in dcc0–dcdf
+The initial reservation check covered 23,797 distinct large decimal
+keys across 292 archived input paths and 3,048 positions-001 deal
+seeds, 26,845 keys in total. A separate check covered 361 distinct
+large keys from 36 local engine pilot and fixture files. Neither
+check found a key in dcc0–dcdf
 directly or after XOR with `0x2fee8749d38d86b4`. This checks the
 recorded root domains and their companion keys. Recheck the actual
 manifests at freeze, including any intervening runs.
@@ -182,10 +183,14 @@ hands, or report a shortfall. Generate Rust A labels at 192 sweeps with
 initial effort four. Require exact replay of each original search. Add
 three independent actor repeats and one forecast stream per offer.
 The ceiling is four billion visits including generation, replay,
-repeats, proposal pricing, both controls and any extra play. Stop at
-the cap and invalidate incomplete work. Inspect only support, work
-and parity. Set the assessment size and repeats from the cost review
-before seeing losses. Exclude all pilot records from the assessment.
+repeats, proposal pricing, both controls and any extra play. Check
+the cumulative charge after each decision or standalone forecast.
+Start no further call once the ceiling is reached. Report any overshoot
+from the final call. An overrun or an unfinished panel fails the pilot.
+Inspect only support, work and parity, never the incomplete outcomes.
+Freeze the assessment size, forecast repeats and independent actor label
+count from the cost review before seeing losses. Exclude all pilot
+records from the assessment.
 
 **Primary assessment contrast** is join Brier loss with continuing
 bidding minus loss with immediate partnership, using Rust A weights
