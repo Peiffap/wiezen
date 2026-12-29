@@ -267,7 +267,10 @@ def test_late_review_refresh_cannot_replace_the_live_table(destination, archive,
     app = AppTest.from_file(str(APP), default_timeout=30)
     app.query_params["mode"] = "review"
     app.run()
-    assert not app.exception and any("keep playing" in c.value for c in app.caption)
+    if poll == "review_poll":
+        archive(app, "waiting")
+        assert any("keep playing" in c.proto.body for c in app.get("html"))
+    assert not app.exception
     # Capture the actual polling fragment. A normal AppTest click alone misses
     # refresh messages crossing a page switch in the frontend.
     tick = next(
@@ -294,10 +297,13 @@ def test_late_review_refresh_cannot_replace_the_live_table(destination, archive,
     app._run(fragment_id=tick)
     assert not app.exception and app.segmented_control[0].value == destination
     assert not app.get("download_button")
-    assert not any("keep playing" in c.value for c in app.caption)
+    assert not any("keep playing" in c.proto.body for c in app.get("html"))
     app.segmented_control[0].select("Review").run()
-    assert not app.exception and archive(app)["selected"] == "waiting"
-    assert any("keep playing" in c.value for c in app.caption)
+    assert not app.exception
+    if poll == "review_poll":
+        assert any("keep playing" in c.proto.body for c in app.get("html"))
+    else:
+        assert archive(app)["games"][0]["key"] == "waiting"
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native practice table")
@@ -318,8 +324,8 @@ def test_review_screen_preserves_table_and_opens_flagged_deal(
     assert not app.exception
     import practice_coach
 
-    key = app.session_state["review_key"]
-    assert archive(app)["selected"] == key
+    key = archive(app)["games"][0]["key"]
+    archive(app, key)
     first = practice_coach.replay(*review.history(path)[key])["events"][0]
     assert first["analysis"]["flag"]
     app.segmented_control(key="practice_page").select("Play").run()
@@ -354,10 +360,12 @@ def test_finished_table_saves_once_and_links_to_that_deal(
     next(b for b in app.button if b.label == "Review this deal").click().run()
     assert not app.exception
     assert review.status(path) == {} and not review.pending(path)
-    selected = archive(app)
-    assert selected["games"][0]["game_no"] == 1
-    assert selected["games"][0]["number"] == 1
-    assert selected["games"][0]["key"] == selected["selected"]
+    key = app.session_state["review_key"]
+    assert key in review.history(path)
+    assert len(app.get("download_button")) == 2
+    next(b for b in app.button if b.label == "Back to games").click().run()
+    card = archive(app)["games"][0]
+    assert card["game_no"] == card["number"] == 1 and card["key"] == key
     game = next(iter(review.history(path).values()))[0]
     assert review.fixed_available(game)
     assert (
@@ -509,13 +517,29 @@ def test_archive_progress_refresh_preserves_replay_and_rejects_stale_clicks(
     app.query_params["mode"] = "review"
     app.run()
     original = archive(app)
-    assert original["selected"] == "practice"
+    assert original["place"] == {}
     assert [g["status"] for g in original["games"]] == ["queued", "queued"]
-    assert archive(app, "manual")["selected"] == "manual"
+    component_click(
+        app,
+        "wiezen_archive",
+        "select",
+        dict(
+            token=original["token"],
+            key="manual",
+            search="solo",
+            session="old",
+            offset=27,
+        ),
+    )
+    assert app.session_state["review_key"] == "manual"
+    next(b for b in app.button if b.label == "Back to games").click().run()
+    assert archive(app)["place"] == dict(
+        key="manual", search="solo", session="old", offset=27
+    )
     component_click(
         app, "wiezen_archive", "select", dict(token=original["token"], key="practice")
     )
-    assert archive(app)["selected"] == "manual"
+    assert archive(app)["place"]["key"] == "manual" and not app.get("download_button")
 
     def forbidden(*args):
         pytest.fail("A progress poll loaded replay estimates")
@@ -528,4 +552,4 @@ def test_archive_progress_refresh_preserves_replay_and_rejects_stale_clicks(
     )
     app._run(fragment_id=tick)
     assert not app.exception and not app.error
-    assert archive(app)["selected"] == "manual"
+    assert archive(app)["place"]["key"] == "manual" and not app.get("download_button")

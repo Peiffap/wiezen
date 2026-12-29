@@ -144,3 +144,50 @@ Never feed labels to the predictor. Each batch keeps the selected panel,
 complete teacher trajectories for natural samples, two forecasts per
 view, separate sealed labels and a scored JSONL file. The report keeps
 seeds as decimal strings, so neighboring deal IDs survive browser export.
+
+## Reusable development runner
+
+Run from the root with a dedicated environment, the native extension and
+a separately built Rust test executable with feature `rl`. For the original
+panel, build the executable from `4c5d2fe` and use the extension from
+`486660e`. Record the exact source revision of the executable. Never
+replace an active extension. The ignored test command in
+[the probe guide](ORDERED_PROBE.md) builds the executable. To locate
+it without starting the test, use `cargo test --locked --release --lib
+--features rl --manifest-path rust/Cargo.toml --no-run` in its checkout.
+
+Set `PROBE` to that executable and `SOURCE` to its full commit ID.
+Reserve one worker and coordinate the sequential batches. Stop at
+any completed command. The first three commands after initialization
+can be used independently. A review needs a completed teacher cohort.
+
+```sh
+set -e
+export RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+study="$(mktemp -d)/study"
+uv run --no-sync python -m experiments.ordered_study "$study" init "$PROBE" "$SOURCE"
+uv run --no-sync python -m experiments.ordered_study "$study" panel preflight
+uv run --no-sync python -m experiments.ordered_study "$study" panel natural --count 8
+uv run --no-sync python -m experiments.ordered_study "$study" panel deeper --count 8
+uv run --no-sync python -m experiments.ordered_study "$study" panel stress
+uv run --no-sync python -m experiments.ordered_study "$study" review natural
+uv run --no-sync python -m experiments.ordered_report "$study"
+uv run --no-sync python -m experiments.ordered_leads "$study"
+```
+
+Open `index.html` in the output directory. The report includes only
+completed batches. Extend a cohort with a disjoint `--start` and `--count`.
+One review block takes the first four remaining later bids and the first
+two remaining unjoined, early, middle and late choices each, subject to
+availability. Increase `--blocks` to multiply those limits. No sampling
+on disagreement or value. Every chosen root gets both selections at 96
+sweeps and both reviewers at 512, twice each on separate streams. The
+reviewer seeds match across models and differ from the selection seeds.
+
+The runner pins executable and bridge hashes and the harness revision.
+Keep a clean checkout and use a new directory when any identity changes.
+It never appends native rows. A file named `pause` in the study directory
+blocks subsequent native launches. Preserve failed folders separately
+and restart in a fresh directory after investigating. Development only,
+with no policy fitting or live play. All decisions and trajectories run
+in Rust. Python supplies the frozen inputs and checks completed records.

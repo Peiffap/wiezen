@@ -4,7 +4,7 @@
 #entry header strong {
   background: var(--jade);
   border-radius: 16px;
-  color: white;
+  color: var(--on-jade);
   padding: 5px 13px;
 }
 #entry .known {

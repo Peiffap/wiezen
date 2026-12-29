@@ -38,7 +38,7 @@ def action(app, label):
 
 
 @pytest.mark.parametrize("source", ["manual", "practice"])
-def test_select_resume_and_publish_personal_review(monkeypatch, source):
+def test_select_resume_and_publish_personal_review(monkeypatch, source, archive):
     record = manual()
     game = dict(review.manual_view(record), source=source)
     downloads, views, calls = [], [], []
@@ -75,6 +75,7 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     app.text_input(key="draft_hand").input("H3 H5 D10")
     app.selectbox(key="draft_dealer").select(1)
     app.segmented_control[0].select("Review").run()
+    archive(app, "old")
     assert not app.exception
     assert (
         app.selectbox(key="saved_review_old").value == second
@@ -94,15 +95,29 @@ def test_select_resume_and_publish_personal_review(monkeypatch, source):
     app.slider(key="review_play_seconds").set_value(28).run()
     action(app, "Review my moves")
     assert not any(b.label == "Review my moves" for b in app.button)
-    assert any("0 of 2" in c.value for c in app.caption)
+    assert any("0 of 2" in c.proto.body for c in app.get("html"))
     assert downloads[-1]["run"] is None
     fail = True
     finish()
     app.run()
-    assert any("test failure" in w.value for w in app.warning)
+    assert any(
+        'data-review-state="error"' in c.proto.body and "test failure" in c.proto.body
+        for c in app.get("html")
+    )
     assert downloads[-1]["run"] is None
+    # A previous published version and its downloads remain selectable while
+    # a retry is paused. Reason text from the worker must stay plain text.
+    with review_store.write(review.HISTORY) as db:
+        db.execute("UPDATE jobs SET state='paused: <retry>' WHERE id='old'")
+    app.selectbox(key="saved_review_old").select(second).run()
+    assert any(
+        'data-review-state="paused">Paused' in c.proto.body
+        and "&lt;retry&gt;" in c.proto.body
+        for c in app.get("html")
+    )
+    assert downloads[-1]["run"]["run"] == second
     action(app, "Resume review")
-    assert any("1 of 2" in c.value for c in app.caption)
+    assert any("1 of 2" in c.proto.body for c in app.get("html"))
     app.segmented_control[0].select("Assist").run()
     assert app.text_input(key="draft_hand").value == "H3 H5 D10"
     assert app.selectbox(key="draft_dealer").value == 1
