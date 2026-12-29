@@ -10,6 +10,8 @@ use rand::RngExt;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
+mod crossplay;
+#[cfg(test)]
 mod fixed;
 
 type Match = (&'static str, [f32; 4], [u64; 4], [f64; 4]);

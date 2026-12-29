@@ -33,7 +33,62 @@ us what accepting caused. Selecting only these pairs would also hide
 the effects on the decision to ask. Count each original deal once for
 uncertainty, including repeated matches on the same board.
 
-## One experiment to run first
+## Opening Vraag under different table assumptions
+
+The [native cross-play test](../rust/src/table/tournament/crossplay.rs)
+uses two ideas. [Bridge joint policy search](https://arxiv.org/abs/2008.06495)
+suggests testing both sides of a convention together.
+[Pluribus](https://noambrown.com/papers/19-Science-Superhuman.pdf#page=4)
+considers different ways opponents could continue. Here we compare
+two fixed interpretations of an opening Vraag. There is no training
+or equilibrium claim.
+
+| Cell | Opener expects | Actual responders |
+|---|---|---|
+| 00 | Ordinary | Ordinary |
+| 10 | Strength signal | Ordinary |
+| 01 | Ordinary | Strength signal |
+| 11 | Strength signal | Strength signal |
+
+Only the player to the dealer's left can change the opening forecast.
+For its candidate Vraag, the simulated responders can put more weight
+on hands with stronger askers. Independently, all three real responders
+can use that signal while this specific invitation is open. They keep
+the full menu. Passing, overcalling, asking later and changing the
+standing contract remain legal. A later Vraag uses ordinary play.
+Cards, exchanges, settlement and the lone decision use Rust A.
+
+The [signal](../rust/src/auction/convention.rs) doubles the relative
+weight per extra estimated trick. This is an experimental sensitivity
+setting. On each proposed asker hand, redraw the other hands privately
+using the public turned card and dealer. Rotate the asker to seat zero.
+Average own tricks over four native tree trajectories per possible partner,
+with a separate tree for each partner. Use the same random stream
+for this feature throughout. The score is a noisy proxy for potential.
+It sets no five-trick minimum or three-trick joining rule.
+The outer responder multiplies Rust A's existing bid weight by this
+factor. The opener's simulated responders start from ordinary private
+draws. They apply the same factor on their own samples. These searches
+differ in depth and prior, so matching the switches need not give
+calibrated expectations.
+
+Keep all four games for every deal, including no opportunity, no ask and
+redeals. Compare 01 to 00 for an unexpected change of table, 11 to 01
+for the benefit of anticipating it and 10 to 00 for the cost of expecting
+it mistakenly. Track all four settlements. The opener's gain is offset by
+the other three players in aggregate. This test cannot establish joint
+benefit for a specific pair or predict human play.
+
+For reproduction, use the rl release test binary with
+`--exact table::tournament::crossplay::opening_table --ignored --test-threads=1`.
+Set `WIEZEN_OPENINGS` to an ascending file of unique decimal deal seeds,
+`WIEZEN_CELLS` to a new output file and `WIEZEN_VISIT_CAP` to the shared
+ceiling. Require a zero exit, four rows per deal and a final balanced
+receipt. Each row gives the seed, opener, cell, four absolute scores,
+contract, auction, offer estimates and visits. Work is fixed at 16 bid
+and four card sweeps. Additional model costs count toward the ceiling.
+
+## Follow-up with a single assigned responder
 
 [Pluribus](https://noambrown.com/papers/19-Science-Superhuman.pdf#page=4)
 considered four possible continuation strategies per player beyond its
