@@ -758,3 +758,37 @@ do
         --release --features rl --lib -- --exact "table::$test" --ignored --test-threads=1 || exit 1
 done
 ```
+
+## Price scale audit
+
+The [independent depth study](VOLUNTEER_CALIBRATION.md) found that
+the four-world proxy often ranked likely volunteers correctly but
+overpredicted joining. The [frozen scale study](https://github.com/Peiffap/wiezen/blob/aa0a484/docs/VOLUNTEER_SCALE.md)
+tests whether the two-point scale spreads too much probability onto
+lower-priced actions. It uses fresh hands and the same Rust
+`ordered::History::prices` and `Settings::normalize` in b94b789.
+Only field 9 of the actor request changes, from two points to one.
+There is no new runtime policy.
+
+Run this read-only gate after the launch directory is sealed.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.scale_audit "$ROOT"
+```
+
+For each of three paired streams, compare every pre-action fingerprint
+and the entire ordered menu. Only field 5 of each `price` row and field
+24 of the meter may vary. Check the two probability records against one
+another, including positive support and normalization. Compare point
+estimates, ticket digests, direct and nested charges as exact tokens.
+The JSON visit count includes nested work once, per scale. The check
+uses no independent response labels and launches no simulations.
+
+A sharper distribution cannot reduce a highest-priced action's mass,
+including a tied leader. Meegaan below the best rival can gain mass if
+other options lose more. Separate those cases from ties and sole
+Meegaan leads that disagree with the actual response. If excess forecasts
+mainly come from mistaken leaders, sharpening can reinforce the error.
+Worse full-menu log loss or no improvement on independent repeated
+responses would weaken the case for changing scale even if the average
+join rate moves closer. This diagnostic cannot establish a seat-point gain.
