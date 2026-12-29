@@ -1,5 +1,8 @@
 # Can four private draws give steadier owner forecasts?
 
+The cost pilot passed. The [fresh assessment proposal](VRAAG_ASSESSMENT.md)
+records its coverage and freezes the two variance comparisons for review.
+
 **Design only. Stop for low exposure or excess cost first.** Keep Rust A
 and opt-in v2 unchanged. Before considering an assessment, require a
 separately approved [cost-only pilot](VRAAG_COUPLING_COST.md) of 16
