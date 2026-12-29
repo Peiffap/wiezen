@@ -94,7 +94,7 @@ fn replay_prefix(
     miserie_players: Option<Vec<u8>>,
 ) -> PyResult<Prefix> {
     let records = parse_records(plays)?;
-    let mut spec = ContractSpec::from_prefix(
+    let spec = ContractSpec::from_prefix(
         declarer,
         partner,
         contract,
@@ -103,10 +103,9 @@ fn replay_prefix(
         leader,
         records.first().map(|p| p.1),
         hand,
+        miserie_players.as_deref(),
     )
     .map_err(PyValueError::new_err)?;
-    spec.independent = declarer_mask(spec.kind, declarer, miserie_players.as_deref())
-        .map_err(PyValueError::new_err)?;
     let pos = search::Position::replay(spec, &records).map_err(PyValueError::new_err)?;
     let mut voids = [0; 4];
     play_history(&records, &mut voids).map_err(PyValueError::new_err)?;

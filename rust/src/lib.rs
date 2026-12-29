@@ -650,6 +650,7 @@ impl ContractSpec {
         opening_leader: PlayerId,
         first: Option<Card>,
         hand: Option<Hand>,
+        players: Option<&[u8]>,
     ) -> Result<Self, String> {
         let kind = ContractKind::at_table(label, partner)?;
         kind.validate_target(label, target)?;
@@ -675,7 +676,7 @@ impl ContractSpec {
             trump,
             opening_leader,
             forced_opening: None,
-            independent: std::array::from_fn(|i| kind.independent() && i == declarer.0 as usize),
+            independent: declarer_mask(kind, declarer, players)?,
         };
         opening.map_or(Ok(spec), |card| spec.with_forced_lead(card))
     }
