@@ -74,31 +74,43 @@ start invitations at 1. This also happens when pricing alternatives
 to an observed bid. Keep historical [bid weighting](../rust/src/ordered.rs)
 frozen for the first test, then isolate that separate effect.
 
-**First diagnostic.** Hold the asker's candidate action, the invited
-player's private view and the possible deals fixed. At the exact inner
-join/pass comparison, value Pass twice. Keep today's approximation,
-then advance Pass and finish the auction using the ordinary, frozen
-reply policy at each remaining turn. Let those actors consider their
-full menus. If an overcall reopens bidding, follow it. Let the asker
-decline only if the auction actually gets there. Give every player
-their own private view and independent draws about others. Never
-reapply the experimental extension inside itself.
+### Does responder 2's Pass change the opening bid?
 
-Hold the join value fixed to isolate Pass. For the last responder the
-two Pass paths must agree. Keep the existing solo routine and random draws
-when nobody remains. Next, separately allow the same continuation after
-a join, where a remaining seat can still raise. At both stages record
-the change in expected points to the passer, decision reversals and
-the asker's predicted chance of any join,
-redeal, solo play and displacement. Compare against independent
-continuations. When estimating actual strategy value include all four
-settlements and deals without a Vraag.
+Measure how often the **root choice after confirmation** changes across
+all decisions where Vraag is legal. Freeze consecutive deals and include
+every such view on the ordinary Rust A path, even non-asks. Pair fixed sweeps,
+outer deals, historical weights and search seeds. Change only the branch
+**root Vraag → 1 prices Pass → 2 compares joining with passing**.
 
-A later partnership might beat the passer, or might fail and pay them.
-Test both directions. Stop if the shortcut rarely changes a choice,
-the new predictions get worse or extra searches displace more valuable
-work. Charge all nested calls. Keep the first measurement separate
-from the [fixed-work matches](FIXED_DUPLICATE.md).
+1. Keep 2's join price. Compare today's Pass price with advancing Pass
+   on a copy and giving 3 the full menu. Follow raises and re-entry
+   with the ordinary reply policy, each actor's own view and separate
+   private draws. Never apply the change recursively. After all passes
+   preserve the asker's solo decision and seeds. Declining pays zero.
+   The last responder's two Pass prices must agree exactly.
+2. Score both paths for 2 with `Trials::points` on identical ordered
+   private deals and weights, with separate trees. Compare the weighted
+   prices once. Ties pass. Only the join decision goes back to 1.
+   If none flip, 1's Pass price must be identical. Otherwise replay
+   1's Pass estimate in order and rerank the full menu.
+   A changed tree can affect later draws even on identical deals.
+3. If 1 changes bid, follow the new outer auction. Reuse a result only
+   with identical inputs and search state. Select finalists separately
+   and price any newly reached finalist on the paired confirmation
+   stream. With the change disabled, require identical choices and work.
+
+Report signed changes in Pass value, flips by 2, bid changes by 1
+and final switches into or out of Vraag or between alternatives.
+Track any join separately from a standing partnership, displacement,
+a raise before any join, solo play and redeal. Cluster by original deal.
+Charge all nested calls and replays. Stop if few changes reach the root
+or the cost crowds out more useful searches.
+
+Changed choices alone say nothing about quality. Test continuation after
+a join separately. Check choices against independent common continuations
+and stop if forecasts worsen. Reserve strength claims for a separate
+[duplicate comparison](FIXED_DUPLICATE.md) with all four settlements
+and deals without a Vraag.
 
 ## 2. Infer what a bid means at this table
 
