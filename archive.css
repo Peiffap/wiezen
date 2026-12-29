@@ -15,10 +15,11 @@ header {
 }
 select, input {
   min-width: 0;
+  min-height: 40px;
   max-width: 100%;
   border-radius: 9px;
-  border: 1px solid #97ada2;
-  background: white;
+  border: 1px solid var(--edge);
+  background: var(--paper);
   color: var(--ink);
   padding: 9px;
   font: inherit;
@@ -26,8 +27,12 @@ select, input {
 input {
   width: 100%;
 }
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 select:focus-visible, input:focus-visible {
-  outline: 3px solid #d5982e;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 .cards {
@@ -55,7 +60,7 @@ select:focus-visible, input:focus-visible {
   overflow-wrap: anywhere;
 }
 .deal[aria-current] {
-  background: #e7f4ec;
+  background: var(--highlight);
   border-color: var(--jade);
   box-shadow: inset 0 0 0 1px var(--jade);
 }
@@ -95,13 +100,13 @@ select:focus-visible, input:focus-visible {
   color: var(--jade);
 }
 .attention {
-  color: #983d0b;
+  color: var(--warning);
 }
 .track {
   flex: 1;
   height: 6px;
   border-radius: 3px;
-  background: #d3e2d9;
+  background: light-dark(#d3e2d9, #405850);
   overflow: hidden;
 }
 .track span {
