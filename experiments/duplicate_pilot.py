@@ -148,7 +148,7 @@ def _project(x, y, overhead=0):
     )
 
 
-def _failed(rows, used, cap):
+def failed(rows, used, cap):
     """Preserve the failing debit without granting any completed sample."""
     subtotal = 0
     for row in rows:
@@ -166,6 +166,20 @@ def _failed(rows, used, cap):
     raise ValueError(
         f"Interrupted after at least {used + subtotal} visits, final debit unknown"
     )
+
+
+def accept(stream, keys, path, request, cap, log, returncode, *, costs=None):
+    ledger = Ledger(cap)
+    rows = wire.records(stream)
+    if returncode:
+        failed(rows, VISITS - cap, cap)
+    result = wire.read_board(rows, 0, request, keys, path, ledger, costs=costs)
+    check(
+        len(keys) == 128 and next(rows, None) is None,
+        "Unreserved ordinal or extra board",
+    )
+    ledger.finish(wire.TEST, log, returncode)
+    return result
 
 
 def audit(plan, receipts, *, approved, end, readings):
@@ -206,19 +220,19 @@ def audit(plan, receipts, *, approved, end, readings):
             and type(receipt.returncode) is int,
             "Changed request or remaining cap",
         )
-        ledger = Ledger(receipt.cap)
-        rows = wire.records(receipt.stream)
-        if receipt.returncode:
-            _failed(rows, used, receipt.cap)
-        result = wire.read_board(rows, 0, request, keys, path, ledger, costs=work)
-        check(
-            len(keys) == 128 and next(rows, None) is None,
-            "Unreserved ordinal or extra board",
+        result = accept(
+            receipt.stream,
+            keys,
+            path,
+            request,
+            receipt.cap,
+            receipt.log,
+            receipt.returncode,
+            costs=work,
         )
-        ledger.finish(wire.TEST, receipt.log, receipt.returncode)
-        used += ledger.used
+        used += result["visits"]
         tier = request[2:4]
-        visits[tier].append(ledger.used)
+        visits[tier].append(result["visits"])
         costs[tier].append((d - a) / SECOND)
         pairs.setdefault(request[0], {})[tier] = result["gap"]
     components["idle"] = idle + end - last

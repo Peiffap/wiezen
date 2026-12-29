@@ -129,3 +129,49 @@ Run the synthetic checks with `uv run pytest -q tests/test_duplicate_pilot.py
 tests/test_duplicate_wire.py tests/test_duplicate_precision.py`.
 The benchmark owner retires this pilot module and dedicated tests at
 the feasibility decision, retaining the pinned reproduction record.
+
+## Separately gated serial driver
+
+[The driver](../experiments/duplicate_serial.py) has only been checked
+with artificial receipts and a fake clock. These are interface notes,
+not an allocation or a launch decision. Use an isolated, clean pinned
+checkout and an absolute external output directory. Set math threads to
+one and use one nice-15 process. Never run two steps in parallel.
+
+| Step | Required evidence | Output |
+|---|---|---|
+| Prepare | Separate clearance for the key export, 48 preassigned rows, approved historical union and both pinned binaries | New directory with original inputs, export, logs, plan and registration digest |
+| Review | Independently trusted registration and historical union digests | Cross-check of all 694,320 reservations and plan digest, no native call |
+| Run | Separate clearance for a dedicated quiet slot and exact registration digest | One fresh `pilot/` directory, cumulative ledger and completion digest on success |
+| Audit | Externally confirmed registration and completion digests | Independent whole-file verification and blinded cost summary, no native call |
+
+The reviewed prior file is a sequence of distinct big-endian unsigned
+64-bit words. Its SHA-256 binds the actual set. Keep the provenance
+manifest and review its coverage separately. Prepare validates the
+supplied schedule before calling only #241's exporter. The game binary
+remains #237's. Both staging and later checks enforce their original
+SHA-256 digests. Never substitute a rebuilt binary without a new review.
+
+```sh
+nice -n 15 uv run --no-sync python -m experiments.duplicate_serial prepare \
+  "$ROOT" "$GAME" "$EMITTER" "$REQUESTS" "$PRIOR" "$PRIOR_SHA"
+nice -n 15 uv run --no-sync python -m experiments.duplicate_serial review \
+  "$ROOT" "$REGISTRATION_SHA" "$PRIOR" "$PRIOR_SHA"
+nice -n 15 uv run --no-sync python -m experiments.duplicate_serial run \
+  "$ROOT" "$REGISTRATION_SHA"
+nice -n 15 uv run --no-sync python -m experiments.duplicate_serial audit \
+  "$ROOT" "$REGISTRATION_SHA" "$COMPLETE_SHA"
+```
+
+The driver announces the parent index during the 15-second cooldown.
+The initial preflight and cooldown count against the time limit. Every
+native call uses an isolated process group and one test thread. Monitor
+load, app health and thermal status during the run, before each file
+and after worker exit. A veto stops the active group and leaves the
+transcript for diagnosis. A truncated in-flight search can have unknown
+cost. The parent records verified visits separately from any failed
+call. Keep input, records, exit and log hashes for each file.
+
+The benchmark owner retires the serial driver and its tests with the
+pilot. Recheck the synthetic gate with
+`uv run pytest -q tests/test_duplicate_serial.py tests/test_duplicate_pilot.py`.
