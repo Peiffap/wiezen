@@ -399,6 +399,10 @@ def test_assisted_practice_uses_live_view_and_keeps_same_table(monkeypatch):
     app.button(key="practice_hint").click().run()
     assert not app.exception
     assert len(calls) == 1 and calls[0][1] == 3
+    key, hint = app.session_state["practice_advice"]
+    assert hint["options"] == estimates() and hint["generated_utc"]
+    assert hint["index"] == 0 and hint["phase"] == "auction"
+    assert hint["settings"]["seconds"] == key[1] == 3
     assert sorted(original["hand"]) == calls[0][0]["hand"]
     assert "fixed_hands" not in calls[0][0] and calls[0][0]["bids"] == []
     assert app.session_state["practice_match"]["table"].view() == original

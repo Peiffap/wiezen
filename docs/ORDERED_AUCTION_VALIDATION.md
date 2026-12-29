@@ -397,13 +397,17 @@ cells. Size for power using paired deal variance and eligible counts
 before locking. For example, a 95% mean half-width h requires roughly
 (1.96 × paired SD / h)² independent eligible deals before multiplicity.
 
+These thresholds define success for this specific confirmatory study.
+For general engineering decisions use [reference selection](EVALUATION.md#choosing-the-reference).
+Keep the original study criteria intact when reporting its results.
+
 Freeze simultaneous bounds for the two predictive gains, two phase
 regret improvements and all blocking risk limits, allocating familywise
 error ≤5% across the declared endpoints. Require positive predictive
 lower bounds, regret noninferiority in both phases, a positive overall
 point gain under prespecified natural weights, and acceptable rare-risk,
 precision and clock bounds on **both** independent panels. Otherwise
-report unresolved or harmful effects and retain A. Promotion still needs
+report unresolved or harmful effects and retain A in this study. Its original promotion protocol requires
 [fresh balanced duplicate blocks](EXPERIMENTS.md#clockwise-reopening-league)
 with the existing nomination and replication criteria.
 
