@@ -271,7 +271,7 @@ analysis and any independent comparison belong to benchmarking.
 ## Opt-in candidate and paired allocation
 
 From the contracted, paired Rust A reference at `486660e`, the candidate
-`ordered_outer_v1` changes the likelihood applied to an outer proposal.
+`ordered_outer_v2` changes the likelihood applied to an outer proposal.
 Later bids replace the reference regret discount. Card decisions retain
 hard facts and use the same ordered evidence. The model uses neither
 the fitted pairwise table nor voluntary card weights. Real decisions
@@ -292,7 +292,7 @@ Division by the square root of the number of included observations
 tempers correlated choices. All five controls and common seeds across
 hypotheses need deep independent validation. No fit or promotion is implied.
 
-* Check `ORDERED_AUCTION == "ordered_outer_v1"` on the native module.
+* Check `ORDERED_AUCTION == "ordered_outer_v2"` on the native module.
   Use `ordered_auction=True` with `strategy.auction_tree_advice` or
   `strategy.recommend`. The default remains Rust A. For isolated review,
   copy a `practice_review.Turn` with that keyword in its `inputs` and
@@ -375,7 +375,11 @@ is independent of the teacher's hidden deal and of sampled support.
 Exclude one-bit masks from uncertain ownership scores. Join truth only
 in offline scoring after matching prefix and fingerprint.
 
-## Mechanism check on scripted prefixes
+## Mechanism check on scripted prefixes (frozen v1)
+
+Use revision `4c5d2fe` for the numbers in this section. Its test binary,
+extension and validation inputs use `ordered_outer_v1`. Replaying the same
+input under v2 changes the mapping from event seeds to private samples.
 
 This checks information flow and accounting. Scripts on just two deals
 cannot estimate calibration, generalization, playing strength or speed.
@@ -435,3 +439,66 @@ reproduced the 18 A selections, 18 B selections and nine B all-action
 reviews on choice, value, positive probability, visits, allocation counts
 and each paired row. The 18 A results also matched every non-time output
 of the pinned extension with comparisons and bid tracing enabled.
+
+
+## Bidder-relative coordinates (v2)
+
+Each historical bidder prices actions in a coordinate system in which
+that bidder is seat zero. Relabel the dealer, cursor, primary bidder,
+standing participants and anonymous caller together. Keep the physical
+hand, cards, legal menu, event order and seed fixed. Select the original
+hypothetical hand and omit self evidence **before** relabeling. Output
+still refers to the table observer. Only the ordered likelihood changes.
+The outer sampler and continuation policies keep their own seat order,
+so the invariance claim applies to pricing matched proposals.
+
+The opt-in request `ordered` and weightless mode 9 now identify
+`ordered_outer_v2` on this build. Require the exact capability and
+binary digest in comparisons. Position result `policy`, run settings
+and stored duel player IDs use the versioned identity. Unversioned
+`ordered` in old logs denotes v1. Keep the frozen v1 studies separate.
+
+### Rotation diagnostic
+
+A disposable probe on `4c5d2fe` compared original pricing with the
+bidder-relative change. Both ran in the same one-worker release test
+binary (SHA-256 `30b2e49c74e9417d0a8e0f9d4a492eb105fc4452750242c8faa213f58d4075e3`).
+Use these scripts in order, four independent synthetic deals per row.
+
+```text
+52,53
+53,54,52,52
+52,53,52,52,54
+72,64,52,52,52
+53,52,52,52
+52,53,52,52,52,80
+53,54,55
+52,52,52,52
+```
+
+For zero-based case k, take the first dealer-3 game in the 4,096 seeds
+starting at `(0xdb01 << 48) + 4096*k` with no compulsory declaration
+except for the last script, which requires one. Replay the prefix.
+Draw 16 legal proposals from one sequential StdRng seeded with
+`(0xdb02 << 48) + k` on the observer's private and public facts.
+Use the candidate settings with search seeds
+`(0xdb03 << 48) + 2*k + repeat`, repeat 0 and 1. Rotate each physical
+deal and proposal by the same offset and replay with the rotated dealer.
+Compare each rotation with offset zero at the same seed. For seed noise,
+compare repeats within each orientation. Average within case first.
+Numbers are total variation between normalized proposal weights.
+
+| Comparison | Original mean | Median | 90th percentile | Maximum | Bidder-relative mean |
+|---|---:|---:|---:|---:|---:|
+| +1 seat | 0.126 | 0.129 | 0.230 | 0.314 | 0 |
+| +2 seats | 0.119 | 0.119 | 0.207 | 0.247 | 0 |
+| +3 seats | 0.123 | 0.134 | 0.241 | 0.345 | 0 |
+| New likelihood seed | 0.311 | 0.271 | 0.591 | 0.748 | 0.309 |
+
+All 9,600 rotated v2 event comparisons matched on menu digest and
+observed price and probability. All 3,072 proposal comparisons matched
+on combined log weight and visit count. At offset zero the mean change
+from v1 to v2 was 0.115, which warrants separate evaluation. The new
+coordinates remove arbitrary label sensitivity. Independent seeds still
+give large differences. These scripted checks cannot establish whether
+the resulting distribution is accurate or a decision improves.

@@ -22,6 +22,7 @@ LIVE_MODES = {
     "inference",
     "follow_count",
     "ordered",
+    "ordered_outer_v2",
     "uniform",
     "incumbent_v1",
     "incumbent_v2",

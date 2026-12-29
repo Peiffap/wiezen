@@ -629,8 +629,10 @@ def assist():
                 else "the highest heart outside the declarer's hand"
             )
             st.info(f"{pname(state.partner)} must lead {required}.")
+        codec = strategy.require_native().cards
+        played = codec.mask(state.played)
         open_hands = {
-            seat: sorted(set(cards) - set(state.played))
+            seat: sorted(codec.remaining(codec.mask(cards), played))
             for seat, cards in state.open_hands.items()
         }
         expected = state.play_actor
@@ -656,7 +658,7 @@ def assist():
                 records = [*state.played_records, (expected, card)]
                 trump = card[0] if forced else state.trump
                 won, lead, actor, voids = strategy.require_native().play_prefix(
-                    records,
+                    codec.records(records),
                     state.opening_leader,
                     trump,
                     contract,

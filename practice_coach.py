@@ -173,10 +173,10 @@ def replay(game, results, *, read_only=None):
     # Saved hands contain cards left over when settlement ended play early.
     remaining = {int(p): cards for p, cards in (game.get("remaining") or {}).items()}
     public = {int(p): cards for p, cards in (game.get("open") or {}).items()}
-    hands = [set(remaining.get(p, public.get(p, []))) for p in range(4)]
-    hands[0].update(game["hand"])
+    hands = [list(remaining.get(p, public.get(p, []))) for p in range(4)]
+    hands[0] = list(game["hand"])
     for seat, card in game["records"]:
-        hands[seat].add(card)
+        hands[seat].append(card)
     if read_only is None:
         read_only = bool(game_review.engine_issue())
     events = list(_events(game, read_only=read_only))
@@ -233,10 +233,9 @@ def replay(game, results, *, read_only=None):
         dealer=game["dealer"],
         exchange=game.get("exchange"),
         exposed=game["side"] if game["contract"] == "Miserie op tafel" else [],
-        hands=[
-            [s + r for s in rules.SUITS for r in rules.RANKS if s + r in cards]
-            for cards in hands
-        ],
+        hands=hands
+        if read_only
+        else [rules.codec.labels(rules.codec.mask(h)) for h in hands],
         available=available,
         complete=complete,
         turns=sum("context" in e for e in events),

@@ -24,7 +24,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[pyo3(signature=(dealer,turned,bids,alone,order,declaration))]
 fn validate_auction(
     dealer: u8,
-    turned: &str,
+    turned: Card,
     bids: Vec<Action>,
     alone: bool,
     order: Vec<u8>,
@@ -32,7 +32,7 @@ fn validate_auction(
 ) -> PyResult<()> {
     let mut state = AuctionState::new(
         PlayerId::try_from(dealer).map_err(PyValueError::new_err)?,
-        Card::parse(turned).map_err(PyValueError::new_err)?,
+        turned,
         &order,
         declaration,
     )
@@ -63,17 +63,13 @@ type Preview = (u8, Option<u8>, Option<u8>);
 fn auction_view<'py>(
     py: Python<'py>,
     bids: Vec<Action>,
-    turned: Option<&str>,
+    turned: Option<Card>,
     base: Option<&str>,
     preview: Option<Preview>,
     dealer: Option<u8>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use BidAction::*;
-    let turned = turned
-        .map(Card::parse)
-        .transpose()
-        .map_err(PyValueError::new_err)?
-        .map(|c| c.suit);
+    let turned = turned.map(|c| c.suit);
     let mut top = Bid {
         action: BidAction::parse(base.unwrap_or("Pass")).map_err(PyValueError::new_err)?,
         trump: None,
