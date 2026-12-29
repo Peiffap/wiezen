@@ -34,6 +34,39 @@ for board wins, ties and losses. A redeal contributes four zero deltas
 to its rotation. A missing game invalidates the board and the planned
 analysis.
 
+## Verifying synthetic records
+
+Use [the offline reader](../experiments/duplicate_wire.py) with the
+independently supplied ordered request tuples. Call `validate(requests)`
+before any native work. It checks every absolute board ID against the
+six-order schedule. A balanced but reordered subset is still invalid.
+For readback, `completed(requests, stream, log, cap=cap, returncode=rc)`
+takes the text stream, captured test output, visit limit and exit status.
+It returns point gaps and visits keyed by board ID and both sweep limits
+only after a full pass. No clocks are inferred. Python checks matching
+actor fingerprints and menus on identical prefixes and agreement of
+the emitted key sequence. Rust owns legality, the random draws and
+physical equivalence. Auditing repeated records alone cannot detect
+an identical error made by every native run.
+
+For a fresh, isolated directory, create one
+[Progress](../experiments/duplicate_progress.py) with the transcript
+path, requests and cap. Poll `update()` for a provisional sibling
+`index.html`. Finish with `finish(log, rc)`, which reopens the entire
+file and returns the same audited result. Interrupted calls and partial
+files never produce a verified comparison. Reproduce the synthetic checks
+without a game or probe from the repository root.
+
+```sh
+uv run pytest -q tests/test_duplicate_wire.py tests/test_vraag_support.py
+```
+
+The benchmark owner will retire the duplicate reader, progress page and
+dedicated tests with the comparison unless selected for continued use.
+The shared [visit charge check](../experiments/visit_cap.py) lasts only
+while a capped reader needs it. Pin both native and Python revisions
+before retirement. The separate timed-match checks remain unchanged.
+
 ## Cost pilot before scale
 
 | Proposed stage | Independent deals | Low games | Higher games |
