@@ -214,8 +214,7 @@ def test_archive_report_separates_hindsight_and_keeps_redeal():
         gap=2,
         best="Vraag",
         flag=True,
-        paired=True,
-        repeat=dict(best="Vraag", paired=True),
+        verdict="revisit",
     )
     payload = practice_coach.replay(
         view, [dict(estimate, fixed=dict(estimate, actual=-4))]

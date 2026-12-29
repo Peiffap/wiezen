@@ -92,39 +92,31 @@ def test_refusals_and_swap_are_replayed_without_claiming_estimates():
     assert record["events"][11]["action"] == "S2"
 
 
-def test_coaching_separates_disagreement_small_gaps_and_different_solo_stakes():
+def test_confirmed_solo_note():
     turn = review.Turn("Bid 1", "Solo NT", "Opening auction", {})
-    result = dict(best="Solo slim", flag=False, gap=1)
-    assert "different moves" in coach.describe(
-        turn, dict(result, repeat={"best": "Pass"})
-    )
-    assert "fell below" in coach.describe(
-        turn, dict(result, repeat={"best": "Solo slim"})
-    )
-    assert "could not resolve" in coach.describe(
-        turn, dict(result, repeat={"best": "Solo slim", "unresolved": True})
-    )
-    assert "tied" in coach.describe(turn, dict(result, gap=0))
-    assert "90 points" in coach.describe(turn, dict(result, flag=True))
+    assert "90 points" in coach.describe(turn, "Solo slim")
 
 
-def test_revisit_needs_two_paired_player_view_results_even_offline():
+def test_replay_displays_the_saved_verdict_without_regrading_even_offline():
     game = auction()
-    repeat = dict(best="Vraag", paired=True)
-    for evidence, expected in (
-        ({}, "Earlier flag"),
-        (dict(paired=True), "Earlier flag"),
-        (dict(paired=True, repeat=dict(repeat, best="Piccolo")), "Earlier flag"),
-        (dict(paired=True, repeat=dict(repeat, paired=False)), "Earlier flag"),
-        (dict(paired=True, repeat=dict(repeat, unresolved=True)), "Earlier flag"),
-        (dict(unresolved=True, paired=True, repeat=repeat), "Earlier flag"),
-        (dict(paired=True, repeat=repeat), "Revisit"),
-    ):
-        result = dict(flag=True, best="Vraag", actual=0, **evidence)
+    for verdict, label in coach.VERDICTS.items():
+        # Deliberately omit the recheck and pair fields. Only the producer
+        # decides the grade, even when a summary has fewer fields.
+        result = dict(verdict=verdict, best="Vraag", actual=0)
         event = coach.replay(game, [result], read_only=True)["events"][0]
-        assert event["coaching"] == expected
+        assert event["coaching"] == label
         assert event["analysis"] == result
-    for result in (dict(fixed=dict(flag=True)), dict(forced=True, flag=True)):
+    legacy = dict(
+        flag=True, paired=True, best="Vraag", repeat=dict(best="Vraag", paired=True)
+    )
+    event = coach.replay(game, [legacy], read_only=True)["events"][0]
+    assert event["coaching"] == "Earlier flag"
+    assert event["analysis"] == legacy
+    for result in (
+        dict(fixed=dict(verdict="revisit")),
+        dict(unresolved=True),
+        dict(flag=False),
+    ):
         assert (
             "coaching" not in coach.replay(game, [result], read_only=True)["events"][0]
         )

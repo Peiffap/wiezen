@@ -181,6 +181,7 @@ const review = {
 const marked = structuredClone(review);
 marked.events[1].analysis = null;
 marked.events[1].position = {state:"running"};
+marked.events[4].coaching = "Unresolved";
 marked.events[4].analysis.options.push({...opt("D9", 1.58, 0.6), paired:true, contender:true});
 const exchanged = {
   ...review, key:"swapped", dealer:3, contract:"Miserie", side:[3], trump:null, target:0,

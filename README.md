@@ -135,9 +135,10 @@ start no searches. **Resume review** retries interrupted work.
 
 The move list marks your decisions in Player view. **!** means two paired
 comparisons confirmed the same better move, **=** marks interchangeable
-top choices, **?** marks an unresolved comparison and **…** means pending.
-Older flags without both paired comparisons remain in the details and
-Markdown as **Earlier flag**. Saved estimates and JSON stay unchanged.
+top choices, **?** means unresolved and **↔** means the recheck preferred
+another move. **…** means pending. The marks reflect the verdict saved by
+Rust. Older flags without a verdict remain in the details and Markdown as
+**Earlier flag**. Opening an archive never regrades a move.
 
 Hover, focus or tap **?** for help with the estimates, views, graph and move
 list. Escape closes the explanation. Play and Assist also offer **Reading
