@@ -280,7 +280,7 @@ def test_profile_preserves_fixed_work_and_accounts_for_individual_actions(scenar
 def test_archived_deals_and_fixed_draws(
     i, offset, scenario, prefix, fingerprint, choice, value, visits
 ):
-    """Archived bec929d7473b prefixes, with completed_tricks_v1 and vraag_signal_v1."""
+    """Archived bec929d7473b prefixes, with winning_signals_v2 and vraag_signal_v1."""
     seed = (1 << 60) + offset
     view = native.position_view(seed, prefix)
     assert view[-1] == fingerprint
@@ -298,7 +298,7 @@ def test_archived_deals_and_fixed_draws(
 @compiled
 @pytest.mark.parametrize("engine", ["rust_a", "review", "contract_ranks"])
 def test_one_private_group_uses_every_fixed_draw_and_replays_both_ids(engine):
-    assert native.RANK_GROUPING == "completed_tricks_v1"
+    assert native.RANK_GROUPING == "winning_signals_v2"
     prefix = [79, 30]
     view = native.position_view(15, prefix)
     assert view[2] == [33, 34]

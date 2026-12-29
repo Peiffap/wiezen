@@ -680,7 +680,12 @@ def assist():
             except ValueError as exc:
                 st.error(str(exc))
 
-        if expected == 0 and remaining and not forced:
+        if state.payout_fixed:
+            st.info(
+                "The score is fixed. Keep recording cards through trick 13 "
+                "so Review can reconstruct all four hands."
+            )
+        elif expected == 0 and remaining and not forced:
             live_advice.play_adviser(state, remaining, open_hands)
 
     # Automatic scoring and next game
@@ -696,10 +701,6 @@ def assist():
             )
         )
         tricks = list(state.tricks_won)
-        if sum(tricks) < 13:
-            st.info(
-                f"All payouts are fixed after {sum(tricks)} tricks. No further plays are needed."
-            )
         contract = state.contract
         declarer = state.declarer
         partner = state.partner
@@ -770,7 +771,7 @@ def assist():
             "opening_leader": state.opening_leader,
             "played_records": list(state.played_records),
             "tricks_won": tricks,
-            "ended_early": sum(tricks) < 13,
+            "ended_early": False,
             "decision_log": list(state.decision_log),
             "auction_log": state.auction_log,
             "utility_per_opponent": result["utility_per_opponent"],

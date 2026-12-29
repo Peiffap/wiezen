@@ -15,8 +15,10 @@ permitted exchange.
 
 Follow the led suit whenever possible. Otherwise discard any card or play
 trump. The highest trump wins, or the highest card of the led suit if no
-trump was played. The winner leads next. Stop after the first complete trick
-that fixes all four payouts. Abondance and either Solo end on reaching
+trump was played. The winner leads next. **Assist records all 13 tricks** so Review can
+reconstruct every hand. Once all four payouts are fixed, further cards
+cannot affect points. Bot games and score simulations stop at that first
+decisive trick. Abondance and either Solo end on reaching
 the target or when even winning all remaining tricks falls short. Piccolo
 ends early only if **every** declarer has at least two tricks. Either
 Miserie ends early only if every declarer has taken a trick. A failed

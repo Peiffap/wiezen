@@ -2,11 +2,13 @@
 
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.util import patch_config_options
 
+import live_advice
 import practice
 import practice_review
 import rules
@@ -469,8 +471,9 @@ def test_new_session_between_games_keeps_distinct_reviews(archive):
         click(app, "Everyone says No Troel")
         for action in ("Miserie", "Pass", "Pass", "Pass"):
             bid(app, action)
-        for suit in "CDSH":
-            play(app, suit + "2")
+        for rank in rules.RANKS:
+            for suit in "CDSH":
+                play(app, suit + rank)
         assert app.session_state["phase"] == "score"
         keys.append(app.session_state["manual_key"])
         click(app, "Apply calculated score and start next game")
@@ -578,13 +581,37 @@ def test_defender_enters_all_three_open_hands_before_play(monkeypatch):
     assert observed == [{p: sorted(hand[1:]) for p, hand in exposed.items()}]
 
 
-def test_miserie_failure_scores_after_one_trick_and_persists(archive):
+def test_assist_abondance_ten_keeps_recording_after_four_losses():
+    state = SimpleNamespace(
+        opening_leader=1,
+        opening_trump="S",
+        contract="Abondance 10",
+        target=10,
+        declarer=1,
+        partner=None,
+        miserie_players=None,
+    )
+    records = []
+    pos = practice.play_state(state, records)
+    for trick, rank in enumerate(rules.RANKS):
+        for seat in (1, 2, 3, 0) if not trick else (2, 3, 0, 1):
+            assert pos["phase"] == "play" and pos["play_actor"] == seat
+            records.append((seat, "HCSD"[seat] + rank))
+            pos = practice.play_state(state, records)
+            assert pos["payout_fixed"] == (len(records) >= 16)
+    assert pos["phase"] == "score" and pos["tricks_won"] == [0, 0, 13, 0]
+
+
+def test_miserie_failure_still_records_all_tricks_for_review(archive, monkeypatch):
     app = ordinary_auction()
     for action in ("Miserie", "Pass", "Pass", "Pass"):
         bid(app, action)
     for suit in "CDSH":
         play(app, suit + "2")
-    assert app.session_state["phase"] == "score"
+    assert app.session_state["phase"] == "play"
+    assert app.session_state["payout_fixed"]
+    assert any("score is fixed" in box.value for box in app.info)
+    assert not any(b.label.startswith("Apply calculated score") for b in app.button)
     key = app.session_state["manual_key"]
     assert app.button(key="undo_card").proto.shortcut == "left"
     assert not any(b.key == "redo_card" for b in app.button)
@@ -594,8 +621,9 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     assert app.info and not app.get("download_button")
     assert not any(b.proto.shortcut in ("left", "right") for b in app.button)
     app.segmented_control(key="practice_page").select("Assist").run()
-    assert app.session_state["phase"] == "score"
+    assert app.session_state["phase"] == "play"
     app.button(key="undo_card").click().run()
+    assert not app.session_state["payout_fixed"]
     assert not app.exception
     assert app.session_state["phase"] == "play"
     assert app.button(key="redo_card").proto.shortcut == "right"
@@ -607,16 +635,28 @@ def test_miserie_failure_scores_after_one_trick_and_persists(archive):
     app.segmented_control[0].select("Assist").run().run()
     assert app.session_state["played"] == ["C2", "D2", "S2"]
     play(app, "H3")
+    assert app.session_state["payout_fixed"] and not app.session_state["redo_cards"]
+    monkeypatch.setattr(live_advice, "play_adviser", lambda *_: pytest.fail("settled"))
+    play(app, "C2")
+    assert app.error and len(app.session_state["played_records"]) == 4
+    for rank in rules.RANKS[1:]:
+        for suit in "CDSH":
+            play(app, suit + ("2" if suit == "H" and rank == "3" else rank))
+            assert not app.error and app.session_state["payout_fixed"]
     assert app.session_state["phase"] == "score"
-    assert not app.session_state["redo_cards"]
-    assert not any(b.key == "redo_card" for b in app.button)
+    app.button(key="undo_card").click().run()
+    assert app.session_state["phase"] == "play" and app.session_state["payout_fixed"]
+    app.button(key="redo_card").click().run()
+    assert app.session_state["phase"] == "score"
     click(app, "Apply calculated score and start next game")
     assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
     view = practice_review.selected(practice_review.HISTORY, key)["game"]
-    assert view["source"] == "manual" and not practice_review.fixed_available(view)
-    assert view["records"][-1] == [0, "H3"]
+    assert view["source"] == "manual" and practice_review.fixed_available(view)
+    assert list(practice_review.automatic_seats(view)) == list(range(4))
+    assert view["records"][3] == [0, "H3"]
     game = view
-    assert game["ended_early"] and len(game["records"]) == 4
+    assert not game["ended_early"] and len(game["records"]) == 52
+    assert game["tricks_won"] == [0, 13, 0, 0]
     assert game["scores"] == [7, -21, 7, 7]
     assert app.session_state["scores"] == game["scores"]
     assert app.text_input(key="draft_hand").value == ""

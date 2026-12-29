@@ -580,7 +580,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PAIRED_REVIEW", 1)?;
     m.add("EXTENDED_REVIEW", true)?;
     m.add("API_VERSION", 16)?;
-    m.add("RANK_GROUPING", "completed_tricks_v1")?;
+    m.add("RANK_GROUPING", "winning_signals_v2")?;
     m.add("AUCTION_POLICY", AUCTION_POLICY)?;
     #[cfg(feature = "rl")]
     table::register(m)?;

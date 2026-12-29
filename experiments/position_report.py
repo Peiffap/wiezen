@@ -110,7 +110,10 @@ def method(engine, build):
             " Vraag suggests a stronger hand even after passes. The asker expects"
             " responders to take that signal into account."
         )
-    if build.get("rank_grouping") == "completed_tricks_v1" and engine in (
+    if build.get("rank_grouping") in (
+        "completed_tricks_v1",
+        "winning_signals_v2",
+    ) and engine in (
         "rust_a",
         "fixed_shortlist",
         "review",
@@ -126,6 +129,8 @@ def method(engine, build):
             " Search groups equivalent private cards across gaps left by completed tricks. "
             "The lowest card represents each group."
         )
+        if build.get("rank_grouping") == "winning_signals_v2":
+            description += " Winning replies in the top live run are evaluated separately before fourth hand."
     return role, description
 
 

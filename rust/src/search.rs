@@ -235,7 +235,28 @@ pub(super) struct Evidence<'a> {
 
 impl Evidence<'_> {
     pub(super) fn choices(&self, position: Position, legal: Hand) -> decision::CardChoices {
-        decision::CardChoices::new(legal, self.ranks(), position.spent)
+        let mut choices = decision::CardChoices::new(legal, self.ranks(), position.spent);
+        // In second or third hand the next player sees the physical card.
+        // Taking with the highest live rank proves that nobody can beat it
+        // in suit. A lower winner from the same private run does not.
+        if choices.kept != legal && matches!(position.left % 4, 2 | 3) {
+            let lead = position.lead.unwrap();
+            let winner = position.winning.unwrap().card;
+            for suit in [Some(lead), position.spec.trump.filter(|&s| s != lead)]
+                .into_iter()
+                .flatten()
+            {
+                let live = (0x1fff_u64 << (13 * suit as u8)) & !position.spent;
+                let top = live.isolate_highest_one();
+                if legal.0 & top != 0 {
+                    let card = Card::from_index(top.trailing_zeros() as u8);
+                    if beats(card, winner, lead, position.spec.trump) {
+                        choices.separate_run(card);
+                    }
+                }
+            }
+        }
+        choices
     }
 
     pub(super) fn ranks(&self) -> Ranks {
@@ -484,6 +505,52 @@ mod tests {
             (!matches!(label, "Miserie" | "Miserie op tafel" | "Piccolo")).then_some(Suit::Hearts);
         let spec = ContractSpec::new(0, None, label, target, trump, 0).unwrap();
         Position::new(spec, won, &Trick::default())
+    }
+
+    #[test]
+    fn only_a_winning_top_run_with_replies_left_is_split() {
+        let ev = Evidence {
+            belief: None,
+            contract_ranks: false,
+            public: [Hand::default(); 4],
+            played: [Hand::default(); 4],
+            voids: [0; 4],
+            declaration: None,
+            opening: None,
+            complete: false,
+            swap: None,
+        };
+        let reps = |prefix: &[&str], legal: &[&str]| {
+            let mut pos = position("Abondance 10", 10, [0; 4]);
+            for text in prefix {
+                pos.play(Card::parse(text).unwrap());
+            }
+            let mut hand = Hand::default();
+            for text in legal {
+                hand.insert(Card::parse(text).unwrap()).unwrap();
+            }
+            let choices = ev.choices(pos, pos.legal(hand));
+            hand.cards()
+                .map(|c| Card::from_index(choices.representative(c) as u8).text())
+                .collect::<Vec<_>>()
+        };
+        let cards = ["C3", "C4", "CJ", "CQ", "CK"];
+        // The ace is still unseen, or is winning this trick.
+        let grouped = ["C3", "C3", "CJ", "CJ", "CJ"];
+        assert_eq!(reps(&["C8"], &cards), grouped);
+        assert_eq!(reps(&["C8", "CA"], &cards), grouped);
+        let mut plays = vec!["CA", "C2", "C5", "C6", "C8"];
+        let split = ["C3", "C3", "CJ", "CQ", "CK"];
+        assert_eq!(reps(&plays, &cards), split);
+        plays.push("C9");
+        assert_eq!(reps(&plays, &cards), split);
+        plays.push("C10");
+        assert_eq!(reps(&plays, &cards), grouped);
+        // A trump already beats the club run. A higher ruff can still signal.
+        plays.truncate(5);
+        plays.push("H2");
+        assert_eq!(reps(&plays, &cards), grouped);
+        assert_eq!(reps(&plays, &["HK", "HA"]), ["HK", "HA"]);
     }
 
     #[test]

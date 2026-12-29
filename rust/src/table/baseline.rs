@@ -89,7 +89,7 @@ pub(super) fn card_choices(g: &Game, strict: bool) -> decision::CardChoices {
     let pos = g.position();
     let mut ev = evidence(g);
     ev.contract_ranks = strict;
-    decision::CardChoices::new(pos.legal(g.hands[pos.next as usize]), ev.ranks(), pos.spent)
+    ev.choices(pos, pos.legal(g.hands[pos.next as usize]))
 }
 
 #[derive(Default)]
@@ -241,7 +241,7 @@ pub(super) fn play(
         true,
         g.exchange,
     )?;
-    let cards = decision::CardChoices::new(pos.legal(known[actor as usize]), ev.ranks(), pos.spent);
+    let cards = ev.choices(pos, pos.legal(known[actor as usize]));
     let rows = decision::cards(pos, ev, &sampler, cards, 1, plan, work.auction.adaptive)?;
     let best = rows.first().ok_or("missing card")?;
     work.estimate = Some(best.points);

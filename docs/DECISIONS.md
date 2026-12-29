@@ -9,9 +9,11 @@ Extend the published shortfall progression to zero tricks. Piccolo sits
 between Abondance 9 and 10 and pays five points per opponent for exactly one
 trick. It shares the three-declarer limit and settlement mechanics of Miserie.
 
-End live games and duplicate games after the first complete trick that
-fixes every seat's payout. Preserve the observed prefix. A partial record
-supports public-information review. Require the complete deal for hindsight.
+Assist records all 52 cards of every played contract. Keep validating cards
+and tracking the actual winners after payouts become fixed. Skip live advice
+then, and wait for confirmation after trick 13 before saving and reviewing.
+Bot games and duplicate games still end when every payout is fixed.
+Preserve partial archives. Hindsight requires the complete deal.
 
 ## Unjoined Vraag and card export units
 
@@ -129,7 +131,7 @@ explicit choices. Preserve retired experiments in Git and reports.
 
 ## Postgame coaching
 
-Archive both tables locally as soon as the score is fixed. Keep manual
+Archive Play at settlement and Assist after confirmation. Keep manual
 standings independent. Review manual games before bot games, oldest
 queued first within each group. Let a running bot review finish and save
 its current estimate before switching. Resume with the first missing
@@ -141,8 +143,17 @@ the same deal, clocks, policy and native build. Checkpoint each perspective
 independently. Publish a complete personal run in one transaction and keep
 earlier runs selectable. Load estimates for the selected deal only.
 
-Use the same rank groups throughout Rust A, including searches inside a
-bid and both review views. Group legal private ranks in one suit, skipping
+Keep physical cards distinct when a player can show the highest remaining
+rank in a suit by taking the lead in second or third hand. Evaluate each
+card in that winning run on the same deals. The following seats observe
+only the card shown. This can change a partner's decision to trump, or
+an opponent's decision to spend a high card. Do not prescribe which
+rank to play. Use this rule in advice, table decisions, execution, replay
+and both review views. Keep the compact approximation inside simulated
+replies and low-level trees. Leads, discards and fourth hand retain the
+ordinary grouping, so longer-term signalling remains an approximation.
+
+Group legal private ranks in one suit, skipping
 only cards from completed tricks. Preserve live public identities and the
 whole current trick. Estimate each group once so interchangeable cards
 cannot create false coaching flags. Keep every legal card selectable.
