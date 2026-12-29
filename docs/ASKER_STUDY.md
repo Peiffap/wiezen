@@ -112,3 +112,14 @@ forced cases separately. Keep standing and other contracts separate.
 Keep model estimates and the actual hands separate until sealing
 all selections and forecasts. Do not mix these results with the
 original third-bidder panel or the pricing-stream experiment.
+
+Use the matched asker probe from [the Rust protocol](ORDERED_PROBE.md)
+with RELEASE and SHA set to the exact source revision and executable
+digest. Set ROOT to a fresh directory. The generator verifies the
+entire opening replay and runs on complete serial batches. Use
+`--limit 1` for the first batch and omit that flag to continue.
+A pause file in ROOT prevents launching the next stage.
+
+```sh
+nice -n 15 uv run --no-sync python -m experiments.mechanism.asker_panel "$ROOT" "$PROBE" "$RELEASE" "$SHA"
+```
