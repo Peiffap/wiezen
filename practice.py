@@ -433,7 +433,7 @@ def undo_play():
 
 def validate_manual_card(state, actor, card):
     """Apply the same public constraints to the picker and to typed input."""
-    rules.validate_play(
+    return rules.validate_play(
         state.your_hand,
         state.played_records,
         actor,
@@ -452,13 +452,7 @@ def validate_manual_card(state, actor, card):
 
 def possible_cards(state, actor):
     """Offer only cards consistent with the recorded facts, never a guessed hand."""
-    codec = strategy.require_native().cards
-    for card in codec.unseen([codec.mask(state.your_hand), codec.mask(state.played)]):
-        try:
-            validate_manual_card(state, actor, card)
-        except ValueError:
-            continue
-        yield card
+    return validate_manual_card(state, actor, rules.MENU)
 
 
 def manual_table(state, actor, *, bids=None, cards=()):

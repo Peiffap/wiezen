@@ -246,6 +246,8 @@ def _check_position(
     visible,
     exchange=None,
     refused=None,
+    *,
+    menu=None,
 ):
     """Require a legal completion after accounting for all public ownership."""
     owners = [(0, c) for c in hand]
@@ -263,7 +265,7 @@ def _check_position(
         declaration = (name, caller, partner[0] if partner else None)
         _seats(caller, *(p for p in partner if p is not None))
     _seats(*(p for p, _ in owners), *(p for p, _ in records))
-    _native().validate_position(
+    args = (
         codec.records(owners),
         codec.records([tuple(play) for play in records]),
         declaration,
@@ -272,6 +274,13 @@ def _check_position(
         if exchange
         else None,
     )
+
+    if menu is not None:
+        return codec.labels(_native().possible_cards(*args, *menu))
+    _native().validate_position(*args)
+
+
+MENU = object()
 
 
 def validate_play(
@@ -290,18 +299,18 @@ def validate_play(
     refused=None,
 ):
     """Check a proposed play before committing it to the manual entry log."""
-    plays = [*records, (seat, card)]
+    plays = records if card is MENU else [*records, (seat, card)]
     opening = None
     if contract in ("Troel", "Troela"):
-        if plays[0][0] != partner:
+        if (plays[0][0] if plays else seat) != partner:
             raise ValueError("The Troel/Troela partner must open")
         declaration = (contract, declarer, partner)
-        opening = plays[0][1]
+        opening = plays[0][1] if plays else None
     if exchange and contract != "Miserie":
         raise ValueError("Only closed Miserie allows a card exchange")
     if open_hands and contract != "Miserie op tafel":
         raise ValueError("Only open Miserie exposes hands")
-    _check_position(
+    return _check_position(
         hand,
         plays,
         dealer,
@@ -311,6 +320,9 @@ def validate_play(
         open_hands,
         exchange,
         refused,
+        menu=(seat, not plays and contract in ("Troel", "Troela"))
+        if card is MENU
+        else None,
     )
 
 
