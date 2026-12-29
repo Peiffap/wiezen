@@ -95,8 +95,9 @@ verify recording and settlement only. Never count it as policy evidence.
 
 ## Terminal record and checks
 
-Emit a single audit row keyed by `deal, repeat, asker, responder` with
-absolute seat IDs 0–3. Each field `00`, `10`, `01`, `11` contains four
+Emit one flat row per assignment and repeat. Use a string `deal` ID,
+integer `repeat` (0 or 1) and assigned absolute integer seats `asker`
+and `responder` (0–3). Each field `00`, `10`, `01`, `11` contains four
 signed integer seat deltas in absolute order. Use `Game::scores` only at
 `Done`, checking exact integer conversion and zero sum. Retain every
 non-ask, unavailable offer, overcall, lone game and decline. A true
@@ -131,6 +132,6 @@ outcomes directly from Rust, preserving unavailable branches.
   only complete paired records to the independent payoff audit.
 
 Bench owns [panel selection, coverage and uncertainty](https://github.com/Peiffap/wiezen/pull/219).
-The coordinator owns payoff contrasts on completed rows. Engine owns the future test-only
-fixture and its removal at decision. No registration, implementation,
+The coordinator owns payoff contrasts on completed rows. Engine owns the
+future test-only fixture and its removal at decision. No registration, implementation,
 participant data, synthetic run or policy change is authorized here.
