@@ -76,3 +76,37 @@ from the before test with the constants asserted in the after test.
   plans. Neither hash-table overhead nor temporary allocations enter this
   field. Use the separate heap build for live bytes. A witness has no
   sampling mass, so the picker reports no ticket or deal counters.
+
+## Compact suit rows
+
+Compare `703bf6f` and `00fb779` in fresh archives using the same `outer.rs`
+adapter. For counted builds only, after the common search patch and the
+module copies above, apply `compact-counted.patch` at each archive root
+instead of the historical outer counter patches. Use the same outer fixture
+and stream checks. On the candidate also run the exact tests
+`sampling::tests::suit_split_preserves_endpoints_and_all_suit_counts` and
+`sampling::tests::private_ace_fallback_keeps_the_exact_deal_and_rng_position`.
+Keep the compact patch out of heap and plain builds.
+
+The search panel admits only bidding and play with at least two action
+groups. Each call to `baseline::select` creates one root sampler in
+`auction::evaluate` or `baseline::play`. Fixed work disables the timed
+exact-play shortcut. The budget draws once per sweep with width one and
+no stratification. Shortlist confirmation reuses the auction sampler.
+Declining an unjoined Vraag scores zero on the same sweeps as accepting.
+Together the initial and confirmation draws consume exactly 96 sweeps.
+
+After eight rejected private proposals, `PrivateDraws::sample` builds
+another exact sampler for a single draw. The counted patch checks the
+number of these calls against both `plans - 1` and `draws - 96` on each
+search. It also checks that no such calls occur in component runs. All
+successful exact plans contribute their ordered masses and stored splits.
+For each view, divide the regular zero-draw component split count by its
+plan count exactly to obtain the root count. Subtract that from the
+search split count for the cumulative private fallback contribution.
+
+Require equality of every counted field except `capacity`. This field
+sums positive row lengths times the compiled entry size across plans
+(32 bytes before, 24 after). An unconstrained root has zero suit splits.
+Heap and plain rows have no split counters. Read peak and retained
+bytes only from the heap panel.
