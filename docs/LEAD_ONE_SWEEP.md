@@ -1,11 +1,11 @@
 # Can one search sweep explain an opening lead?
 
-**Design only.** The [first cost pilot](OPENING_LEAD_EVIDENCE.md) exhausted
+**Test-only study.** The [first cost pilot](OPENING_LEAD_EVIDENCE.md) exhausted
 its budget with zero complete two-repeat deals. Try a cheaper model of
 the leader's choice. Keep the teacher, the paired negative control and
 the next player's information fixed. The question is whether one noisy
 search helps predict card owners. Rust A remains the reference. This
-proposal authorizes no build, data collection or change to play.
+protocol authorizes no build, data collection or change to play.
 
 ## Cost and coverage first
 
@@ -107,7 +107,8 @@ mean owner log loss on the teacher branch**. Lower favors lead evidence.
 Use every publicly voluntary opening with scoreable cards, including
 coincident leads and zero differences. Exclude the played card, known
 cards and mechanically forced owners using Rust feasibility. Mix 0.001
-uniform mass over feasible owners for reporting only. Average over cards,
+uniform mass over feasible owners for reporting only. Repeat the loss
+calculation at 0.0001 and 0.01 as sensitivity checks. Average over cards,
 then repeats, then equally over deals. Count empty score sets. Report
 10,000 paired whole-deal bootstrap resamples, 95% descriptive intervals,
 leave-one-deal ranges, worst losses and unfloored true-owner zeros.
@@ -140,3 +141,38 @@ Engine owns any reviewed test-only Rust comparison and its retirement.
 Bench owns inventory, manifests, independent checks and scheduling.
 Require separate review of the proposed probe and exact disjoint inputs
 before requesting a pilot.
+
+## Synthetic Rust preflight
+
+Use the locked release test binary with feature `rl`, one test thread
+and unrelated Wiezen options cleared. Use `--exact --ignored --show-output`
+for each file driver. Each consumes a fresh input file and creates a new
+output file. Retain the [record layout and hash conventions](https://github.com/Peiffap/wiezen/blob/539b1df/docs/OPENING_LEAD_EVIDENCE.md#native-probe-interface)
+with the one-sweep settings above. The four-call mode is absent.
+
+| Test | File variable prefix | Synthetic input |
+|---|---|---|
+| `table::ordered_fixtures::ordered_teacher` | `WIEZEN_TEACHER` | `0 810 192 0 256` |
+| `table::opening_lead::lead_pair` | `WIEZEN_LEAD` | `15 79 700 701` |
+| `table::opening_lead::lead_bank` | `WIEZEN_LEAD` | `15 79,30 800 900 1000` |
+| `table::opening_lead::lead_truth` | `WIEZEN_LEAD` | `15 79,30` |
+
+Append `_INPUT` and `_OUTPUT` to each prefix. The bank fixture is an
+independent physical prefix. Only the synthetic fixture may exercise
+the label exporter during preflight. Keep its file separate.
+
+Each bank now has exactly 64 votes. Proposal j reserves call key
+`first + j`. For a searched proposal, hits are 0 or 1 and calls and
+draws are both 1. For a single group, hits are 1 with no calls. Forced
+votes report `-`, unit factors and zero work. Check all 64 rows even
+when the raw forecast falls back. Fold only executed calls into the
+key digest. Verify both support flags and the per-proposal charges.
+
+Compare uncapped output with the same requests under a sufficient
+`WIEZEN_VISIT_CAP`. Require byte equality and one final
+`charged total remaining` line in each successful capped log. Check a
+limit of one on each positive-cost fixture for failure without a
+success charge. Also run the nonignored `table::opening_lead::`
+controls and `table::ordered_probe::opening_instrumentation_keeps_original_v2_bank`.
+The cost pilot may use only the first three drivers after its separate
+freeze and clearance. Retire the probe with the study decision.

@@ -46,7 +46,7 @@ pub(super) fn history(g: &Game) -> Result<History, String> {
 }
 
 // Non-cryptographic identity checks for synthetic fixtures only.
-fn mix(hash: u64, x: u64) -> u64 {
+pub(super) fn mix(hash: u64, x: u64) -> u64 {
     (hash ^ x).wrapping_mul(0x100000001b3)
 }
 
@@ -75,7 +75,7 @@ enum Scope {
     Fixed,
 }
 
-fn summarize(
+pub(super) fn summarize(
     out: &mut String,
     arm: &str,
     deals: &[[Hand; 4]],
@@ -123,6 +123,43 @@ fn bank(
     settings: Settings,
     matched: bool,
 ) -> Result<String, String> {
+    Ok(sample_bank(g, scope, count, bank_seed, settings, matched, None)?.out)
+}
+
+pub(super) struct Bank {
+    pub out: String,
+    pub known: [Hand; 4],
+    pub deals: Vec<[Hand; 4]>,
+    pub logs: Vec<f64>,
+    pub facts: Vec<[(usize, usize); 4]>,
+    pub tickets: u64,
+    pub pricing: u64,
+    pub visits: u64,
+}
+
+pub(super) fn opening_bank(
+    g: &Game,
+    count: usize,
+    seed: u64,
+    pricing: u64,
+    cap: &mut ordered::VisitCap,
+) -> Result<Bank, String> {
+    let settings = ordered::Config::candidate(pricing, false).outer;
+    sample_bank(g, Scope::Outer, count, seed, settings, true, Some(cap))
+}
+
+fn sample_bank(
+    g: &Game,
+    scope: Scope,
+    count: usize,
+    bank_seed: u64,
+    settings: Settings,
+    matched: bool,
+    mut lead: Option<&mut ordered::VisitCap>,
+) -> Result<Bank, String> {
+    let mut tickets = 0;
+    let mut pricing = 0;
+    let mut visits = 0;
     settings.validate()?;
     if !(1..=4096).contains(&count)
         || (scope == Scope::Fixed && count != 1)
@@ -158,6 +195,13 @@ fn bank(
         let offset = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut rng = StdRng::seed_from_u64(bank_seed.wrapping_add(offset));
         let hands = match scope {
+            Scope::Outer if lead.is_some() => {
+                let (sample, digest) =
+                    crate::sampling::private_audit::root_tickets(|| sampler.draw(&mut rng));
+                tickets = mix(tickets, digest);
+                budget::reset_visits();
+                sample?
+            }
             Scope::Outer => sampler.draw(&mut rng)?,
             Scope::Inner => g.sample(&mut rng)?.hands,
             Scope::Fixed => g.hands,
@@ -186,47 +230,57 @@ fn bank(
         };
         let mid = (ordered::worlds(), budget::last_tree_visits());
         let mut event_work = mid;
-        let b = history.log_weight(proposal, settings, |j, event, hand, menu, factor| {
-            let why = if proposal.fixed_outer {
-                "fixed"
-            } else if event.actor == observer {
-                "own"
-            } else {
-                "include"
-            };
-            let digest = hand.map_or(0, |h| view(&history, j, h));
-            let now = (ordered::worlds(), budget::last_tree_visits());
-            write!(
-                out,
-                "event {i} {j} {} {} {why} {digest:016x} {factor} {} {}",
-                event.actor,
-                id(event.observed),
-                now.0 - event_work.0,
-                now.1 - event_work.1
-            )
-            .unwrap();
-            event_work = now;
-            if menu.is_empty() {
-                if matches!(event.observed, Action::Bid(_)) {
-                    for bid in event.prefix.legal_bids() {
-                        write!(out, " {}", bid_id(bid)).unwrap();
-                    }
-                } else {
-                    write!(out, " {ACCEPT} {DECLINE}").unwrap();
+        let mut price = || {
+            history.log_weight(proposal, settings, |j, event, hand, menu, factor| {
+                if hand.is_some() {
+                    pricing = mix(pricing, settings.event_seed(j));
                 }
-            }
-            for price in menu {
+                let why = if proposal.fixed_outer {
+                    "fixed"
+                } else if event.actor == observer {
+                    "own"
+                } else {
+                    "include"
+                };
+                let digest = hand.map_or(0, |h| view(&history, j, h));
+                let now = (ordered::worlds(), budget::last_tree_visits());
                 write!(
                     out,
-                    " {}:{}:{}",
-                    id(price.action),
-                    price.points,
-                    price.probability
+                    "event {i} {j} {} {} {why} {digest:016x} {factor} {} {}",
+                    event.actor,
+                    id(event.observed),
+                    now.0 - event_work.0,
+                    now.1 - event_work.1
                 )
                 .unwrap();
-            }
-            out.push('\n');
-        })?;
+                event_work = now;
+                if menu.is_empty() {
+                    if matches!(event.observed, Action::Bid(_)) {
+                        for bid in event.prefix.legal_bids() {
+                            write!(out, " {}", bid_id(bid)).unwrap();
+                        }
+                    } else {
+                        write!(out, " {ACCEPT} {DECLINE}").unwrap();
+                    }
+                }
+                for price in menu {
+                    write!(
+                        out,
+                        " {}:{}:{}",
+                        id(price.action),
+                        price.points,
+                        price.probability
+                    )
+                    .unwrap();
+                }
+                out.push('\n');
+            })
+        };
+        let b = match lead.as_deref_mut() {
+            Some(cap) => cap.call(price)?,
+            None => price()?,
+        };
+        visits += budget::last_tree_visits() - mid.1;
         let key = hands.map(|h| h.0);
         let digest = if proposal.fixed_outer {
             0
@@ -256,13 +310,22 @@ fn bank(
     } else {
         vec![]
     };
-    for (arm, log) in [("A", control), ("U", vec![0.; count]), ("B", candidate)] {
-        let weights = summarize(&mut out, arm, &deals, &known, &log);
+    for (arm, log) in [("A", &control), ("U", &vec![0.; count]), ("B", &candidate)] {
+        let weights = summarize(&mut out, arm, &deals, &known, log);
         if !facts.is_empty() {
             mechanism::forecasts(&mut out, arm, observer, &facts, &weights);
         }
     }
-    Ok(out)
+    Ok(Bank {
+        out,
+        known,
+        deals,
+        logs: candidate,
+        facts,
+        tickets,
+        pricing,
+        visits,
+    })
 }
 
 #[test]
@@ -1747,4 +1810,15 @@ fn matched_tricks_preserve_paired_choices_and_keep_settlement_separate() {
     );
     assert!(settled("0@5@171@180", &path).is_err());
     assert_eq!(settled(token, &[53, 52, 52, 52, DECLINE]).unwrap(), "other");
+}
+
+#[test]
+fn opening_instrumentation_keeps_original_v2_bank() {
+    let g = positions::replay(15, &[79, 30]).unwrap();
+    let settings = ordered::Config::candidate(901, false).outer;
+    let standard = bank(&g, Scope::Outer, 4, 801, settings, true).unwrap();
+    let instrumented = opening_bank(&g, 4, 801, 901, &mut ordered::VisitCap::default()).unwrap();
+    assert_eq!(standard, instrumented.out);
+    assert_ne!(instrumented.tickets, 0);
+    assert_ne!(instrumented.pricing, 0);
 }
