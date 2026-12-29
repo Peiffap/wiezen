@@ -6,7 +6,7 @@ use super::{
     player::{valid_clock, Clock, Player, Policy},
 };
 use pyo3::{exceptions::PyValueError, prelude::*};
-use rand::{rngs::StdRng, RngExt, SeedableRng};
+use rand::RngExt;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -47,6 +47,11 @@ type Decision = (
 );
 type RecordedMatch = (Match, [Counters; 4], Vec<Decision>);
 
+fn paid_keys(seed: u64) -> impl FnMut() -> u64 {
+    let mut rng = super::table_rng(seed);
+    move || rng.random()
+}
+
 fn play_deal(seed: u64, players: [&Player; 4], logging: bool) -> Result<RecordedMatch, String> {
     let mut history = Vec::new();
     let (result, work) = play_match(
@@ -68,7 +73,7 @@ fn play_match(
     mut choose: impl FnMut(&Player, &Game, &[usize], u64, &mut Work) -> Result<(usize, u64), String>,
 ) -> Result<(Match, [Counters; 4]), String> {
     let mut work = players.map(|p| p.policy.work());
-    let mut streams = StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e);
+    let mut next_key = paid_keys(seed);
     let mut visits = [0; 4];
     let mut seconds = [0.; 4];
     while let Some(actor) = game.actor() {
@@ -81,7 +86,7 @@ fn play_match(
             (*only, 0, Duration::ZERO)
         } else {
             let start = Instant::now();
-            let (action, count) = choose(players[p], &game, &legal, streams.random(), w)?;
+            let (action, count) = choose(players[p], &game, &legal, next_key(), w)?;
             (action, count, start.elapsed())
         };
         visits[p] += count;

@@ -1,12 +1,31 @@
 //! Synthetic file driver for the existing match loop. See docs/FIXED_DUPLICATE_WIRE.md.
 use super::{ordered, validate, Budget, Call, Decision, Game, Ledger, Rotation};
+use crate::{
+    auction, budget,
+    decision::CardChoices,
+    table::{table_root, tournament::paid_keys},
+};
 use std::{
     collections::{HashMap, HashSet},
-    env, fs,
+    env,
+    fmt::{Display, Write as _},
+    fs,
     io::{self, Write},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Request = (u64, u64, u64, u64, [u8; 4]);
+
+fn csv(values: impl IntoIterator<Item = impl Display>) -> String {
+    let mut field = String::new();
+    for value in values {
+        if !field.is_empty() {
+            field.push(',');
+        }
+        write!(field, "{value}").unwrap();
+    }
+    field
+}
 
 fn steps(
     out: &mut impl Write,
@@ -26,12 +45,7 @@ fn steps(
         )?;
         if n > 1 {
             let call = calls.next().ok_or("missing paid call")?;
-            let menu = call
-                .legal
-                .iter()
-                .map(usize::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
+            let menu = csv(&call.legal);
             writeln!(
                 out,
                 "call {i} {r} {t} {} {} {} {menu} {} {} {}",
@@ -128,7 +142,7 @@ pub(super) fn board(
 
 // Check every request before consuming any visits. Absolute board-to-order
 // binding is checked independently by the scheduler against rl.rotations.
-fn rows(input: &str, out: &mut impl Write, status: &mut impl Write, limit: u64) -> Result<()> {
+fn requests(input: &str, max_sweeps: u64) -> Result<Vec<Request>> {
     let mut boards = HashMap::new();
     let mut seeds = HashMap::new();
     let mut tiers = HashSet::new();
@@ -143,8 +157,8 @@ fn rows(input: &str, out: &mut impl Write, status: &mut impl Write, limit: u64) 
             .map_err(|_| "expected eight duplicate fields")?;
         let masks = [a.try_into()?, b.try_into()?, c.try_into()?, d.try_into()?];
         validate(masks)?;
-        if !(1..=4096).contains(&bids)
-            || !(1..=4096).contains(&cards)
+        if !(1..=max_sweeps).contains(&bids)
+            || !(1..=max_sweeps).contains(&cards)
             || !tiers.insert((id, bids, cards))
             || *boards.entry(id).or_insert((seed, masks)) != (seed, masks)
             || *seeds.entry(seed).or_insert(id) != id
@@ -153,8 +167,15 @@ fn rows(input: &str, out: &mut impl Write, status: &mut impl Write, limit: u64) 
         }
         requests.push((id, seed, bids, cards, masks));
     }
-    if requests.is_empty() || limit == 0 {
-        return Err("expected duplicate requests and positive visit limit".into());
+    if requests.is_empty() {
+        return Err("expected duplicate requests".into());
+    }
+    Ok(requests)
+}
+
+fn rows(input: &str, out: &mut impl Write, status: &mut impl Write, limit: u64) -> Result<()> {
+    if limit == 0 {
+        return Err("expected positive visit limit".into());
     }
     let mut cost = Budget {
         bids: 0,
@@ -164,7 +185,7 @@ fn rows(input: &str, out: &mut impl Write, status: &mut impl Write, limit: u64) 
             used: 0,
         },
     };
-    for (i, (id, seed, bids, cards, masks)) in requests.into_iter().enumerate() {
+    for (i, (id, seed, bids, cards, masks)) in requests(input, 4096)?.into_iter().enumerate() {
         cost.bids = bids;
         cost.cards = cards;
         board(&mut cost, id, seed, masks, i, out, drop)?;
@@ -172,6 +193,45 @@ fn rows(input: &str, out: &mut impl Write, status: &mut impl Write, limit: u64) 
     let used = cost.ledger.used;
     writeln!(status, "charged {used} {}", limit - used)?;
     Ok(())
+}
+
+// Expand deterministic parents only. No game, deal sampling or inference.
+// The same paid ordinal can have different phases on diverging paths.
+const SLOTS: usize = 128;
+const SWEEPS: usize = 32;
+
+fn keys(input: &str, out: &mut impl Write) -> Result<()> {
+    let mut seen = HashSet::new();
+    for (id, seed, ..) in requests(input, SWEEPS as u64)? {
+        if !seen.insert(id) {
+            continue;
+        }
+        writeln!(out, "root {id} {seed} {}", table_root(seed))?;
+        let mut next_key = paid_keys(seed);
+        for j in 0..SLOTS {
+            let k = next_key();
+            let alias = CardChoices::physical_seed(k);
+            writeln!(out, "key {id} {j} {k} {alias}")?;
+            let sweeps = std::array::from_fn::<_, SWEEPS, _>(|i| budget::sweep_seeds(k, i as u64));
+            let deals = csv(sweeps.map(|s| s.0));
+            let rolls = csv(sweeps.map(|s| s.1));
+            let parents = csv(sweeps.map(|s| auction::evidence_seed(s.1)));
+            writeln!(out, "sweeps {id} {j} {deals} {rolls} {parents}")?;
+            let settings = ordered::Config::candidate(k, false).outer;
+            let events = csv((0..SLOTS).map(|h| settings.event_seed(h)));
+            writeln!(out, "events {id} {j} {} {events}", settings.seed)?;
+        }
+    }
+    out.flush()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "deterministic reservations only, see docs/FIXED_DUPLICATE_WIRE.md"]
+fn duplicate_keys() -> Result<()> {
+    let input = fs::read_to_string(env::var("WIEZEN_DUPLICATE_INPUT")?)?;
+    let mut out = io::BufWriter::new(fs::File::create_new(env::var("WIEZEN_DUPLICATE_OUTPUT")?)?);
+    keys(&input, &mut out)
 }
 
 #[test]
@@ -185,8 +245,82 @@ fn fixed_duplicate() -> Result<()> {
 
 const FIRST: &str = "0 0 2 1 3 6 12 9\n";
 
+// Compare the preflight with the actual paid calls in the synthetic file.
+// The original match checks also reconstruct the historical RNG independently.
+fn check_keys(input: &str, trace: &str) {
+    let mut out = Vec::new();
+    keys(input, &mut out).unwrap();
+    let mut records = std::str::from_utf8(&out).unwrap().lines();
+    let root = 0x9d8f8c7c40e_u64;
+    assert_eq!(records.next().unwrap(), format!("root 0 0 {root}"));
+    let mut reserved = HashSet::from([0, root]);
+    let mut paid = Vec::new();
+    for j in 0..128 {
+        let mut read = |tag: &str| {
+            let line = records.next().unwrap();
+            line.strip_prefix(&format!("{tag} 0 {j} "))
+                .unwrap()
+                .split_whitespace()
+                .map(|column| {
+                    column
+                        .split(',')
+                        .map(|x| x.parse::<u64>().unwrap())
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        let key = read("key");
+        let sweeps = read("sweeps");
+        let events = read("events");
+        assert_eq!(key.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1]);
+        assert_eq!(
+            sweeps.iter().map(Vec::len).collect::<Vec<_>>(),
+            [32, 32, 32]
+        );
+        assert_eq!(events.iter().map(Vec::len).collect::<Vec<_>>(), [1, 128]);
+        let k = key[0][0];
+        paid.push(k);
+        assert_eq!(key[1][0], k ^ 0x7261_6e6b_706c_6179);
+        // Historical mappings on both sides of the L and H confirmation
+        // boundaries. Neither the sweep nor the event ordinal restarts.
+        for i in [0, 1, 7, 8, 15, 16, 31] {
+            let offset = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let rollout = k ^ (i as u64 + 1).wrapping_mul(0xd6e8_feb8_6659_fd93);
+            assert_eq!(sweeps[0][i], k.wrapping_add(offset));
+            assert_eq!(sweeps[1][i], rollout);
+            assert_eq!(sweeps[2][i], rollout ^ 0x3f122b82);
+            assert_eq!(events[1][i], events[0][0] ^ 0xc653_48ef_0125_9b71 ^ offset);
+        }
+        assert_eq!(events[0][0], k ^ 0x2fee_8749_d38d_86b4);
+        reserved.insert(key[1][0]);
+        reserved.extend(sweeps.into_iter().chain(events).flatten());
+    }
+    assert!(records.next().is_none());
+    assert_eq!(reserved.len(), 2 + 128 * 226);
+    // Recorded keys from the original #237 board-zero smoke.
+    assert_eq!(
+        paid[..2],
+        [11_877_717_561_565_109_580_u64, 2_661_984_223_068_816_875]
+    );
+    let mut ordinal = 0;
+    for line in trace.lines() {
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("game") => ordinal = 0,
+            Some("call") => {
+                assert_eq!(fields.nth(4).unwrap(), paid[ordinal].to_string());
+                ordinal += 1;
+            }
+            _ => {}
+        }
+    }
+}
+
 #[test]
 fn reject_invalid_schedules_and_tier_collisions_before_search() {
+    let mut out = Vec::new();
+    assert!(keys(&format!("{FIRST}0 0 33 1 3 6 12 9"), &mut out).is_err());
+    assert!(out.is_empty());
     for second in [
         FIRST,
         "1 0 2 1 3 6 12 9",
@@ -246,6 +380,7 @@ fn charge_one_file_and_preserve_the_complete_and_partial_records() {
     assert!(full.starts_with(prefix) && prefix.contains("\ngame 0 3 9\n"));
     assert!(status.is_empty());
     let both = format!("{FIRST}0 0 1 1 3 6 12 9\n");
+    check_keys(&both, &full);
     let (result, partial, status) = run(&both, used);
     let why = result.unwrap_err().to_string();
     assert!(why.starts_with("stopped 1 0 0 ") && why.ends_with(&format!(" 0 {used} 0 exhausted")));
