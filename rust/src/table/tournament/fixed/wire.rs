@@ -281,12 +281,17 @@ fn check_keys(input: &str, trace: &str) {
         let k = key[0][0];
         paid.push(k);
         assert_eq!(key[1][0], k ^ 0x7261_6e6b_706c_6179);
-        assert_eq!(sweeps[0][0], k);
-        assert_eq!(sweeps[0][1], k.wrapping_add(0x9e37_79b9_7f4a_7c15));
-        assert_eq!(sweeps[1][0], k ^ 0xd6e8_feb8_6659_fd93);
-        assert_eq!(sweeps[2][0], sweeps[1][0] ^ 0x3f122b82);
+        // Historical mappings on both sides of the L and H confirmation
+        // boundaries. Neither the sweep nor the event ordinal restarts.
+        for i in [0, 1, 7, 8, 15, 16, 31] {
+            let offset = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let rollout = k ^ (i as u64 + 1).wrapping_mul(0xd6e8_feb8_6659_fd93);
+            assert_eq!(sweeps[0][i], k.wrapping_add(offset));
+            assert_eq!(sweeps[1][i], rollout);
+            assert_eq!(sweeps[2][i], rollout ^ 0x3f122b82);
+            assert_eq!(events[1][i], events[0][0] ^ 0xc653_48ef_0125_9b71 ^ offset);
+        }
         assert_eq!(events[0][0], k ^ 0x2fee_8749_d38d_86b4);
-        assert_eq!(events[1][0], events[0][0] ^ 0xc653_48ef_0125_9b71);
         reserved.insert(key[1][0]);
         reserved.extend(sweeps.into_iter().chain(events).flatten());
     }
