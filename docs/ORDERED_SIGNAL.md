@@ -65,3 +65,43 @@ without the flag uses only verified prior stages. A `pause` file in the
 study directory blocks the next native stage. An incomplete native
 stage cannot be used. Keep the executable immutable. Do not mix builds
 or use the pilot as assessment data.
+
+## Check information before assuming the stronger generator provides it
+
+Use the later-bid views for each generator separately. Hold out each
+hidden redraw. Within the observer, forecast each other seat's original
+turned-suit count and high-card points as an average over the other
+redraws. Compare with the same estimate from redraws sharing the exact
+prefix. Report squared-error reduction averaged across the three other
+seats. Require both a matching donor and a different prefix. Report
+eligible counts. Sampling a small matched subset can make errors worse
+even with a useful signal. This empirical diagnostic is independent of
+the candidate's likelihood model. Also report paired differences between
+generators in owner log score and Brier gain and in count ranked
+probability scores over common eligible draws.
+
+For the conditional value check, use a stricter context matching the
+legal menu, actor, observed physical constraints, public roles and game
+stage. Hold out one redraw, predict the differences from the final legal
+action using other redraws on one continuation stream and score them on
+the omitted redraw's second stream. Swap streams and average. Compare
+using all context matches with also requiring the same ordered prefix.
+Positive squared-error reduction means the prefix helped predict relative
+action values. This statistic is distinct from realized point gain.
+A lack of repeated compatible contexts leaves the test unresolved.
+
+## If public-only bidding changes opportunity
+
+Keep uniformly legal bidding and common eligible comparisons as planned.
+Report the contract distribution. Flag a material change in coverage if
+the fraction reaching a stage differs by at least 10 percentage points
+between the stronger and uniform policies or if contract total variation
+exceeds 0.20. As a separate diagnostic in that case, keep auction-time
+forecasts and every observed hand intact. Within the same generator,
+observer, menu and physical constraints, pair each view's count forecasts
+with each *other* redraw's native count outcomes. Average those mismatched
+losses then compare with aligned losses. This preserves the empirical
+ordered-bid distribution within the stratum. Do not mix held-out labels
+into generation, do not treat mismatched labels as observations of play
+and do not silently exclude sparse strata. Report the number of views
+with distinct prefixes and alternate donors, along with missing support.

@@ -107,6 +107,23 @@ def parse(text, requests):
                 "Invalid teacher step",
             )
             phase = PHASES[phase]
+            expected = request["bid"] + int(turn)
+            if phase == "exchange":
+                expected = request["play"] + 52
+            if phase == "play":
+                expected = request["play"] + int(played)
+            check(
+                rng == ("-" if len(legal) == 1 else str(expected)),
+                "Teacher stream mismatch",
+            )
+            n = GENERATORS[request["generator"]][0]
+            if phase in ("bid", "alone") and request["generator"] == "public":
+                n = 0
+            if phase == "play":
+                n = 12
+            if len(legal) == 1 or phase == "exchange":
+                n = 0
+            check(int(draws) == n, "Teacher effort mismatch")
             step = dict(
                 actor=int(actor),
                 turn=int(turn),

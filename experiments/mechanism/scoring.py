@@ -63,7 +63,12 @@ def predictions(c, pred, truth):
             check(int(seat) not in facts, "Duplicate hand label")
             facts[int(seat)] = {"T": int(t), "H": int(h)}
     others = set(range(4)) - {c["actor"]}
-    check(others <= facts.keys(), "Missing hand labels")
+    check(
+        set(facts) == set(range(4))
+        and sum(f["T"] for f in facts.values()) == 13
+        and sum(f["H"] for f in facts.values()) == 40,
+        "Invalid native hand labels",
+    )
     count = {}
     for arm, seat, key, *values in aux:
         index = (arm, int(seat), key)
@@ -71,12 +76,13 @@ def predictions(c, pred, truth):
             index not in count
             and arm in ARMS
             and key in ("T", "H")
-            and int(seat) in facts,
+            and int(seat) in others,
             "Invalid count forecast",
         )
         count[index] = count_score(
             values, facts[int(seat)][key], 13 if key == "T" else 37
         )
+    check(len(count) == 18, "Incomplete count forecasts")
     for arm in ARMS:
         for key in ("T", "H"):
             stats[arm][key] = mean(count[arm, p, key]["rps"] for p in others)
@@ -87,7 +93,7 @@ def predictions(c, pred, truth):
             )
             check(partner in others, "Missing partner label")
             stats[arm]["original_partner_T"] = count[arm, partner, "T"]["error"]
-    return stats, actual
+    return stats, actual, facts, aux
 
 
 def sensitivity(records):
@@ -177,7 +183,7 @@ def evaluate(root):
         for c, pred, truth in zip(cases, blocks(p), blocks(t), strict=True):
             i = c["id"]
             sensitivity_result = sensitivity(tags[i])
-            scores, public = predictions(c, pred, truth)
+            scores, public, facts, forecasts = predictions(c, pred, truth)
             outcome = payoff(decisions[i], settlements[i])
             # Use canonical public identifiers only for matched-context checks.
             context = json.dumps(
@@ -202,6 +208,8 @@ def evaluate(root):
             yield dict(
                 **c,
                 context=context,
+                facts=facts,
+                count_forecasts=forecasts,
                 sensitivity=sensitivity_result,
                 scores=scores,
                 outcome=outcome,

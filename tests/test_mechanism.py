@@ -29,9 +29,9 @@ def test_preserve_first_voluntary_and_after_void_only_once():
 step 0 0 Auction a 0 2 10 53 99 192 0 Auction 53,52 2 0 0 0 0
 step 0 1 Auction b 2 2 11 54 99 192 0 Auction 54,52 2 0 0 0 0
 step 0 2 Play c 2 2 12 6 80 12 0 C 6,7 1 0 0 0 0
-step 0 3 Play d 2 2 13 0 80 12 4 C 0,7 2 1 0 0 0
+step 0 3 Play d 2 2 16 0 80 12 4 C 0,7 2 1 0 0 0
 end 0 Done C"""
-    req = [next(designs(0, 1, 1))]
+    req = [dict(next(designs(0, 1, 1)), bid=10, play=12)]
     _, cases = parse(rows, req)
     assert [c["stages"] for c in cases] == [["later"], ["first", "void"]]
     assert cases[-1]["prefix"] == [53, 54, 6]
@@ -76,3 +76,26 @@ def test_price_both_frozen_choices_including_agreements():
     assert output["gain"] == -1.25 and output["flips"] == 0.5
     with pytest.raises(ValueError):
         payoff(choices, reviews[:1])
+
+
+def test_conditional_cross_prediction_excludes_test_world_and_preserves_no_support():
+    from experiments.mechanism.signal import conditional, hand_signal
+
+    cases = []
+    for i, channel in enumerate([0, 0, 1, 1]):
+        cases.append(
+            dict(
+                cluster=1,
+                world=i,
+                actor=0,
+                context="same",
+                prefix=[channel],
+                legal=[5, 6],
+                values=[{"5": channel, "6": 0}] * 2,
+                facts={1: {"T": channel, "H": channel}},
+            )
+        )
+    assert conditional(cases)["squared_error_reduction"]["mean"] == pytest.approx(4 / 9)
+    assert hand_signal(cases)["T"]["mean"] == pytest.approx(4 / 9)
+    assert conditional(cases[:2])["n"] == 0
+    assert hand_signal(cases[::2])["n"] == 0
