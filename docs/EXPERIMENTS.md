@@ -59,18 +59,19 @@ In the [continuing auction study](CONTINUATION_PILOT.md), later bids
 raised a volunteer's simulated return without reliably improving action
 forecasts. Keep the standing approximation for historical pricing.
 
-1. **Separate strength inference from reply quality.** The
-   [private responder test](PRIVATE_RESPONDER.md)
-   checks the asker's hidden strength and the responder's actual choice
-   on the same prefix before spending more work on [frozen generations](AWARE_NATURAL.md).
-   Charge both legal banks, evidence pricing and every paired reply.
-2. **Test one voluntary opening lead as evidence.** After bidding, price
+The [private responder test](PRIVATE_RESPONDER.md) found that weighting
+the responder's draws by earlier bids increased join disagreement by
+4.60 percentage points at four worlds, despite about eleven times the
+visits. Keep Rust A. Recheck strength calibration on fresh hands before
+extending [frozen generations](AWARE_NATURAL.md).
+
+1. **Test one voluntary opening lead as evidence.** After bidding, price
    the lead from the leader's pre-action view. Account for the probability
    of the physical card within its group. Skip forced or single-group
    choices and the observer's own lead. Compare subsequent owner forecasts
    and seat points with bids alone. This adds a private card search and
    requires a separate budget check.
-3. **Check opponent rank groups.** Audit simulated replies before
+2. **Check opponent rank groups.** Audit simulated replies before
    extending contraction to equally exposed hands. This needs exact
    [symmetry checks](#deferred-symmetry-checks-after-bidding-awareness)
    and a count of the opportunities left after public restrictions.

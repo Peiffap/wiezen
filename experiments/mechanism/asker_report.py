@@ -37,7 +37,7 @@ def strata(rows):
     return by
 
 
-def ranks(rows, keys, *, seed=20261229):
+def ranks(rows, keys):
     """Average comparisons inside ordered pairs of distinct original hands."""
     clusters = sorted({r["cluster"] for r in rows})
     n = len(clusters)
@@ -60,7 +60,7 @@ def ranks(rows, keys, *, seed=20261229):
         return None
     rates = wins[:, i, j] / counts[i, j]
     # Resample whole hands. Repeated copies of the same original are never opponents.
-    rng = np.random.default_rng(seed)
+    rng = np.random.default_rng(20261229)
 
     def weighted(w):
         freq = w[:, i] * w[:, j]

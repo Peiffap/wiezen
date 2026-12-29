@@ -15,8 +15,6 @@ pub(crate) mod ordered_probe;
 mod player;
 mod positions;
 mod practice;
-#[cfg(test)]
-mod responder;
 mod tournament;
 
 use pyo3::prelude::*;
