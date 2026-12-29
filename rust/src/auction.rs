@@ -3,6 +3,9 @@ use super::*;
 #[cfg(all(test, feature = "rl"))]
 use crate::table::aware;
 
+#[cfg(all(test, feature = "rl"))]
+mod nested_pass;
+
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
 /// Keep separate play histories for distinct resolved contracts. In particular,
@@ -57,6 +60,7 @@ impl Trials {
 
 /// Each actor redraws the other hands even inside a simulated reply. Seed
 /// streams are assigned before sampling, independent of the hidden cards.
+#[cfg_attr(all(test, feature = "rl"), derive(Clone))]
 struct World {
     weight: f64,
     hands: [Hand; 4],
@@ -80,6 +84,17 @@ impl World {
 enum Price {
     Exact(f64),
     Paused(Box<Prefix>),
+}
+
+enum Invitations {
+    Offer,
+    Stop,
+    #[cfg(all(test, feature = "rl"))]
+    AfterPass,
+}
+
+fn prefers_join(join: f64, pass: f64) -> bool {
+    join > pass
 }
 
 /// Private UCT depends on earlier draws. Resume with the same trees and
@@ -189,7 +204,11 @@ impl Bidder {
                 },
             });
         }
-        Ok(Self {
+        Ok(Self::from_worlds(seat, worlds))
+    }
+
+    fn from_worlds(seat: u8, worlds: Vec<World>) -> Self {
+        Self {
             seat,
             worlds,
             #[cfg(all(test, feature = "rl"))]
@@ -197,7 +216,7 @@ impl Bidder {
             scores: Vec::new(),
             reusable: false,
             bounded: false,
-        })
+        }
     }
 
     /// The value of actually playing the standing contract. The unjoined
@@ -292,12 +311,15 @@ impl Bidder {
         );
         if !bounded {
             let join = self.standing_value(joined)?;
-            return Ok(join > self.vraag_value(state, width, false, false)?);
+            let pass = self.vraag_value(state, width, Invitations::Stop, false)?;
+            #[cfg(all(test, feature = "rl"))]
+            nested_pass::observe(self, state, width, join, pass);
+            return Ok(prefers_join(join, pass));
         }
-        let pass = self.vraag_value(state, width, false, true)?;
+        let pass = self.vraag_value(state, width, Invitations::Stop, true)?;
         Ok(self
             .price_until(joined, Some(pass))?
-            .is_some_and(|v| v > pass))
+            .is_some_and(|v| prefers_join(v, pass)))
     }
 
     /// A Vraag can still receive a partner after this action. Model the
@@ -307,9 +329,10 @@ impl Bidder {
         &mut self,
         state: AuctionState,
         width: usize,
-        invite: bool,
+        invitations: Invitations,
         bounded: bool,
     ) -> Result<f64, String> {
+        let invite = matches!(invitations, Invitations::Offer);
         let asker = state.primary.ok_or("unjoined Vraag has no asker")?;
         // Never allow an asker to accept only the favourable hidden deals.
         let accept = if self.seat == asker {
@@ -327,6 +350,10 @@ impl Bidder {
         for world in &self.worlds {
             search::check_time()?;
             let mut next = state;
+            #[cfg(all(test, feature = "rl"))]
+            if matches!(invitations, Invitations::AfterPass) {
+                next = nested_pass::after_pass(self.seat, state, world)?;
+            }
             #[cfg(all(test, feature = "rl"))]
             let mut path = self.heard.clone();
             #[cfg(all(test, feature = "rl"))]
@@ -422,7 +449,7 @@ impl Bidder {
             if let Some(b) = self.heard.as_mut() {
                 b.bid(previous, self.seat, bid);
             }
-            let price = self.vraag_value(state, width, true, self.bounded);
+            let price = self.vraag_value(state, width, Invitations::Offer, self.bounded);
             #[cfg(all(test, feature = "rl"))]
             if let Some(b) = self.heard.as_mut() {
                 b.ordered.as_mut().unwrap().history.0.pop().unwrap();
@@ -628,9 +655,13 @@ struct Replies<'a> {
 
 impl<'a> Replies<'a> {
     fn new(declaration: Declaration<'a>, rng: &mut StdRng) -> Self {
+        Self::seeded(declaration, rng.random())
+    }
+
+    fn seeded(declaration: Declaration<'a>, seeds: [u64; 4]) -> Self {
         Self {
             declaration,
-            seeds: rng.random(),
+            seeds,
             belief: None,
             bidders: std::array::from_fn(|_| None),
             bounded: false,
@@ -664,17 +695,11 @@ pub(super) fn pass_on_declaration(state: AuctionState, bid: Bid) -> bool {
         && matches!(state.bid.action, BidAction::Troel | BidAction::Troela)
 }
 
-fn auction_terminal(
+fn remaining_bids(
     deal: &[Hand; 4],
     mut state: AuctionState,
-    root: Bid,
     replies: &mut Replies<'_>,
-) -> Result<(Option<ContractSpec>, bool), String> {
-    let declared = pass_on_declaration(state, root);
-    if let Some(b) = &mut replies.belief {
-        b.bid(state, 0, root);
-    }
-    state.advance(0, root);
+) -> Result<(AuctionState, bool), String> {
     let mut stands = state.standing[0];
     // Each non-pass raises the bid, improves an Abondance to the turned
     // suit or adds one declarer. Each level invites every eligible seat at most once.
@@ -690,6 +715,23 @@ fn auction_terminal(
         // not count as having played the original one.
         stands &= state.standing[0];
     }
+    Ok((state, stands))
+}
+
+fn auction_terminal(
+    deal: &[Hand; 4],
+    mut state: AuctionState,
+    root: Bid,
+    replies: &mut Replies<'_>,
+) -> Result<(Option<ContractSpec>, bool), String> {
+    let declared = pass_on_declaration(state, root);
+    if let Some(b) = &mut replies.belief {
+        b.bid(state, 0, root);
+    }
+    state.advance(0, root);
+    #[cfg(all(test, feature = "rl"))]
+    let _scope = nested_pass::root(root, replies);
+    let (state, mut stands) = remaining_bids(deal, state, replies)?;
     if state.bid.action == BidAction::Vraag {
         let p = state.primary.ok_or("unjoined Vraag has no asker")?;
         if !accepts_alone(
@@ -1073,7 +1115,7 @@ mod tests {
         assert!(accepts_alone(f64::EPSILON));
     }
 
-    fn suit(suit: Suit) -> Hand {
+    pub(super) fn suit(suit: Suit) -> Hand {
         let mut hand = Hand::default();
         for r in 0..13 {
             hand.insert(Card::new(suit, Rank::from_index(r))).unwrap();
@@ -1335,7 +1377,12 @@ mod tests {
             state.replay(seat, "Pass", None, None).unwrap();
         }
         let mut strong = Bidder::new(0, deal[0], state, None, 7).unwrap();
-        assert!(strong.vraag_value(state, 2, true, false).unwrap() > 0.0);
+        assert!(
+            strong
+                .vraag_value(state, 2, Invitations::Offer, false)
+                .unwrap()
+                > 0.0
+        );
         assert_eq!(
             state.resolve(&deal).unwrap().unwrap().kind,
             ContractKind::VraagAlone
@@ -1378,9 +1425,19 @@ mod tests {
             bounded: false,
         };
         assert_eq!(responder.standing_value(state).unwrap(), 12.0);
-        assert_eq!(responder.vraag_value(state, 2, true, false).unwrap(), 0.0);
+        assert_eq!(
+            responder
+                .vraag_value(state, 2, Invitations::Offer, false)
+                .unwrap(),
+            0.0
+        );
         let mut asker = Bidder::new(1, hands[1], state, None, 7).unwrap();
-        assert_eq!(asker.vraag_value(state, 2, true, false).unwrap(), 0.0);
+        assert_eq!(
+            asker
+                .vraag_value(state, 2, Invitations::Offer, false)
+                .unwrap(),
+            0.0
+        );
     }
 
     #[test]
