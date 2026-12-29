@@ -187,3 +187,80 @@ side. Reusable bidders kept 27,526 exact hits, 13,342 bound rejections and
 220 resumes. All 498 volunteer menus and their meters matched b94b789
 byte for byte. Keep the reusable cache and remove the temporary counters.
 No clock or playing-strength comparison was made.
+
+## Measuring storage for private contract trials
+
+**Plan only, after #191 and a separate slot.** The preceding check
+concerned cached prices. Inside one price, [`Trials::points`](../rust/src/auction.rs)
+keeps a vector of trees keyed by resolved `ContractSpec` and the four
+exposed hand masks for open Misérie (empty otherwise). Even one key can
+allocate. Would keeping the first entry inline with a vector for later
+keys save enough to justify larger local variables and larger paused
+prices? Keep menu reservation separate.
+
+### Measure the existing path first
+
+Pin the reviewed source, compiler, target, features, fixtures and streams.
+Use the [56 development decisions](REPLY_MEMORY.md) in order at 96 fixed
+sweeps. Reuse the five synthetic views above, the 498 ordered menus and
+[case 210](EXPERIMENTS.md#exact-bounds-on-private-auction-replies) for
+resume coverage. Separate Rust A, bounded replies and ordered outer v2.
+Compare each policy only with itself. Keep stress cases separate.
+
+- Count logical `Trials` lifetimes with zero, one and multiple distinct
+  keys. Give counts, fractions, key and call histograms, first allocations,
+  growths, final and maximum length and capacity. Break down by phase,
+  effort, bid family and originating caller (A evidence, ordered prices
+  or reusable replies). Within each, separate standing prices, the local
+  `vraag_value` accumulator, nested join/pass and solo acceptance.
+  Attribute each allocation once, including nested work. Report the
+  peak simultaneous key count per reset interval as well as distinct
+  keys over the whole lifetime.
+- Separate a missing primary, exact hit, cached rejection and empty
+  temporary replaced on resume from a real zero-key accumulator such
+  as all invitations and solo play declined. Follow a prefix through
+  moves, pauses, resumes and disposal as one lifetime. Count box requests
+  each time it is parked. Record cancellations and errors separately.
+- Measure actual byte sizes and alignments on the target with Rust
+  `size_of`, `align_of` and `size_of_val`. Compare the current layout
+  with a layout-only first-entry model. Include the entry tuple,
+  `Option<Entry>`, vector header, `Trials`, inline `Prefix`,
+  `Box<Prefix>` handle and allocated pointee, `Price` and
+  `(Standing, Price)`. Separate release layouts from the extra test
+  counter. Report maximum simultaneous local and parked prefixes, vector
+  payload and independent edge and tail capacities. Local type sizes
+  alone cannot establish stack usage.
+
+### Checks before considering a storage change
+
+1. Preserve insertion order and repeated access to the first and later
+   keys. Exercise A–B–A lookups, different partners in anonymous Troel
+   and Troela, compulsory leads, distinct exposed open Misérie hands,
+   multiple possible joiners and all-decline worlds. Check resolved
+   specs, exposure, rank barriers, forced opening and legal masks.
+2. In `price_until`, the first eligible cutoff after a completed world
+   takes the ceiling from `prefix.trials.0[0].0`. Keep that first key
+   across overflow and resume. Never bound Troel or Troela this way.
+   Match the remaining weighted sum in order, upper bound bits and tie
+   cutoff. Exercise an exact hit, another rejection, a weaker incumbent,
+   a resumed exact observed price and invalidation on reconditioning.
+3. Trace tree creation and drop order by key, including pauses,
+   cancellation, error exits and test-only resets before calls 33 and
+   65. Compare with the pinned vector trace. [`Tree::new`](../rust/src/tree.rs)
+   takes both thread-local spare buffers. Drop skips zero edge capacity,
+   otherwise clears the tree and keeps the larger capacity independently
+   for edges and tails. Check ties, the next tree's incoming capacities,
+   and no stale state after a failed or cancelled call.
+4. Require identical ticket order, sampled hands, private paths, per-draw
+   outcomes, weights, menus, bitwise prices and paired gaps, selections,
+   stage counts and visits. Stop on any drift.
+
+Keep counted traces separate from a calibrated heap run. Measure calls,
+gross requested bytes including successful resizes, peak live bytes above
+baseline and including incoming spare, retained spare and unexplained
+residual. Separate cold and warm decisions. Show paired totals, medians,
+95th percentiles and worst cases by phase. Parked trees are already in
+the live total. Only propose implementation after reviewing potential
+net savings including overflow and boxing costs. Require matched parity
+and actual allocation and peak evidence before adoption. Any throughput
+claim needs a separate uninstrumented comparison.
