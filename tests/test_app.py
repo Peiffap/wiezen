@@ -225,7 +225,8 @@ def test_unjoined_vraag_and_all_pass(decision):
     assert app.session_state["phase"] == "hand"
     assert app.session_state["dealer"] == 1
     assert app.session_state["game_no"] == 1
-    assert app.session_state["assist_board"] == scoreboard.Board()
+    assert app.session_state["assist_board"].dealer == 1
+    assert scoreboard.load(practice_review.HISTORY).game_no == 1
     assert not app.session_state["bids"]
 
 
