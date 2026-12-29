@@ -342,3 +342,47 @@ def test_tree_bands_and_leave_one_out():
     rows[-1]["B"]["visits"] += 1
     with pytest.raises(ValueError, match="Non-time"):
         validate(rows, cases)
+
+
+def test_pair_progress_reads_only_appended_bytes(tmp_path, monkeypatch):
+    from io import FileIO
+
+    from experiments.quiet_pair import PairCount
+
+    path = tmp_path / "pairs.jsonl"
+    count = PairCount(path)
+    assert count.update() == 0
+    opened = type(path).open
+    reads = []
+
+    class Reader(FileIO):
+        def read(self, size):
+            data = super().read(size)
+            reads.append(len(data))
+            return data
+
+    def track(p, *args, **kwargs):
+        if p == path and args == ("rb",):
+            return Reader(path, "rb")
+        return opened(p, *args, **kwargs)
+
+    monkeypatch.setattr(type(path), "open", track)
+    with path.open("wb") as writer:
+        for chunk, expected in (
+            (b"", 0),
+            (b"x" * 70000 + b"\npartial", 1),
+            (b"", 1),
+            (b"\nnext\n", 3),
+        ):
+            writer.write(chunk)
+            writer.flush()
+            assert count.update() == expected
+            assert sum(reads) == writer.tell()
+    path.write_bytes(b"short\n")
+    assert count.update() == 1
+    other = tmp_path / "replacement"
+    other.write_bytes(b"first\nsecond\n")
+    other.replace(path)
+    assert count.update() == 2
+    path.unlink()
+    assert count.update() == 0

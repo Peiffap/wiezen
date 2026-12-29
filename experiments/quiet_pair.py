@@ -104,10 +104,38 @@ def verify(harness, builds):
             raise ValueError("Changed extension " + rev)
 
 
-def progress(output, start, state, title, size, rounds, draws, warmup):
+class PairCount:
+    """Count complete lines in one append-only log. The audit reads every record."""
+
+    def __init__(self, path):
+        self.path = path
+        self.reset()
+
+    def reset(self):
+        self.identity = None
+        self.offset = self.count = 0
+
+    def update(self):
+        try:
+            stream = self.path.open("rb")
+        except FileNotFoundError:
+            self.reset()
+            return 0
+        with stream:
+            stat = os.fstat(stream.fileno())
+            identity = (stat.st_dev, stat.st_ino)
+            if identity != self.identity or stat.st_size < self.offset:
+                self.reset()
+                self.identity = identity
+            stream.seek(self.offset)
+            while chunk := stream.read(65536):
+                self.count += chunk.count(b"\n")
+            self.offset = stream.tell()
+        return self.count
+
+
+def progress(output, start, state, title, size, rounds, draws, warmup, count):
     total = size * rounds
-    path = output / "pair/pairs.jsonl"
-    count = path.read_bytes().count(b"\n") if path.exists() else 0
     elapsed = time.monotonic() - start
     eta = (
         f" · about {elapsed * (total - count) / count / 60:.1f} minutes remaining"
@@ -157,6 +185,8 @@ def launch(harness, library, builds, output):
         output / "pair",
     ]
 
+    pairs = PairCount(output / "pair/pairs.jsonl")
+
     def display(start, state):
         baseline, candidate = [revision[:7] for revision, _, _ in builds]
         progress(
@@ -168,6 +198,7 @@ def launch(harness, library, builds, output):
             22,
             32,
             "The first two rounds check repeatability and warm up both processes.",
+            pairs.update(),
         )
 
     start = guarded(harness, cmd, output, display)

@@ -174,13 +174,20 @@ def health():
         require(response.read().strip() == b"ok", "Table unavailable")
 
 
+def verified_tail(path):
+    # The driver ends with a newline and "verified <usize>\n". The audit checks n.
+    with path.open("rb") as stream:
+        stream.seek(max(0, os.fstat(stream.fileno()).st_size - 32))
+        return re.search(rb"\nverified [0-9]+\n\Z", stream.read(32)) is not None
+
+
 def display(out, start, state):
     if state == "Running":
         health()
     completed = sum(
         1
         for p in out.glob("*.*")
-        if p.suffix in (".before", ".after") and b"\nverified " in p.read_bytes()
+        if p.suffix in (".before", ".after") and verified_tail(p)
     )
     tmp = out / "index.tmp"
     tmp.write_text(f"""<!doctype html><meta charset="utf-8"><title>Sampler comparison</title>
