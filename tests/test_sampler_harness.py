@@ -177,3 +177,55 @@ def test_controls_only(tmp_path, pair, expected, monkeypatch):
         if a[-1].endswith("fixtures")
     )
     assert [run.orders(i)[1][1] for i in range(2)] == [build.SIDES, build.SIDES[::-1]]
+
+
+def test_timing_intervals_use_pairs_and_both_orders():
+    import numpy as np
+
+    from experiments.sampling.report import summary
+
+    ns = np.ones((8, 2, 2, 4)) * 100
+    ns[:, :, 0, :] = 200
+    s = summary(ns, [1, 1, 2, 2])
+    assert s["deals"] == 2
+    assert s["throughput_pct"] == 100
+    assert s["block_ci_pct"] == s["deal_ci_pct"] == [100, 100]
+    assert not s["unresolved"]
+    ns[:, 1, 0, :] = 50
+    mixed = summary(ns, [1, 1, 2, 2])
+    assert mixed["order_ab_ba_pct"] == [100, -50] and mixed["unresolved"]
+    with pytest.raises(ValueError):
+        summary(ns[:-1], [1, 1, 2, 2])
+    assert summary(ns, [1] * 4)["deal_ci_pct"] is None
+
+
+def test_private_hash_and_plan_count_are_independent(tmp_path):
+    from experiments.sampling.report import parity
+
+    a = sample(tmp_path, "private", "counted", "micro")
+    b = copy.deepcopy(a)
+    for left, right in zip(a, b, strict=True):
+        left["data"].pop("capacity")
+        left["data"]["plans"] = left["n"] * left["draws"]
+        right["data"]["plans"] = right["n"]
+    parity("private", "counted", a, b)
+    a[1]["result"][3] = "123"
+    with pytest.raises(ValueError, match="emitted"):
+        parity("private", "counted", a, b)
+    a[1]["result"][3] = "0"
+    b[1]["data"]["plans"] = a[1]["data"]["plans"]
+    with pytest.raises(ValueError, match="plan counts"):
+        parity("private", "counted", a, b)
+
+
+def test_heap_marks_only_on_reusable_private_plan(tmp_path):
+    from experiments.sampling.report import parity
+
+    a = sample(tmp_path, "private", "heap", "micro")
+    b = copy.deepcopy(a)
+    for row in a:
+        row["data"]["marks"] = 0
+    parity("private", "heap", a, b)
+    b[0]["data"]["marks"] = 0
+    with pytest.raises(ValueError):
+        parity("private", "heap", a, b)
