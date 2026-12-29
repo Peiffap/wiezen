@@ -316,7 +316,7 @@ fn ordered_rows(
             "outer" => Some(Scope::Outer),
             "inner" => Some(Scope::Inner),
             "fixed" => Some(Scope::Fixed),
-            "sweep" | "joined" | "paired" | "actor" => None,
+            "sweep" | "joined" | "paired" | "tricks" | "actor" | "volunteer" => None,
             _ => return Err("unknown scope".into()),
         };
         let count = next()?.parse()?;
@@ -339,22 +339,43 @@ fn ordered_rows(
             if f.uses(bank_seed) || f.uses(settings.seed) {
                 return Err("reused observer fixture seed".into());
             }
-            f.replay(&prefix)?
+            if kind == "volunteer" {
+                // A synthetic responder's own decision, never the asker's view.
+                positions::replay_from(f.teacher()?, &prefix)?
+            } else {
+                f.replay(&prefix)?
+            }
         } else {
             positions::replay(seed, &prefix)?
         };
+        let volunteer = kind == "volunteer";
+        if volunteer
+            && (fixture.is_none() || game.phase != Phase::Auction || bank_seed == settings.seed)
+        {
+            return Err("expected matched volunteer and separate seeds".into());
+        }
         writeln!(
             out,
             "case {index} {:?} {}",
             game.phase,
             positions::fingerprint(&game)
         )?;
-        let result = if kind == "actor" {
+        let result = if matches!(kind, "actor" | "volunteer") {
             settings.validate()?;
-            assert!(game.bidding() && count == 1);
+            if !game.bidding() || count != 1 {
+                return Err("expected one pre-action bidding view".into());
+            }
             let p = game.actor().unwrap();
             let mut h = history(&game)?;
-            let observed = if game.phase == Phase::Alone {
+            let observed = if volunteer {
+                Action::Bid(
+                    game.auction
+                        .legal_bids()
+                        .into_iter()
+                        .find(|b| b.action == crate::BidAction::Meegaan)
+                        .ok_or("no Meegaan opportunity")?,
+                )
+            } else if game.phase == Phase::Alone {
                 Action::Accept
             } else {
                 Action::Bid(game.auction.legal_bids()[0])
@@ -369,13 +390,31 @@ fn ordered_rows(
             ordered::meter::set_actor();
             let menu = h.prices(i, game.hands[p as usize], settings)?;
             let mut body = String::new();
-            for r in menu {
+            for r in &menu {
                 writeln!(
                     body,
                     "price {p} {} {} {}",
                     id(r.action),
                     r.points,
                     r.probability
+                )?;
+            }
+            if volunteer {
+                let join = menu
+                    .iter()
+                    .find(|r| r.action == observed)
+                    .ok_or("missing join price")?;
+                let other = menu
+                    .iter()
+                    .filter(|r| r.action != observed)
+                    .map(|r| r.points)
+                    .max_by(f64::total_cmp)
+                    .ok_or("missing alternative")?;
+                writeln!(
+                    body,
+                    "volunteer {p} {} {}",
+                    join.probability,
+                    join.points - other
                 )?;
             }
             body
@@ -391,8 +430,8 @@ fn ordered_rows(
             )?
         } else {
             Sweep {
-                joined: kind == "joined",
-                paired: kind == "paired",
+                joined: matches!(kind, "joined" | "tricks"),
+                paired: matches!(kind, "paired" | "tricks"),
                 draws: count,
                 seed: bank_seed,
                 outer: settings,
@@ -441,14 +480,18 @@ impl Sweep<'_> {
 
         self.outer.validate()?;
         let legal = g.legal();
+        let partnership = g.phase == Phase::Play
+            && g.spec
+                .is_some_and(|s| s.kind == ContractKind::VraagWithPartner);
+        // The tricks report augments an unchanged paired card search.
+        let histograms = self.paired && self.joined;
+        if histograms && !partnership {
+            return Err("expected joined card play for trick histograms".into());
+        }
         // Both partners' first turns matter for role forecasts, even if
         // following suit leaves no choice. Never change bot execution.
-        let forced_forecast = self.joined
-            && self.mode != "select"
-            && g.phase == Phase::Play
-            && g.spec
-                .is_some_and(|s| s.kind == ContractKind::VraagWithPartner)
-            && legal.len() == 1;
+        let forced_forecast =
+            self.joined && self.mode != "select" && partnership && legal.len() == 1;
         if !(1..=4096).contains(&self.draws)
             || !(1..=budget::MAX_EFFORT).contains(&self.effort)
             || self.seed == self.outer.seed
@@ -589,7 +632,7 @@ impl Sweep<'_> {
             }
         }
         if self.joined {
-            joined_rows(&mut out, g, &kept, &trace.samples);
+            joined_rows(&mut out, g, &kept, &trace.samples, histograms);
         }
         let mut totals = vec![[crate::OnlineStats::default(); 2]; legal.len()];
         let mut standing = totals.clone();
@@ -996,13 +1039,20 @@ fn cancellation_between_events_aborts_the_whole_price() {
 
 /// Forecasts use public absolute seat IDs. Only auction searches have
 /// rotated their root to seat zero. Card totals include completed tricks.
-fn joined_rows(out: &mut String, g: &Game, kept: &[usize], samples: &[ordered::Sample]) {
+fn joined_rows(
+    out: &mut String,
+    g: &Game,
+    kept: &[usize],
+    samples: &[ordered::Sample],
+    histograms: bool,
+) {
     #[derive(Default)]
     struct Totals {
         n: usize,
         w: f64,
         w2: f64,
         tricks: [f64; 4],
+        roles: [[f64; 14]; 2],
     }
     let actor = g.actor().unwrap();
     let seat = |p: u8| if g.bidding() { (actor + p) % 4 } else { p };
@@ -1017,6 +1067,11 @@ fn joined_rows(out: &mut String, g: &Game, kept: &[usize], samples: &[ordered::S
             row.stands,
         );
         let t = groups.entry(key).or_insert_with(Totals::default);
+        if histograms {
+            for (bins, role) in t.roles.iter_mut().zip([play.asker, play.joiner]) {
+                bins[play.won[role as usize] as usize] += row.weight;
+            }
+        }
         t.n += 1;
         t.w += row.weight;
         t.w2 += row.weight * row.weight;
@@ -1039,12 +1094,24 @@ fn joined_rows(out: &mut String, g: &Game, kept: &[usize], samples: &[ordered::S
             t.n, t.w, t.w2
         )
         .unwrap();
+        if histograms {
+            for (bins, role) in t.roles.iter().zip([asker, joiner]) {
+                write!(out, "tricks {id} {stage} {role}").unwrap();
+                for mass in bins {
+                    write!(out, " {mass}").unwrap();
+                }
+                out.push('\n');
+            }
+        }
     }
 }
 
 /// Keep synthetic truth outside the predictor and its output file.
-fn settled(seed: u64, ids: &[usize]) -> Result<String, String> {
-    let mut g = Game::deal(seed);
+fn settled(token: &str, ids: &[usize]) -> Result<String, String> {
+    let mut g = match Fixture::parse(token)? {
+        Some(f) => f.teacher()?,
+        None => Game::deal(token.parse().map_err(|_| "invalid deal seed")?),
+    };
     for &id in ids {
         g.step(id)?;
     }
@@ -1074,7 +1141,7 @@ fn joined_settlement() -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
         let (seed, path) = line.split_once(' ').ok_or("missing replay")?;
         let ids: Vec<usize> = path.split(',').map(str::parse).collect::<Result<_, _>>()?;
-        writeln!(out, "actual {index} {}", settled(seed.parse()?, &ids)?)?;
+        writeln!(out, "actual {index} {}", settled(seed, &ids)?)?;
     }
     Ok(())
 }
@@ -1170,11 +1237,11 @@ fn joined_forecast_keeps_losses_and_table_seats_without_changing_search() {
     assert!(checked);
     let [a, b, c, d] = g.won;
     assert_eq!(
-        settled(0, &ids).unwrap(),
+        settled("0", &ids).unwrap(),
         format!("joined 0 1 {a} {b} {c} {d}")
     );
-    assert!(settled(0, &ids[..ids.len() - 1]).is_err());
-    assert_eq!(settled(0, &[52; 4]).unwrap(), "other");
+    assert!(settled("0", &ids[..ids.len() - 1]).is_err());
+    assert_eq!(settled("0", &[52; 4]).unwrap(), "other");
     assert!(!run(config, &positions::replay(0, &[53, 52, 52, 52]).unwrap()).contains("joined "));
 }
 
@@ -1684,4 +1751,115 @@ fn ordered_streams_keep_shared_outcomes_and_confirmation_offsets() {
         assert!(x.contains("paired 34 "));
         assert!(x.starts_with("decision B select 1 33 "));
     }
+}
+
+#[test]
+fn matched_volunteer_prices_the_responder_before_their_choice() {
+    let run = |view: &str| {
+        let mut out = Vec::new();
+        ordered_rows(
+            &format!("{view} volunteer 1 800 900 4 2 2 0.05 0.5"),
+            &mut out,
+            Streams::Shared,
+        )?;
+        Ok::<_, Box<dyn std::error::Error>>(String::from_utf8(out)?)
+    };
+    for bad in ["0 53", "0@5@171@180 53", "0@5@171 -", "0@5@171 53,54"] {
+        assert!(run(bad).is_err());
+    }
+    let fixture = Fixture::parse("0@5@171").unwrap().unwrap();
+    let mut g = fixture.teacher().unwrap();
+    for prefix in ["53", "53,52", "53,52,52"] {
+        g.step(if g.bids.is_empty() { 53 } else { 52 }).unwrap();
+        let data = run(&format!("0@5@171 {prefix}")).unwrap();
+        let mut rows = data.lines();
+        assert_eq!(
+            rows.next().unwrap(),
+            format!("case 0 Auction {}", positions::fingerprint(&g))
+        );
+        let actor = g.actor().unwrap();
+        let (mut other, mut total) = (f64::NEG_INFINITY, 0.);
+        let mut join = None;
+        for action in g.legal() {
+            let fields = rows.next().unwrap().split_whitespace().collect::<Vec<_>>();
+            assert_eq!(fields[1], actor.to_string());
+            assert_eq!(fields[2], action.to_string());
+            let ev = fields[3].parse::<f64>().unwrap();
+            let prob = fields[4].parse::<f64>().unwrap();
+            total += prob;
+            if action == 54 {
+                join = Some((ev, prob));
+            } else {
+                other = other.max(ev);
+            }
+        }
+        let (ev, prob) = join.unwrap();
+        assert!((total - 1.).abs() < 1e-12);
+        assert_eq!(
+            rows.next().unwrap(),
+            format!("volunteer {actor} {prob} {}", ev - other)
+        );
+        assert!(rows.next().is_none());
+    }
+}
+
+#[test]
+fn matched_tricks_preserve_paired_choices_and_keep_settlement_separate() {
+    let run = |world, report, arm| {
+        let mut out = Vec::new();
+        let text =
+            format!("0@5@{world} 53,54,52,52 {report} 4 501 601 4 2 2 0.05 0.5 {arm} select 4 0 0");
+        ordered_rows(&text, &mut out, Streams::Shared).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    for arm in ["A", "B"] {
+        let data = run(171, "tricks", arm);
+        assert_eq!(data, run(172, "tricks", arm));
+        let paired = data
+            .lines()
+            .filter(|l| !l.starts_with("tricks ") && !l.starts_with("joined "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(paired, run(171, "paired", arm).trim_end());
+        let mut rows = data
+            .lines()
+            .filter(|l| l.starts_with("joined ") || l.starts_with("tricks "));
+        let mut n = 0;
+        while let Some(group) = rows.next() {
+            let fields = group.split_whitespace().collect::<Vec<_>>();
+            assert_eq!(&fields[3..7], ["0", "0", "1", "-"]);
+            let w = fields[8].parse::<f64>().unwrap();
+            for seat in 0..2 {
+                let row = rows.next().unwrap().split_whitespace().collect::<Vec<_>>();
+                assert_eq!(&row[..3], ["tricks", fields[1], fields[2]]);
+                assert_eq!(row[3], seat.to_string());
+                let bins: Vec<f64> = row[4..].iter().map(|x| x.parse().unwrap()).collect();
+                assert_eq!(bins.len(), 14);
+                assert!((bins.iter().sum::<f64>() - w).abs() < 1e-10);
+                let sum: f64 = bins.iter().enumerate().map(|(i, x)| i as f64 * x).sum();
+                assert!((sum - fields[10 + seat].parse::<f64>().unwrap()).abs() < 1e-10);
+            }
+            n += 1;
+        }
+        assert!(n > 0);
+    }
+    let token = "0@5@171";
+    let mut path = vec![53, 54, 52, 52];
+    let mut g = Fixture::parse(token)
+        .unwrap()
+        .unwrap()
+        .replay(&path)
+        .unwrap();
+    while g.phase == Phase::Play {
+        let card = g.legal()[0];
+        path.push(card);
+        g.step(card).unwrap();
+    }
+    let [a, b, c, d] = g.won;
+    assert_eq!(
+        settled(token, &path).unwrap(),
+        format!("joined 0 1 {a} {b} {c} {d}")
+    );
+    assert!(settled("0@5@171@180", &path).is_err());
+    assert_eq!(settled(token, &[53, 52, 52, 52, DECLINE]).unwrap(), "other");
 }

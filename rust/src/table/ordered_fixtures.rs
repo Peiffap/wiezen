@@ -135,6 +135,7 @@ pub(super) struct Matched {
     fixture: Fixture,
     uniform: bool,
     play_seed: u64,
+    opening_seed: Option<u64>,
     effort: usize,
 }
 
@@ -179,6 +180,16 @@ pub(super) fn teach(
             return Err("overlapping teacher streams".into());
         }
         let g = m.fixture.teacher()?;
+        if let Some(key) = m.opening_seed {
+            if m.uniform
+                || g.actor() != Some(m.fixture.observer)
+                || m.fixture.uses(key)
+                || auction.contains(&key)
+                || (m.play_seed..=m.play_seed + 52).contains(&key)
+            {
+                return Err("invalid matched opening seed or teacher".into());
+            }
+        }
         let (name, caller) = g
             .declaration
             .map_or(("-", None), |(name, p, _)| (name, Some(p)));
@@ -217,6 +228,7 @@ pub(super) fn teach(
             *only
         } else {
             let key = match (&matched, game.phase) {
+                (Some(m), Phase::Auction) if turn == 0 => m.opening_seed.unwrap_or(stream),
                 (Some(m), Phase::Play) => m.play_seed + game.records.len() as u64,
                 (Some(m), Phase::Exchange) => m.play_seed + 52,
                 _ => stream + turn,
@@ -407,8 +419,15 @@ fn mechanism_teacher() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = fs::File::create_new(env::var("WIEZEN_MECHANISM_OUTPUT")?)?;
     for (i, line) in cases.lines().enumerate() {
         let fields: Vec<_> = line.split_whitespace().collect();
-        let [token, stream, bids, effort, policy, cards, limit, play] = fields.as_slice() else {
-            return Err("expected eight teacher fields".into());
+        let [token, stream, bids, effort, policy, cards, limit, play, rest @ ..] =
+            fields.as_slice()
+        else {
+            return Err("missing teacher fields".into());
+        };
+        let opening_seed = match rest {
+            [] => None,
+            [seed] => Some(seed.parse()?),
+            _ => return Err("unexpected teacher fields".into()),
         };
         let fixture = Fixture::parse(token)?.ok_or("missing observer")?;
         let uniform = match *policy {
@@ -430,6 +449,7 @@ fn mechanism_teacher() -> Result<(), Box<dyn std::error::Error>> {
                 fixture,
                 uniform,
                 play_seed: play.parse()?,
+                opening_seed,
                 effort: effort.parse()?,
             }),
         )?;
@@ -451,6 +471,7 @@ fn matched_uniform_uses_only_public_bidding_menus() {
                 uniform: true,
                 effort: 2,
                 play_seed: 2000,
+                opening_seed: None,
             }),
         )
         .unwrap();
@@ -475,4 +496,44 @@ fn matched_uniform_uses_only_public_bidding_menus() {
         bids
     };
     assert_eq!(trajectory("0@4@171"), trajectory("0@4@172"));
+}
+
+#[test]
+fn matched_opening_repeats_only_the_screened_decision() {
+    let mut screen = Vec::new();
+    teach(&mut screen, 0, [0, 901, 4, 0, 1], Teacher::Standard).unwrap();
+    let screen = std::str::from_utf8(&screen)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap();
+    for world in [171, 172] {
+        let fixture = Fixture::parse(&format!("0@5@{world}")).unwrap().unwrap();
+        let stream = 3000 + world * 256;
+        let play_seed = stream + 100;
+        let run = |key| {
+            let mut rows = Vec::new();
+            teach(
+                &mut rows,
+                0,
+                [0, stream, 4, 1, 2],
+                Teacher::Matched(Matched {
+                    fixture,
+                    uniform: false,
+                    play_seed,
+                    opening_seed: Some(key),
+                    effort: 4,
+                }),
+            )?;
+            Ok::<_, Box<dyn std::error::Error>>(String::from_utf8(rows)?)
+        };
+        let report = run(901).unwrap();
+        let mut steps = report.lines().filter(|l| l.starts_with("step "));
+        assert_eq!(steps.next().unwrap(), format!("{screen} 0 0 0 0"));
+        let second = steps.next().unwrap().split_whitespace().collect::<Vec<_>>();
+        assert_eq!(second[7], (stream + 1).to_string());
+        for collision in [0, world, stream, stream + 1, play_seed + 52] {
+            assert!(run(collision).is_err());
+        }
+    }
 }

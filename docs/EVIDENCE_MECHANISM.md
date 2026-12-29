@@ -142,9 +142,11 @@ uv run --no-sync cargo test --locked --manifest-path rust/Cargo.toml \
 All inputs use decimal seeds. The composite fixture
 `base@observer@world` fixes the original observer hand, dealer,
 turned card and public declaration. Seats 0–3 are absolute and 4 means
-two seats clockwise from the opening bidder. Draw a new legal deal
+two seats clockwise from the opening bidder. For the separate
+[asker diagnostic](ORDERED_PROBE.md#matched-askers-and-volunteers),
+5 selects the opening bidder. Draw a new legal deal
 from those constraints using the world seed. Replay requires the
-observer to act. Append `@alternate` only for counterfactual evaluation
+observer to act except when pricing a volunteer in their own view. Append `@alternate` only for counterfactual evaluation
 to redraw from the current public facts, played cards, voids, exchange
 constraints and observer hand, checking fingerprint and menu invariance.
 The alternate may coincide with the original on fully determined views.
