@@ -7,31 +7,7 @@ use super::{
 use crate::{Bid, BidAction};
 use std::io::Write;
 
-const GROUPS: &[&str] = &[
-    "ordinary_bid",
-    "ordinary_play",
-    "opening",
-    "alone",
-    "early",
-    "late",
-    "forced",
-    "troel_holder",
-    "troel_other",
-    "troela_holder",
-    "troela_other",
-    "troel_lead",
-    "troela_lead",
-    "troel_overcalled",
-    "troela_overcalled",
-    "exchange",
-    "swapped",
-    "refused",
-    "open",
-    "new_void",
-    "multi_void",
-    "troel_void",
-    "troela_void",
-];
+const GROUPS: &str = include_str!("sampler_groups.txt");
 const LIMIT: u64 = 16384;
 
 pub(super) fn groups(g: &Game) -> usize {
@@ -156,8 +132,12 @@ pub(super) fn describe(id: u64, group: &str, seed: u64, prefix: &[usize], g: &Ga
     let (kind, caller, partner) = g
         .declaration
         .map_or(("-", 4, 4), |(k, c, p)| (k, c, p.unwrap_or(4)));
+    #[cfg(sampler_picker)]
+    let observer = format!("{:016x}", super::sampler_adapter::observer_digest(g));
+    #[cfg(not(sampler_picker))]
+    let observer = positions::fingerprint(g);
     format!(
-        "view {id} {group} {seed} {} {} {:?} {} {} {} {} {} {} {kind} {caller} {partner} {} {} {}",
+        "view {id} {group} {seed} {} {} {:?} {} {} {} {} {} {} {kind} {caller} {partner} {} {} {} {observer}",
         csv(prefix),
         g.actor().unwrap(),
         g.phase,
@@ -178,7 +158,7 @@ pub(super) fn discover(
     picker: bool,
     target: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for (i, &group) in GROUPS.iter().enumerate() {
+    for (i, group) in GROUPS.lines().enumerate() {
         let mut n = 0;
         let mut tried = 0;
         let applicable = if picker {
@@ -191,7 +171,7 @@ pub(super) fn discover(
         if applicable {
             for j in 0..LIMIT {
                 tried += 1;
-                let seed = (0xdc40u64 << 48) + ((i as u64) << 16) + j;
+                let seed = 0xdc40_8000_0000_0000u64 + ((i as u64) << 16) + j;
                 let prefixes = candidates(seed, group)?;
                 if prefixes.is_empty() {
                     continue;

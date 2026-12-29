@@ -219,7 +219,16 @@ fn batch(
         end = (end ^ h.0).wrapping_mul(0x100000001b3);
     }
     Ok((
-        format!("{} {end} {} {digest}", emitted, rng.next_u64()),
+        format!(
+            "{} {end} {} {digest} {}",
+            emitted,
+            rng.next_u64(),
+            if mode == "validate" {
+                fixtures::csv(&last.map(|h| h.0))
+            } else {
+                "-".into()
+            }
+        ),
         measurement,
     ))
 }
