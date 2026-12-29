@@ -420,3 +420,7 @@ button[data-try] {
 .prior > small {
   width: 100%;
 }
+.round .mark {
+  margin-left: 4px;
+  font-weight: 700;
+}
