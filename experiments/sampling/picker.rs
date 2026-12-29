@@ -1,10 +1,56 @@
 //! Test-only Assist picker comparison, 2b6cd0a vs 8cb2302.
 //! Seat zero is the observer, even when entering another player's card.
 use super::game::{Game, Phase};
-use crate::{evidence, manual, Hand, PlayerId};
+use crate::{evidence, manual, Card, Hand, PlayerId};
 use rand::rngs::StdRng;
 
 pub(super) const MODES: &[&str] = &["validate"];
+
+// Only the fact that a lead is compulsory is visible before it happens.
+// Never read the resolved deal's hidden opening card.
+fn play_input(g: &Game) -> ([Hand; 4], Option<Card>, bool) {
+    let mut known = g.public;
+    known[0] = g.hands[0];
+    let forced = g.spec.is_some_and(|s| s.forced_opening.is_some());
+    let opening = g.records.first().filter(|_| forced).map(|p| p.1);
+    (known, opening, forced && g.records.is_empty())
+}
+
+pub(super) fn observer_digest(g: &Game) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    match g.phase {
+        Phase::Exchange => {
+            (
+                0u8,
+                g.hands[0].0,
+                g.auction.dealer,
+                g.auction.turned,
+                &g.refused,
+            )
+                .hash(&mut hash);
+        }
+        Phase::Play => {
+            let (known, opening, forced) = play_input(g);
+            let swap = g
+                .exchange
+                .map(|x| (x.dealer, x.owner, x.turned, x.requested));
+            (
+                1u8,
+                known.map(|h| h.0),
+                &g.records,
+                g.declaration,
+                opening,
+                swap,
+                g.actor(),
+                forced,
+            )
+                .hash(&mut hash);
+        }
+        _ => panic!("expected an exchange request or play"),
+    }
+    hash.finish()
+}
 
 fn menus(g: &Game) -> Result<[Hand; 4], String> {
     let mut masks = [Hand::default(); 4];
@@ -31,12 +77,7 @@ fn menus(g: &Game) -> Result<[Hand; 4], String> {
             if actor == 0 {
                 return Err("Assist already knows its own cards".into());
             }
-            let mut known = g.public;
-            known[0] = g.hands[0];
-            // Only the fact that a lead is compulsory is visible before it
-            // happens. Never read the resolved deal's hidden opening card.
-            let forced = g.spec.is_some_and(|s| s.forced_opening.is_some());
-            let opening = g.records.first().filter(|_| forced).map(|p| p.1);
+            let (known, opening, forced) = play_input(g);
             masks[0] = evidence::possible_cards(
                 known,
                 g.records.clone(),
@@ -44,7 +85,7 @@ fn menus(g: &Game) -> Result<[Hand; 4], String> {
                 opening,
                 g.exchange,
                 PlayerId(actor),
-                forced && g.records.is_empty(),
+                forced,
             );
         }
         _ => return Err("expected an exchange request or play".into()),
@@ -142,10 +183,12 @@ fn fixtures_picker_masks() {
     assert!(other.hands[1].remove(clubs) && other.hands[2].remove(diamonds));
     other.hands[1].insert(diamonds).unwrap();
     other.hands[2].insert(clubs).unwrap();
+    assert_eq!(observer_digest(&other), observer_digest(&g));
     assert_eq!(menus(&other).unwrap(), after);
     // Off-suit plays show two voids. The next actor is the dealer.
     g.step(13).unwrap();
     g.step(27).unwrap();
+    assert_ne!(observer_digest(&other), observer_digest(&g));
     assert!(g.voids[1] != 0 && g.voids[2] != 0);
     let counts = count(|| {
         let masks = menus(&g)?;
@@ -154,4 +197,30 @@ fn fixtures_picker_masks() {
     })
     .unwrap();
     assert!(counts.plans > 0);
+}
+
+#[cfg(sampler_counted)]
+#[test]
+fn fixtures_hidden_troela_lead() {
+    // Same observer, declarer and partner. The actual highest outside
+    // heart is still private until the opening card hits the table.
+    let mut hands = fixture(FOUR, &[]).hands;
+    hands.swap(0, 1);
+    let opening = |hands| {
+        let mut g = Game::start(hands, 3, Card::parse("S2").unwrap());
+        for _ in 0..4 {
+            g.step(52).unwrap();
+        }
+        g
+    };
+    let king = opening(hands);
+    let k = Card::parse("HK").unwrap();
+    let q = Card::parse("HQ").unwrap();
+    assert!(hands[3].remove(k) && hands[1].remove(q));
+    hands[3].insert(q).unwrap();
+    hands[1].insert(k).unwrap();
+    let queen = opening(hands);
+    assert_ne!(king.legal(), queen.legal());
+    assert_eq!(observer_digest(&king), observer_digest(&queen));
+    assert_eq!(menus(&king).unwrap(), menus(&queen).unwrap());
 }

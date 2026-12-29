@@ -30,7 +30,7 @@ export RAYON_NUM_THREADS=1
 "$COUNTED" table::sampler_adapter::fixtures --test-threads=1
 ```
 
-Expect two outer tests or one picker test. For both outer executables
+Expect two tests per adapter. For both outer executables
 also run the historical controls. Compare all twelve stream fingerprints
 from the before test with the constants asserted in the after test.
 
@@ -51,7 +51,8 @@ from the before test with the constants asserted in the after test.
   must leave both draw streams and the next RNG word unchanged.
 - **Picker** uses seat zero's hand and public evidence for an opponent's
   turn. A compulsory opening is unknown until played. Compare all four
-  masks exactly. Play puts the menu in slot zero, requests use each
+  masks exactly alongside the digest of seat zero's actual picker inputs.
+  Play puts the menu in slot zero, requests use each
   owner's slot with the dealer empty. Only after producing the masks do
   counted checks consult the full deal. Controls include Troel, Troela,
   exposed hands, a refusal followed by an exchange and multiple voids.

@@ -183,7 +183,7 @@ fn fixtures_outer_streams() {
             let mut rows = Vec::new();
             for g in &games {
                 let actor = g.actor().unwrap() as usize;
-                let mut rng = StdRng::seed_from_u64(0xdc41_0000_0000_0001);
+                let mut rng = StdRng::seed_from_u64(0xdc4c_0000_0000_0001);
                 let mut results = Vec::new();
                 let c = count(|| {
                     micro(g, mode, &mut rng, 1, 4, &mut |h| {
