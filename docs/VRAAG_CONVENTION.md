@@ -19,6 +19,9 @@ more combined**. Use [native settlement](RULES.md#scoring) over the
 whole distribution of final tricks. Adding two means misses the risk of
 falling short and the value of a sweep.
 
+[Bridge strategy ideas](BRIDGE_STRATEGY.md) trace 1,259 requests and
+identify a test for how the first responder values passing.
+
 ## What changes at the table?
 
 For each compatible deal, estimate the probability of each legal action
