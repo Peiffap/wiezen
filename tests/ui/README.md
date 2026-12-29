@@ -26,7 +26,10 @@ clang -fobjc-arc -framework AppKit -framework WebKit tests/ui/snapshot.m -o "$ou
 "$out/snapshot" "$out/marks.html" "$out/marks" 1100 1140
 "$out/snapshot" "$out/marks.html" "$out/marks-phone" 390 1960
 "$out/snapshot" "$out/archive.html" "$out/archive" 390 850
-"$out/snapshot" "$out/assist.html" "$out/assist" 390 360
+for width in 320 360 390 430 1100; do
+  "$out/snapshot" "$out/assist.html" "$out/assist-$width" "$width" 650
+  "$out/snapshot" "$out/manual.html" "$out/manual-$width" "$width" 1340
+done
 ```
 
 The same mounted elements receive light, dark and light again through the
@@ -38,3 +41,6 @@ hover and focus selectors. Inspect the snapshots for spacing and native
 controls, then check Settings → Theme in Streamlit for the picker itself.
 The navigation example simulates Streamlit's segmented control state attributes
 and selected hover style. Verify those selectors after upgrading Streamlit.
+The Assist examples check hand entry and in-game choices. They verify suit
+order, rank positions, touch target size and focus after a server response
+or a change of turn.

@@ -76,6 +76,11 @@ const entry = {
     .flatMap((s) => Array.from("23456789TJQKA", (r) => s + (r === "T" ? "10" : r)))
     .filter((c) => c !== "H5"),
 };
+const manual = {
+  ...base, manual: true, source: "manual", picks: [],
+  menu: [[14, "C3"], [17, "C6"], [23, "CQ"]],
+  left: [12, 12, 11, 11],
+};
 const archive = {
   games: ["Assist", "Play", "Play"].map((item, i) => ({
     key: "key" + i,
@@ -220,6 +225,33 @@ function checkReturn(render, parentElement, data) {
   root.replaceChildren();
 }
 
+function checkPicker(render, parentElement, data, root) {
+  const rows = [...root.querySelectorAll(".suit-row")];
+  if (rows.map(r => r.dataset.suit).join("") !== "HCDS") throw Error("Suit order");
+  const narrow = root.clientWidth - 2 * parseFloat(getComputedStyle(root).paddingLeft) <= 470;
+  for (const row of rows) {
+    const cells = [...row.children].slice(1).map(c => c.getBoundingClientRect());
+    if (cells.length !== 13) throw Error("Missing rank slot");
+    for (const [i, cell] of cells.entries()) {
+      if (narrow && (cell.width < 32 || cell.height < 44)) throw Error("Small touch target");
+      if (narrow && i === 6) {
+        if (cell.top <= cells[5].bottom || cell.left >= cells[0].left) throw Error("Wrap after 7");
+      } else if (i && (cell.top !== cells[i-1].top || cell.left <= cells[i-1].right)) {
+        throw Error("Rank order or overlap");
+      }
+    }
+  }
+  const button = root.querySelector(".record-cards button");
+  const id = button.dataset.id;
+  button.focus({preventScroll:true});
+  const show = token => render({parentElement, data:{...data,token}, setTriggerValue:()=>{throw Error("Unexpected action")}});
+  show(data.token);
+  if (parentElement.activeElement?.dataset.id !== id) throw Error("Picker focus lost");
+  show("another-turn");
+  if (parentElement.activeElement) throw Error("Picker focus escaped its turn");
+  show(data.token);
+}
+
 function checkHelp(root, leaveOpen) {
   const index = root.view.i;
   for (const button of root.querySelectorAll(".help button")) {
@@ -278,6 +310,7 @@ const data = ${JSON.stringify(data)};
 ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
+${id === "entry" || data.manual ? "(" + checkPicker.toString() + ")(render,parentElement,data,root);" : ""}
 ${id === "review" ? "(" + checkHelp.toString() + ")(root," + (preview === "help") + ");" : ""}
 ${preview === "exchange" ? "(" + checkBiddingHand.toString() + ")(root);" : ""}
 ${preview.startsWith("retry") ? "(" + checkRetry.toString() + ")(root," + JSON.stringify(preview) + ",()=>render({parentElement,data:{...data,token:'poll'}}));" : ""}
@@ -320,6 +353,7 @@ const fixture = {
   navigation: navigation(),
   play: markup("practice", "table", base),
   assist: markup("entry", "entry", entry),
+  manual: markup("practice", "table", manual),
   bids: markup("practice", "table", bids),
   archive: markup("archive", "archive", archive),
   review: markup("review", "review", review),
@@ -333,6 +367,7 @@ for (const [file, views] of Object.entries({
   navigation: ["navigation"],
   play: ["play"],
   assist: ["assist"],
+  manual: ["manual"],
   bids: ["bids"],
   review: ["review"],
   help: ["help"],

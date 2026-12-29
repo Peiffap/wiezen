@@ -483,6 +483,10 @@ th:first-child {
     font-size: 16px;
   }
 }
+#entry,
+#table {
+  container-name: board;
+}
 .record-cards {
   container-type: inline-size;
   display: grid;
@@ -517,6 +521,29 @@ th:first-child {
 }
 .suit-row .card:hover:enabled {
   box-shadow: 0 0 0 2px var(--focus);
+}
+/* Use the board width so a desktop table's side panel stays compact.
+   The suit symbol and 2–7 fill the first line, 8–A the second. */
+@container board (max-width: 470px) {
+  .record-cards {
+    gap: 12px;
+  }
+  .suit-row {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    font-size: 17px;
+  }
+  .suit-row > .suit {
+    text-align: center;
+    font-size: 24px;
+  }
+  .suit-row .card,
+  .suit-row .space {
+    height: 48px;
+  }
+  .suit-row .card:focus-visible {
+    outline-offset: 0;
+  }
 }
 
 :where(#table, #review) button.card {

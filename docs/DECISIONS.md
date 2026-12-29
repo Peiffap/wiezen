@@ -299,7 +299,9 @@ position control and leave archived estimates intact.
 
 ## Live entry
 
-Use four fixed suit rows for manual card entry with ranks two to ace.
+Use four fixed suit groups for manual card entry with ranks two to ace.
+Keep each suit on one line on desktop. On narrow screens, wrap after
+the seven for larger touch targets. Leave unavailable ranks in place.
 Show only eligible choices. Keep unplayable cards visible in your own
 hand. Distinguish known holdings from possible plays at an opponent's
 seat. An edit before the first bid keeps compatible selections and resets
