@@ -43,7 +43,7 @@ pub(crate) fn potential(state: AuctionState, seat: u8, hand: Hand) -> Result<f64
 
 // A relative likelihood tilt on top of the existing prior. No threshold,
 // impossible hands, or absolute trick requirement is introduced.
-pub(super) fn signal(
+pub(crate) fn signal(
     observer: u8,
     state: AuctionState,
     proposal: &[Hand; 4],
