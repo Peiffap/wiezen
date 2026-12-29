@@ -14,9 +14,11 @@ function gameCard(g, selected) {
   const score = pts(g.score, 0);
   const suit = Object.hasOwn(suits, g.trump) ? g.trump : null;
   const goal = g.target == null ? "" : g.target + (g.target === 1 ? " trick" : " tricks");
-  const players = g.players.join(" · ");
-  const sameBots = !manual && g.players.length === 4 && new Set(g.players.slice(1)).size === 1;
-  const roster = sameBots ? `${g.players[0]} · 3 × ${g.players[1]}` : players;
+  const bots = !manual && Array.isArray(g.opponents) ? g.opponents.map((seat) => seat?.[0]).filter(Boolean) : [];
+  const seats = bots.length === 3 ? [g.players[0] || "You", ...bots] : g.players;
+  const players = seats.join(" · ");
+  const sameBots = !manual && seats.length === 4 && new Set(seats.slice(1)).size === 1;
+  const roster = sameBots ? `${seats[0]} · 3 × ${seats[1]}` : players;
   const status = g.status.split(":")[0];
   const label = { queued: "Queued", running: "Running", paused: "Paused", error: "Error" }[status] ??
     (g.done === g.total ? "Complete" : "Incomplete");

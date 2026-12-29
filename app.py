@@ -9,7 +9,7 @@ import practice
 import practice_coach
 import practice_review
 import rules
-import scoreboard
+import session_ui
 import strategy
 from live_advice import SUIT_NAMES, card_name
 from manual_entry import parse_cards
@@ -108,27 +108,6 @@ def archive_review(view):
         state.archive_error = str(exc)
         return False
     state.latest_manual = key
-    return True
-
-
-def scoreboard_button():
-    return st.button(
-        "Start new scoreboard",
-        help="Start Game 1 with everyone at zero. Keep the seats, dealer, saved games and reviews.",
-    )
-
-
-def reset_scoreboard(names, dealer):
-    try:
-        state.assist_board = scoreboard.start(
-            practice_review.HISTORY,
-            state.assist_board,
-            dict(players=names, dealer=dealer),
-        )
-    except (OSError, sqlite3.Error, ValueError) as exc:
-        st.error(f"Could not reset the scoreboard. {exc}")
-        return False
-    state.update(game_no=1, dealer=dealer)
     return True
 
 
@@ -262,16 +241,13 @@ def assist():
                 key = f"player_name_{i}"
                 state.setdefault(key, defaults[i])
                 names.append(st.text_input(labels[i], key=key))
-        with st.container(horizontal=True):
-            save_players = st.button("Save players and continue", type="primary")
-            reset = scoreboard_button()
-        if save_players or reset:
+        if st.button("Save players and continue", type="primary"):
             clean = [n.strip() for n in names]
             if any(not n for n in clean):
                 st.error("Please enter all four names.")
             elif len({n.casefold() for n in clean}) != 4:
                 st.error("Each player needs a distinct name.")
-            elif not reset or reset_scoreboard(clean, state.dealer):
+            elif session_ui.configure("manual", players=clean, dealer=state.dealer):
                 state.players = clean
                 start_new_deal()
                 st.rerun()
@@ -298,7 +274,7 @@ def assist():
             start_new_deal(rotate=False)
             st.rerun()
 
-        live_advice.search_controls()
+        session_ui.analysis()
         live_advice.reconcile(state, active=True)
         if state.get("latest_manual"):
             st.button(
@@ -311,12 +287,7 @@ def assist():
 
     # Deal and own hand
     if state.phase == "hand":
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.subheader("2. Dealer and your hand", width="content")
-            if scoreboard_button() and reset_scoreboard(
-                players, state.get("draft_dealer", state.dealer)
-            ):
-                st.rerun()
+        st.subheader("2. Dealer and your hand")
         dealer_options = list(players)
         if players[0].casefold() != "you":
             dealer_options[0] += " (you)"
@@ -328,6 +299,9 @@ def assist():
             help="The dealer moves one seat left after scoring, an all-pass auction or a declined Vraag.",
             format_func=lambda i: dealer_options[i],
         )
+        if dealer_idx != state.assist_board.dealer:
+            if not session_ui.configure("manual", dealer=dealer_idx):
+                return
         manual_entry.picker("draft_hand", 0, "Your hand")
         hand_raw = st.text_input(
             "Your 13 cards",
@@ -886,11 +860,8 @@ def main():
             st.error(f"Could not open reviews. {exc}")
         return
 
-    if "assist_board" not in state:
-        try:
-            state.assist_board = scoreboard.load(practice_review.HISTORY)
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            st.error(f"Could not read the Assist scoreboard. {exc}")
+    with st.sidebar:
+        if not session_ui.controls("manual", reset_hand=start_new_deal):
             return
 
     with table:

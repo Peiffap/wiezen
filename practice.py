@@ -4,6 +4,7 @@ import json
 import secrets
 import sqlite3
 import time
+from hashlib import sha256
 
 import streamlit as st
 from safetensors import SafetensorError
@@ -14,6 +15,7 @@ import manual_entry
 import practice_coach
 import practice_review
 import rules
+import session_ui
 import strategy
 from practice_coach import SEATS
 from rl.player_names import LABELS
@@ -54,9 +56,13 @@ def checkpoints(root):
 
 def weights(path):
     """Same CPU layout as rl.model.Net.export, without importing PyTorch."""
-    from safetensors.numpy import load_file
+    return _weights(path.read_bytes())
 
-    w = load_file(str(path))
+
+def _weights(content):
+    from safetensors.numpy import load
+
+    w = load(content)
     width = w["hidden.bias"].size
     if (
         w["hidden.weight"].shape != (width, 1024)
@@ -72,42 +78,90 @@ def weights(path):
     )
 
 
+def _seat_players(native, picks, published, seed, dealer, expected):
+    networks = {}
+    bots, identities = [], []
+    for i, (name, card, bid) in enumerate(picks):
+        if name == RUST_PLAYER:
+            bots.append(("rust_a", card, bid, None))
+            identities.append(None)
+            continue
+        if name not in published:
+            raise ValueError(
+                f"{name} is unavailable. Select and save opponents to continue."
+            )
+        if name not in networks:
+            content = published[name].read_bytes()
+            networks[name] = sha256(content).hexdigest(), _weights(content)
+        digest, model = networks[name]
+        if expected is not None and digest != expected[i]:
+            raise ValueError(
+                f"{name} has changed. Check and save opponents to continue."
+            )
+        bots.append(("neural", card, bid, model))
+        identities.append(digest)
+    return native.PracticeTable(seed, dealer, bots), identities
+
+
 def setup(native):
     state = st.session_state
-    if "published_bots" not in state or len(state.published_bots) > 1:
+    if not session_ui.controls("practice"):
+        return
+    session_ui.analysis(practice=True)
+    session = state.play_board
+    if "published_bots" not in state:
         state.published_bots = checkpoints(data_paths.DATA_DIR / "tournament_results")
     published = state.published_bots
     options = [RUST_PLAYER, *published]
-    st.header("Opponents")
-    st.caption("Set each seat’s search time in seconds.")
-    active = state.get("practice_match", {}).get("picks")
+    match = state.get("practice_match")
+    active = session.setup.get("picks") or (match and match["picks"])
+    # Before the first action a change can reuse exactly the same deal.
+    locked = (
+        match is not None and match.get("started", False) and not match.get("saved")
+    )
+    st.header("Players")
+    st.caption(
+        "Finish this hand to change opponents."
+        if locked
+        else "Set each seat’s search time in seconds."
+    )
     picks = []
     with st.form("practice_settings", border=False):
+        human = st.text_input(
+            "Your name", value=session.players[0], key="practice_name", disabled=locked
+        ).strip()
         for i, seat in enumerate(SEATS[1:], 1):
             name, card_ms, bid_ms = (
                 active[i - 1] if active else (RUST_PLAYER, 250, 2000)
             )
+            if name not in options:
+                st.warning(
+                    f"{seat} used {name}. Choose an available player before saving."
+                )
             player = st.selectbox(
                 seat,
                 options,
-                index=options.index(name) if name in options else 0,
+                index=options.index(name) if name in options else None,
                 key=f"opponent_{i}",
+                disabled=locked,
             )
             a, b = st.columns(2)
             card = a.number_input(
-                "Card", 0.05, 30.0, card_ms / 1000, 0.05, key=f"card_{i}"
+                "Card",
+                0.05,
+                30.0,
+                card_ms / 1000,
+                0.05,
+                key=f"card_{i}",
+                disabled=locked,
             )
             bid = b.number_input(
-                "Bid", 0.25, 120.0, bid_ms / 1000, 0.25, key=f"bid_{i}"
+                "Bid", 0.25, 120.0, bid_ms / 1000, 0.25, key=f"bid_{i}", disabled=locked
             )
             picks.append((player, round(card * 1000), round(bid * 1000)))
-        start = st.form_submit_button(
-            "Deal a new table", type="primary", width="stretch"
+        save = st.form_submit_button(
+            "Save table settings", type="primary", width="stretch", disabled=locked
         )
-    st.caption(
-        "**Deal a new table** starts Deal 1 with all Play scores at zero. "
-        "**Next deal** keeps them. Assist has its own scoreboard."
-    )
     if st.button("Refresh checkpoints", key="reload_networks"):
         state.published_bots = checkpoints(data_paths.DATA_DIR / "tournament_results")
         st.rerun()
@@ -121,29 +175,50 @@ def setup(native):
         st.caption(
             "Clocks are search budgets. Forced moves skip search. Rust exchanges use a fixed search."
         )
-    if start or "practice_match" not in state:
-        try:
-            bots = [
-                (
-                    "rust_a" if name == RUST_PLAYER else "neural",
-                    card,
-                    bid,
-                    None if name == RUST_PLAYER else weights(published[name]),
-                )
-                for name, card, bid in picks
-            ]
-            table = native.PracticeTable(secrets.randbits(64), 3, bots)
-        except (OSError, KeyError, ValueError, RuntimeError, SafetensorError) as exc:
-            st.error(f"Could not seat the players. {exc}")
-        else:
-            state.practice_match = dict(
-                table=table,
-                picks=picks,
-                totals=[0] * 4,
-                number=1,
-                key=secrets.token_hex(8),
-            )
-    return state.get("practice_match")
+    if match and (not save or locked):
+        return match
+    if not save and active:
+        picks = [tuple(pick) for pick in active]
+    if save and (not human or any(not name for name, *_ in picks)):
+        st.error("Enter your name and select all three opponents.")
+        return match
+    seed = match["seed"] if match and not match.get("saved") else secrets.randbits(64)
+    try:
+        table, identities = _seat_players(
+            native,
+            picks,
+            published,
+            seed,
+            session.dealer,
+            None if save else session.setup.get("checkpoints"),
+        )
+    except (OSError, KeyError, ValueError, RuntimeError, SafetensorError) as exc:
+        st.error(f"Could not seat the players. {exc}")
+        return match
+    if save:
+        if not session_ui.configure(
+            "practice",
+            players=[human, *SEATS[1:]],
+            dealer=session.dealer,
+            picks=[list(pick) for pick in picks],
+            checkpoints=identities,
+        ):
+            return match
+        session = state.play_board
+        if match and match.get("saved"):
+            st.success("Settings saved for the next deal.")
+            return match
+    state.pop("practice_advice", None)
+    state.practice_match = dict(
+        table=table,
+        picks=picks,
+        seed=seed,
+        names=session.players,
+        totals=session.scores(session.players),
+        number=session.game_no,
+        key=secrets.token_hex(8),
+    )
+    return state.practice_match
 
 
 def navigation():
@@ -175,24 +250,16 @@ def navigation():
     )
     # Restore a hidden widget on the first run back so Streamlit sends its
     # value to the browser. Normal phase changes still clear old inputs.
-    hidden = ()
-    if page != "Assist":
-        hidden += (
-            "draft_",
-            "player_name_",
-            "decl_",
-            "bid_action_",
-            "trump_bid_",
-            "expose_",
-            "auto_bids",
-            "auto_cards",
-        )
-    if page != "Play":
-        hidden += ("practice_help",)
+    if state.get("confirm_session") != {"Play": "practice", "Assist": "manual"}.get(
+        page
+    ):
+        state.pop("confirm_session", None)
+    hidden = (
+        ()
+        if page == "Assist"
+        else session_ui.ASSIST_INPUTS + tuple(session_ui.ASSIST_SETTINGS)
+    )
     saved = state.setdefault("hidden_inputs", {})
-    help_on = saved.get("practice_help", state.get("practice_help"))
-    if page == "Review" or (page == "Play" and not help_on):
-        hidden += ("bid_seconds", "play_seconds")
     for key in state:
         if key.startswith(hidden):
             saved.setdefault(key, state[key])
@@ -210,7 +277,11 @@ def hints(view):
         st.caption("Only one legal move.")
         return
     card = view["phase"] == "Play"
-    seconds = st.session_state.play_seconds if card else st.session_state.bid_seconds
+    seconds = (
+        st.session_state.practice_play_seconds
+        if card
+        else st.session_state.practice_bid_seconds
+    )
     key = (view["token"], seconds)
     if st.button(f"Ask the assistant ({seconds}s)", key="practice_hint"):
         try:
@@ -257,9 +328,6 @@ def render(native):
         st.error("Rebuild the extension and restart Streamlit to enable practice.")
         return
     with st.sidebar:
-        assist = st.toggle("Play with assistant", key="practice_help")
-        if assist:
-            live_advice.search_controls(practice=True)
         match = setup(native)
     if not match:
         return
@@ -271,24 +339,27 @@ def render(native):
     if "scores" in view:
         try:
             if match.get("saved") != token:
-                practice_review.enqueue(
-                    practice_review.HISTORY,
+                st.session_state.play_board = practice_review.archive_play(
                     token,
                     dict(
-                        view, game_no=match["number"], remaining=table.completed_hands()
+                        view,
+                        game_no=match["number"],
+                        remaining=table.completed_hands(),
+                        players=match.get("names", SEATS),
                     ),
+                    st.session_state.play_board,
                     match["picks"],
                 )
                 match["saved"] = token
             saved = True
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, ValueError) as exc:
             st.error(f"This deal could not be saved for review. {exc}")
     view.update(
         token=token,
         number=match["number"],
         totals=match["totals"],
         picks=match["picks"],
-        names=SEATS,
+        names=match.get("names", SEATS),
     )
     result = board(
         data=live_view(view), key="practice_board", on_move_change=lambda: None
@@ -302,24 +373,24 @@ def render(native):
             "Saved to Review. Your decisions are analyzed automatically. Select a bot move in Review to analyze it."
         )
     move = result.move
-    if assist and not move and view["actor"] == 0:
+    if st.session_state.practice_help and not move and view["actor"] == 0:
         with hint.container():
             hints(view)
     try:
         if move and move.get("token") == token:
             if move["action"] == "next" and "scores" in view:
-                table.next_deal(version)
-                match["totals"] = [
-                    a + b for a, b in zip(match["totals"], view["scores"], strict=True)
-                ]
-                match["number"] += 1
+                if not saved:
+                    return
+                st.session_state.pop("practice_match")
             else:
                 table.act(version, int(move["action"]))
+                match["started"] = True
             st.session_state.pop("practice_advice", None)
             st.rerun()
         if view["actor"] not in (0, None):
             start = time.monotonic()
             table.advance(version)
+            match["started"] = True
             # Make even a forced play visible before the following one.
             time.sleep(max(0, 0.42 - (time.monotonic() - start)))
             st.rerun()
