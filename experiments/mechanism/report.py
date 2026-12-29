@@ -9,7 +9,7 @@ from experiments.ordered_measure import check, estimate
 from experiments.ordered_study.downside import display, downside
 from experiments.ordered_study.files import read
 
-from . import signal
+from . import dashboard, signal
 from .panel import GENERATORS
 from .scoring import evaluate
 
@@ -247,7 +247,7 @@ A uses 96 sweeps. V2 pays for pricing bids and gets an independently piloted num
     text += """
 The study's downside margin is −0.10 personal points per evaluated decision. Compare with the one-sided fifth percentile. A small number of observers, an uninformative generator or few changes can yield an unreliable bound. The worst column is the worst individual seed change averaged over the two independent continuation streams. Loss rate uses the mean change across selection repeats. The continuation policy remains an approximation. This study cannot bound full-game performance or estimate elapsed speed.
 
-[Full estimates including matched subsets, influence and common eligibility](summary.json)
+[Search and export the decisions](decisions.html) · [Full estimates including matched subsets, influence and common eligibility](summary.json)
 """
     return text
 
@@ -262,6 +262,7 @@ def run(study, folders):
     )
     games = [g for root in folders for g in read(root / "games.jsonl")]
     check(all(g["cluster"] >= 256 for g in games), "Pilot contamination")
+    dashboard.check_exposure(games)
     rows = [r for root in folders for r in evaluate(root)]
     result = summarize(games, rows)
     result["source"] = json.loads((study / "probe.json").read_text())
@@ -269,6 +270,7 @@ def run(study, folders):
     for name, value in (
         ("summary.json", json.dumps(result, allow_nan=False, indent=2)),
         ("report.md", render(result)),
+        ("decisions.html", dashboard.render(result, rows)),
     ):
         tmp = study / (name + ".tmp")
         tmp.write_text(value)
