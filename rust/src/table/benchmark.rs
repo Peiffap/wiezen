@@ -97,6 +97,9 @@ pub(super) fn position_search<'py>(
         })
         .map_err(PyValueError::new_err)?;
     let out = PyDict::new(py);
+    if matches!(engine, "ordered" | "ordered_review") {
+        out.set_item("policy", crate::ordered::ID)?;
+    }
     if profile.is_some() {
         let hand = g.hands[g.actor().unwrap() as usize];
         out.set_item("hand", hand.cards().map(|c| c.text()).collect::<Vec<_>>())?;

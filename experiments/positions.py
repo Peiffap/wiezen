@@ -222,12 +222,14 @@ def benchmark(args):
     kind = args.task
     cases = [json.loads(line) for line in data.read_text().splitlines()]
     engine = args.engine if kind == "run" else "review"
-    if (
-        engine == "ordered"
-        and getattr(native, "ORDERED_AUCTION", None) != "ordered_outer_v1"
-    ):
-        raise SystemExit("Rebuild the Wiezen extension for ordered auction evidence")
-    name = LABELS[engine] if kind == "run" else "Deep review"
+    identity = engine
+    if engine == "ordered":
+        identity = getattr(native, "ORDERED_AUCTION", None)
+        if identity != "ordered_outer_v2":
+            raise SystemExit(
+                "Rebuild the Wiezen extension for ordered auction evidence"
+            )
+    name = LABELS[identity] if kind == "run" else "Deep review"
     if kind == "run":
         folder = d / "runs" / args.name
         folder.mkdir(parents=True, exist_ok=True)
@@ -261,7 +263,7 @@ def benchmark(args):
     cases = cases[: args.limit]
     config = dict(
         library=manifest["library"],
-        engine=engine,
+        engine=identity,
         name=name,
         build=provenance(native),
         clocks_ms=list(PLAYER_MS if kind == "run" else REVIEW_MS),
