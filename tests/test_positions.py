@@ -365,8 +365,8 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
         return result
 
     profile = native.SearchProfile()
-    trial = run("adaptive_auction", profile)
-    plain = run("adaptive_auction")
+    trial = run("rust_a", profile)
+    plain = run("rust_a")
     assert {k: trial[k] for k in plain} == plain
     labels, frames = profile.read()
     assert len(labels) == len(legal) == 27
@@ -394,7 +394,6 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
     assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
     assert native.AUCTION_POLICY == "paired_screen_v2"
-    assert run("rust_a") == plain
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)
@@ -413,7 +412,7 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
 def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
     prefix = [74, 52, 52]
     view = native.position_view(0, prefix)
-    args = 0, prefix, view[-1], "adaptive_auction", 1, 7134, 96
+    args = 0, prefix, view[-1], "rust_a", 1, 7134, 96
     row = native.position_search(*args, profile=native.SearchProfile(), trace_bids=True)
     assert row["declaration"] is None
     assert row["choice"] == 52 and row["confirmations"] == 48
@@ -425,7 +424,7 @@ def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
 
     seed = (87 << 56) + 12
     view = native.position_view(seed, [])
-    args = seed, [], view[-1], "adaptive_auction", 1, 922, 2
+    args = seed, [], view[-1], "rust_a", 1, 922, 2
     assert "declaration" not in native.position_search(*args)
     profile = native.SearchProfile()
     name, caller = native.position_search(*args, profile=profile)["declaration"]
@@ -435,7 +434,7 @@ def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
 @compiled
 def test_final_leader_uses_each_common_prefix_and_focus_cannot_win_by_recheck():
     view = native.position_view(0, [])
-    args = 0, [], view[-1], "adaptive_auction", 1, 20261228, 96
+    args = 0, [], view[-1], "rust_a", 1, 20261228, 96
     ordinary = native.position_search(*args, comparisons=True, trace_bids=True)
     assert ordinary["allocation"] == "paired"
     focus = next(r["action"] for r in ordinary["bid_trace"] if r["reason"] == "rank")
@@ -479,10 +478,7 @@ def test_paired_card_cut_matches_replay_at_overlap_and_preserves_equivalence():
     )
     view = native.position_view(2, prefix)
     args = 2, prefix, view[-1]
-    row = native.position_search(*args, "adaptive_auction", 1, 20261228, 160, focus=36)
-    production = native.position_search(*args, "rust_a", 1, 20261228, 160, focus=36)
-    assert production["comparisons"] == row["comparisons"]
-    assert production["choice"] == row["choice"]
+    row = native.position_search(*args, "rust_a", 1, 20261228, 160, focus=36)
     best, other = row["actions"]
     gap = row["comparisons"][1]
     assert row["choice"] == best[0] == 20
@@ -495,9 +491,7 @@ def test_paired_card_cut_matches_replay_at_overlap_and_preserves_equivalence():
     assert gap["paired_se"] == pytest.approx(oracle["gap_se"][1])
     prefix = [79, 30]
     v = native.position_view(15, prefix)
-    row = native.position_search(
-        15, prefix, v[-1], "adaptive_auction", 1, 789, 3, focus=34
-    )
+    row = native.position_search(15, prefix, v[-1], "rust_a", 1, 789, 3, focus=34)
     a, b = row["comparisons"]
     assert a == b and a["paired_gap"] == a["paired_se"] == 0
     assert a["paired_samples"] == row["full"] == 3
