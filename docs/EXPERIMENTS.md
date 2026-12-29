@@ -272,6 +272,8 @@ Keep the seeds out of tuning and confirmation.
   known strategy probabilities and baseline values. Clocked search does
   not currently log those probabilities. Keep duplicate-board intervals as
   the primary analysis until a suitable estimator can be validated.
+  See [poker lessons](POKER_LESSONS.md) for a separate randomized
+  control and a test of changing partner expectations.
 
 ### Private deal sampling cost
 
