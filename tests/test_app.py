@@ -375,63 +375,72 @@ def test_unreadable_archive_is_never_overwritten():
     assert path.read_bytes() == b"not a database"
 
 
-def test_new_scoreboard_saves_seats_and_rejects_stale_reset():
-    path = practice_review.HISTORY
-    from test_game_review import game
+def new_session(app):
+    click(app, "New session")
+    click(app, "Confirm new session")
 
-    view = practice_review.manual_view(game())
-    view.update(game_no=1, players=["A", "B", "C", "D"], dealer=1)
-    old = practice_review.archive_manual("one", view, scoreboard.Board())
-    stale = AppTest.from_file(str(APP), default_timeout=15).run()
+
+def test_new_session_restores_defaults_and_rejects_stale_reset():
+    path = practice_review.HISTORY
     app = AppTest.from_file(str(APP), default_timeout=15).run()
-    assert app.session_state["game_no"] == 2
-    app.text_input(key="player_name_0").input(" b ")
-    click(app, "Start new scoreboard")
-    assert app.error and scoreboard.load(path) == old
-    app.text_input(key="player_name_1").input("A")
-    click(app, "Start new scoreboard")
-    assert app.session_state["phase"] == "hand"
+    click(app, "New session")
+    click(app, "Cancel")
+    assert not scoreboard.sessions(path)
+    app.text_input(key="player_name_0").input("Left")
+    click(app, "Save players and continue")
+    assert app.error and not scoreboard.sessions(path)
+    app.text_input(key="player_name_0").input("Alice")
+    click(app, "Save players and continue")
+    app.slider(key="play_seconds").set_value(4)
+    app.toggle(key="auto_cards").set_value(False)
+    app.selectbox(key="draft_dealer").select(2).run()
+    stale = AppTest.from_file(str(APP), default_timeout=15).run()
+    assert stale.session_state["players"][0] == "Alice"
+    assert stale.session_state["dealer"] == 2
+    assert stale.slider(key="play_seconds").value == 4
+    assert not stale.toggle(key="auto_cards").value
+    app.text_input(key="draft_hand").input("H4 C4")
+    click(app, "New session")
+    click(app, "Cancel")
+    assert app.text_input(key="draft_hand").value == "H4 C4"
+    new_session(app)
     saved = scoreboard.load(path)
-    assert practice_review.cards(path)["one"]["game_no"] == 1
+    assert len(scoreboard.sessions(path)) == 2
     for table in (app, AppTest.from_file(str(APP), default_timeout=15).run()):
+        assert table.session_state["phase"] == "players"
         assert table.session_state["scores"] == [0] * 4
         assert table.session_state["game_no"] == 1
-        assert table.session_state["players"] == ["b", "A", "C", "D"]
-        assert table.session_state["dealer"] == 2
-    click(stale, "Start new scoreboard")
+        assert table.session_state["players"] == ["You", "Left", "Across", "Right"]
+        assert table.text_input(key="player_name_0").value == "You"
+        assert table.session_state["dealer"] == 0
+        assert table.toggle(key="auto_cards").value
+        assert table.slider(key="play_seconds").value == 9
+    new_session(stale)
     assert "another session" in stale.error[0].value
-    assert (
-        stale.session_state["game_no"] == 2
-        and stale.session_state["phase"] == "players"
-    )
     assert scoreboard.load(path) == saved
-
-
-def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews(archive):
-    app = AppTest.from_file(str(APP), default_timeout=15).run()
     click(app, "Save players and continue")
+    assert app.text_input(key="draft_hand").value == ""
+
+
+def test_new_session_between_games_keeps_distinct_reviews(archive):
+    app = AppTest.from_file(str(APP), default_timeout=15).run()
     keys = []
     for _ in range(2):
-        app.selectbox(key="draft_dealer").select(0)
-        app.text_input(key="draft_hand").input(HEARTS)
         if keys:
-            click(app, "Start new scoreboard")
+            new_session(app)
             assert app.session_state["scores"] == [0] * 4
             assert app.session_state["game_no"] == 1
-            assert app.text_input(key="draft_hand").value == HEARTS
-            assert app.selectbox(key="draft_dealer").value == 0
-            assert scoreboard.load(practice_review.HISTORY).dealer == 0
+        click(app, "Save players and continue")
+        app.text_input(key="draft_hand").input(HEARTS)
         click(app, "Save hand and turn up dealer's card")
         app.text_input[0].input("H2")
         click(app, "Reveal trump and continue")
         click(app, "Everyone says No Troel")
         for action in ("Miserie", "Pass", "Pass", "Pass"):
             bid(app, action)
-        assert not any(b.label == "Start new scoreboard" for b in app.button)
         for suit in "CDSH":
             play(app, suit + "2")
         assert app.session_state["phase"] == "score"
-        assert not any(b.label == "Start new scoreboard" for b in app.button)
         keys.append(app.session_state["manual_key"])
         click(app, "Apply calculated score and start next game")
         assert app.session_state["scores"] == [7, -21, 7, 7]
@@ -452,9 +461,10 @@ def test_reset_between_games_keeps_draft_dealer_and_distinct_reviews(archive):
         7,
         7,
     ]
-    click(app, "Start new scoreboard")
+    assert cards[keys[0]]["session_id"] != cards[keys[1]]["session_id"]
+    new_session(app)
     app = AppTest.from_file(str(APP), default_timeout=15).run()
-    assert app.session_state["game_no"] == 1 and app.session_state["dealer"] == 1
+    assert app.session_state["game_no"] == 1 and app.session_state["dealer"] == 0
     assert app.session_state["scores"] == [0] * 4
     app.segmented_control[0].select("Review").run()
     assert not app.warning and not app.exception
@@ -959,3 +969,23 @@ def test_assist_shows_shared_estimate_and_records_exact_card(monkeypatch):
     assert not app.success and not app.session_state["decision_log"]
     app.button(key="redo_card").click().run()
     assert app.session_state["played_records"][-1] == (0, "H5")
+
+
+def test_new_session_stops_advice_only_after_confirmation(monkeypatch):
+    monkeypatch.setattr(strategy, "auction_tree_advice", blocked)
+    app = ordinary_auction()
+    for _ in range(3):
+        bid(app, "Pass")
+    app.toggle(key="auto_bids").set_value(True).run()
+    job = app.session_state["advice_job"]
+    click(app, "New session")
+    click(app, "Cancel")
+    assert app.session_state["advice_job"] is job and not job.token.cancelled()
+    new_session(app)
+    stopped(job)
+    app.run()
+    assert app.session_state["phase"] == "players"
+    assert not app.toggle(key="auto_bids").value
+    assert "advice_job" not in app.session_state
+    assert not app.session_state["auction_log"] and not app.session_state["bids"]
+    assert not practice_review.cards(practice_review.HISTORY)

@@ -57,7 +57,8 @@ and let reviews drain before switching releases. See the
 
 Choose **Play** at the top or open `/?mode=practice`.
 A fresh hand starts with you left of the dealer. In the sidebar, choose
-each seat and its card and bid clocks in seconds, then **Deal a new table**.
+your name, each bot and its card and bid clocks, then **Save table settings**.
+This keeps the deal and scores. Once play starts, change opponents after settlement.
 Choose the reference Rust full-rollout player or a frozen network.
 Turn on **Play with assistant** to request advice on your turn. The default
 bot clocks are 0.25 seconds per card and 2 seconds per bid. Tournament minimums apply separately.
@@ -65,7 +66,8 @@ bot clocks are 0.25 seconds per card and 2 seconds per bid. Tournament minimums 
 The app discovers local numbered safetensors checkpoints in training
 directories under `tournament_results/`. Only the network with the most
 cumulative training deals appears in the opponent list. **Refresh checkpoints**
-updates that option without changing the current table.
+updates that option without changing the current table. If the saved network
+is missing or its contents have changed, choose and save the opponents again.
 Self-play uses a rolling replay buffer without fixed epochs. The app
 loads frozen weights into the Rust search and needs no PyTorch installation.
 
@@ -73,8 +75,17 @@ Choose a legal bid and, when needed, a suit. During play, click a legal card.
 Cards follow hearts, clubs, diamonds and spades from two through ace.
 Cards you cannot play stay in place, dimmed and unavailable.
 The table shows open hands and the last trick. **Next deal** keeps practice
-totals and rotates the dealer. A new table or browser session clears these
-totals. Practice never writes your manual game log.
+totals by seat and rotates the dealer.
+
+## Sessions
+
+Each mode keeps its own players, settings, clocks, dealer, next game number
+and standings in SQLite across restarts. The unfinished hand lives in the
+current browser session. Switch pages freely, and finish the hand before
+reloading. In either sidebar, **New session** asks for confirmation before
+discarding the current hand and resetting that mode to default settings,
+Game 1 and zero scores. Cancel to keep playing. The other table is unaffected.
+In **Review**, expand **Session standings** to see earlier scoreboards.
 
 ## Review a deal
 
@@ -94,7 +105,9 @@ Search the cards by **Play** or **Assist**, player, contract, suit, trick
 target, date or game number. Try `assist solo hearts` or `game 12`.
 Accents and capitalization are optional. **Show selected** returns to the
 open game after browsing other pages. The table game number can repeat
-after a scoreboard reset. The archive number (#) distinguishes saved deals.
+in a new session. Filter by session or type `session 2 game 1`. Earlier
+games without a session appear under **Unassigned**. The archive number (#)
+distinguishes saved deals.
 
 The progress bar counts decisions with every required view saved. It covers
 your decisions in Play and all seats in Assist when all hands are available.
@@ -172,18 +185,16 @@ game that stopped early, two exposed opponents can still identify the
 fourth hand exactly. If holdings remain unknown, including in older bot
 records, only your player view is analyzed. The archive lives in
 `practice_history.sqlite3`, shared across sessions on the local server.
-It is separate from the manual scoreboard and can contain private hands.
+This database includes both tables’ standings and can contain private hands.
 Nothing is uploaded.
 
 ## At the table
 
 Choose **Assist** for manual entry. This is the default when you open the app.
 
-Choose **Start new scoreboard** when entering players or before submitting
-the next hand. Everyone starts Game 1 at zero with the selected seats and
-dealer. The reset is saved immediately, even if you close the app before
-scoring. Earlier games remain available in **Review**. To keep the current
-standings, use **Save players and continue**. Play has a separate scoreboard.
+Choose **Save players and continue** to update seating and keep the current
+standings. Assist tracks points by player name. Use **New session** to start
+fresh with default names and clocks.
 
 **You can move while Assist is thinking.** Click a bid or card, use the
 dropdowns, type a card or decide whether to play Vraag alone. A legal move

@@ -75,14 +75,13 @@ def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(tmp_path):
     assert practice.checkpoints(root) == {label: winner}
 
     app = AppTest.from_function(settings)
-    app.session_state["published_bots"] = {"old": winner, "older": winner}
     app.run()
     assert not app.exception
     assert [seat.options for seat in app.selectbox] == [
         [practice.RUST_PLAYER, label]
     ] * 3
     app.selectbox[0].select(label)
-    next(b for b in app.button if b.label == "Deal a new table").click().run()
+    next(b for b in app.button if b.label == "Save table settings").click().run()
     match = app.session_state["practice_match"]
     assert match["picks"][0][0] == label
     (winner.parent / "0000384.safetensors").write_bytes(winner.read_bytes())
@@ -103,12 +102,13 @@ def test_three_default_seats_without_any_published_checkpoint():
         == [("rust_a", 250, 2000, None)] * 3
     )
     match = app.session_state["practice_match"]
-    match.update(number=5, totals=[3, -1, -1, -1])
-    next(b for b in app.button if b.label == "Deal a new table").click().run()
+    assert not scoreboard.sessions(practice_review.HISTORY)
+    next(b for b in app.button if b.label == "New session").click().run()
+    next(b for b in app.button if b.label == "Confirm new session").click().run()
     fresh = app.session_state["practice_match"]
     assert fresh["number"] == 1 and fresh["totals"] == [0] * 4
-    assert any("Play scores at zero" in caption.value for caption in app.caption)
-    assert not practice_review.HISTORY.exists()
+    assert fresh["key"] != match["key"]
+    assert not scoreboard.sessions(practice_review.HISTORY, "manual")
 
 
 @requires_table
@@ -118,9 +118,6 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
         practice,
         "checkpoints",
         lambda _: {"Net example": tmp_path / "az-example" / "0000320.safetensors"},
-    )
-    monkeypatch.setattr(
-        scoreboard, "load", lambda *_: pytest.fail("Touched manual history")
     )
     app = AppTest.from_file(str(APP), default_timeout=45)
     app.query_params["mode"] = "practice"
@@ -132,7 +129,7 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     app.selectbox[0].select("Net example")
     app.number_input[0].set_value(0.5)
     app.number_input[1].set_value(5.0)
-    next(b for b in app.button if b.label == "Deal a new table").click().run()
+    next(b for b in app.button if b.label == "Save table settings").click().run()
     assert not app.exception and not app.error
     match = app.session_state["practice_match"]
     assert match["picks"][0] == ("Net example", 500, 5000)
@@ -222,3 +219,87 @@ def test_live_table_only_receives_latest_tricks_and_keeps_public_trump():
     assert len(game["records"]) == 15
     assert practice.live_view(dict(game, records=[]))["trump_card"] is None
     assert practice.live_view(dict(game, contract="Solo"))["trump_card"] is None
+
+
+def test_play_skips_replaced_network_until_explicit_save(tmp_path):
+    root = tmp_path / "tournament_results"
+    root.mkdir()
+    file = checkpoint(root)
+    app = AppTest.from_function(settings).run()
+    app.selectbox[0].select(app.selectbox[0].options[1])
+    next(b for b in app.button if b.label == "Save table settings").click().run()
+    assert not app.error
+    old = scoreboard.load(practice_review.HISTORY, "practice")
+    assert old.setup["checkpoints"][0]
+    from safetensors.numpy import load_file
+
+    data = load_file(str(file))
+    data["head.bias"] = np.ones(84, dtype=np.float32)
+    save_file(data, file)
+    changed = AppTest.from_function(settings).run()
+    assert "changed" in changed.error[0].value
+    assert "practice_match" not in changed.session_state
+    file.unlink()
+    missing = AppTest.from_function(settings).run()
+    assert "unavailable" in missing.error[0].value
+    assert "practice_match" not in missing.session_state
+    assert scoreboard.load(practice_review.HISTORY, "practice") == old
+    missing.selectbox[0].select(practice.RUST_PLAYER)
+    next(b for b in missing.button if b.label == "Save table settings").click().run()
+    assert not missing.error and "practice_match" in missing.session_state
+
+
+@requires_table
+def test_play_reload_independent_settings_and_new_session(archive):
+    from test_app import click, new_session
+    from test_game_review import game
+
+    def open_play():
+        app = AppTest.from_file(str(APP), default_timeout=30)
+        app.query_params["mode"] = "practice"
+        app.run()
+        assert not app.error and not app.exception
+        return app
+
+    path = practice_review.HISTORY
+    names = ["Left", "Left", "Across", "Right"]
+    picks = [(practice.RUST_PLAYER, 350, 750)] * 3
+    view = practice_review.manual_view(game())
+    view.update(source="practice", players=names, dealer=2, game_no=1)
+    old = practice_review.archive_play(
+        "first", view, scoreboard.load(path, "practice"), picks
+    )
+    app = open_play()
+    match = app.session_state["practice_match"]
+    assert match["number"] == 2 and match["totals"] == [75, -25, -25, -25]
+    assert match["picks"] == picks
+    assert app.text_input(key="practice_name").value == "Left"
+    app.toggle(key="practice_help").set_value(True).run()
+    app.slider(key="practice_bid_seconds").set_value(4).run()
+    app.number_input(key="card_1").set_value(0.5)
+    click(app, "Save table settings")
+    assert app.session_state["practice_match"]["table"].view() == match["table"].view()
+    app = open_play()
+    assert app.number_input(key="card_1").value == 0.5
+    assert app.slider(key="practice_bid_seconds").value == 4
+    app.segmented_control[0].select("Assist").run()
+    assert app.slider(key="bid_seconds").value == 30
+    app.slider(key="bid_seconds").set_value(19).run()
+    click(app, "Save players and continue")
+    app.text_input(key="draft_hand").input("H3 D2")
+    app.segmented_control[0].select("Play").run()
+    assert app.slider(key="practice_bid_seconds").value == 4
+    new_session(app)
+    for loaded in (app, open_play()):
+        assert not loaded.toggle(key="practice_help").value
+        assert loaded.number_input(key="card_1").value == 0.25
+        assert loaded.number_input(key="bid_1").value == 2.0
+        assert loaded.text_input(key="practice_name").value == "You"
+        assert loaded.session_state["practice_match"]["totals"] == [0] * 4
+        assert loaded.session_state["practice_match"]["number"] == 1
+    app.segmented_control[0].select("Assist").run()
+    assert app.slider(key="bid_seconds").value == 19
+    assert app.text_input(key="draft_hand").value == "H3 D2"
+    app.segmented_control[0].select("Review").run()
+    assert archive(app)["games"][0]["session_id"] == old.session_id
+    assert len(app.get("download_button")) == 2

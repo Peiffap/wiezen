@@ -29,12 +29,10 @@ def bid_name(row):
 def search_controls(*, practice=False):
     st.subheader("Analysis")
     st.caption("Rust · Monte Carlo estimates")
-    st.session_state.setdefault("bid_seconds", 30)
-    st.session_state.setdefault("play_seconds", 9)
-    st.slider("Seconds per bid", 1, 120, key="bid_seconds")
-    st.slider("Seconds per play", 1, 30, key="play_seconds")
+    prefix = "practice_" if practice else ""
+    st.slider("Seconds per bid", 1, 120, key=prefix + "bid_seconds")
+    st.slider("Seconds per play", 1, 30, key=prefix + "play_seconds")
     if not practice:
-        st.session_state.setdefault("auto_cards", True)
         st.toggle("Analyse bids automatically", key="auto_bids")
         st.toggle("Analyse cards automatically", key="auto_cards")
 
