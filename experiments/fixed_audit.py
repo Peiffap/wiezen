@@ -15,9 +15,13 @@ from rl.measurement import digest
 
 
 def validate(rows, cases, repeats=22):
-    reference = {}
     if len(rows) != len(cases) * repeats:
         raise ValueError("Incomplete panel")
+    check_pairs(rows, cases)
+
+
+def check_pairs(rows, cases):
+    reference = {}
     for pos, r in enumerate(rows):
         k, i = divmod(pos, len(cases))
         c = cases[i]
@@ -133,20 +137,12 @@ def phase(rows, cases, rng):
     )
 
 
-def analyze(library, folder):
+def inspect(library, folder, hashes):
     ids = panel(library)
     data = read(library / "cases.jsonl")
     cases = [data[i] for i in ids]
     root = folder / "pair"
     settings = json.loads((root / "settings.json").read_text())
-    verified = json.loads((folder / "verified.json").read_text())
-    hashes = verified["builds"]
-    if (
-        verified["pairs"] != digest(root / "pairs.jsonl")
-        or verified["settings"] != digest(root / "settings.json")
-        or verified["load"] != digest(folder / "load.jsonl")
-    ):
-        raise ValueError("Changed outputs after quiet run")
     if (
         settings["cases"] != ids
         or settings["library"] != LIBRARY
@@ -173,6 +169,42 @@ def analyze(library, folder):
     rows = [
         json.loads(line) for line in (root / "pairs.jsonl").read_text().splitlines()
     ]
+    return cases, rows
+
+
+def parity_only(library, folder):
+    """Report only fixed-work agreement for an interrupted prefix of the panel."""
+    from experiments.fixed_build import pins
+
+    hashes = {}
+    for rev, binary, sha in pins(folder.parent / "builds"):
+        if digest(binary) != sha:
+            raise ValueError("Changed extension")
+        hashes[rev] = sha
+    cases, rows = inspect(library, folder, hashes)
+    if not 0 < len(rows) <= 22 * len(cases):
+        raise ValueError("Invalid pair count")
+    check_pairs(rows, cases)
+    return dict(
+        pairs=len(rows),
+        full_rounds=len(rows) // len(cases),
+        cases=len({r["id"] for r in rows}),
+        digest=digest(folder / "pair/pairs.jsonl"),
+        timing="withheld",
+    )
+
+
+def analyze(library, folder):
+    root = folder / "pair"
+    verified = json.loads((folder / "verified.json").read_text())
+    hashes = verified["builds"]
+    if (
+        verified["pairs"] != digest(root / "pairs.jsonl")
+        or verified["settings"] != digest(root / "settings.json")
+        or verified["load"] != digest(folder / "load.jsonl")
+    ):
+        raise ValueError("Changed outputs after quiet run")
+    cases, rows = inspect(library, folder, hashes)
     validate(rows, cases)
     rng = np.random.default_rng(20261230)
     return dict(
@@ -189,5 +221,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("library", type=Path)
     p.add_argument("folder", type=Path)
+    p.add_argument("--parity-only", action="store_true")
     args = p.parse_args()
-    print(json.dumps(analyze(args.library, args.folder), indent=2, allow_nan=False))
+    reader = parity_only if args.parity_only else analyze
+    print(json.dumps(reader(args.library, args.folder), indent=2, allow_nan=False))

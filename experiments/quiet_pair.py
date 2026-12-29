@@ -36,17 +36,14 @@ def health(thermal, processes, group):
         pid, gid, cpu, cmd = line.split(None, 3)
         if int(gid) == group or int(pid) == os.getpid():
             continue
-        name = Path(cmd.split()[0]).name
-        if name in {"cargo", "rustc", "maturin", "probe", "clang", "ld"} or (
-            name.startswith(("python", "Python"))
-            and any(
-                s in cmd
-                for s in (
-                    "practice_review.py",
-                    "-m experiments.",
-                    "-m rl.",
-                    "-m pytest",
-                )
+        # macOS ps prints interpreter paths with spaces without quoting them.
+        # Look for the executable basename and then match only its arguments.
+        interpreter = re.search(r"(?:^|/)python(?:[0-9.]+t?)?(?=\s|$)", cmd, re.I)
+        if re.search(r"(?:^|/)(?:cargo|rustc|maturin|probe|clang|ld)(?:\s|$)", cmd) or (
+            interpreter
+            and re.search(
+                r"(?:\s-m\s+(?:practice_review|pytest)(?=\s|$)|\s-m\s+(?:experiments|rl)\.|(?:\s|/)practice_review\.py(?=\s|$))",
+                cmd[interpreter.end() :],
             )
         ):
             raise ValueError("Competing job")

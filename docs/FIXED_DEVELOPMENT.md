@@ -55,3 +55,9 @@ opening bids from replies. Use one cell for ordinary unjoined decisions.
 The deliberately balanced sample cannot estimate the natural mix or
 predict playing strength. Withhold speed conclusions after any failed
 guard, parity check or unresolved order effect.
+
+For an interrupted run with complete pair records, leave its outputs
+unchanged beside the original builds (sibling directory named `builds`).
+Use `--parity-only` on the audit command to check each recorded pair
+against the planned order, original builds and earlier repeats. This
+path always withholds timing. Never stitch together interrupted runs.
