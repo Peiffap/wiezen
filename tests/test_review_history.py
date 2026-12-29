@@ -317,6 +317,10 @@ def test_archived_alias_uses_one_response_slot_for_replay_and_export(
         "H2",
     ]
     assert payload["contract"] == label
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    offline = review.selected(path, "old")
+    assert offline["index"] == index
+    assert offline["at_play"] == snap["at_play"]
     raw = [dict(rows=[], seed=i) for i in range(3)]
     monkeypatch.setattr(
         review, "unjoined_asker", lambda *_: pytest.fail("Scanned bids again")

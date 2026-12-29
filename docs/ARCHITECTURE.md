@@ -396,7 +396,7 @@ For archived Vraag responses, Rust maps the recorded contract to the
 canonical action and identifies the standing bidder. The catalog reuses
 identical projections only within one read. Without the extension,
 read-only display pairs saved rows in their original seat order. An
-unrecognized outcome needs explicit evidence in the saved player view.
+unrecognized outcome needs a matching saved action or player-view option.
 Opening a game does not run search or change the archive.
 
 An immediate SQLite transaction serializes enqueue, worker claims and

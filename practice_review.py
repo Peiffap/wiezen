@@ -258,6 +258,32 @@ def _recorded_response(contract, joined, actions):
     return None, None
 
 
+def _captures(game, human_cards=None):
+    """Recorded offsets and actors for completed advice in both table formats."""
+
+    def entries(field):
+        data = game.get(field)
+        if isinstance(data, list):
+            yield from (
+                e for e in data if isinstance(e, dict) and not e.get("cancelled")
+            )
+
+    for e in entries("auction_log"):
+        yield e, 0, e.get("phase"), e.get("bid_index"), e.get("advice")
+    if human_cards is not None:
+        for e in entries("decision_log"):
+            chosen = e.get("chosen_card")
+            index = e.get(
+                "play_index",
+                human_cards.get(chosen) if isinstance(chosen, str) else None,
+            )
+            yield e, 0, "play", index, e.get("recommendations")
+    for e in entries("at_play"):
+        yield e, e.get("actor", 0), e.get("phase"), e.get("index"), None
+    for e in entries("bot_decisions"):
+        yield e, e.get("seat"), e.get("phase"), e.get("index"), e.get("rows")
+
+
 def unjoined_asker(game, project=_recorded_response, human=()):
     actions = tuple((p, name) for p, name, _ in game.get("bids", ()))
     if sum(name == "Vraag" for _, name in actions) != 1:
@@ -266,6 +292,16 @@ def unjoined_asker(game, project=_recorded_response, human=()):
     if seat is not None and outcome is None:
         # Offline, an unfamiliar label needs an explicitly saved response.
         # Sparse rows can be padded, so length alone is not evidence.
+        for entry, actor, phase, i, _ in _captures(game):
+            if (
+                phase == "ask_alone"
+                and type(actor) is int
+                and actor == seat
+                and type(i) is int
+                and i == len(actions)
+                and entry.get("chosen") == "Vraag alleen"
+            ):
+                return seat, entry["chosen"]
         rows = game.get("others", {}).get(seat, ()) if seat else human
         turn = sum(p == seat for p, _ in actions)
         options = rows[turn].get("options") if turn < len(rows) else None
@@ -1143,25 +1179,8 @@ def _at_play(game, coordinates):
             positive_probability=entry.get("positive_probability"),
         )
 
-    def entries(field):
-        data = game.get(field)
-        if isinstance(data, list):
-            yield from (
-                e for e in data if isinstance(e, dict) and not e.get("cancelled")
-            )
-
-    for e in entries("auction_log"):
-        capture(e, 0, e.get("phase"), e.get("bid_index"), e.get("advice"))
-    for e in entries("decision_log"):
-        chosen = e.get("chosen_card")
-        index = e.get(
-            "play_index", human_cards.get(chosen) if isinstance(chosen, str) else None
-        )
-        capture(e, 0, "play", index, e.get("recommendations"))
-    for e in entries("at_play"):
-        capture(e, e.get("actor", 0), e.get("phase"), e.get("index"), None)
-    for e in entries("bot_decisions"):
-        capture(e, e.get("seat"), e.get("phase"), e.get("index"), e.get("rows"))
+    for args in _captures(game, human_cards):
+        capture(*args)
     return result
 
 

@@ -199,9 +199,23 @@ def test_stored_review_and_both_downloads_without_play_rules(
     assert path.read_bytes() == original
 
 
-def test_offline_padding_is_not_evidence_of_a_response(monkeypatch):
+def test_offline_padding_and_mismatched_captures_are_not_responses(monkeypatch):
     monkeypatch.setattr(strategy, "_rust_core", None)
-    game = dict(contract="Solo", bids=[(0, "Vraag", None)], records=[(0, "H2")])
+    entry = dict(phase="ask_alone", index=1, chosen="Vraag alleen", expected_score=2)
+    game = dict(
+        contract="Alleen",
+        bids=[(0, "Vraag", None)],
+        records=[(0, "H2")],
+        at_play=[
+            dict(entry, cancelled=True),
+            dict(entry, actor=1),
+            dict(entry, index=0),
+            dict(entry, index=True),
+            dict(entry, actor=False),
+            dict(entry, phase="auction"),
+            dict(entry, chosen="Redeal"),
+        ],
+    )
     index = practice_review.DecisionIndex(game, [{}, {}, {"fixed": {"best": "H2"}}])
     assert index.response is None and index.cards == [(0, 1)]
 
