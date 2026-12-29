@@ -257,3 +257,56 @@ can leave 19,456 bytes in the historical worker's tree storage. Both
 arms must have the same residual and subsequent searches must have zero
 change. Report capacity separately from requests and peak. No clock
 stages are supported for this pair.
+
+## Compact suit splits on the current sampler
+
+Compare `703bf6f` with `00fb779` using the counted and heap stages only.
+Set ORIGINAL to the archived outer sampler root. Its original full
+counted seal is
+`3b90a7f3b0622a223371723ba06ef6aa381df29da17a2ebe9ca827ef3c71209d`.
+Reuse the 300 original views and their fixed seeds, including views
+631 and 98. The new comparison needs a fresh ROOT, fresh manifests and
+its own control, smoke, counted and heap seals. Keep the historical
+results and harness at their original revisions.
+
+Use the archive commands above with PAIR=compact and KIND=counted. Both
+sides use the same search patch, driver and outer adapter. The counted
+patch applies after copying the modules and checks every fallback in
+Rust. Verify that only `rust/src/sampling.rs` differs between the two
+staged archives. Check both manifest pins before each stage. Run the
+following steps separately after clearance, stopping on any discrepancy.
+
+```bash
+uv run --no-sync python -m experiments.sampling.run "$ROOT" compact controls "$LEFT" "$RIGHT" "$ROOT/controls"
+uv run --no-sync python -m experiments.sampling.run "$ROOT" compact smoke "$LEFT" "$RIGHT" "$ROOT/smoke" --views "$ORIGINAL/smoke/before.views"
+uv run --no-sync python -m experiments.sampling.run "$ROOT" compact counted "$LEFT" "$RIGHT" "$ROOT/counts" --views "$ORIGINAL/counts/before.views"
+```
+
+Require five native controls on both sides, the twelve reference stream
+digests and the two additional candidate tests in
+[the adapter guide](../experiments/sampling/ADAPTERS.md#compact-suit-rows).
+The full comparison covers 1,800 component rows and 242 fixed searches
+per version. Require all count fields except payload bytes to match,
+including ticket, deal and path hashes. Also check the next RNG words,
+choices, visits, ordered estimates and full decision fields. Each
+positive split contributes 32 bytes before and 24 after.
+
+Use the regular construction-only batches to recover the exact number
+of splits per public plan. Check it against every other component batch
+on that view. In each search subtract this root from total splits and
+show the cumulative remainder separately for the one-draw private
+fallbacks. The number of fallbacks must agree with the excess plans
+over one and the excess draws over 96. A plan can have zero splits.
+
+Only after verifying the counted seal, stage both heap builds with
+PAIR=compact and KIND=heap. The private patches disable six sampler
+hooks and the ticket and tree hooks. The test module remains available
+to unrelated callers. Verify allocator calibration on both builds and
+use the heap and report commands above for both suites. Compare the
+fresh counted decisions against both heap decisions. Each heap
+component row measures one plan. Counted payloads accumulate across
+all plans in the row. Use the per-view heap results to inspect allocation
+counts, gross bytes, retained bytes, peak and residuals. Record every
+peak increase, including any regression on 631 or 98. The same initial
+19,456-byte worker spare is allowed as in the buffer comparison.
+This comparison makes no throughput estimate.

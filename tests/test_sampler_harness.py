@@ -290,10 +290,10 @@ def test_buffer_fixture_seals(tmp_path, monkeypatch):
     x = fixtures(tmp_path, "buffer")
     for side in build.SIDES:
         (tmp_path / (side + ".views")).write_bytes(x.read_bytes())
-    monkeypatch.setitem(run.BUFFER_VIEWS, "smoke", digest(x))
+    monkeypatch.setitem(run.REPLAY_VIEWS, "smoke", digest(x))
     run.check_views(tmp_path, "smoke")
     (tmp_path / "after.views").write_bytes(b"")
-    with pytest.raises(ValueError, match="Changed private fixtures"):
+    with pytest.raises(ValueError, match="Changed replay fixtures"):
         run.check_views(tmp_path, "smoke")
 
 
@@ -387,3 +387,151 @@ def test_sampler_progress_needs_a_complete_final_marker(tmp_path):
     ]:
         path.write_bytes(b"row " + b"x" * 10000 + b"\n" + tail)
         assert run.verified_tail(path) is expected
+
+
+def test_compact_isolated_overlays():
+    for kind in ("counted", "heap"):
+        args = [build.files("compact", side, kind) for side in build.SIDES]
+        assert args[0] == args[1]
+        modules, patches = args[0]
+        assert modules["sampler_adapter.rs"].name == "outer.rs"
+        assert ("counted.rs" in modules) == (kind == "counted")
+        assert [p.name for p in patches] == [
+            "search.patch",
+            *(
+                ["compact-counted.patch"]
+                if kind == "counted"
+                else ["private.patch", "private-after.patch"]
+            ),
+        ]
+        assert build.flags("before", kind, "compact") == build.flags(
+            "after", kind, "compact"
+        )
+    with pytest.raises(ValueError, match="heap only"):
+        build.files("compact", "before", "plain")
+
+
+def compact_sample(tmp_path, suite):
+    rows = sample(tmp_path, "compact", "counted", suite)
+    for row in rows:
+        n = row["n"]
+        data = row["data"]
+        data.update(plans=n, splits=7 * n)
+        if suite == "search":
+            data.update(plans=3, draws=98, deals=98, splits=18)
+        data["capacity"] = 32 * data["splits"]
+    after = copy.deepcopy(rows)
+    for row in after:
+        row["data"]["capacity"] = 24 * row["data"]["splits"]
+    audit.compare(rows, after)
+    audit.compact_parity("counted", rows, after)
+    return rows, after
+
+
+def test_compact_plan_decomposition(tmp_path):
+    micro, _ = compact_sample(tmp_path, "micro")
+    search, _ = compact_sample(tmp_path, "search")
+    roots = audit.root_splits(micro)
+    assert roots == {0: 7}
+    assert audit.split_work(roots, search) == [
+        dict(
+            id=0,
+            root_splits=7,
+            fallback_plans=2,
+            fallback_splits=11,
+            root_bytes=[224, 168],
+            fallback_bytes=[352, 264],
+        )
+    ]
+    micro[-1]["data"]["splits"] += micro[-1]["n"]
+    with pytest.raises(ValueError, match="per-plan"):
+        audit.root_splits(micro)
+    with pytest.raises(ValueError, match="Unexplained"):
+        audit.split_work({0: 19}, search)
+    search[0]["data"]["plans"] = 1
+    with pytest.raises(ValueError, match="Unexplained"):
+        audit.split_work(roots, search)
+
+
+@pytest.mark.parametrize("key", audit.COUNT)
+def test_compact_rejects_counter_drift(tmp_path, key):
+    a, b = compact_sample(tmp_path, "search")
+    b[0]["data"][key] += 1
+    with pytest.raises(ValueError):
+        audit.compact_parity("counted", a, b)
+
+
+def test_compact_rejects_shared_errors(tmp_path):
+    a, b = compact_sample(tmp_path, "search")
+    for rows in (a, b):
+        rows[0]["data"].update(draws=97, deals=97)
+    with pytest.raises(ValueError, match="fallback"):
+        audit.compact_parity("counted", a, b)
+    a, b = compact_sample(tmp_path, "micro")
+    for rows in (a, b):
+        rows[0]["data"]["plans"] -= 1
+    with pytest.raises(ValueError, match="component"):
+        audit.compact_parity("counted", a, b)
+
+
+def test_compact_measured_rows_and_residuals(tmp_path):
+    from experiments.sampling.report import allocation_effects
+
+    counts = compact_sample(tmp_path, "micro")
+    a = sample(tmp_path, "compact", "heap", "micro")
+    b = copy.deepcopy(a)
+    b[0]["data"].update(peak=9, requested=10)
+    audit.compact_parity("heap", a, b)
+    effects = allocation_effects(counts, [a, b], compact=True)
+    assert effects["overall"]["peak"]["lower"] == 1
+    assert {(r["mode"], r["draws"]) for r in effects["per_view"]} == {
+        (mode, n) for mode in ("regular", "stratified") for n in (0, 1, 32)
+    }
+    b[0]["data"]["marks"] = 0
+    with pytest.raises(ValueError, match="marks"):
+        audit.compact_parity("heap", a, b)
+    a[0]["data"]["net"] = 1
+    with pytest.raises(ValueError, match="Residual"):
+        audit.compact_parity("heap", a, a)
+
+
+def test_compact_staged_hooks(tmp_path):
+    (tmp_path / "table").mkdir()
+    driver = tmp_path / "table/sampler_bench.rs"
+    driver.write_text(
+        "assert_eq!(c.plans, 1 + c.fallbacks);\nassert_eq!(c.draws, 96 + c.fallbacks);"
+    )
+    (tmp_path / "sampling.rs").write_text("sampler.record_plan(true);")
+    build.check_compact(tmp_path, "counted")
+    driver.write_text("")
+    with pytest.raises(ValueError, match="instrumentation"):
+        build.check_compact(tmp_path, "counted")
+    hook = (
+        '#[cfg(all(test, feature = "rl", sampler_counted))]\nprivate_audit::note();\n'
+    )
+    for file, n in (("seeded.rs", 1), ("tree.rs", 1), ("sampling.rs", 6)):
+        (tmp_path / file).write_text(hook * n)
+    build.check_compact(tmp_path, "heap")
+    (tmp_path / "seeded.rs").write_text(hook.replace(", sampler_counted", ""))
+    with pytest.raises(ValueError, match="seeded.rs"):
+        build.check_compact(tmp_path, "heap")
+
+
+def test_compact_controls(monkeypatch, tmp_path):
+    checks = []
+
+    def record(*args, expected):
+        checks.append((args[-1], expected))
+
+    monkeypatch.setattr(run, "native", record)
+    run.checks(None, "counted", "before", tmp_path, "compact")
+    before = checks.copy()
+    checks.clear()
+    run.checks(None, "counted", "after", tmp_path, "compact")
+    assert checks[: len(before)] == before
+    assert sum(n for _, n in before) == 5
+    assert sum(n for _, n in checks) == 7
+    assert [name for name, _ in checks[-2:]] == [
+        "sampling::tests::suit_split_preserves_endpoints_and_all_suit_counts",
+        "sampling::tests::private_ace_fallback_keeps_the_exact_deal_and_rng_position",
+    ]
