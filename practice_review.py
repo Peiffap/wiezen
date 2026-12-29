@@ -562,13 +562,9 @@ def decisions(game, seat=0):
             partner=side[1] if info["partnership"] else None,
             miserie_players=side if info["independent"] and len(side) > 1 else None,
         )
-    elif (
-        phase == "Done"
-        and contract != "Redeal"
-        and rules.next_bidder(dealer, bids) is not None
-    ):
-        # Some saved auctions omit the closing passes. Only use the recorded
-        # standing bid when it agrees with the settled contract below.
+    elif phase == "Done" and contract != "Redeal":
+        # Settled auctions can omit closing passes. Check the standing bid
+        # against the saved contract below, with or without those passes.
         spec = rules.standing_contract(
             bids, dealer, turned, declaration, caller, partner
         )

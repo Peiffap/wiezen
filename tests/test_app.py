@@ -1034,3 +1034,19 @@ def test_new_session_stops_advice_only_after_confirmation(monkeypatch):
     assert "advice_job" not in app.session_state
     assert not app.session_state["auction_log"] and not app.session_state["bids"]
     assert not practice_review.cards(practice_review.HISTORY)
+
+
+def test_assist_projects_bidder_and_ordered_menu_once(monkeypatch, auction_projections):
+    app = ordinary_auction()
+    bid(app, "Vraag")
+    state = app.session_state
+    choices = rules.auction_view(state["bids"], state["turned_card"])["choices"]
+    views = []
+    monkeypatch.setattr(practice, "live_view", lambda view: views.append(view) or view)
+    auction_projections.clear()
+    app.run()
+    assert not app.exception
+    assert views[0]["actor"] == 2
+    assert views[0]["menu"] == [(i, *choice) for i, choice in enumerate(choices, 52)]
+    assert app.selectbox[0].options == list(dict.fromkeys(a for a, _ in choices))
+    assert auction_projections == [1]

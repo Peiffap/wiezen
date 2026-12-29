@@ -65,7 +65,9 @@ games have no session assignment. No historical game is rewritten.
 
 The Python `rules.PRIORITY` table has been retired. Use
 `dict(strategy.require_native().BID_PRIORITIES)` for the displayed order
-and `rules.bid_options(bids, turned_card, base_contract)` for legal choices.
+and `rules.auction_view(bids, turned_card, base_contract, dealer=dealer)`
+for the next seat and ordered choices in one projection. Assist passes the
+choices directly to the table and groups them only for the dropdowns.
 Only display grouping accepts records without seats.
 
 `rust/src/bidding.rs` owns the menu, response clock, anonymous declarations

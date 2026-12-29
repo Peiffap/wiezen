@@ -108,17 +108,23 @@ def bid_records(bids):
     return records
 
 
-def auction_view(bids, turned_card=None, base_contract=None, preview=None):
+def auction_view(
+    bids, turned_card=None, base_contract=None, *, dealer=None, preview=None
+):
     """Project the recorded prefix without inferring missing bids or hidden hands."""
+    if dealer is not None or preview is not None:
+        _seats(dealer)
     if preview is not None:
-        dealer, caller, partner = preview
-        _seats(dealer, *(p for p in (caller, partner) if p is not None))
+        caller, partner = preview
+        _seats(*(p for p in (caller, partner) if p is not None))
+        preview = (dealer, caller, partner)
     records = bid_records(bids)
     return _native().auction_view(
         records,
         codec.card_id(turned_card) if turned_card is not None else None,
         base_contract,
         preview,
+        dealer=dealer,
     )
 
 
@@ -129,25 +135,16 @@ def bidding_rounds(bids):
     return zip(_native().auction_view(actions)["rounds"], bids, strict=True)
 
 
-def next_bidder(dealer, bids):
-    _seats(dealer)
-    records = bid_records(bids)
-    return _native().auction_view(records, dealer=dealer)["next"]
-
-
-def bid_options(bids, turned_card, base_contract=None):
+def bid_options(choices):
+    """Group the native menu for the Assist dropdowns without changing its order."""
     options = {}
-    for action, suit in auction_view(bids, turned_card, base_contract)["choices"]:
+    for action, suit in choices:
         options.setdefault(action, []).append(suit)
     return options
 
 
 def legal_actions(bids, turned_card, base_contract=None):
-    return list(bid_options(bids, turned_card, base_contract))
-
-
-def bid_suits(action, bids, turned_card):
-    return bid_options(bids, turned_card).get(action, [])
+    return list(bid_options(auction_view(bids, turned_card, base_contract)["choices"]))
 
 
 def validate_auction(
@@ -193,7 +190,11 @@ def resolve(
 ):
     """Close bidding only when nobody still owes a response."""
     view = auction_view(
-        bids, turned_card, base_contract, (dealer, base_declarer, base_partner)
+        bids,
+        turned_card,
+        base_contract,
+        dealer=dealer,
+        preview=(base_declarer, base_partner),
     )
     if view["remaining"]:
         raise ValueError("Auction still needs a response")
@@ -205,7 +206,11 @@ def standing_contract(
 ):
     """Preview a contract even if the closing passes were never recorded."""
     return auction_view(
-        bids, turned_card, base_contract, (dealer, base_declarer, base_partner)
+        bids,
+        turned_card,
+        base_contract,
+        dealer=dealer,
+        preview=(base_declarer, base_partner),
     ).get("contract")
 
 
