@@ -40,7 +40,7 @@ def replay(app):
 
 
 def test_request_uses_seat_turn_and_clocks_and_rejects_stale_clicks(
-    component_click, monkeypatch
+    component_click, monkeypatch, archive
 ):
     review.save(review.HISTORY, "deal", game())
     calls = []
@@ -54,6 +54,7 @@ def test_request_uses_seat_turn_and_clocks_and_rejects_stale_clicks(
     app = AppTest.from_file(str(APP), default_timeout=30)
     app.query_params["mode"] = "review"
     app.run()
+    archive(app, "deal")
 
     def click(token, index):
         component_click(
@@ -93,7 +94,9 @@ def test_request_uses_seat_turn_and_clocks_and_rejects_stale_clicks(
     assert len(calls) == 2
 
 
-def test_sparse_bot_estimates_in_replay_and_download(monkeypatch, component_click):
+def test_sparse_bot_estimates_in_replay_and_download(
+    monkeypatch, component_click, archive
+):
     review.save(review.HISTORY, "deal", game())
     calls = []
     monkeypatch.setattr(review, "request_position", lambda *a, **kw: calls.append(a))
@@ -112,6 +115,7 @@ def test_sparse_bot_estimates_in_replay_and_download(monkeypatch, component_clic
     app = AppTest.from_file(str(APP), default_timeout=30)
     app.query_params["mode"] = "review"
     app.run()
+    archive(app, "deal")
 
     def ticking():
         return any(

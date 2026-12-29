@@ -105,10 +105,11 @@ when all hands are known. With partial hands it queues your player view.
 Assist reviews take priority after the current estimate finishes.
 **Review last deal** opens the most recent saved manual game in this session.
 
-Search the cards by **Play** or **Assist**, player, contract, suit, trick
+Scroll through the game cards in **Review**. Search by **Play** or **Assist**, player, contract, suit, trick
 target, date or game number. Try `assist solo hearts` or `game 12`.
-Accents and capitalization are optional. **Show selected** returns to the
-open game after browsing other pages. The table game number can repeat
+Accents and capitalization are optional. Hover over a card or focus it
+with Tab for players and review coverage. Open a card for its replay and
+downloads. **Back to games** restores the search, session and scroll position. The table game number can repeat
 in a new session. Filter by session or type `session 2 game 1`. Earlier
 games without a session appear under **Unassigned**. The archive number (#)
 distinguishes saved deals.

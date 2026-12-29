@@ -51,7 +51,9 @@ def test_finish_play_requests_only_the_chosen_scope(scope):
     assert bool(review.pending(review.HISTORY)) == bool(scope)
 
 
-def test_expand_and_switch_model_without_duplicate_work(monkeypatch, component_click):
+def test_expand_and_switch_model_without_duplicate_work(
+    monkeypatch, component_click, archive
+):
     calls = []
 
     def evaluate(turn, seed, seconds):
@@ -64,6 +66,7 @@ def test_expand_and_switch_model_without_duplicate_work(monkeypatch, component_c
     app = AppTest.from_file(str(APP), default_timeout=30)
     app.query_params["mode"] = "review"
     app.run()
+    archive(app, "game")
 
     def finish():
         with review_store.write(path) as db:
@@ -125,8 +128,9 @@ def test_skipped_automatic_play_is_quiet_but_real_errors_still_warn(archive):
     app.query_params["mode"] = "review"
     app.run()
     assert not app.exception and not app.warning
-    assert any("optional" in c.value for c in app.caption)
     assert archive(app)["games"][0]["status"] == ""
+    archive(app, "old")
+    assert any("optional" in c.value for c in app.caption)
     assert not review.pending(path)
     with review_store.write(path) as db:
         db.execute("UPDATE jobs SET state='error: Disk full'")

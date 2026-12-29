@@ -104,7 +104,12 @@ def archive(component_click):
             component_click(
                 app, "wiezen_archive", "select", dict(key=key, token=data["token"])
             )
-            return cards(app)
+            assert app.session_state["review_key"] == key
+            assert not any(
+                e.proto.component_name == "wiezen_archive"
+                for e in app.get("bidi_component")
+            )
+            return
         return data
 
     return cards

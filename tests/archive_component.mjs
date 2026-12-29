@@ -17,11 +17,11 @@ function fixture(count = 9) {
     trump: i%2 ? "H" : "D", score: i%2 ? -25 : 3, target: i%2 ? 13 : 5, fixed_available:true,
     all_seats: !!(i%2), done:i%2 ? 56 : 3, total:i%2 ? 56 : 14, status:i%2 ? "done" : "running",
   }));
-  const data = { games, selected: "key-0", token: "session", revision: 1 };
+  const data = { games, place: {}, token: "session" };
   const nodes = new Map(), clicks = [];
   const root = {
     querySelector(key) {
-      if (!nodes.has(key)) nodes.set(key, { value:"", focus() {}, querySelector(){return null;} });
+      if (!nodes.has(key)) nodes.set(key, { value:"", scrollTop:0, children:[], focus() {} });
       return nodes.get(key);
     },
   };
@@ -32,13 +32,13 @@ function fixture(count = 9) {
   paint();
   const input = root.querySelector("input");
   const search = (value) => { input.value = value; input.oninput(); };
-  const click = (dataset) => root.onclick({ target: { closest: () => ({dataset}) } });
+  const click = (dataset) => root.onclick({ target: { closest: () => ({dataset,offsetTop:54}) } });
   return { root, data, input, paint, search, click, clicks, list: root.querySelector(".cards") };
 }
 
-test("search, clear and pagination never request a replay", () => {
-  const {search, list, input, click, clicks} = fixture(1001);
-  assert.equal(list.innerHTML.match(/class="deal"/g).length, 3);
+test("all 1,001 game cards scroll together and search never requests a replay", () => {
+  const {root, search, list, input, click, clicks} = fixture(1001);
+  assert.equal(list.innerHTML.match(/class="deal"/g).length, 1001);
   assert.match(list.innerHTML, /Running.*3\/14/s);
   assert.match(list.innerHTML, /Complete.*56\/56/s);
   search("ASSIST jose chloe solo hearts 13 2026-12-28");
@@ -51,24 +51,19 @@ test("search, clear and pagination never request a replay", () => {
   assert.match(list.innerHTML, /Play/);
   search("missing");
   assert.match(list.innerHTML, /No matching/);
-  click({do:"selected"});
-  assert.equal(input.value,"");
-  assert.match(list.innerHTML,/aria-current/);
-  click({do:"next"});
-  assert.doesNotMatch(list.innerHTML,/aria-current/);
-  click({do:"prev"});
+  assert.doesNotMatch(root.innerHTML, /data-do="(next|prev|selected)"/);
   search("jose");
   click({do:"clear"});
   assert.equal(input.value,"");
   assert.deepEqual(clicks, []);
   click({key:"key-1"});
-  assert.deepEqual(clicks, [["select", {token:"session",key:"key-1"}]]);
+  assert.deepEqual(clicks, [["select", {token:"session",key:"key-1",search:"",session:"",offset:54}]]);
 });
 
-test("automatic updates keep the search field and page, shortcuts reveal the selected game", () => {
+test("progress updates keep search and scroll while stale handlers cannot open a replay", () => {
   const {data, input, paint, search, click, list, root, clicks} = fixture();
   search("Play");
-  click({do:"next"});
+  list.scrollTop = 40;
   const old = root.onclick;
   data.games[6].done = 12;
   data.games[6].players = ["<script>"];
@@ -77,14 +72,13 @@ test("automatic updates keep the search field and page, shortcuts reveal the sel
   assert.match(list.innerHTML,/12\/14/);
   assert.doesNotMatch(list.innerHTML,/<script>/);
   assert.match(list.innerHTML,/&lt;script&gt;/);
-  data.revision++;
-  data.selected="key-1";
+  assert.equal(list.scrollTop,40);
+  search("assist");
+  assert.equal(list.scrollTop,0);
   data.games[1].status="error: failed";
   data.games[1].done=0;
   paint();
-  assert.equal(input.value,"");
   assert.match(list.innerHTML,/Error/);
-  assert.match(list.innerHTML,/data-key="key-1" aria-current/);
   old({target:{closest:()=>({dataset:{key:"key-2"}})}});
   assert.deepEqual(clicks,[]);
 });
@@ -154,9 +148,6 @@ test("filter sessions separately from game numbers, including earlier unassigned
   filter.onchange();
   assert.match(list.innerHTML, /Unassigned/);
   assert.doesNotMatch(list.innerHTML, /Session 12/);
-  click({do:"selected"});
-  assert.equal(filter.value, "");
-  assert.match(list.innerHTML, /aria-current/);
   assert.deepEqual(clicks, []);
 });
 
@@ -171,4 +162,30 @@ test("untouched practice deals have no invented progress and single moves have t
   search("no review requested");
   assert.match(list.innerHTML, /Game 1/);
   assert.doesNotMatch(list.innerHTML, /Game 3|Complete/);
+});
+
+test("returning restores filters and focus relative to the same card after new saves", () => {
+  const {root, search, input, list, click, data, clicks, paint} = fixture(12);
+  const filter = root.querySelector("select");
+  filter.value = "old";
+  search("jose");
+  list.scrollTop = 19;
+  click({key:"key-5"});
+  const [, place] = clicks[0];
+  assert.deepEqual(place, {token:"session",key:"key-5",search:"jose",session:"old",offset:35});
+  let focused = false;
+  list.children = [{dataset:{key:"key-5"},offsetTop:170,focus(){focused=true;}}];
+  root.firstElementChild = false;
+  input.value=filter.value="";
+  data.place = place;
+  data.token = "new";
+  paint();
+  assert.equal(list.scrollTop,135);
+  assert.equal(focused,true);
+  assert.equal(filter.value,"old");
+  assert.equal(input.value,"jose");
+  assert.match(list.innerHTML,/data-key="key-5" aria-current/);
+  assert.doesNotMatch(list.innerHTML,/Vraag/);
+  click({key:"key-5"});
+  assert.equal(clicks[1][1].token,"new");
 });

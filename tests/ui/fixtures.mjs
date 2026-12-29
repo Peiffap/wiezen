@@ -92,10 +92,17 @@ const archive = {
     done: [56, 7, 0][i],
     total: [56, 14, 0][i],
   })),
-  selected: "key0",
+  place: {},
   token: "test",
   revision: 0,
 };
+const examples = archive.games;
+archive.games = Array.from({length: 48}, (_, i) => ({
+  ...examples[(i + Math.floor(i / 3)) % examples.length],
+  key: "key" + i,
+  game_no: 48 - i,
+  number: 48 - i,
+}));
 const opt = (name, ev, positive) => ({ name, ev, positive, samples: 142, standard_error: 0.36 });
 const review = {
   ...base,
@@ -148,12 +155,35 @@ const review = {
     { kind: "end", seat: null, label: "Result", action: base.contract, won: [3, 4, 3, 3] },
   ],
 };
+function checkReturn(render, parentElement, data) {
+  const root = parentElement.querySelector("#archive");
+  let place;
+  const setTriggerValue = (_, click) => { place = click; };
+  render({parentElement, data, setTriggerValue});
+  const input = root.querySelector("input");
+  input.value = "play";
+  input.oninput();
+  const list = root.querySelector(".cards");
+  const card = list.children[18];
+  list.scrollTop = card.offsetTop - 48;
+  card.click();
+  root.replaceChildren();
+  render({parentElement, data:{...data, place, token:"back"}, setTriggerValue});
+  const active = parentElement.activeElement;
+  if (active?.dataset.key !== card.dataset.key || root.querySelector("input").value !== "play" ||
+      Math.abs(active.offsetTop - root.querySelector(".cards").scrollTop - 48) > 1)
+    throw Error("Lost library position on return");
+  root.replaceChildren();
+}
+
 function markup(name, id, data) {
   const src = (ext) => ["table", name].map((stem) => read(stem + "." + ext, "utf8")).join("\n");
   return `<section></section><script>(()=>{const parentElement=document.scripts[document.scripts.length-1].previousElementSibling.attachShadow({mode:'open'});
 parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div id='" + id + "'></div>")};
 ${src("js").replace("export default function", "function render")}
-render({parentElement,data:${JSON.stringify(data)},setTriggerValue:()=>{throw Error("unexpected move")}});
+const data = ${JSON.stringify(data)};
+${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
+render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
 const first=root.firstElementChild, index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
@@ -172,7 +202,6 @@ for (const [file, views] of Object.entries({
   play: ["play"],
   assist: ["assist"],
   bids: ["bids"],
-  library: ["archive", "review"],
   review: ["review"],
   tables: ["play", "assist"],
   archive: ["archive"],
@@ -181,7 +210,12 @@ for (const [file, views] of Object.entries({
     out + "/" + file + ".html",
     `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline'">
  <style>body{margin:0;padding:12px;background:var(--st-background-color);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;--st-background-color:#fff;--st-text-color:#31333f;color-scheme:light}body.dark{color-scheme:dark;--st-background-color:#0e1117;--st-text-color:#fafafa}</style><body><script>${audit.toString()}
-const checks=[];function check(mode){document.body.className=mode; return JSON.stringify([mode,document.body.offsetHeight,checks.length===${views.length}?checks.map(q=>q(mode)):(()=>{throw Error("missing component")})()]);}</script>` +
+const checks=[];
+function check(mode) {
+  if (checks.length !== ${views.length}) throw Error("missing component");
+  document.body.className=mode;
+  return JSON.stringify([mode,document.body.offsetHeight,checks.map(q=>q(mode))]);
+}</script>` +
       views.map((v) => fixture[v]).join(""),
   );
 }
