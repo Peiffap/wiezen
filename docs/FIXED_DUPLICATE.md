@@ -1,6 +1,7 @@
 # More independent deals per comparison
 
-**Proposal only.** Compare opt-in `ordered_outer_v2` against current
+**Proposal only.** See the [synthetic file interface](FIXED_DUPLICATE_WIRE.md).
+Compare opt-in `ordered_outer_v2` against current
 `rust_a` on complete games. First find out what one independent board
 costs and whether a cheaper search preserves enough of the higher-work
 seat gap to be useful. No keys, budgets, collection or timing are approved

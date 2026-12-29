@@ -48,21 +48,29 @@ type Decision = (
 type RecordedMatch = (Match, [Counters; 4], Vec<Decision>);
 
 fn play_deal(seed: u64, players: [&Player; 4], logging: bool) -> Result<RecordedMatch, String> {
-    play_match(Game::deal(seed), seed, players, logging, Player::choose)
+    let mut history = Vec::new();
+    let (result, work) = play_match(
+        Game::deal(seed),
+        seed,
+        players,
+        logging.then_some(&mut history),
+        Player::choose,
+    )?;
+    Ok((result, work, history))
 }
 
+// Caller-owned history keeps completed turns available if a paid call stops.
 fn play_match(
     mut game: Game,
     seed: u64,
     players: [&Player; 4],
-    logging: bool,
+    mut history: Option<&mut Vec<Decision>>,
     mut choose: impl FnMut(&Player, &Game, &[usize], u64, &mut Work) -> Result<(usize, u64), String>,
-) -> Result<RecordedMatch, String> {
+) -> Result<(Match, [Counters; 4]), String> {
     let mut work = players.map(|p| p.policy.work());
     let mut streams = StdRng::seed_from_u64(seed ^ 0x9d8f8c7c40e);
     let mut visits = [0; 4];
     let mut seconds = [0.; 4];
-    let mut history = Vec::new();
     while let Some(actor) = game.actor() {
         let p = actor as usize;
         let legal = game.legal();
@@ -73,15 +81,12 @@ fn play_match(
             (*only, 0, Duration::ZERO)
         } else {
             let start = Instant::now();
-            let result = choose(players[p], &game, &legal, streams.random(), w);
-            #[cfg(test)]
-            let result = result.map_err(|e| format!("turn {} seat {p}: {e}", history.len()));
-            let (action, count) = result?;
+            let (action, count) = choose(players[p], &game, &legal, streams.random(), w)?;
             (action, count, start.elapsed())
         };
         visits[p] += count;
         seconds[p] += elapsed.as_secs_f64();
-        if logging {
+        if let Some(history) = history.as_deref_mut() {
             let phase = match game.phase {
                 Phase::Auction => "auction",
                 Phase::Alone => "alone",
@@ -105,7 +110,6 @@ fn play_match(
     Ok((
         (game.contract(), game.scores()?, visits, seconds),
         work.map(counters),
-        history,
     ))
 }
 

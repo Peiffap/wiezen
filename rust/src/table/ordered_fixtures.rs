@@ -148,7 +148,7 @@ pub(super) enum Teacher<'a, 'b> {
     Support {
         repeat: u64,
         effort: usize,
-        ledger: &'a mut support::Ledger,
+        ledger: &'a mut super::ledger::Ledger,
     },
 }
 
