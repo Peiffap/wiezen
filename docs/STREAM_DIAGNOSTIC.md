@@ -91,3 +91,16 @@ cannot identify the true expected value at the actor's information set.
 - Engine controls passed including rejection, ordinal resets, odd and
   even confirmations and rotation. Smoke input SHA-256
   1139dcd4f4bda09a602a1e91b1d4410b25004e8eb2a57878ceef2e83a88c9360.
+
+## Reproduction
+
+Set STUDY to the four sealed batches, TAIL to the earlier Misérie
+diagnostic and PROBE to the pinned release test executable. Use only a
+coordinated serial slot with a fresh destination outside the checkout.
+The driver checks no history, reference selection, first proposal,
+changed informative prices and identical proposal and actor-view fields.
+
+```sh
+out="$(mktemp -d)/streams"
+nice -n 15 uv run --no-sync python -m experiments.mechanism.streams "$STUDY" "$TAIL" "$PROBE" "$out"
+```
