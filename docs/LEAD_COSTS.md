@@ -163,3 +163,48 @@ Use 10,000 paired whole-deal bootstrap resamples with seed dd3a offset
 zero. Follow the [registered diagnostics](LEAD_ONE_SWEEP.md#what-a-later-assessment-would-measure),
 including both branch populations, their common cards and the uniform
 control. Do not select the score or floor after seeing labels.
+
+### Reader checkpoint
+
+Preserve the collection at [af6271f](https://github.com/Peiffap/wiezen/tree/af6271f).
+Its ordinary audit runs at the same clean revision. Use a separate clean
+reader checkout for both subsequent steps. Set ROOT to the original
+absolute study folder. Confirm the full completion digest independently
+before setting COMPLETE. Choose separate fresh sibling directories for
+TRUTH and REPORT outside Git. Keep the table idle during native work.
+
+Only after independent verification and release of the completed
+forecasts, run the following command once.
+
+```bash
+uv run --no-sync python -B -m experiments.mechanism.lead_seal "$ROOT" "$COMPLETE" "$TRUTH"
+```
+
+The reader verifies the exact generation revision, freeze, executable,
+stage digests, branch order and charges. The original Rust driver replays
+the two physical prefixes per deal with no search. Require zero visits
+and the entire remaining ledger balance. Both repeats share that branch's
+label. The observed card and all remaining ownership must reconstruct
+the same physical hands across branches. The observer menu comes from
+the post-lead replay. The actual leader's action group count and alias
+size are diagnostics only.
+
+Stop here until a second reviewer verifies the export seal and authorizes
+scoring. Set PIN to that independently verified seal digest. From a clean
+reader checkout run the separate read-only report.
+
+```bash
+uv run --no-sync python -B -m experiments.mechanism.lead_report "$ROOT" "$COMPLETE" "$TRUTH" "$PIN" "$REPORT"
+```
+
+The report writes a Markdown overview, summary.json, branches.jsonl
+and a digest manifest. The detailed file contains one row per physical
+branch and both per-bank results. Check all three arms on exactly the
+same scoreable cards. Only native feasible masks with multiple possible
+seats enter losses. Compare both full populations and common-card
+intersections within a deal. Use the same resampled deal indices across
+matched arms. The raw supported-only diagnostic averages supported banks
+within each deal, then averages equally across deals with support.
+The unconditional raw comparison includes every fallback. Zeros refer
+to the true owner's probability before the evaluation mixture. No
+hidden hands are included in these report files.
