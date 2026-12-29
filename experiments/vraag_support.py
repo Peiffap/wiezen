@@ -1,22 +1,12 @@
 """Validate completed synthetic support records. No deal generation or game logic."""
 
-import re
 from collections import Counter
 
 from experiments.ordered_measure import check
+from experiments.visit_cap import HEX, MAX, Ledger, uint
 
-TEST = "test table::ordered_fixtures::support::vraag_support ... "
-HEX = re.compile("[0-9a-f]{16}")
-MAX = 2**64 - 1
+TEST = "table::ordered_fixtures::support::vraag_support"
 COUNTERS = "visits trials cache invites iw iv it accepts aw av at worlds".split()
-
-
-def _uint(token):
-    check(
-        token.isascii() and token.isdecimal() and int(token) <= MAX,
-        "Invalid unsigned field",
-    )
-    return int(token)
 
 
 def _requests(requests):
@@ -51,7 +41,7 @@ def _work(rows, i, turn, arm, key, menu, sweeps):
         and HEX.fullmatch(row[-1]),
         "Missing or changed decision work",
     )
-    choice, screen, confirm, *fields = map(_uint, row[5:-1])
+    choice, screen, confirm, *fields = map(uint, row[5:-1])
     check(
         choice in menu and screen + confirm == sweeps,
         "Decision outside ordered menu or budget",
@@ -79,7 +69,7 @@ def _deal(rows, i, params):
         and header[7:] == ["53", *map(str, params[1:])],
         "Changed request or Vraag ID",
     )
-    dealer, turned = map(_uint, header[3:5])
+    dealer, turned = map(uint, header[3:5])
     decl, caller = header[5:7]
     check(
         dealer < 4
@@ -103,7 +93,7 @@ def _deal(rows, i, params):
                 and len(row) == 7
                 and row[1] == str(i)
                 and row[2] in ("Play", "Exchange", "Done")
-                and list(map(_uint, row[4:]))
+                and list(map(uint, row[4:]))
                 == [len(opportunities), totals["D"], totals["E"]],
                 "Invalid terminal or debit",
             )
@@ -138,21 +128,21 @@ def _deal(rows, i, params):
             groups,
             *voids,
         ) = row[3:]
-        actor = _uint(seat)
-        menu = tuple(map(_uint, ids.split(",")))
+        actor = uint(seat)
+        menu = tuple(map(uint, ids.split(",")))
         paid = len(menu) > 1
         check(
             phase in ("Auction", "Alone")
             and HEX.fullmatch(obs)
             and actor < 4
-            and len(menu) == _uint(size) == _uint(groups) == len(set(menu))
+            and len(menu) == uint(size) == uint(groups) == len(set(menu))
             and all(
                 a in (range(52, 80) if phase == "Auction" else range(80, 82))
                 for a in menu
             )
-            and _uint(choice) in menu
+            and uint(choice) in menu
             and key == (str(d + turn) if paid else "-")
-            and _uint(draws) == (sweeps if paid else 0)
+            and uint(draws) == (sweeps if paid else 0)
             and played == "0"
             and voids == ["0"] * 4,
             "Changed D step",
@@ -182,7 +172,7 @@ def _deal(rows, i, params):
         second = _work(rows, i, turn, "E", e + turn if paired else None, menu, sweeps)
         check(
             (first is None or int(choice) == first["choice"])
-            and _uint(visits) == (first["visits"] if first else 0),
+            and uint(visits) == (first["visits"] if first else 0),
             "D work differs from step",
         )
         totals["D"] += int(visits)
@@ -208,39 +198,16 @@ def completed(requests, output, log, *, cap, returncode):
     """Use independently supplied ordered six-integer requests, never inferred headers."""
     requests = list(requests)
     _requests(requests)
-    check(
-        returncode == 0
-        and type(cap) is int
-        and 0 < cap <= MAX
-        and output.endswith("\n"),
-        "Incomplete capped invocation",
-    )
+    check(output.endswith("\n"), "Incomplete capped invocation")
     rows = iter(line.split() for line in output.splitlines())
     games = [_deal(rows, i, params) for i, params in enumerate(requests)]
     check(next(rows, None) is None, "Extra fixture rows")
-    remaining = cap
+    ledger = Ledger(cap)
     for game in games:
         for step in game["steps"]:
             for arm in ("D", "E"):
                 work = step[arm]
                 if work is not None:
-                    check(
-                        remaining > 0 and work["visits"] <= remaining,
-                        "No budget for completed call",
-                    )
-                    remaining -= work["visits"]
-    # With --nocapture the first stdout record can follow the test name.
-    markers = [
-        line.removeprefix(TEST).split()
-        for line in log.splitlines()
-        if "charged" in line
-    ]
-    check(
-        log.count(TEST) == 1
-        and "stopped" not in log
-        and "FAILED" not in log
-        and markers == [["charged", str(cap - remaining), str(remaining)]]
-        and log.count("test result: ok. 1 passed; 0 failed;") == 1,
-        "Missing or inconsistent successful charge",
-    )
+                    ledger.charge(work["visits"])
+    ledger.finish(TEST, log, returncode)
     return games
