@@ -8,6 +8,9 @@ individual quota. The comparison is descriptive only. Never use five
 and three as a target, training label, prior, threshold, success test or
 promotion criterion. Keep settlement and play unchanged.
 
+See the [human validation design](HUMAN_VRAAG_VALIDATION.md) for
+independent choices, actual invitations and paired seat settlements.
+
 ## Measure the same outcome at different moments
 
 For the [ordered validation study](ORDERED_AUCTION_VALIDATION.md) use
