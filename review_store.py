@@ -426,11 +426,24 @@ def request_position(db, key, settings, clock):
             old.get(k) == settings[k] for k in ("build", "policy", "confirmation_gap")
         ):
             prior = original[0]
-    run = db.execute(
-        """INSERT INTO review_runs(id,settings,scope,current) VALUES(?,?,'position',0)
-           ON CONFLICT(id,settings) DO UPDATE SET current=0 RETURNING run""",
-        (key, json.dumps(settings, sort_keys=True)),
-    ).fetchone()[0]
+    # Keep both requested clocks for display, but only the clock for this
+    # decision affects its identity. The enclosing write serializes clicks.
+    for run, encoded in db.execute(
+        """SELECT run,settings FROM review_runs WHERE id=? AND scope='position'
+           AND json_extract(settings,'$.seat')=? AND json_extract(settings,'$.turn')=?""",
+        (key, settings["seat"], settings["turn"]),
+    ):
+        old = json.loads(encoded)
+        if all(
+            old[k] == settings[k]
+            for k in ("build", "policy", "confirmation_gap", clock)
+        ):
+            break
+    else:
+        run = db.execute(
+            "INSERT INTO review_runs(id,settings,scope,current) VALUES(?,?,'position',0) RETURNING run",
+            (key, json.dumps(settings, sort_keys=True)),
+        ).fetchone()[0]
     db.execute(
         """INSERT INTO position_jobs(run,state,requested,prior) VALUES(?,'queued',?,?)
            ON CONFLICT(run) DO UPDATE SET requested=excluded.requested,
@@ -448,14 +461,14 @@ def _positions(db, games, key=None):
     where, args = (" WHERE id=?", (key,)) if key is not None else ("", ())
     # Read status separately from the estimate bodies. Bulk history has the
     # same projection and query count regardless of archive size.
-    query = """SELECT id,run,settings,state,completed_utc,prior,
+    query = """SELECT id,run,settings,state,completed_utc,
                       (SELECT COUNT(*) FROM review_estimates e
                        WHERE e.run IN (r.run,p.prior)
                        AND e.seat=json_extract(r.settings,'$.seat')
                        AND e.turn=json_extract(r.settings,'$.turn'))
                FROM review_runs r JOIN position_jobs p USING(run)"""
     published = {}
-    for deal, run, encoded, state, completed, prior, count in db.execute(
+    for deal, run, encoded, state, completed, count in db.execute(
         query + where + " ORDER BY requested DESC,run DESC", args
     ):
         data = json.loads(encoded)
@@ -466,7 +479,7 @@ def _positions(db, games, key=None):
         if key is not None:
             current = positions.setdefault(pair, dict(**summary, published=None))
         if completed and (deal, pair) not in published:
-            published[deal, pair] = (run, prior)
+            published[deal, pair] = run
             if key is not None:
                 current["published"] = summary
     if published:
@@ -477,7 +490,7 @@ def _positions(db, games, key=None):
         for deal, run, seat, turn, fixed, value in db.execute(
             query + where + " ORDER BY r.run, fixed", args
         ):
-            if published.get((deal, (seat, turn)), (None,))[0] != run:
+            if published.get((deal, (seat, turn))) != run:
                 continue
             game, rows = games[deal]
             if not fixed:

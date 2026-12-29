@@ -151,3 +151,21 @@ def test_invalid_or_manual_positions_never_queue(queue):
     with pytest.raises(KeyError):
         review.request_position(path, "unknown", 1, 0)
     assert not launches and not review.pending(path)
+
+
+@pytest.mark.parametrize("turn,other", [(0, "move_seconds"), (2, "bid_seconds")])
+def test_position_identity_uses_only_the_effective_clock(queue, turn, other):
+    path, launches, calls = queue
+    review.save(path, "game", exchanged())
+
+    def request(seconds):
+        clocks = dict(bid_seconds=10, move_seconds=10)
+        clocks[other] = seconds
+        return review.request_position(path, "game", 1, turn, **clocks)
+
+    first = request(3)
+    assert request(10) == first
+    review._worker(path)
+    assert request(3) == request(9) == first
+    assert len(launches) == 1 and [c[-1] for c in calls] == [10, 10]
+    assert review.selected(path, "game")["positions"][1, turn]["published"][other] == 3
