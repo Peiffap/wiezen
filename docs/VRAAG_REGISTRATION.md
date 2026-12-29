@@ -144,3 +144,6 @@ printf '%s  %s\n' "$COMPLETE_SHA" "$ROOT/complete.json" | shasum -a 256 -c -
 
 Stop on any discrepancy. An incomplete collection remains in place for
 failure review only. Never invoke `run` to verify an archive.
+
+See the [separate replay and reporting gates](VRAAG_READOUT.md) for a
+completed and independently verified forecast collection.

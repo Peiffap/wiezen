@@ -95,7 +95,7 @@ def complements(words):
     return sum(a ^ b == 15 for a, b in combinations(words, 2))
 
 
-def bank(rows, case, view, price, count, base):
+def bank(rows, case, view, price, count, base, *, capture=None):
     identity, n, target, menu = history(rows, case, view, price)
     stats = Counter()
     deals = []
@@ -155,7 +155,7 @@ def bank(rows, case, view, price, count, base):
         base.setdefault("proposals", (identity, deals)) == (identity, deals),
         "Changed proposal or actor view across repeats",
     )
-    forecasts(rows, view["actor"], deals, logs, base)
+    records = forecasts(rows, view["actor"], deals, logs, base)
     end = list(map(int, fields(rows, "end")))
     visits = sum(stats[a + "_visits"] for a in ARMS)
     check(end == [case, count, visits], "Unbalanced bank")
@@ -177,6 +177,15 @@ def bank(rows, case, view, price, count, base):
     seen = base.setdefault("direct", set())
     check(seen.isdisjoint(direct), "Replayed A pricing stream")
     seen.update(direct)
+    if capture is not None:
+        capture.append(
+            dict(
+                records=records,
+                keys=[d for d, _ in deals],
+                stats=stats,
+                eligible=target,
+            )
+        )
     return dict(visits=visits, eligible=target, stats=stats)
 
 

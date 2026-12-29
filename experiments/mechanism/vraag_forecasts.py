@@ -44,7 +44,7 @@ def mass(rows, arm, logs):
         ),
         "Inconsistent mass or support",
     )
-    return shifted, sorted(w / total for w in weights)
+    return shifted, sorted(w / total for w in weights), expected
 
 
 def probabilities(values, width, uniform_count):
@@ -122,9 +122,11 @@ def forecasts(rows, observer, deals, logs, base):
     # Only retain the current view for cross-repetition identity checks.
     identical = base.setdefault("weights", {})
     paid = []
+    records = {}
     for arm in "AICBU":
-        signature, weights = mass(rows, arm, logs[arm])
+        signature, weights, moments = mass(rows, arm, logs[arm])
         result = distributions(rows, observer, arm, n if arm == "U" else None)
+        records[arm] = (result, moments)
         check(
             identical.setdefault(signature, result) == result,
             "Identical proposal weights changed a forecast",
@@ -154,3 +156,4 @@ def forecasts(rows, observer, deals, logs, base):
                 bounds(paid_weights, forecast, result)
         else:
             paid.append((weights, result))
+    return records
