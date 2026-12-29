@@ -37,8 +37,20 @@ impl Inference {
     }
 }
 
+/// Only practice keeps the completed estimates. Move the existing rows
+/// after successful selection without engaging the review search path.
+#[derive(Default)]
+pub(super) enum Capture {
+    #[default]
+    Off,
+    Requested,
+    Bids(AuctionState, Vec<auction::BidResult>),
+    Cards(crate::ContractSpec, Vec<decision::CardResult>),
+}
+
 #[derive(Default)]
 pub(super) struct Work {
+    pub capture: Capture,
     pub inference: Option<Inference>,
     pub uniform: bool,
     #[cfg(test)]
@@ -170,7 +182,7 @@ fn auction(
         }
     }
     work.estimate = Some(if decline { 0. } else { points });
-    Ok(if alone {
+    let action = if alone {
         if decline {
             game::DECLINE
         } else {
@@ -178,7 +190,11 @@ fn auction(
         }
     } else {
         game::bid_id(best.bid)
-    })
+    };
+    if matches!(work.capture, Capture::Requested) {
+        work.capture = Capture::Bids(state, results);
+    }
+    Ok(action)
 }
 
 pub(super) fn play(
@@ -249,7 +265,11 @@ pub(super) fn play(
         work.eliminated += u64::from(row.pruned);
     }
     work.draws += draws;
-    Ok(best.card.index() as usize)
+    let action = best.card.index() as usize;
+    if matches!(work.capture, Capture::Requested) {
+        work.capture = Capture::Cards(pos.spec, rows);
+    }
+    Ok(action)
 }
 
 pub(super) fn select(

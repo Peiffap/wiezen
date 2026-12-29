@@ -122,6 +122,10 @@ def main():
     review = sub.add_parser("review")
     review.add_argument("cohort", choices=("natural", "deeper"))
     review.add_argument("--blocks", type=int, default=1)
+    gate = sub.add_parser("controls")
+    gate.add_argument("reference", type=Path)
+    compare = sub.add_parser("depth")
+    compare.add_argument("reviews", type=Path)
     args = parser.parse_args()
     from wiezen_core import _wiezen_core as native
 
@@ -135,6 +139,15 @@ def main():
         and probe["harness"] == files.revision(),
         "Changed native bridge or harness",
     )
+    if args.command in ("controls", "depth"):
+        from . import depth, depth_report
+
+        if args.command == "controls":
+            depth.controls(root, args.reference, native)
+        else:
+            depth.compare(root, args.reviews)
+            depth_report.report(root)
+        return
     if args.command == "panel":
         folder = run_panel(root, native, args)
     else:
