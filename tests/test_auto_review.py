@@ -320,9 +320,9 @@ def test_native_forced_card_uses_personal_points_in_both_estimates(monkeypatch):
     for turn in (final, review._fixed_turn(game, final)):
         result = review.review(turn)
         assert result["forced"] and result["actual"] == 75
-        assert result["options"][0]["positive"] == 1
-        assert result["options"][0]["samples"] == 0
-        assert result["options"][0]["standard_error"] == 0
+        assert result["rows"][0]["positive_probability"] == 1
+        assert result["rows"][0]["samples"] == 0
+        assert result["rows"][0]["standard_error"] == 0
 
     # A hindsight bid cannot silently use a sampled deal if the supplied
     # hand contradicts the dealer's turned spade.
@@ -469,7 +469,8 @@ def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
             fixed_hands=strategy._hands(hands) if fixed else None,
         ),
     )
-    options = review.search(turn, card_seconds=0.25)
+    rows = review._evaluate(turn, 53, 0.25)
+    options = review._options(rows)
     clubs = [r for r in options if r["name"] in ("C4", "C5", "C6", "C7", "C8")]
     assert len(clubs) == 5 and len(options) == 13
     assert {r["representative"] for r in clubs} == {"C4"}
@@ -481,8 +482,11 @@ def test_piccolo_review_shares_one_search_for_consecutive_private_clubs(fixed):
         == 1
     )
     assert sum(r["evaluated_samples"] for r in clubs) == clubs[0]["samples"] > 0
-    assert review.compare(clubs, "C8")["best"] == "C8"
-    assert review.compare(clubs, "C8")["gap"] == 0
+    result, verdict = review._grade(
+        turn, [r for r in rows if r["representative"] == "C4"]
+    )
+    assert result["best"] == "C8" and result["gap"] == 0
+    assert verdict == "equivalent"
     assert turn.seconds == 30
 
 
@@ -508,11 +512,13 @@ def test_completed_six_shares_five_and_seven_in_both_replay_views(review_report)
     game = review.manual_view(record)
     turn = next(t for t in review.decisions(game) if t.chosen == "H7")
     for view in (turn, review._fixed_turn(game, turn)):
-        options = review.search(view, card_seconds=0.15)
+        rows = review._evaluate(view, 53, 0.15)
+        options = review._options(rows)
         assert [o["name"] for o in options] == ["H5", "H7"]
         assert {o["representative"] for o in options} == {"H5"}
-        assert review.compare(options, "H7")["best"] == "H7"
-        assert review.compare(options, "H7")["gap"] == 0
+        result, verdict = review._grade(view, rows)
+        assert result["best"] == "H7" and result["gap"] == 0
+        assert verdict == "equivalent"
 
     _, result = review_report(record, seconds=0.15)["posthoc_analysis"]
     assert result["best_card"] == "H7"

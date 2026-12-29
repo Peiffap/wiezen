@@ -664,13 +664,17 @@ def search(turn, *, bid_seconds=None, card_seconds=None):
     )
 
 
+def _label(row):
+    return row["card"] if "card" in row else bid_label(row)
+
+
 def _options(rows):
     options = []
     for row in rows:
         positive = row.get("positive_probability", row.get("success_probability"))
         options.append(
             dict(
-                name=row["card"] if "card" in row else bid_label(row),
+                name=_label(row),
                 ev=row["expected_score"],
                 positive=positive,
                 positive_probability=positive,
@@ -698,52 +702,35 @@ def _options(rows):
     return options
 
 
-def compare(options, chosen):
-    """Keep standalone means separate from the difference on shared trials."""
-    best = options[0]
-    actual = next(option for option in options if option["name"] == chosen)
-    same = actual is best or (
-        actual["representative"] is not None
-        and actual["representative"] == best["representative"]
+def _grade(turn, rows, previous=None):
+    played = next(row for row in rows if _label(row) == turn.chosen)
+    return strategy.require_native().grade_review(
+        (_label(rows[0]), rows[0]),
+        (turn.chosen, played),
+        actor=turn.actor,
+        forced=turn.forced,
+        fixed="fixed_hands" in turn.inputs,
+        threshold=MIN_GAP,
+        previous=previous,
     )
-    gap = actual["paired_gap"] if actual["paired"] else best["ev"] - actual["ev"]
-    return dict(
-        best=chosen if same else best["name"],
-        actual=actual["ev"],
-        preferred=best["ev"],
-        gap=0 if same else gap,
-        initial=False,
-        paired=same or actual["paired"],
-        paired_samples=actual["paired_samples"],
-        paired_stage=actual["paired_stage"],
-        paired_se=0 if same else actual["paired_se"],
-        unresolved=not same and actual["unresolved"],
-    )
-
-
-def _clear_loss(result):
-    return not result["unresolved"] and result["gap"] >= MIN_GAP
 
 
 def review(turn):
     seed = secrets.randbits(63)
     rows = _evaluate(turn, seed, turn.seconds)
-    options = _options(rows)
-    result = compare(options, turn.chosen)
+    result, verdict = _grade(turn, rows)
     result.update(
-        options=options,
         rows=rows,
         seed=seed,
         seconds=turn.seconds,
-        flag=False,
         generated_utc=datetime.now(UTC).isoformat(),
     )
     if turn.forced:
         result["forced"] = True
-    elif not turn.actor and "fixed_hands" not in turn.inputs and _clear_loss(result):
-        repeat = compare(search(turn), turn.chosen)
-        result["repeat"] = repeat
-        result["flag"] = repeat["best"] == result["best"] and _clear_loss(repeat)
+    if verdict == "recheck":
+        repeat = _evaluate(turn, secrets.randbits(63), turn.seconds)
+        result["repeat"], verdict = _grade(turn, repeat, result["best"])
+    result.update(verdict=verdict, flag=verdict == "revisit")
     return result
 
 
@@ -865,12 +852,9 @@ def review_deal(path, key):
                         )
                     turn = _fixed_turn(game, turn, positions)
                 result = review(turn)
-                if "rows" in result:
-                    # New runs store only native rows. Old archives expect options.
-                    if settings:
-                        del result["options"]
-                    else:
-                        del result["rows"]
+                if not settings and "rows" in result:
+                    # Only unversioned archives store the display projection.
+                    result["options"] = _options(result.pop("rows"))
                 yield seat, index, fixed, result
 
     conflict = review_store.checkpoint(

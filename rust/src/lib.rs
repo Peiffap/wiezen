@@ -592,6 +592,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(budget::last_tree_visits, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::contract_utility_fast, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::evaluate, m)?)?;
+    m.add_function(wrap_pyfunction!(bindings::grade_review, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::score_game_fast, m)?)?;
     Ok(())
 }

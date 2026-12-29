@@ -139,7 +139,8 @@ def test_forced_lead_has_a_forecast_but_no_error_and_keeps_bid_private(monkeypat
     monkeypatch.setattr(review, "_evaluate", lambda *_: raw(estimates("HA")[:1]))
     row = review.review(lead)
     assert lead.forced and row["forced"] and not row["flag"]
-    assert row["gap"] == 0 and row["options"][0]["positive"] == 0.25
+    assert row["gap"] == 0 and row["rows"][0]["positive_probability"] == 0.25
+    assert row["verdict"] == "forced"
 
 
 def test_screened_bid_compares_only_common_trials():
@@ -155,7 +156,9 @@ def test_screened_bid_compares_only_common_trials():
         initial_samples=8,
     )
     options = review._options([a, b])
-    result = review.compare(options, "Pass")
+    (turn,) = review.decisions(deal())
+    result, verdict = review._grade(turn, [a, b])
+    assert verdict == "recheck"
     assert result["gap"] == 0.8 and result["paired"] and not result["unresolved"]
     assert result["preferred"] == 2 and result["actual"] == 0
     assert result["paired_samples"] == 12 and result["paired_se"] == 0.1
@@ -198,12 +201,51 @@ def test_exact_cards_and_alias_do_not_need_samples():
         )
         for card, rep, ev in [("H5", "H5", 2), ("H7", "H5", 2), ("C3", "C3", 0)]
     ]
-    options = review._options(rows)
-    for card, gap in [("H5", 0), ("H7", 0), ("C3", 2)]:
-        result = review.compare(options, card)
+    for card, gap, expected in [
+        ("H5", 0, "top"),
+        ("H7", 0, "equivalent"),
+        ("C3", 2, "recheck"),
+    ]:
+        result, verdict = review._grade(review.Turn("Play", card, "", {}), rows)
+        assert verdict == expected
+        if gap == 0:
+            assert result["best"] == card
         assert result["paired"] and result["gap"] == gap
         assert not result["unresolved"]
-    assert review.compare(options, "H7")["best"] == "H7"
+
+
+@pytest.mark.parametrize(
+    "actor,fixed,gap,flag",
+    [
+        (0, False, 0.5, True),
+        (0, False, 0.499, False),
+        (1, False, 1, False),
+        (0, True, 1, False),
+    ],
+)
+def test_confirmation_is_only_for_clear_public_personal_losses(
+    monkeypatch, actor, fixed, gap, flag
+):
+    (turn,) = review.decisions(deal())
+    turn.actor = actor
+    if fixed:
+        turn.inputs["fixed_hands"] = {}
+    calls = []
+
+    def evaluate(*_):
+        calls.append(True)
+        return raw(estimates(gap=gap))
+
+    monkeypatch.setattr(review, "_evaluate", evaluate)
+    monkeypatch.setattr(
+        review,
+        "_options",
+        lambda _: pytest.fail("Constructed display options during grading"),
+    )
+    result = review.review(turn)
+    assert result["flag"] is flag
+    assert result["verdict"] == ("revisit" if flag else "alternative")
+    assert len(calls) == (2 if flag else 1)
 
 
 def test_unresolved_confirmation_blocks_flag(monkeypatch):
@@ -214,6 +256,7 @@ def test_unresolved_confirmation_blocks_flag(monkeypatch):
     monkeypatch.setattr(review, "_evaluate", lambda *_: next(trials))
     result = review.review(turn)
     assert result["repeat"]["unresolved"] and not result["flag"]
+    assert result["verdict"] == "unresolved"
 
 
 def test_rechecks_need_consistent_evidence(monkeypatch):
@@ -231,6 +274,11 @@ def test_rechecks_need_consistent_evidence(monkeypatch):
     noisy, close, flag = [review.review(turn) for _ in range(3)]
     assert not noisy["flag"] and not close["flag"] and flag["flag"]
     assert flag["repeat"]["best"] == "Vraag"
+    assert [r["verdict"] for r in (noisy, close, flag)] == [
+        "changed",
+        "alternative",
+        "revisit",
+    ]
 
 
 def test_resume_preserves_completed_choices_and_does_not_save_unfinished_tables(
