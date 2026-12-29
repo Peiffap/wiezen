@@ -2,9 +2,10 @@
 
 **Design only. Stop for low exposure or excess cost first.** Keep Rust A
 and opt-in v2 unchanged. Before considering an assessment, require a
-separately approved cost-only pilot of 16 fresh observer hands, four per
-opening position, two redraws each. Use the paired banks and costs below
-without reading forecasts. Under strong bidding require at least
+separately approved [cost-only pilot](VRAAG_COUPLING_COST.md) of 16
+fresh observer hands, four per opening position, two redraws each.
+Use the paired banks and costs below without reading forecasts.
+Under strong bidding require at least
 four distinct hands with an eligible response and a non-tied slot, and
 such exposure on at least 20% of all first voluntary later-bid views.
 Require each orientation arm's total pricing visits within 5% of A on
