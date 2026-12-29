@@ -37,7 +37,7 @@ def stub_advice(monkeypatch):
 
 
 def completed(app):
-    rows = app.session_state["advice_job"].future.result(timeout=15)
+    rows, _ = app.session_state["advice_job"].future.result(timeout=15)
     app.run()
     assert not app.exception and not app.error
     return rows
@@ -503,6 +503,10 @@ def test_user_auction_search_and_unjoined_choice(monkeypatch, stub_advice):
         "Redeal",
     ]
     click(app, "Confirm You plays Vraag alone")
+    for entry in app.session_state["auction_log"]:
+        assert entry["settings"]["seconds"] == 1
+        assert entry["settings"]["displayed"] and entry["generated_utc"]
+        assert entry["model"] == "rust_a"
     assert [row["phase"] for row in app.session_state["auction_log"]] == [
         "auction",
         "ask_alone",
@@ -750,7 +754,7 @@ def blocked(*args, cancel, **kwargs):
 
 def stopped(job):
     assert job.token.cancelled()
-    return job.future.result(timeout=3)
+    return job.future.result(timeout=3)[0]
 
 
 def test_early_bids_refresh_navigation_and_unjoined_vraag(monkeypatch):
@@ -852,11 +856,14 @@ def test_refresh_drops_late_failure_and_logs_answer_before_next_tick(monkeypatch
     app.run()
     assert not app.error
     finish.set()
-    assert app.session_state["advice_job"].future.result(timeout=3) == rows
+    assert app.session_state["advice_job"].future.result(timeout=3)[0] == rows
     play(app, "H2")
     assert len(calls) == 2 and not app.error
     (decision,) = app.session_state["decision_log"]
     assert decision["chosen_card"] == "H2" and decision["recommendations"] == rows
+    assert decision["play_index"] == 3 and decision["generated_utc"]
+    assert decision["settings"]["seconds"] == 9
+    assert not decision["settings"]["displayed"]
     app.button(key="undo_card").click().run()
     assert not app.session_state["decision_log"]
 

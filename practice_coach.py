@@ -15,6 +15,7 @@ import rules
 import scoreboard
 import strategy
 from live_advice import SUIT_NAMES, card_name
+from rl.player_names import LABELS
 from table_ui import table_component
 
 SEATS = ("You", "Left", "Across", "Right")
@@ -264,12 +265,100 @@ MODELS = {"rust_a": "Rust A", "ordered_outer_v2": "Ordered bids v2 · experiment
 SCOPES = {"all": "Original", "personal": "My moves", "everyone": "All moves"}
 
 
+def _when(value):
+    if not value:
+        return "Time unavailable"
+    try:
+        date = datetime.fromisoformat(value).astimezone()
+    except (TypeError, ValueError):
+        return "Time unavailable"
+    return f"{date:%Y-%m-%d %H:%M:%S %Z}"
+
+
+def _model(value):
+    return MODELS.get(value, LABELS.get(value, value or "Model unavailable"))
+
+
 def _run_label(run):
-    date = datetime.fromisoformat(run["completed_utc"]).astimezone()
-    model = MODELS.get(run.get("model"), "Earlier model")
-    return (
-        f"{SCOPES[run['scope']]} · {model} · {run['bid_seconds']}s bid · "
-        f"{run['move_seconds']}s play · {date:%Y-%m-%d %H:%M:%S}"
+    model = _model(run.get("model"))
+    clocks = f"{run['bid_seconds']}s bid · {run['move_seconds']}s play"
+    if run["scope"] == "all" and run.get("all_seats"):
+        other_bid = run.get("opponent_bid_seconds")
+        other_play = run.get("opponent_move_seconds")
+        clocks += (
+            f" · Others {other_bid}s/{other_play}s"
+            if other_bid and other_play
+            else " · Other clocks unavailable"
+        )
+    return f"#{run['run']} · {SCOPES[run['scope']]} · {model} · {clocks} · {_when(run.get('completed_utc'))}"
+
+
+def _origin(record, settings):
+    engine = settings.get("engine")
+    model = _model(engine if engine in MODELS else record.get("model"))
+    seconds = settings.get("seconds")
+    clock = f"{seconds:g}s" if seconds is not None else "Clock unavailable"
+    generated = _when(record.get("generated_utc"))
+    if not record.get("generated_utc") and record.get("completed_utc"):
+        generated = f"Generation time unavailable · Run finished {_when(record['completed_utc'])}"
+    return dict(
+        model=model,
+        clock=clock,
+        time=generated,
+        run=record.get("run"),
+        build=settings.get("build"),
+        policy=settings.get("policy"),
+        checkpoint=settings.get("checkpoint"),
+    )
+
+
+def _sources(payload, snapshot):
+    """Match the stored estimate origin to the exact seat, turn and perspective."""
+    turns = [0] * 4
+    positions = {}
+    for event in payload["events"]:
+        if event["kind"] not in ("bid", "card"):
+            continue
+        seat = event["seat"]
+        pair = seat, turns[seat]
+        turns[seat] += 1
+        for fixed, field in enumerate(("analysis", "fixed")):
+            if event.get(field):
+                origin = snapshot["provenance"].get((*pair, fixed)) or {}
+                event[field + "_origin"] = _origin(origin, origin)
+        live = snapshot["at_play"].get(pair)
+        if live:
+            event["live"] = dict(live, origin=_origin(live, live["settings"]))
+        for row in snapshot["positions"].get(pair, {}).get("saved", []):
+            clock = "move_seconds" if event["kind"] == "card" else "bid_seconds"
+            label = (
+                f"#{row['run']} · {payload['names'][seat]} · {event['label']} · "
+                f"{_model(row.get('model'))} · {row[clock]}s · {_when(row.get('completed_utc'))}"
+            )
+            positions[row["run"]] = pair, label
+    return positions
+
+
+def _position_picker(key, saved):
+    if not saved:
+        return
+    state = st.session_state
+    widget = f"position_history_{key}"
+    labels = {-1: "Latest individual reviews", 0: "No individual reviews"}
+    labels.update({i: saved[i][1] for i in sorted(saved, reverse=True)})
+    state[widget] = state.position_choices.get(key, (None, -1))[1]
+
+    def select():
+        i = state[widget]
+        state.position_choices[key] = saved[i][0] if i > 0 else None, i
+
+    st.selectbox(
+        "Individual moves",
+        list(labels),
+        format_func=labels.get,
+        key=widget,
+        on_change=select,
+        help="Show the latest saved moves, the game review alone or one earlier move over that review. The replay stays on your current turn.",
     )
 
 
@@ -294,10 +383,11 @@ def _saved_reviews(key, snapshot, choices):
         def select():
             requested.pop(key, None)
             choices[key] = st.session_state[widget]
+            st.session_state.position_choices[key] = None, 0
 
         st.session_state[widget] = selected
         st.selectbox(
-            "Saved review",
+            "Review history",
             list(labels),
             format_func=labels.get,
             key=widget,
@@ -452,6 +542,7 @@ def _settings(key, snapshot, payload, selected, choices, busy):
                     ):
                         state.requested_reviews.pop(key, None)
                         choices[key] = match
+                        state.position_choices[key] = None, 0
                         st.rerun()
                 elif st.button(label, key=f"run_{key}_{scope}_{model}_{bid}_{play}"):
                     _request(key, scope, bid, play, model)
@@ -460,7 +551,9 @@ def _settings(key, snapshot, payload, selected, choices, busy):
 
 def _controls(key, snapshot, game, payload, choices):
     status = snapshot["status"]
-    selected, job = _saved_reviews(key, snapshot, choices)
+    with st.container(horizontal=True):
+        selected, job = _saved_reviews(key, snapshot, choices)
+        _position_picker(key, _sources(payload, snapshot))
     manual = game["source"] == "manual"
     busy = status in ("queued", "running")
     interrupted = status.startswith(("error", "paused"))
@@ -524,7 +617,6 @@ def _viewer(key, snapshot, payload):
         state.review_play_seconds,
         state.review_model,
     )
-    overlay = f"show_positions_{key}"
     identity = (
         key,
         payload["revision"],
@@ -532,7 +624,7 @@ def _viewer(key, snapshot, payload):
         bid,
         play,
         model,
-        state.get(overlay, True),
+        state.position_choices.get(key),
     )
     if state.get("position_ticket", (None,))[0] != identity:
         state.position_ticket = identity, secrets.token_hex(12)
@@ -576,9 +668,7 @@ def _viewer(key, snapshot, payload):
             seconds=job[clock] if active else seconds,
             model=MODELS.get(job.get("model") if active else model, "Earlier model"),
             saved=saved[clock] if saved else None,
-            saved_model=MODELS.get(saved.get("model"), "Earlier model")
-            if saved
-            else None,
+            saved_model=_model(saved.get("model")) if saved else None,
             reuse=compatible,
             requestable=not shown
             and not active
@@ -732,32 +822,21 @@ def render():
             st.caption(
                 f"Read-only review. Dashes mark unavailable trick counts and winners. {issue}"
             )
-        overlay = f"show_positions_{key}"
+        positions = state.setdefault("position_choices", {})
         if state.pop("reveal_position", None) == key:
-            state[overlay] = True
-        include = state.get(overlay, True)
-        snapshot = review.selected(
-            review.HISTORY,
-            key,
-            choices.get(key),
-            **({} if include else {"include_positions": False}),
-        )
+            positions.pop(key, None)
+        pair, version = positions.get(key, (None, -1))
+        filters = {} if version == -1 else dict(include_positions=False)
+        if pair is not None:
+            filters["position_runs"] = {pair: version}
+        snapshot = review.selected(review.HISTORY, key, choices.get(key), **filters)
         game, results = snapshot["game"], snapshot["results"]
-        if any(p.get("saved") for p in snapshot["positions"].values()) and any(
-            r["state"] == "done" for r in snapshot["runs"]
-        ):
-            st.toggle(
-                "Include individual reviews",
-                key=overlay,
-                value=True,
-                help="Show the latest requested single moves over the saved version. Turn off to see the version on its own.",
-            )
         overlays = [
             dict(
                 seat=seat,
                 turn=turn,
                 **{
-                    k: p["published"][k]
+                    k: p["published"].get(k)
                     for k in ("model", "build", "bid_seconds", "move_seconds", "run")
                 },
             )

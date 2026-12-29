@@ -150,6 +150,14 @@ const review = {
       context: "Follow suit",
       label: "Trick 2",
       won: base.won,
+      analysis_origin: {run: 17, model: "Rust A", clock: "30s", time: "2026-12-29 12:05:07 CET", policy: "reference-focus-v1", build: "synthetic"},
+      fixed_origin: {run: 17, model: "Rust A", clock: "30s", time: "2026-12-29 12:05:37 CET", build: "synthetic"},
+      fixed: {best:"CQ", actual:2.1, preferred:2.1, options:[opt("CQ",2.1,0.82),opt("C3",0.7,0.53)]},
+      live: {
+        origin: {model:"Rust A", clock:"2s", time:"2026-12-29 11:41:06 CET", build:"synthetic"},
+        settings: {displayed:true, automatic:false, elapsed_ms:2011.53},
+        options: [opt("C3",1.3,0.66),opt("CQ",0.8,0.53),opt("C6",0.6,0.48)],
+      },
       analysis: {
         flag: true,
         paired: true,

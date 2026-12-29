@@ -50,6 +50,16 @@ temporary databases for development. See [Codex worktrees](https://developers.op
   checks during other activity. Keep development cases separate from held-out
   deals used to decide whether to promote a candidate.
 
+## Recurring review
+
+At each integration pass, check the [merge rules](../AGENTS.md#rust-engine-merge-rule)
+and [reference decision](EVALUATION.md#choosing-the-reference). Assign one owner
+for each duplicate calculation, stale experiment or performance regression.
+Review the diff for repeated work and unnecessary conversions. Keep findings
+in the PR queue until the code and its callers are simplified and tested.
+After each comparison, record the outcome and delete the losing runtime path
+when a winner is chosen. Use Git revisions to reproduce retired experiments.
+
 The launcher for a staged UI sets `WIEZEN_REVISION` to the full Git commit
 and `WIEZEN_RELEASED_AT` to the local release time. The sidebar links to
 that exact commit. Local checkouts without a revision omit the badge.

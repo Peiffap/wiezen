@@ -1,5 +1,58 @@
 # Comparing Wiezen players
 
+## Choosing the reference
+
+Start with the decision the player needs to make. State what information or
+work changes, what observable consequence should follow and when it should
+disappear. Write down what would falsify the idea. Before examining outcomes,
+freeze the population, baseline, clocks, work accounting, practical loss
+tolerance in the relevant units, endpoints and independent evaluation deals.
+Report uncertainty over whole deals, including ties and redeals.
+
+A new reference can earn its place through a tournament **or** a representative
+decision benchmark. Promote when there is a sound explanation, a credible reason
+to expect a benefit in the intended use and evidence against material regression
+at comparable cost. A significantly positive Elo gap is optional. A wide
+interval containing zero alone cannot rule out harm. If a broad result looks
+flat, test the proposed explanation directly. Report failures and remaining
+uncertainty. Keep the existing reference when the risk is unresolved and name
+the smallest useful next test. Distinguish forecast gains, decision value,
+throughput and match strength in every report.
+
+For an implementation-only change, check identical outputs on fixed work,
+then measure useful work per second and resource use under comparable load.
+For a policy change, include bidding and play, representative and high-risk
+cases, paired seat points and all work charged against the turn. Use
+independent scoring and account for both screening errors and saved work.
+Record revision, policy and effective settings. Switch the reference across
+all callers together and remove superseded production paths. Preserve old
+results under their original identities.
+
+### Example of a mechanism test for bidding evidence
+
+1. Hold the observer's hand and public constraints fixed. Sample compatible
+   hidden deals before generating the bids. Use a separate bidder acting
+   from its own hand and the public prefix. Compare a stronger bidder with
+   a noisy one and a control that chooses among public legal actions
+   independently of hidden strength. Never tune the teacher to favor a model.
+2. Keep the legal auction in every arm. Compare use of its evidence against
+   ignoring the soft signal on the same deals. Match final contracts where
+   possible. Include a reopened invitation, a displaced Misérie, an
+   uninformed opening and later play after a void. Check how much the bid
+   predicts about actual ownership and partner strength using held-out log
+   scores or Brier scores. Forced facts alone should give no extra signal.
+3. Identify decisions whose preferred action changes with a hidden holding
+   using independent continuation estimates before inspecting either
+   candidate's choices. Keep an ordinary sample alongside these cases.
+   Score both chosen actions on the same deals with independent continuations.
+   Never give a live actor the true hidden deal. Report paired expected points
+   and downside at equal turn cost. Report enriched cases separately without
+   counting their frequency as natural.
+4. A poor teacher is a hypothesis. Test whether more informative bidding
+   improves forecasts and whether those gains survive action selection and
+   the cost of inference. Publish contrary results. A forecast can improve
+   while the optimal action stays the same.
+
 ## New candidate comparisons
 
 The reference is the current Rust full-rollout player (`rust_a`). All
@@ -24,8 +77,9 @@ In another terminal use `uv run --no-sync python rl/match_dashboard.py "$RUN" --
 Open the local index.html. Each side occupies two seats per game. The
 board gap divides the difference of the two totals by eight seats per side.
 Use one sign per board for Elo and resample whole boards for uncertainty.
-Keep promotion and independent confirmation separate as specified in
-[the league protocol](EXPERIMENTS.md#clockwise-reopening-league).
+Use [reference selection](#choosing-the-reference) for new changes.
+The [league protocol](EXPERIMENTS.md#clockwise-reopening-league)
+documents the stricter historical strength experiment.
 
 | Match engine | Difference from the reference |
 | --- | --- |
@@ -431,8 +485,8 @@ Record realized points and Elo separately in duplicate matches.
    credit. Run a smaller check at target clocks with independent deeper
    review. Keep unresolved comparisons visible.
 4. **Promotion.** Check the untouched set once per shortlisted change.
-   Refresh it after repeated use. Confirm gains against real opponents
-   on new duplicate boards. A deep search can share biases with a player
+   Refresh it after repeated use. Use fresh duplicate boards to confirm
+   claims of match strength. A deep search can share biases with a player
    and does not establish optimal play. Only label a decision solved when
    it has an exact proof from the actor's available information.
 

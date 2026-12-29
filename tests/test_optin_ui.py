@@ -117,7 +117,7 @@ def test_expand_and_switch_model_without_duplicate_work(
     finish()
     assert calls[-2:] == [(2, 5, True)] * 2
     assert "Ordered" in replay(app)["events"][2]["position"]["saved_model"]
-    app.toggle(key="show_positions_game").set_value(False).run()
+    app.selectbox(key="position_history_game").select(0).run()
     assert replay(app)["events"][2]["position"]["saved_model"] == "Rust A"
     app.selectbox(key="saved_review_game").select(mine).run()
     assert replay(app)["events"][1]["position"]["reuse"]
