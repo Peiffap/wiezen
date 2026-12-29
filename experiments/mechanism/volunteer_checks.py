@@ -101,16 +101,16 @@ def replay(root, study):
     return info, games, offers
 
 
-def load(root, study="depth"):
-    info, games, offers = replay(root, study)
-    start, arms = STUDIES[study]
+def load(root):
+    """Read the four- and sixteen-world prices for the depth report."""
+    info, games, offers = replay(root, "depth")
+    start, arms = STUDIES["depth"]
     for k in range(3 if offers else 0):
         for key, (n, scale) in arms.items():
-            label = n if study == "depth" else scale
             path = stage(
                 root,
                 info,
-                f"prices-{label}-{k}",
+                f"prices-{n}-{k}",
                 [proxy(c, k, n, scale, start) for c in offers],
                 meter=0,
             )
@@ -120,5 +120,5 @@ def load(root, study="depth"):
                     zip(offers, blocks(f), groups, strict=True)
                 ):
                     check(i == j, "Misordered price cases")
-                    c[key].append(priced(c, b, rows, n, full=study == "scale"))
+                    c[key].append(priced(c, b, rows, n))
     return games, offers

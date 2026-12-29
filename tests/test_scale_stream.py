@@ -99,11 +99,24 @@ def archive(root, n, monkeypatch):
 
 
 @pytest.mark.parametrize("n", [0, 2])
-def test_one_pass_report_matches_two_pass_readback(tmp_path, monkeypatch, n):
+def test_one_pass_report_matches_fixture(tmp_path, monkeypatch, n):
     archive(tmp_path, n, monkeypatch)
-    games, offers = volunteer_checks.load(tmp_path, "scale")
+    games, offers = (read(tmp_path / name) for name in ("games.jsonl", "offers.jsonl"))
+    for c in offers:
+        c["actor_repeats"] = [dict(choice=c["choice"], visits=123) for _ in range(3)]
+        for arm, p, q in (("two", 0.6, 0.4), ("one", 0.7, 0.3)):
+            c[arm] = [
+                dict(p=p, visits=200, menu={52: (0.0, q), 54: (1.0, p)})
+                for _ in range(3)
+            ]
     checks = scale_audit.audit(tmp_path)
-    assert checks["actions"] == 6 * n
+    assert checks == dict(
+        offers=n,
+        menus=3 * n,
+        actions=6 * n,
+        changed_probabilities=6 * n,
+        visits_per_scale=600 * n,
+    )
     expected = tmp_path / "expected"
     expected.mkdir()
     stats = scale_report.summarize(games, offers)
