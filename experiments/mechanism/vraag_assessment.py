@@ -1,4 +1,4 @@
-"""Register, collect or independently recheck the cost-only Vraag pilot."""
+"""Register, collect or independently recheck the paired Vraag forecasts."""
 
 import argparse
 import json
@@ -23,10 +23,11 @@ from . import vraag_checks as checks
 from . import vraag_controls as controls
 from . import vraag_panel as panel
 
-SOURCE = "f6054acc1d9cc12f4d98b39f191be3b75901452b4c3032afa5d54ea7f216ac9f"
-PROBE = "03660d0c890b8602ba6ddde22ef1e306282a39e5cb7e7954803aaab32a9af132"
+# Require separate review of the native build, control pack and exclusions.
+SOURCE = "c75d564920ddf5c29000a7a3f59cebac1c52ea57c0c8c56c8baeb489196df747"
+PROBE = "2a9dfffdf7cc2d2727396bcc9826fee56704ff74c449aa2b8b8ca8a8e27bfbd6"
+EXCLUSIONS = "aa28ece8617d25b2943e1bf21093e5ca826baabebea1abbf98439728dae0ae83"
 LIMIT = panel.LIMIT
-EXCLUSIONS = "58e2d947884308528fba7aba9e3c220c948271d6366b608e401347c81fb640b5"
 COMPILER = "07d48ab705248172ffbfbfbfafb9df9197454d36f22940158cb6ab38a0b6788b"
 
 
@@ -51,13 +52,17 @@ def freeze(root, probe, inventory, pin):
     control = controls.preflight(probe.parent / "smoke")
     (prior,) = read(inventory)
     check(
-        prior["previous"] == history.INVENTORY
+        control["manifest"] == controls.MANIFEST
+        and prior["pilot"] == history.PILOT_COMPLETE
+        and prior["pilot_inventory"] == history.PILOT_INVENTORY
+        and prior["dd60"] == history.PILOT_KEYS
+        and prior["previous"] == history.INVENTORY
         and prior["complete"] == history.COMPLETE
         and prior["labels"] == history.LABELS
         and prior["added"][-1] == history.REPLAY
-        and len(prior["files"]) >= 752
+        and len(prior["files"]) == 759
         and prior["controls"] == control["inputs"]
-        and prior["reserved"] == history.reservation_id(panel.reservation())
+        and prior["reserved"] == history.reservation_id(panel.STUDY.reservation())
         and prior["dd40"]["count"] == 325296
         and prior["dd50"]["count"] == 3903456
         and prior["lead_slots"] == 599379
@@ -126,11 +131,11 @@ def progress(root, status, entries):
     used = sum(e["spent"] for e in entries)
     page = root / "index.tmp"
     page.write_text(f"""<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="10">
-<title>Wiezen · Vraag cost pilot</title>
+<title>Wiezen · Vraag forecast assessment</title>
 <style>body{{margin:7% auto;padding:1rem;max-width:42rem;font:17px/1.6 system-ui}}progress{{width:100%;accent-color:#086859}}</style>
-<h1>Vraag cost pilot</h1><p>{status} · {stamp()}</p>
+<h1>Vraag forecast assessment</h1><p>{status} · {stamp()}</p>
 <progress max="{LIMIT}" value="{used}"></progress><p>{used:,} of {LIMIT:,} visits through {len(entries)} completed stages.</p>
-<p>One shared budget for 96 trajectories and all paired pricing calls. Partial stages are recorded separately.</p>
+<p>One shared budget for 576 trajectories and all paired pricing calls. Partial stages are recorded separately.</p>
 <a href="ledger.jsonl">Download ledger</a>""")
     page.replace(root / "index.html")
 
@@ -186,10 +191,11 @@ def execute(root, pin, audit):
             and info["sha"] == digest(root / "probe") == PROBE
             and info["revision"] == SOURCE
             and info["compiler"] == COMPILER
+            and plan["controls"]["manifest"] == controls.MANIFEST
             and plan["cap"] == LIMIT
             and plan["inputs"] == inputs()
             and not (root / "incomplete.json").exists(),
-            "Changed pilot registration",
+            "Changed assessment registration",
         )
 
     verify()
@@ -209,6 +215,7 @@ def execute(root, pin, audit):
                 verify()
                 progress(root, "Started " + kind, entries)
                 folder.mkdir()
+                check(remaining > 0, "No budget left for pending work")
                 run(root, folder, kind, commands, cap=remaining)
             spent = verify_stage(folder, kind, info, commands, remaining)
             with (folder / (kind + ".out")).open() as f:
@@ -233,6 +240,7 @@ def execute(root, pin, audit):
                 remaining=remaining - spent,
                 detail=detail,
                 hashes=files(folder),
+                output_bytes=(folder / (kind + ".out")).stat().st_size,
             )
             if not audit:
                 with ledger.open("a") as out:
@@ -259,7 +267,7 @@ def execute(root, pin, audit):
     check(
         read(ledger) == entries
         and all(e["hashes"] == files(root / e["kind"]) for e in entries),
-        "Changed pilot ledger",
+        "Changed assessment ledger",
     )
     summary = dict(
         freeze=pin,
@@ -270,7 +278,7 @@ def execute(root, pin, audit):
         **report,
     )
     if audit:
-        check(read(root / "complete.json") == [summary], "Incomplete pilot")
+        check(read(root / "complete.json") == [summary], "Incomplete assessment")
     else:
         put(root / "complete.json", summary)
         progress(root, "Collected · independent audit required", entries)

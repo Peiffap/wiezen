@@ -1,4 +1,4 @@
-"""Audit the native Vraag cost wire without reconstructing prices or dealing cards."""
+"""Audit the native Vraag assessment wire without reconstructing prices or dealing cards."""
 
 import re
 from collections import Counter
@@ -8,16 +8,11 @@ from experiments.ordered_measure import check
 
 from . import vraag_panel as panel
 from .panel import GENERATORS
+from .vraag_forecasts import fields, forecasts, proposal
 
 ARMS = "AICB"
 WORK = ("visits", "worlds", "invite", "accept", "attempts", "fallbacks")
 HEX = re.compile("[0-9a-f]{16}")
-
-
-def fields(rows, tag):
-    row = next(rows, "").split()
-    check(row[:1] == [tag], f"Missing {tag}")
-    return row[1:]
 
 
 def history(rows, case, view, price):
@@ -105,8 +100,10 @@ def bank(rows, case, view, price, count, base):
     stats = Counter()
     deals = []
     direct = set()
+    logs = {a: [] for a in ARMS}
     balanced = []
     independent = []
+    schedules = []
     for q in range(count):
         i, index, deal, c, r, unequal, high, actors = fields(rows, "row")
         c, r, unequal, high = map(int, (c, r, unequal, high))
@@ -124,6 +121,8 @@ def bank(rows, case, view, price, count, base):
         independent.append(r)
         if len(balanced) == 16 or q == count - 1:
             check(len(set(balanced)) == len(balanced), "Broken balanced block")
+            if len(balanced) == 16:
+                schedules.append((tuple(balanced), tuple(independent)))
             stats["schedule_blocks"] += 1
             for arm, words in (("I", independent), ("C", balanced)):
                 stats[arm + "_complements"] += complements(words)
@@ -133,8 +132,10 @@ def bank(rows, case, view, price, count, base):
         stats["non_ties"] += unequal.bit_count()
         stats["ties"] += 4 * int(target) - unequal.bit_count()
         oriented = {}
+        masks = {}
         for name, word in (("A", high), ("I", r), ("C", c), ("B", high)):
             flips = (word ^ high) & unequal
+            masks[name] = flips
             trace = arm_work(rows, case, q, name, flips, menu, n, view["declared"])
             if name == "A":
                 reference = trace
@@ -149,15 +150,30 @@ def bank(rows, case, view, price, count, base):
                 stats[name + "_flips"] += flips.bit_count()
             for field, value in zip(WORK, trace[1], strict=True):
                 stats[f"{name}_{field}"] += value
+        proposal(rows, case, q, masks, logs)
     check(
         base.setdefault("proposals", (identity, deals)) == (identity, deals),
         "Changed proposal or actor view across repeats",
     )
+    forecasts(rows, view["actor"], deals, logs, base)
     end = list(map(int, fields(rows, "end")))
     visits = sum(stats[a + "_visits"] for a in ARMS)
     check(end == [case, count, visits], "Unbalanced bank")
     # The caller gives each view its own state. The outer deals are common,
     # but every historical call must get a fresh pricing stream per repeat.
+    for b, (permutation, choices) in enumerate(schedules):
+        # The independent arm prints entries chosen through the permutation.
+        # Recover its index stream only when the entire permutation is known.
+        inverse = {word: i for i, word in enumerate(permutation)}
+        indices = tuple(inverse[word] for word in choices)
+        for kind, words in (
+            ("balanced", permutation),
+            ("independent", choices),
+            ("indices", indices),
+        ):
+            previous = base.setdefault((kind, b), set())
+            check(words not in previous, f"Replayed schedule block ({kind})")
+            previous.add(words)
     seen = base.setdefault("direct", set())
     check(seen.isdisjoint(direct), "Replayed A pricing stream")
     seen.update(direct)
@@ -166,14 +182,21 @@ def bank(rows, case, view, price, count, base):
 
 def gate(strong):
     a = strong["A_visits"]
+    return {
+        arm: a > 0 and 95 * a <= 100 * strong[arm + "_visits"] <= 105 * a
+        for arm in "IC"
+    }
+
+
+def ratios(rows):
+    a = sum(row["stats"].get("A_visits", 0) for row in rows)
+    costs = {
+        arm: sum(row["stats"].get(arm + "_visits", 0) for row in rows) for arm in "IC"
+    }
     return dict(
-        exposure=strong["exposed_hands"] >= 4
-        and strong["views"] > 0
-        and 5 * strong["exposed_views"] >= strong["views"],
-        **{
-            arm: a > 0 and 95 * a <= 100 * strong[arm + "_visits"] <= 105 * a
-            for arm in "IC"
-        },
+        views=len(rows),
+        A_visits=a,
+        **{arm: x / a if a else None for arm, x in costs.items()},
     )
 
 
@@ -213,7 +236,7 @@ def summarize(views, banks):
     table = {}
     common = {}
     for pos in (None, 0, 1, 2, 3):
-        hands = [h for h in range(panel.HANDS) if pos is None or h % 4 == pos]
+        hands = [h for h in range(panel.STUDY.hands) if pos is None or h % 4 == pos]
         suffix = "" if pos is None else f"-{pos + 1}"
         matched = []
         for g in GENERATORS:
@@ -237,11 +260,32 @@ def summarize(views, banks):
                 summary[name] = 0
             for t in subset:
                 summary.update(t["stats"])
-            a = summary["A_visits"]
+            scheduled = len(hands) * panel.REDRAWS * panel.REPEATS
+            actual = len(subset) * panel.REPEATS
+            summary.update(
+                dict(
+                    banks=actual,
+                    skipped_banks=scheduled - actual,
+                    skipped_proposals=(scheduled - actual) * panel.PROPOSALS,
+                    skipped_blocks=(scheduled - actual) * (panel.PROPOSALS // 16),
+                    independent_choices=summary["proposals"],
+                )
+            )
             table[g + suffix] = dict(
                 summary,
                 ratios={
-                    arm: summary[arm + "_visits"] / a if a else None for arm in "IC"
+                    key: ratios(
+                        [
+                            t
+                            for t in subset
+                            if exposed is None or t["exposed"] == exposed
+                        ]
+                    )
+                    for key, exposed in (
+                        ("all", None),
+                        ("exposed", True),
+                        ("unexposed", False),
+                    )
                 },
             )
         shared = set.intersection(*matched)
@@ -260,7 +304,11 @@ def read_banks(lines, views):
     for v, view in enumerate(views):
         base = {}
         for r in range(panel.REPEATS):
-            price = panel.seeds(panel.slot(view), r)[1]
-            data.append(bank(rows, 4 * v + r, view, price, panel.PROPOSALS, base))
+            price = panel.STUDY.seeds(panel.slot(view), r)[1]
+            data.append(
+                bank(rows, panel.REPEATS * v + r, view, price, panel.PROPOSALS, base)
+            )
     check(next(rows, None) is None, "Extra bank rows")
-    return data, summarize(views, [data[i : i + 4] for i in range(0, len(data), 4)])
+    return data, summarize(
+        views, [data[i : i + panel.REPEATS] for i in range(0, len(data), panel.REPEATS)]
+    )

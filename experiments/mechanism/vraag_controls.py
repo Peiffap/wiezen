@@ -8,15 +8,18 @@ from rl.measurement import digest
 
 from . import vraag_checks as checks
 
+MANIFEST = "43640628d247f762c110029389ee4fa9ebddccd3b6746342bf16cfa8bdcb0348"
 TEACHER = "0@6@171 1000 1 4 UniformLegal 1 128 2000\n0@7@171 3000 2 4 A 1 1 4000\n"
-CASES = ((6, [53], 1), (4, [53, 52], 16), (5, [52, 53, 52, 52], 1))
+CASES = ((6, [53], 2), (4, [53, 52], 16), (5, [52, 53, 52, 52], 2))
 
 
-def inputs():
+def inputs(*, pilot=False):
     yield "teacher", TEACHER
     for r in range(4):
         rows = []
         for i, (seat, prefix, n) in enumerate(CASES):
+            if pilot and n == 2:
+                n = 1
             offset = 1000 * r + i * 10
             rows.append(
                 f"0@{seat}@171 {','.join(map(str, prefix))} {n} {501 + i} {601 + i + 1000 * r} {701 + offset} {801 + offset}\n"
@@ -89,13 +92,12 @@ def preflight(smoke: Path):
     files = {p.name: digest(p) for p in smoke.iterdir()}
     checksums = [s.split() for s in manifest.read_text().splitlines()]
     check(
-        digest(manifest)
-        == "377dadf71fffd702af66a2c9e67ba1802701f374653660ec51c6fa7d41ad0665"
+        digest(manifest) == MANIFEST
         and len(files) == len(checksums) == 37
         and files == {name: h for h, name in checksums},
         "Changed controls manifest",
     )
-    for name, n in (("controls", 5), ("fallback", 1)):
+    for name, n in (("controls", 7), ("fallback", 1)):
         check(
             f"test result: ok. {n} passed; 0 failed;"
             in (smoke / f"{name}.log").read_text(),
