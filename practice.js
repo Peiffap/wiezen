@@ -1,5 +1,18 @@
-export default function ({ parentElement, data: g, setTriggerValue }) {
+export default function ({ parentElement, data, setTriggerValue }) {
   const root = parentElement.querySelector("#table");
+  // Changing a clock can assign the first session ID without changing the turn.
+  // Leave the focused card, open bid picker or exchange request in place.
+  const { session_id, ...g } = data;
+  const snapshot = JSON.stringify(g);
+  const badge = modeTag(g.manual, session_id ?? undefined);
+  root.trigger = setTriggerValue;
+  if (root.snapshot === snapshot && root.firstElementChild) {
+    if (root.badge !== badge) {
+      root.querySelector(".wiezen-mode").outerHTML = badge;
+      root.badge = badge;
+    }
+    return;
+  }
   const done = g.phase === "Done";
   const playing = g.phase === "Play";
   const bidding = g.phase === "Auction";
@@ -163,10 +176,12 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
 
   const restoreFocus = g.manual && playing ? pickerFocus(root, g.token) : null;
   root.innerHTML = `<header><div><h1>${esc(title)} <span>Deal ${g.number}</span></h1>${dealInfo(g, bidding || g.phase === "Alone", g.trump_card)}</div>
-    ${modeTag(g.manual, g.session_id ?? undefined)}</header>
+    ${badge}</header>
     <p class="note">${playing && trick.length ? "Led by " + names[trick[0][0]] + " · " + suits[trick[0][1][0]] : done ? "Final settlement" : g.actor === 0 ? "Your turn" : names[g.actor] + " to act"}</p>
     <div class="workspace"><main>${surface()}</main><aside>${panel()}</aside></div>`;
   restoreFocus?.();
+  root.snapshot = snapshot;
+  root.badge = badge;
   let sent = false;
   root.onclick = (e) => {
     const button = e.target.closest("button");
@@ -182,7 +197,8 @@ export default function ({ parentElement, data: g, setTriggerValue }) {
       return;
     }
     sent = true;
+    root.snapshot = null; // A rejected move can return the same position for retry.
     button.classList.add("picked");
-    setTriggerValue("move", { token: g.token, action: button.dataset.id });
+    root.trigger("move", { token: g.token, action: button.dataset.id });
   };
 }

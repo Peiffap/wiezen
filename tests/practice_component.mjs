@@ -36,8 +36,41 @@ function fixture(values) {
     data,
     setTriggerValue: (key, value) => events.push([key, value]),
   });
-  return { root, events, html: root.innerHTML };
+  return { root, data, events, html: root.innerHTML };
 }
+
+test("unchanged tables keep their controls but use the latest trigger and allow rejected moves to retry", () => {
+  for (const manual of [false, true]) {
+    const { root, events, data } = fixture({ manual, menu: [[52, "Pass", null]] });
+    root.firstElementChild = {};
+    const latest = [];
+    const echo = (changes = {}) => render({
+      parentElement: { querySelector: () => root },
+      data: { ...structuredClone(data), ...changes },
+      setTriggerValue: (key, value) => latest.push([key, value]),
+    });
+    let markup = root.innerHTML, replacements = 0;
+    Object.defineProperty(root, "innerHTML", {
+      get: () => markup,
+      set(value) { markup = value; replacements++; },
+    });
+    echo();
+    assert.equal(replacements, 0);
+    const button = { dataset: { id: "52" }, classList: { add() {} } };
+    const click = () => root.onclick({ target: { closest: () => button } });
+    click();
+    click();
+    assert.deepEqual(events, []);
+    assert.deepEqual(latest, [["move", { token: "table-1", action: "52" }]]);
+    echo();
+    click();
+    assert.equal(latest.length, 2);
+    echo();
+    echo({ menu: [[53, "Vraag", "H"]] });
+    assert.match(root.innerHTML, /data-id="53"/);
+    assert.doesNotMatch(root.innerHTML, /data-id="52"/);
+  }
+});
 
 test("suit order and actual legal bid options", () => {
   const { html } = fixture({
