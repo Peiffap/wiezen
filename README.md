@@ -143,6 +143,9 @@ decision** opens another eligible turn without showing its answer first.
 Escape returns to the replay. Only your decisions with multiple saved
 options are available. Retry stays in the browser, leaves the recorded
 game unchanged and starts no analysis.
+After an exchange, bidding and bid retry use the original hand supplied
+by Rust. Without the engine, that hand and bid retry are unavailable.
+Saved estimates, card play and downloads remain accessible.
 
 **Review history** opens a completed game review on its own. **Individual
 moves** can add the latest saved moves, one specific earlier run or none.
