@@ -191,3 +191,44 @@ blocks subsequent native launches. Preserve failed folders separately
 and restart in a fresh directory after investigating. Development only,
 with no policy fitting or live play. All decisions and trajectories run
 in Rust. Python supplies the frozen inputs and checks completed records.
+
+## Depth at a comparable amount of work
+
+Use a separate output directory for the bidder-relative probe at
+`775b6f9`. Both arms use that one build. The natural and deeper review
+directories from the first study provide fixed roots and independent
+all-action reviewers. Keep their original identities and report each
+reviewer separately. In particular, the second reviewer in the initial
+study prices actions using the older, table-relative model.
+
+```sh
+depth="$(mktemp -d)/depth"
+uv run --no-sync python -m experiments.ordered_study "$depth" init "$V2_PROBE" "$V2_SOURCE"
+uv run --no-sync python -m experiments.ordered_study "$depth" controls "$study"
+uv run --no-sync python -m experiments.ordered_study "$depth" depth "$study/price-natural-000"
+```
+
+The control step requires the reference preflight. It compares all 48
+Rust A outputs and checks four zero-evidence openings. The depth command
+takes a completed paired review directory, checks its native inputs and
+outputs, and issues only fixed-work requests. Repeat for disjoint panels.
+The runner writes `report.md` and `summary.json` in the depth directory.
+
+For each selected view, use independent 96-sweep cost pilots with 4 or
+16 worlds per earlier action and constant invitation width 2. Freeze the
+16-world request at round(96 × visits at 4 / visits at 16), bounded to
+2–192 sweeps. This schedules whole searches from recorded total work.
+Rust owns every allocation within each search. Use two new streams per
+arm, plus the 16-world baseline at 96 sweeps. Never retry because of
+achieved cost. Compare visits including pricing and show matched subsets
+within 5% and 10% of target. Report the two-repeat within-view variance
+and resample whole deals. More visits need not translate to proportionally
+more time. No equal-clock claims.
+
+The owner checks use separate proposal banks at the allocated sweep
+counts. Verify the common prefix of proposal fingerprints, then join
+separate replay labels. They measure predictive accuracy on these
+synthetic views. The winning action's final-stage ESS comes from the
+actual selection. The two estimates can move in different directions.
+Reviewer labels never enter the pilot, selection or forecast requests.
+Never use these development diagnostics for fitting or promotion.
