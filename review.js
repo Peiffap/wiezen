@@ -59,7 +59,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
   }
   root.view = state;
   if (!data.available) state.fixed = false;
-  if (root.request?.token !== data.token) root.request = null;
+  if (root.request && (root.request.token !== data.token || !events[root.request.index]?.position?.requestable))
+    root.request = null;
   const pct = (n) => (Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "—");
   const estimate = (e) => (state.fixed ? e.fixed : e.analysis);
   const picked = (e) => estimate(e)?.options?.find((o) => o.name === e.action);
@@ -187,7 +188,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const equivalent = match && top.actions.length > 1;
     const contender = (o) => o.contender && o.paired !== false;
     const challengers = groups.filter((g) => !g.top && contender(g.row));
-    let status = data.read_only ? "Read-only" : e.position ? "On request" : "Pending";
+    let status = data.read_only ? "Read-only" : e.position ? "Bot decision" : "Pending";
     if (e.forced) status = "Forced";
     else if (groups.length) {
       if (state.fixed) status = "Hindsight";

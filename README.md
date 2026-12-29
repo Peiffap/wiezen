@@ -90,13 +90,22 @@ You can start another deal immediately. Select **Review this deal** or pick
 a game from **Saved deals**. **Review last deal** in Assist opens the most
 recent manual settlement in the session.
 
-For either table, open **Recalculate my decisions** in Review, choose the
+In **Play**, automatic review covers your own decisions. Select a bot bid
+or card in the move list to see any saved estimates. With all four hands
+recorded, **Analyze this position** requests just that decision in both
+views. Browsing moves and switching views never starts a search. Choose
+the time per view under **Review clocks and personal analysis**. You can
+keep navigating while the job runs. If interrupted, select the position
+and try again. Older bot estimates stay available.
+
+To review your own choices again, open that panel or **Recalculate my
+decisions** for a manual game. Choose the
 seconds per bid and per play, then select **Start personal review**.
 You can keep playing while the review runs. If the same settings and
 engine already have a result, **Show saved review** reopens it immediately.
 Choose **Saved review** to switch between the original and your completed
-personal reviews. The replay stays on the same move. Other seats keep
-their original estimates. **Resume review** retries interrupted work.
+personal reviews. The replay stays on the same move. This leaves other
+seats unchanged. **Resume review** retries interrupted work.
 
 Download a Markdown report or JSON for the selected game below the replay.
 Each file contains the estimates available when the view last updated.
@@ -133,7 +142,7 @@ reviews retain their initial and rechecked estimates.
   can help explain a good decision that went badly.
 
 Rust uses up to 60 seconds per bid and 30 seconds per card on your decisions
-in each available view. The other seats follow at 5 seconds per bid and
+in each available view by default. In **Assist**, the other seats follow at 5 seconds per bid and
 3 seconds per card when the hands are known. In a review, private cards
 of one suit share an estimate when no live rank separates them. For
 example, ♥5 and ♥7 share one search if ♥6 was played in a completed
