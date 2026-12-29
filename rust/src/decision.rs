@@ -64,7 +64,7 @@ impl CardChoices {
         self.legal.cards().map(|c| self.representative(c)).collect()
     }
 
-    pub(super) fn members(self, card: Card) -> Hand {
+    fn members(self, card: Card) -> Hand {
         let through = self.starts_through(card);
         let first = through.isolate_highest_one();
         let next = self.kept.0 & !through;

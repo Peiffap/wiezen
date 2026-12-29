@@ -147,6 +147,11 @@ Keep estimates for candidates eliminated early. Sign card values for the
 actor so defenders benefit from defeating the contract. Compare auction bids
 in actual seat points since partnership and single-declarer stakes differ.
 
+An observed opening card supplies public ownership and play information.
+Keep that evidence. The [one-sweep estimate of the leader's choice](LEAD_ONE_SWEEP.md)
+worsened owner forecasts on both teacher and uniform leads. Do not apply
+that extra weight in play, advice or review.
+
 Separate decisions made with the evidence then available from diagnostics
 using revealed hands. Timed runs can draw different numbers of deals with
 the same seed. A rollout match checks a policy implementation. It does not

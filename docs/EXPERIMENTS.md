@@ -65,10 +65,15 @@ the responder's draws by earlier bids increased join disagreement by
 visits. Keep Rust A. Recheck strength calibration on fresh hands before
 extending [frozen generations](AWARE_NATURAL.md).
 
-1. **Revisit the cost of lead evidence.** The [opening lead pilot](OPENING_LEAD_EVIDENCE.md)
-   spent four billion visits before any deal completed both repeats.
-   A cheaper design needs a new coverage and cost check before assessing
-   owner forecasts. The value of observing a voluntary lead remains open.
+The [first opening lead pilot](OPENING_LEAD_EVIDENCE.md) exhausted its
+budget. The [one-sweep study](LEAD_ONE_SWEEP.md) completed, but made owner
+forecasts worse on both teacher and uniform leads. Retire that estimator
+without a seat-value trial.
+
+1. **Check the strength of accumulated bid evidence.** First compare
+   the existing Rust likelihood settings on the same proposed deals.
+   Measure whether less concentrated weights preserve information about
+   hand strength before spending more visits on each historical bidder.
 2. **Check opponent rank groups.** Audit simulated replies before
    extending contraction to equally exposed hands. This needs exact
    [symmetry checks](#deferred-symmetry-checks-after-bidding-awareness)

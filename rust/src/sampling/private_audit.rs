@@ -78,13 +78,6 @@ pub(crate) fn ticket(width: u32, count: u128, word: u128, accepted: bool) {
         }
     });
 }
-pub(crate) fn root_tickets<T>(f: impl FnOnce() -> T) -> (T, u64) {
-    assert!(AUDIT.replace(Some(Audit::default())).is_none());
-    let result = f();
-    let tickets = AUDIT.take().unwrap().tickets;
-    (result, tickets.1)
-}
-
 pub(crate) fn run<T>(label: &str, f: impl FnOnce() -> T) -> T {
     assert!(AUDIT.replace(Some(Audit::default())).is_none());
     let result = f();
