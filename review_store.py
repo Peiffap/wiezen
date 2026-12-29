@@ -127,10 +127,12 @@ def card_data(path):
             """SELECT id, json_object(
                    'date', game->'date', 'source', game->'source',
                    'players', game->'players', 'game_no', game->'game_no',
+                   'opponents', game->'opponents',
                    'contract', game->'contract', 'trump', game->'trump',
                    'score', game->'$.scores[0]', 'bids', game->'bids',
                    'known', json_type(game,'$.remaining') IN ('object','array')),
-                   (SELECT json_group_array(value->>0) FROM json_each(game,'$.records'))
+                   (SELECT json_group_array(CASE WHEN type='array' THEN value->>0 END)
+                    FROM json_each(game,'$.records'))
                FROM deals WHERE json_valid(game) ORDER BY rowid DESC"""
         ):
             games[key] = dict(
@@ -170,7 +172,8 @@ def card_data(path):
                    SELECT id,0,results FROM deals WHERE results!='[]' AND json_valid(results)
                    UNION ALL
                    SELECT d.id,CAST(o.key AS INTEGER),o.value
-                   FROM deals d,json_each(d.game,'$.others') o WHERE json_valid(d.game)
+                   FROM deals d,json_each(d.game,'$.others') o
+                   WHERE json_valid(d.game) AND o.type='array'
                )
                SELECT inline.id,seat,e.key,
                    (e.value!='{}' AND e.value->'forced' IS NOT 'true'

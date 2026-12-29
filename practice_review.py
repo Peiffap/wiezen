@@ -780,13 +780,43 @@ def automatic_turns(game):
 
 def cards(path):
     """Newest first. Count a decision once, after all required views land."""
-    games = review_store.card_data(path)
-    for game in games.values():
-        game["source"] = game.get("source") or "practice"
-        game["players"] = game.get("players") or []
-        game["bids"] = game.get("bids") or []
-        game["target"] = rules.TARGETS.get(game["contract"])
+    games = {}
+    for key, game in review_store.card_data(path).items():
         actors = game.pop("actors")
+        bids = game["bids"] if game["bids"] is not None else []
+        if (
+            not isinstance(game["contract"], str)
+            or not isinstance(bids, list)
+            or any(
+                not isinstance(b, list)
+                or len(b) != 3
+                or type(b[0]) is not int
+                or b[0] not in range(4)
+                or not isinstance(b[1], str)
+                for b in bids
+            )
+            or any(type(p) is not int or p not in range(4) for p in actors)
+        ):
+            continue
+        game["bids"] = bids
+        game["source"] = game.get("source") or "practice"
+        players = game["players"]
+        bots = game.pop("opponents")
+        if not isinstance(players, list) or not all(
+            isinstance(p, str) for p in players
+        ):
+            players = []
+        if (
+            not players
+            and game["source"] != "manual"
+            and isinstance(bots, list)
+            and len(bots) == 3
+            and all(isinstance(b, list) and b and isinstance(b[0], str) for b in bots)
+        ):
+            players = ["You", *(b[0] for b in bots)]
+        game["players"] = players
+        games[key] = game
+        game["target"] = rules.TARGETS.get(game["contract"])
         available = game["fixed_available"] = (
             bool(game.pop("known")) or len(actors) == 52
         )

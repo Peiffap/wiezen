@@ -119,3 +119,15 @@ def test_inline_legacy_sparse_and_forced_without_an_engine(tmp_path):
             "INSERT INTO estimates VALUES ('legacy',0,1,?, '{}')", [(0,), (1,)]
         )
     assert review.cards(path)["legacy"]["done"] == 2
+
+
+def test_bot_names_and_malformed_neighbors(queue):
+    path, _, _ = queue
+    picks = [("A", 200, 100), ("B", 250, 120), ("C", 300, 140)]
+    review.save(path, "ok", redeal(), picks)
+    review.save(path, "bids", dict(redeal(), bids=[[1, "Pass"]]))
+    review.save(path, "plays", dict(redeal(), records=["bogus"]))
+    review.save(path, "invalid", dict(redeal(), bids={"oops": 0}))
+    cards = review.cards(path)
+    assert list(cards) == ["ok"]
+    assert cards["ok"]["players"] == ["You", "A", "B", "C"]
