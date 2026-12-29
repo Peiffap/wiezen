@@ -269,3 +269,11 @@ test("both live tables keep the high card selectable when two ranks share a sear
     assert.deepEqual(events, [["move", { token: "table-1", action: "3" }]]);
   }
 });
+
+test("the live badge names the table and keeps session identity separate from the deal", () => {
+  const play = fixture({ session_id: 12, number: 2 });
+  assert.match(play.html, /data-wiezen="practice">Play · Session 12</);
+  assert.match(play.html, /Deal 2/);
+  const assist = fixture({ manual: true, session_id: 14, number: 2 });
+  assert.match(assist.html, /data-wiezen="manual">Assist · Session 14</);
+});

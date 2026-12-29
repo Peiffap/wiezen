@@ -423,3 +423,111 @@ def test_round_labels_are_the_only_projection_without_seats(seat):
     ):
         with pytest.raises(ValueError, match="Seat"):
             query()
+
+
+def test_batch_picker_matches_individual_ownership_and_order(monkeypatch):
+    core = strategy.require_native()
+    count = 0
+    batch = core.possible_cards
+
+    def observe(*args):
+        nonlocal count
+        count += 1
+        return batch(*args)
+
+    monkeypatch.setattr(core, "possible_cards", observe)
+    clubs = {"C" + rank for rank in rules.RANKS}
+    swapped = HAND - {"HA"} | {"C2"}
+    cases = [
+        (HAND, [], 1, 0, "HA", "Miserie", 1, None, {}),
+        (
+            HAND,
+            [(1, "C2")],
+            2,
+            0,
+            "HA",
+            "Miserie op tafel",
+            1,
+            None,
+            dict(open_hands={1: clubs}),
+        ),
+        (
+            swapped,
+            [],
+            1,
+            0,
+            "HA",
+            "Miserie",
+            0,
+            None,
+            dict(exchange=("HA", "C2", 1), refused=[("C4", 2)]),
+        ),
+        (clubs - {"CA"} | {"D2"}, [], 2, 0, "C2", "Troel", 1, 2, {}),
+        (clubs - {"CA"} | {"D2"}, [], 1, 0, "C3", "Troela", 2, 1, {}),
+        (
+            HAND,
+            [(1, "C2"), (2, "D2"), (3, "S2"), (0, "H2"), (1, "C3")],
+            2,
+            0,
+            "H2",
+            "Vraag alleen",
+            1,
+            None,
+            {},
+        ),
+    ]
+    for hand, records, actor, dealer, turned, label, declarer, partner, extra in cases:
+        args = dealer, turned, label, declarer, partner
+        menu = rules.validate_play(hand, records, actor, rules.MENU, *args, **extra)
+        expected = []
+        for card in strategy.DECK:
+            try:
+                rules.validate_play(hand, records, actor, card, *args, **extra)
+            except ValueError:
+                continue
+            expected.append(card)
+        assert menu == expected
+        if label == "Miserie" and not extra:
+            assert set(menu) == rules.DECK - HAND
+        if label == "Troela":
+            assert menu and all(card.startswith("H") and card != "HA" for card in menu)
+    assert count == len(cases)
+
+
+def test_declared_seat_and_turned_card_come_from_the_same_native_hand():
+    assert rules.validate_declarations(
+        HAND, {0: "No Troel", 1: "Troel (3 aces)"}, 1, "CA"
+    ) == ("Troel", 1)
+    assert rules.validate_declarations(HAND, {0: "No Troel"}, 0, "H2") is None
+    with pytest.raises(ValueError):
+        rules.validate_declarations(HAND, {True: "No Troel"}, 0, "H2")
+    with pytest.raises(ValueError):
+        rules.validate_turned(HAND, True, "C2")
+    with pytest.raises(ValueError):
+        rules.validate_declarations(HAND, {1: "invalid"}, 1, "C2")
+
+
+@pytest.mark.parametrize(
+    "dealer,turned,owner", [(0, "H2", 1), (3, "S2", 0), (3, "S2", 1)]
+)
+def test_exchange_and_refusal_menus_match_typed_entry(dealer, turned, owner):
+    previous = [("C4", 2)]
+    for refusing in (None, [dealer, owner]):
+        menu = rules.request_cards(HAND, dealer, turned, owner, previous, refusing)
+        assert turned not in menu and "C4" not in menu
+        expected = []
+        for card in strategy.DECK:
+            try:
+                if refusing:
+                    rules.validate_refusal(
+                        HAND, dealer, turned, card, owner, refusing, previous
+                    )
+                else:
+                    rules.validate_exchange(
+                        HAND, dealer, turned, (turned, card, owner), previous
+                    )
+            except ValueError:
+                continue
+            expected.append(card)
+        assert menu == expected
+        assert set(menu) == (HAND if owner == 0 else rules.DECK - HAND - {turned, "C4"})

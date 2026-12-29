@@ -659,6 +659,9 @@ def test_no_troel_shortcut_validates_before_recording():
 def test_single_selector_preserves_assist_draft_and_settings():
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     assert len(app.segmented_control) == 1 and not app.tabs
+    styles = [element.proto.body for element in app.get("html")]
+    assert any(".st-key-practice_page" in style for style in styles)
+    assert any('data-wiezen="manual">Assist</span>' in style for style in styles)
     assert app.segmented_control[0].options == ["Play", "Review", "Assist"]
     assert app.segmented_control[0].value == "Assist"
     click(app, "Save players and continue")

@@ -91,14 +91,16 @@ select:focus-visible, input:focus-visible {
   overflow-wrap: anywhere;
 }
 .deal[aria-current] {
-  background: var(--highlight);
-  border-color: var(--jade);
-  box-shadow: inset 0 0 0 1px var(--jade);
+  background: var(--mode-fill);
+  border-color: var(--mode-ink);
+  box-shadow: inset 0 0 0 1px var(--mode-ink);
 }
 .line {
   justify-content: space-between;
   flex-wrap: wrap;
   font-weight: 600;
+}
+.line:not(.progress) {
   color: var(--ink);
 }
 .deal strong {
@@ -122,16 +124,13 @@ select:focus-visible, input:focus-visible {
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  color: var(--jade);
-}
-.attention {
-  color: var(--warning);
 }
 .track {
   flex: 1;
   height: 6px;
   border-radius: 3px;
-  background: light-dark(#d3e2d9, #405850);
+  --track: light-dark(#dae2e4, #394950);
+  background: var(--track);
   overflow: hidden;
 }
 .track span {

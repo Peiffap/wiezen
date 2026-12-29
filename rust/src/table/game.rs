@@ -206,7 +206,7 @@ impl Game {
         let (holder, swap) = transitions::request(
             &mut self.hands,
             &mut self.public,
-            self.spec.expect("closed Miserie"),
+            self.spec.expect("closed Miserie").independent,
             self.auction.dealer,
             self.auction.turned,
             requested,

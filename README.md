@@ -90,6 +90,10 @@ In **Review**, expand **Session standings** to see earlier scoreboards.
 ## Review a deal
 
 Open **Review** or `/?mode=review` to browse bot and manual games together.
+Blue **Play** labels with a robot mark games against bots. Purple **Assist**
+labels with two people mark manually entered games. These labels follow each
+game into the library and replay in both Streamlit themes.
+
 Switching between **Play**, **Review** and **Assist** keeps your live table,
 analysis clocks and pending manual score in this session.
 
@@ -115,6 +119,8 @@ games without a session appear under **Unassigned**. The archive number (#)
 distinguishes saved deals.
 
 The progress bar counts requested moves with every required view saved.
+Green means complete, teal running, amber queued, orange paused or incomplete,
+and red an error. Play confirms a request once. Open Review for live progress.
 Untouched Play deals show **No review requested**. Open a game and choose
 **Review settings** to change the model and the seconds per bid and play.
 Rust A is the default. On supported builds, **Ordered bids v2** is an

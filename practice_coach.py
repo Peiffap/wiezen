@@ -4,6 +4,7 @@ import secrets
 import sqlite3
 from datetime import datetime
 from hashlib import sha256
+from html import escape
 from time import monotonic
 
 import streamlit as st
@@ -223,6 +224,8 @@ def replay(game, results, *, read_only=None):
     return dict(
         read_only=read_only,
         session_id=game.get("session_id"),
+        source=game.get("source"),
+        game_no=game.get("game_no"),
         events=events,
         names=names,
         scores=game["scores"],
@@ -312,11 +315,29 @@ def _request(key, scope, bid, play, model):
     st.session_state.setdefault("requested_reviews", {})[key] = run
 
 
+def _notice(status, detail=""):
+    """Match the library and position colors while keeping a readable label."""
+    state, _, reason = status.partition(":")
+    label = {
+        "done": "Complete",
+        "none": "No review requested",
+        "requested": "Review requested",
+    }.get(state, state.capitalize())
+    text = " · ".join(filter(None, (reason.strip(), detail)))
+    st.html(
+        '<div class="wiezen-notice" role="status">'
+        f'<span data-review-state="{escape(state)}">{escape(label)}</span>'
+        + (f" · {escape(text)}" if text else "")
+        + "</div>"
+    )
+
+
 def after_play(key, match):
     """A completed Play deal is saved even if the player skips analysis."""
     if match.get("requested"):
-        st.caption(
-            f"Review requested · {SCOPES[match['requested']]}. Open Review to follow progress."
+        # The table does not poll. A receipt stays true when the worker finishes.
+        _notice(
+            "requested", f"{SCOPES[match['requested']]} · Open Review for progress."
         )
     else:
         st.caption(
@@ -422,7 +443,7 @@ def _settings(key, snapshot, payload, selected, choices, busy):
                 )
                 if completed:
                     if match == snapshot["selected"]:
-                        st.caption(f"{SCOPES[scope]} · Showing saved results")
+                        _notice("done", f"{SCOPES[scope]} · Showing saved results")
                     elif st.button(
                         "Show saved review"
                         if scope == "personal"
@@ -441,22 +462,12 @@ def _controls(key, snapshot, game, payload, choices):
     status = snapshot["status"]
     selected, job = _saved_reviews(key, snapshot, choices)
     manual = game["source"] == "manual"
-    if (
-        not manual
-        and not status
-        and not snapshot["positions"]
-        and not snapshot["runs"]
-        and not any(e.get("analysis") for e in payload["events"])
-    ):
-        st.caption("No review requested")
-    if payload["read_only"]:
-        return selected
     busy = status in ("queued", "running")
+    interrupted = status.startswith(("error", "paused"))
     if busy:
-        label = "In queue" if status == "queued" else "Reviewing"
         if job:
             count = f"{job['done']} of {job['total']} estimates"
-            label += " · All seats" if job["all_seats"] else " · My decisions"
+            scope = "All seats" if job["all_seats"] else "My decisions"
         else:
             moves = [
                 e
@@ -465,16 +476,25 @@ def _controls(key, snapshot, game, payload, choices):
             ]
             done = sum(bool(e.get("analysis")) + bool(e.get("fixed")) for e in moves)
             count = f"{done} of {len(moves) * (1 + payload['available'])} estimates"
-        st.caption(f"{label} · {count} · You can keep playing")
-    interrupted = status.startswith(("error", "paused"))
-    if status == SKIPPED_PLAY:
-        st.caption(
-            "Play reviews are now optional. Any earlier results are saved. Choose which moves to review below."
+            scope = "Original review"
+        _notice(status, f"{scope} · {count} · You can keep playing")
+    elif status == SKIPPED_PLAY:
+        _notice(
+            "incomplete" if snapshot["results"] else "none",
+            "Play reviews are now optional. Any earlier results are saved.",
         )
     elif interrupted:
-        st.warning(
-            f"Review paused. {status.partition(':')[2].strip() or 'Please retry.'}"
-        )
+        _notice(status)
+    elif selected and selected["state"] == "done":
+        _notice("done", SCOPES[selected["scope"]])
+    elif manual or (
+        not snapshot["positions"] and any(e.get("analysis") for e in payload["events"])
+    ):
+        _notice("done" if payload["complete"] else "incomplete", "Original review")
+    elif not snapshot["positions"]:
+        _notice("none")
+    if payload["read_only"]:
+        return selected
     try:
         if interrupted or (manual and not status and not payload["complete"]):
             resume = interrupted or snapshot["results"]
