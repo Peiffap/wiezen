@@ -87,3 +87,24 @@ def component_click():
         assert not app.exception
 
     return send
+
+
+@pytest.fixture
+def archive(component_click):
+    """Read the actual searchable card data or choose one of its saved IDs."""
+    import json
+
+    def cards(app, key=None):
+        data = next(
+            json.loads(e.proto.json)
+            for e in app.get("bidi_component")
+            if e.proto.component_name == "wiezen_archive"
+        )
+        if key is not None:
+            component_click(
+                app, "wiezen_archive", "select", dict(key=key, token=data["token"])
+            )
+            return cards(app)
+        return data
+
+    return cards

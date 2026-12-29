@@ -870,6 +870,7 @@ def main():
         live_advice.panel(None)
     if page != "Review":
         state.pop("position_ticket", None)
+        state.pop("archive_ticket", None)
         try:
             native = strategy.require_native()
         except RuntimeError as exc:
