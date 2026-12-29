@@ -92,7 +92,8 @@ def review_report():
             bid_seconds=1,
             move_seconds=seconds,
         )
-        return dict(record, **game_review.personal_report(view, settings, raw))
+        index = practice_review.DecisionIndex(view)
+        return dict(record, **game_review.personal_report(view, settings, raw, index))
 
     return report
 
