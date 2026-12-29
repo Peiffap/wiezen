@@ -37,6 +37,7 @@ def test_one_snapshot_supplies_standings_and_review(store):
     assert not store.exists()
     board = settle("one", start)
     assert board == scoreboard.load(store)
+    assert settle("one", start) == board
     assert (board.game_no, board.dealer) == (2, 1)
     assert board.scores([" Left ", " YOU ", "Right", "New"]) == [-25, 75, -25, 0]
     assert review.status(store) == {"one": "queued"}
@@ -195,3 +196,18 @@ def test_play_starts_on_first_save_and_manual_redeal_after_reset_is_stale(store)
     assert scoreboard.load(store) == current
     assert scoreboard.load(store, "practice") == play
     assert review.status(store) == {"play": "queued"}
+
+
+def test_stale_game_and_malformed_earlier_deal_cannot_corrupt_a_session(store):
+    with review_store.write(store) as db:
+        db.execute("INSERT INTO deals(id,game) VALUES('broken','{')")
+    start = scoreboard.load(store)
+    with pytest.raises(ValueError, match="game number"):
+        review.archive_manual("wrong", review.manual_view(solo()), start)
+    assert scoreboard.sessions(store) == []
+    board = settle("one", start)
+    assert scoreboard.load(store) == board
+    assert list(review.cards(store)) == ["one"]
+    assert scoreboard.start(store, board, {}).game_no == 1
+    with pytest.raises(ValueError, match="already"):
+        settle("one", start)

@@ -58,7 +58,11 @@ def exercise_release():
 
     data = Path.cwd() / "shared data"
     assert review.HISTORY == data / "practice_history.sqlite3"
-    board = scoreboard.reset(review.HISTORY, 0, ["You", "B", "C", "D"], 2)
+    board = scoreboard.start(
+        review.HISTORY,
+        scoreboard.Board(),
+        dict(players=["You", "B", "C", "D"], dealer=2),
+    )
     assert scoreboard.load(review.HISTORY) == board
 
     # A fully checkpointed manual redeal lets a real worker finish without search.
