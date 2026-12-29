@@ -10,10 +10,10 @@ from experiments.ordered_study.files import read
 from rl.measurement import digest
 
 
-def count_distribution(words, maximum):
+def count_score(words, truth, maximum):
     bins = [x.split(":") for x in words]
     check(
-        [int(x[0]) for x in bins] == list(range(maximum + 1)),
+        [int(x[0]) for x in bins] == list(range(maximum + 1)) and 0 <= truth <= maximum,
         "Count support",
     )
     p = [float(x[1]) for x in bins]
@@ -21,12 +21,6 @@ def count_distribution(words, maximum):
         all(0 <= v <= 1 + 1e-10 for v in p) and math.isclose(sum(p), 1, abs_tol=1e-9),
         "Invalid count forecast",
     )
-    return p
-
-
-def count_score(words, truth, maximum):
-    check(0 <= truth <= maximum, "Count support")
-    p = count_distribution(words, maximum)
     cdf = 0
     loss = 0
     for i, probability in enumerate(p[:-1]):
