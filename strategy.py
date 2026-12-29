@@ -7,6 +7,7 @@ import time
 from concurrent.futures import CancelledError as SearchCancelled
 from dataclasses import dataclass
 
+import card_codec as codec
 import rules
 
 _BUILD_INSTRUCTIONS = (
@@ -29,8 +30,8 @@ else:
 
 SUITS = rules.SUITS
 RANKS = rules.RANKS
-CARD_RANK = {s + r: rank for s in SUITS for rank, r in enumerate(RANKS)}
-DECK = list(CARD_RANK)
+DECK = list(codec.LABELS)
+CARD_RANK = {card: i % 13 for i, card in enumerate(DECK)}
 
 
 def require_native():

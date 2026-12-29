@@ -4,6 +4,7 @@ import re
 
 import streamlit as st
 
+import card_codec as codec
 import rules
 import strategy
 from table_ui import table_component
@@ -17,8 +18,10 @@ def parse_cards(raw):
     residue = re.sub(r"[HCDS](?:10|[2-9JQKA])", "", raw)
     if residue.strip():
         raise ValueError(f"Unrecognised card notation: {residue.strip()}")
-    if len(set(toks)) != len(toks):
-        raise ValueError("Duplicate card in entry")
+    try:
+        codec.mask(toks)
+    except ValueError:
+        raise ValueError("Duplicate card in entry") from None
     return toks
 
 
@@ -52,8 +55,8 @@ def edit_setup(phase):
 
 def known_hands(state):
     """Only explicit ownership and unplayed cards, including swaps and refusals."""
-    hands = [set(state.open_hands.get(p, ())) for p in range(4)]
-    hands[0].update(state.your_hand)
+    hands = [codec.mask(state.open_hands.get(p, ())) for p in range(4)]
+    hands[0] |= codec.mask(state.your_hand)
     if state.turned_card:
         owners = (
             rules.exchange_owners(state.dealer, state.exchange)
@@ -61,11 +64,9 @@ def known_hands(state):
             else {state.turned_card: state.dealer}
         )
         for card, seat in [*owners.items(), *state.refused]:
-            hands[seat].add(card)
-    return [
-        sorted(cards.difference(state.played), key=strategy.DECK.index)
-        for cards in hands
-    ]
+            hands[seat] |= codec.bit(card)
+    played = codec.mask(state.played)
+    return [codec.labels(hand & ~played) for hand in hands]
 
 
 def choices(state, seat, other, refuse, selected):
@@ -98,7 +99,10 @@ def choices(state, seat, other, refuse, selected):
                     state.your_hand,
                     state.dealer,
                     state.turned_card,
-                    {**other, seat: set(selected) | {card}},
+                    {
+                        **other,
+                        seat: selected if card in selected else [*selected, card],
+                    },
                     state.declaration,
                     partial=True,
                 )
@@ -140,10 +144,12 @@ def picker(field, seat, title, *, seats=(), refuse=False):
             or revision <= state.entry_revision
             or not isinstance(cards, list)
             or len(cards) > limit
-            or not all(isinstance(c, str) and c in rules.DECK for c in cards)
-            or len(set(cards)) != len(cards)
             or (locked and locked not in cards)
         ):
+            return
+        try:
+            chosen = codec.mask(cards)
+        except ValueError:
             return
         state.entry_revision = revision
         if phase == "expose":
@@ -160,7 +166,7 @@ def picker(field, seat, title, *, seats=(), refuse=False):
             except ValueError as exc:
                 st.warning(str(exc))
                 return
-        elif not set(cards) <= set(available):
+        elif chosen & ~codec.mask(available):
             return
         state[field] = " ".join(cards)
 

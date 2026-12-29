@@ -1,8 +1,8 @@
 """Shared table rules for manual entry, simulations and tournament play."""
 
-SUITS = "HCDS"
-RANKS = ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
-DECK = frozenset(s + r for s in SUITS for r in RANKS)
+from card_codec import LABELS, RANKS, SUITS
+
+DECK = frozenset(LABELS)
 ACES = frozenset(s + "A" for s in SUITS)
 HEARTS = tuple("H" + r for r in reversed(RANKS))
 TARGETS = {

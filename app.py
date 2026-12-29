@@ -3,6 +3,7 @@ import sqlite3
 
 import streamlit as st
 
+import card_codec as codec
 import game_history
 import live_advice
 import manual_entry
@@ -650,12 +651,13 @@ def assist():
                 else "the highest heart outside the declarer's hand"
             )
             st.info(f"{pname(state.partner)} must lead {required}.")
+        played = codec.mask(state.played)
         open_hands = {
-            seat: sorted(set(cards) - set(state.played))
+            seat: sorted(codec.labels(codec.mask(cards) & ~played))
             for seat, cards in state.open_hands.items()
         }
         expected = state.play_actor
-        remaining = [c for c in state.your_hand if c not in state.played]
+        remaining = [c for c in state.your_hand if not codec.bit(c) & played]
         legal = []
         if expected == 0:
             legal = strategy.legal_cards(remaining, state.trick, state.trump)
