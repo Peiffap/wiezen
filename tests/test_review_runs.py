@@ -317,6 +317,25 @@ def test_native_focus_keeps_played_bid_and_unjoined_choice_in_both_views():
                 assert {o["name"] for o in options} == {"Redeal", "Vraag alleen"}
 
 
+def test_rotated_bot_declining_with_all_trumps_never_requests_confirmation():
+    # The dealer owns every club. Compare the recorded Redeal against playing
+    # alone without giving the player-view search the other three hands.
+    passes = [(p, "Pass", None) for p in (2, 3, 0)]
+    game = dict(
+        redeal(), dealer=1, turned="C2", bids=[*passes, (1, "Vraag", "C"), *passes]
+    )
+    _, alone = review.decisions(game, 1)
+    assert alone.actor == 1 and alone.chosen == "Redeal"
+    for view in (alone, review._fixed_turn(game, alone)):
+        rows = review._evaluate(view, 51, 0.1)
+        play, decline = rows
+        assert play["action"] == "Vraag alleen" and decline["action"] == "Redeal"
+        result, verdict = review._grade(view, rows)
+        assert result["gap"] == pytest.approx(60)
+        assert result["paired"] and result["paired_samples"] == play["samples"] > 0
+        assert verdict in ("alternative", "unresolved")
+
+
 def test_saved_progress_counts_each_completed_perspective(queue, monkeypatch):
     from test_auto_review import solo
 
