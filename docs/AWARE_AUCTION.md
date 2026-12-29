@@ -37,6 +37,11 @@ weight. No effort or statistical control here has been calibrated.
 
 ## Previous-generation labels
 
+The separation of earlier and current policies follows the general idea
+in [Hu et al., Off-Belief Learning](https://proceedings.mlr.press/v139/hu21c.html).
+Wiezen has individual payoffs and changing coalitions. This bounded
+search uses no reinforcement learning and inherits no convergence result.
+
 Freeze the G0 choices on one fit block before running G1. Freeze G1
 choices on a second block before G2. G1 and G2 use the four-world outer
 configuration. Labels are actual selected bids from independent native
@@ -55,7 +60,7 @@ test of transfer. It retains all positive mass and responds to relative
 prices even with the same top action. Zero matching examples give p
 unchanged. Report the exact support and backoff fraction. Different
 prefixes can still share a menu, and highly concentrated vectors can
-hide distinctions between hands. There is no convergence guarantee.
+hide distinctions between hands.
 
 ## Reproduction
 

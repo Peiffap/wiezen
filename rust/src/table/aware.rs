@@ -286,7 +286,7 @@ fn replay_fit(text: &str, arm: &str) -> (Frozen, Vec<u64>, Vec<u64>) {
                 let (menu, raw): (Vec<usize>, Vec<f64>) = parts
                     .map(|s| {
                         let (a, p) = s.split_once(':').unwrap();
-                        (a.parse().unwrap(), p.parse().unwrap())
+                        (a.parse::<usize>().unwrap(), p.parse::<f64>().unwrap())
                     })
                     .unzip();
                 assert!(menu.contains(&chosen) && (raw.iter().sum::<f64>() - 1.).abs() < 1e-10);
