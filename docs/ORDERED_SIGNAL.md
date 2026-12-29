@@ -134,3 +134,30 @@ It reads only stage markers, input counts and the build identity.
 ```sh
 uv run --no-sync python -m experiments.mechanism.progress "$study" "In progress" "Pilot in progress"
 ```
+
+## Frozen ordinary assessment
+
+Before scoring, reserve observer indices 256–271 and exactly eight
+redraws each for 384 trajectories, assuming the pilot projects less than
+three hours of serial work. Separate into batches to share the host.
+If interrupted, report incomplete coverage. Keep the third bidder as
+observer throughout. This holds initial auction position constant and
+limits transfer to other seats. Do not mix the pilot or any structured
+controls into these four batches.
+
+```sh
+for i in 0 1 2 3
+do
+  nice -n 15 uv run --no-sync python -m experiments.mechanism "$study" run "assessment-0$i" \
+      --start "$((256+4*i))" --count 4 --worlds 8 || break
+done
+```
+
+Use the feasibility reader after the pilot to validate complete raw
+files without printing outcome effects. It reports elapsed time for
+scheduling only. The projection scales total observed native stage
+durations by eight, excluding build time, pauses and Python reporting.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.gate "$study"
+```
