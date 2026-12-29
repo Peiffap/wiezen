@@ -1,0 +1,33 @@
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -653,3 +653,3 @@ impl PrivateChoice {
+     ) {
+-        #[cfg(all(test, feature = "rl"))]
++        #[cfg(all(test, feature = "rl", sampler_counted))]
+         private_audit::note(|m| m.considered += 1);
+@@ -700,3 +700,3 @@ impl PrivateChoice {
+                 }
+-                #[cfg(all(test, feature = "rl"))]
++                #[cfg(all(test, feature = "rl", sampler_counted))]
+                 private_audit::note(|m| m.splits += 1);
+@@ -779,3 +779,3 @@ impl PrivateDraws {
+     ) -> Result<Self, String> {
+-        #[cfg(all(test, feature = "rl"))]
++        #[cfg(all(test, feature = "rl", sampler_counted))]
+         private_audit::start(declaration, opening, voids);
+@@ -804,3 +804,3 @@ impl PrivateDraws {
+         }
+-        #[cfg(all(test, feature = "rl"))]
++        #[cfg(all(test, feature = "rl", sampler_counted))]
+         private_audit::note(|m| {
+@@ -825,3 +825,3 @@ impl PrivateDraws {
+         let hands = self.sample(rng)?;
+-        #[cfg(all(test, feature = "rl"))]
++        #[cfg(all(test, feature = "rl", sampler_counted))]
+         private_audit::record(hands);
+@@ -842,3 +842,3 @@ impl PrivateDraws {
+         for _ in 0..8 {
+-            #[cfg(all(test, feature = "rl"))]
++            #[cfg(all(test, feature = "rl", sampler_counted))]
+             private_audit::note(|m| m.attempts += 1);

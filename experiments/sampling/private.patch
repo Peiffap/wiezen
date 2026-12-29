@@ -1,0 +1,71 @@
+diff --git a/rust/src/seeded.rs b/rust/src/seeded.rs
+--- a/rust/src/seeded.rs
++++ b/rust/src/seeded.rs
+@@ -18,3 +18,3 @@ macro_rules! ticket {
+                 let (low, high) = word.carrying_mul(count, 0);
+-                #[cfg(all(test, feature = "rl"))]
++                #[cfg(all(test, feature = "rl", sampler_counted))]
+                 crate::sampling::private_audit::ticket(
+diff --git a/rust/src/tree.rs b/rust/src/tree.rs
+--- a/rust/src/tree.rs
++++ b/rust/src/tree.rs
+@@ -356,3 +356,3 @@ impl Tree {
+             len += 1;
+-            #[cfg(all(test, feature = "rl"))]
++            #[cfg(all(test, feature = "rl", sampler_counted))]
+             crate::sampling::private_audit::step(pos.next, index);
+diff --git a/rust/src/table/ordered_probe.rs b/rust/src/table/ordered_probe.rs
+--- a/rust/src/table/ordered_probe.rs
++++ b/rust/src/table/ordered_probe.rs
+@@ -1231,2 +1231,3 @@ fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
+ #[test]
++#[cfg(sampler_counted)]
+ #[ignore = "fixed private draw audit, no clock"]
+diff --git a/rust/src/sampling/private_audit.rs b/rust/src/sampling/private_audit.rs
+--- a/rust/src/sampling/private_audit.rs
++++ b/rust/src/sampling/private_audit.rs
+@@ -6,4 +6,4 @@ use std::cell::RefCell;
+ pub(crate) struct Counts {
+-    plans: u64,
+-    draws: u64,
++    pub plans: u64,
++    pub draws: u64,
+     pub considered: u64,
+@@ -13,3 +13,3 @@ pub(crate) struct Counts {
+ #[derive(Default)]
+-struct Digest(u64, u64);
++pub(crate) struct Digest(pub u64, pub u64);
+ impl Digest {
+@@ -21,8 +21,8 @@ impl Digest {
+ #[derive(Default)]
+-struct Audit {
+-    by_kind: [Counts; 8],
++pub(crate) struct Audit {
++    pub by_kind: [Counts; 8],
+     current: usize,
+-    tickets: Digest,
+-    deals: Digest,
+-    steps: Digest,
++    pub tickets: Digest,
++    pub deals: Digest,
++    pub steps: Digest,
+ }
+@@ -77,6 +77,9 @@ pub(crate) fn ticket(width: u32, count: u128, word: u128, accepted: bool) {
+ }
+-pub(crate) fn run<T>(label: &str, f: impl FnOnce() -> T) -> T {
++pub(crate) fn measure<T>(f: impl FnOnce() -> T) -> (T, Audit) {
+     assert!(AUDIT.replace(Some(Audit::default())).is_none());
+     let result = f();
+-    let a = AUDIT.take().unwrap();
++    (result, AUDIT.take().unwrap())
++}
++pub(crate) fn run<T>(label: &str, f: impl FnOnce() -> T) -> T {
++    let (result, a) = measure(f);
+     for (i, c) in a.by_kind.into_iter().enumerate() {
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -611,2 +611,3 @@
+ #[cfg(all(test, feature = "rl"))]
++#[cfg(sampler_counted)]
+ pub(crate) mod private_audit;
