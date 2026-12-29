@@ -1,8 +1,26 @@
-# Fixed work for the opening lead pilot
+# Opening lead assessment registration
 
-This is the cost and support gate for the [one-sweep study](LEAD_ONE_SWEEP.md).
-It does not register a label driver or calculate predictive scores. Use
-only synthetic inputs. Keep the 16 dd20 cost deals out of any later assessment.
+Collect forecasts for **144 consecutive synthetic deals** in dd30–dd3f.
+The [one-sweep design](LEAD_ONE_SWEEP.md) defines the branches, observations
+and primary comparison. Use the same reviewed native source
+`3fc19fbadff089bd3d7b11fb474292aa70bc954f0fdd0edf0f797398dfc66b5a`.
+The original executable has SHA-256
+`6150049e66a8ccb0c83b9336e71e1e451fe1b7a841f08907d46f28b008302709`.
+This registration contains no label driver or scorer.
+
+## Pilot decision
+
+Use the [d48897d checkout and instructions](https://github.com/Peiffap/wiezen/blob/d48897d/docs/LEAD_COSTS.md)
+for the 16-deal dd20 cost pilot. That pilot used 1,347,631,016 visits.
+Thirteen deals reached play with eight voluntary leads, seven of which
+differed across branches. All 52 banks completed. Three of the 32
+voluntary banks had no raw support, all on the same Piccolo deal (04).
+Retain these records in the pilot only.
+
+Both pilot coverage thresholds passed. Nine times that work projects
+12,128,679,144 visits. With just eight voluntary deals, the contract mix
+and work per search could change substantially. Use **one 18 billion
+visit ceiling**. Neither pilot nor its skipped slots may enter the assessment.
 
 ## Inputs and exclusion checks
 
@@ -16,14 +34,20 @@ and all intervening synthetic checks. This includes the #172 base list,
 eleven dcd0 stage inputs, six dce0 stage inputs and three responder smoke
 requests. Add the four #179 synthetic inputs and, separately, all four new native
 preflight inputs. Keep the two sets in different paths even if their bytes match.
-Set STOPPED to the frozen dd00 folder containing incomplete.json.
+Set STOPPED to the frozen dd00 folder containing incomplete.json and
+PILOT to the completed dd20 folder containing complete.json. The latter
+must match seal `cdbd070e` and ledger `1a20f40f`.
 The audit recovers all 410,097 old keys including skipped slots,
 the partial bank request and all four prior completed requests.
-It also adds all eight #172 inputs and the duplicate #173 label request.
+It also adds all eight #172 inputs, the duplicate #173 label request and
+every dd20 input in ledger order (54 total). The resulting inventory has
+440 request paths, including six historical meter aliases. Deduplicate
+keys, preserving each request's digest.
 File multiplicity matters. Never include player histories.
 
 Set SMOKE to the synthetic control directory from #187. The offline check
-uses `{teacher,pair,bank}.{in,plain,capped,plain.log,capped.log,short.log}`
+uses the original four-billion synthetic cap and
+`{teacher,pair,bank}.{in,plain,capped,plain.log,capped.log,short.log}`
 and the fixed third card from the native control. It does not read truth.
 Check the files against the separately verified native checksum manifest
 before running the reader. On deal 15 after actions 79 and 30, require
@@ -41,28 +65,29 @@ Set EXCLUSIONS to a new file. Review the exact list, digests and native
 set -euo pipefail
 set -C
 uv run --no-sync python -m experiments.mechanism.lead_streams \
-    "$PREVIOUS" "$TRUTH" "$STOPPED" "$OUTER" "$PRIVATE" "$PICKER" "$LIBRARY" "$INVENTORY" > "$EXCLUSIONS"
+    "$PREVIOUS" "$TRUTH" "$STOPPED" "$PILOT" "$OUTER" "$PRIVATE" "$PICKER" "$LIBRARY" "$INVENTORY" > "$EXCLUSIONS"
 shasum -a 256 "$EXCLUSIONS"
 ```
 
-The check reserves dd20–dd3f against recorded request keys and both the
+The check reserves dd30–dd3f against recorded request keys and both the
 ordered pricing and physical alias XOR companions. It checks all 883
-recorded sampler streams. For the pilot it enumerates 18,929 distinct
+recorded sampler streams. For the assessment it enumerates 170,353 distinct
 64-bit keys including skipped turns and calls, all 256 event slots,
 the physical alias, proposal offsets and the twelve teacher sampler and
 continuation keys plus the one hypothetical draw and continuation per
 called or skipped proposal. Draw zero is the request seed. The two
 branches deliberately reuse corresponding forecast keys. Hash these
 integers in iteration order as eight big-endian bytes each.
-The dd20 list has SHA-256
-`5922d02ce4f6c31716b76541cd7dd820003b2a70f0513c284bd6ca226e824ac2`.
-The historical dd00 digest stays
-`5214e28658d5065de9ceec8aac063c060bbcc1af714d9fe10e2bb3cd3a6469b2`.
-Both sets of controls count separately even though the four native inputs
-match. There are at least 386 request files including skipped and failed
-stages where a request was written. The complete
-assessment key audit waits for a separately approved size. This inventory
-covers recorded request namespaces and the specified derivations. It does
+The dd30 list has SHA-256
+`2ff87240402d52327eb8c8440882581fab1acb34db58217439c7a158713df741`.
+The 144 teacher requests, one per line including a final newline, have SHA-256
+`796cb3c2f57bd5cd7376e78dc778ba76d1f9e7efbf257e878272299799f93581`.
+
+Reconstruct both earlier key sets on exactly 16 deals each, including
+all 18,929 dd20 reservations. Exclude all of dd00–dd2f and check both
+historical sets for collisions with derived keys outside their domains.
+The two prior digests begin `5214e286` and `5922d02c`. This check
+covers request namespaces and the specified derivations. It does
 not reconstruct every internal random word of historical searches.
 
 ## Freeze before measurement
@@ -76,7 +101,7 @@ uv run --no-sync python -m experiments.mechanism.lead_cost freeze \
     "$ROOT" "$PROBE" "$SOURCE" "$SHA" "$EXCLUSIONS" "$INVENTORY_SHA"
 ```
 
-Verify the printed freeze digest, 16 inputs, native and harness revisions,
+Verify the printed freeze digest, 144 inputs, native and harness revisions,
 and all exclusions before assigning FREEZE. Collection requires separate
 clearance and the original clean checkout. Use one low-priority worker.
 The stage dashboard is ROOT/index.html. A pause file at ROOT prevents
@@ -104,7 +129,7 @@ weight moments against the baseline using the values emitted by Rust.
 
 ## Stop and retain
 
-The single ceiling is 4,000,000,000 tree visits. Charge the teacher and
+The single ceiling is 18,000,000,000 tree visits. Charge the teacher and
 paired lead work once, then the native bid, lead and control work in each
 bank. Private draws are counts, never additional visits. At most 64
 lead calls with one fixed sweep each enter one bank. Every process receives the
@@ -116,11 +141,25 @@ failed work, completed banks, matched branch pairs and complete deals.
 A failure without a native overrun amount may leave total cost unknown.
 A lone completed teacher bank is charged but contributes no matched pair.
 Only a complete verified run has a complete.json seal. No timing,
-playing-strength or promotion conclusion follows from this pilot.
+playing-strength or promotion conclusion follows from this collection.
 
-Completion and coverage are separate. At the end require two full
-teacher–uniform repeats per Play exit. Sufficient coverage requires
-at least six publicly voluntary deals, at least four of which had
-different physical leads. All rows stay in the ledger even when
-coverage falls short. A shortfall ends the pilot with no additional
-deals, labels or scores.
+## Separate release gates
+
+Require two full teacher–uniform repeats per Play exit. Keep every
+low-support bank, compulsory opening, coincident card and exchange.
+Do not apply a minimum coverage filter, select deals by forecast or
+replace any exit. A changed input, failed check or incomplete run
+stops the assessment. Never expose labels for a partial collection.
+
+Independently verify the completion seal, every stage and the ledger
+before authorizing a separate native truth export. Verify that export
+against the observation on each branch and both repeats before a
+separate scoring decision. The primary statistic is the difference
+in mean owner negative log loss, smoothed minus bids alone, on voluntary
+teacher leads with uncertain remaining cards. Average by card, repeat
+and then deal. Lower favors lead evidence. Use the registered feasible
+owner mixture 0.001 and report 0.0001 and 0.01 alongside raw zeros.
+Use 10,000 paired whole-deal bootstrap resamples with seed dd3a offset
+zero. Follow the [registered diagnostics](LEAD_ONE_SWEEP.md#what-a-later-assessment-would-measure),
+including both branch populations, their common cards and the uniform
+control. Do not select the score or floor after seeing labels.

@@ -1,4 +1,4 @@
-"""One capped cost ledger for paired opening leads, without label export."""
+"""Collect the registered opening-lead forecasts without label export."""
 
 import argparse
 import json
@@ -23,7 +23,7 @@ from . import lead_checks as checks
 from . import lead_streams as streams
 from .volunteer import panel
 
-LIMIT = 4_000_000_000
+LIMIT = 18_000_000_000
 
 
 def clean():
@@ -48,7 +48,10 @@ def freeze(root, probe, source, sha, inventory, pin):
         and excluded["stopped"] == streams.OLD_STOP
         and excluded["archived"] == streams.OLD_KEYS
         and excluded["archived_requests"] == streams.OLD_LOG
-        and len(excluded["files"]) >= 386
+        and excluded["pilot"] == streams.PILOT_DONE
+        and excluded["pilot_requests"] == streams.PILOT_LOG
+        and excluded["pilot_keys"] == streams.PILOT_KEYS
+        and len(excluded["files"]) >= 440
         and excluded["sampler_streams"] == 883
         and excluded["reserved"] == streams.reserve(set()),
         "Unexpected inventory",
@@ -101,9 +104,9 @@ def progress(root, status, entries):
     used = sum(e["spent"] for e in entries)
     page = root / "index.tmp"
     page.write_text(f"""<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="10">
-<title>Wiezen · Opening lead costs</title>
+<title>Wiezen · Opening lead assessment</title>
 <style>body{{margin:7% auto;padding:1rem;max-width:42rem;font:17px/1.6 system-ui}}progress{{width:100%;accent-color:#086859}}td,th{{text-align:right;padding:.25rem 1rem}}td:first-child,th:first-child{{text-align:left}}</style>
-<h1>Opening lead costs</h1><p>{status} · {stamp()}</p>
+<h1>Opening lead assessment</h1><p>{status} · {stamp()}</p>
 <progress max="{LIMIT}" value="{used}"></progress><p>{used:,} of {LIMIT:,} visits through {len(entries)} completed stages.</p>
 <p>Only completed pairs count as matched. A stopped stage is reported separately.</p>
 <table><tr><th>Stage</th><th>Requests</th><th>Tree visits</th></tr>
@@ -123,7 +126,7 @@ def matched(entries):
 
 
 def coverage(entries):
-    """Apply the coverage threshold once to the complete set of deals."""
+    """Report all complete deals without applying pilot selection thresholds."""
     exits = entries[0]["detail"]["exits"]
     play = exits.get("Play", 0)
     check(
@@ -138,7 +141,8 @@ def coverage(entries):
         **entries[0]["detail"],
         voluntary=voluntary,
         different=distinct,
-        sufficient=voluntary >= 6 and distinct >= 4,
+        forced=play - voluntary,
+        coincident=play - distinct,
     )
 
 

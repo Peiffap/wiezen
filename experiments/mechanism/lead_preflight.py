@@ -8,9 +8,10 @@ from experiments.ordered_measure import check
 from rl.measurement import digest
 
 from . import lead_checks as checks
-from .lead_cost import LIMIT, charge, failure
+from .lead_cost import charge, failure
 from .volunteer import panel
 
+CONTROL_CAP = 4_000_000_000
 REQUESTS = {
     "teacher": "0 810 192 0 256",
     "pair": "15 79 700 701",
@@ -34,7 +35,7 @@ def outputs(root, name):
     over = failure(short, 1)
     check(over is not None and over > 0, "Missing overrun")
     return path("capped").read_text().splitlines(), dict(
-        visits=charge(path("capped.log").read_text(), LIMIT), overshoot=over
+        visits=charge(path("capped.log").read_text(), CONTROL_CAP), overshoot=over
     )
 
 
