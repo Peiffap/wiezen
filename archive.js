@@ -20,8 +20,10 @@ function gameCard(g, selected) {
   const players = !manual && seats.length === 4 && new Set(seats.slice(1)).size === 1
     ? `${seats[0]} · 3 × ${seats[1]}` : seats.join(" · ");
   const status = g.status.split(":")[0];
-  const label = untouched ? "No review requested" : { queued: "Queued", running: "Running", paused: "Paused", error: "Error" }[status] ??
-    (g.done === g.total ? "Complete" : "Incomplete");
+  const state = untouched ? "none" : ["queued", "running", "paused", "error"].includes(status)
+    ? status : g.done === g.total ? "done" : "incomplete";
+  const label = { none: "No review requested", done: "Complete", incomplete: "Incomplete",
+    queued: "Queued", running: "Running", paused: "Paused", error: "Error" }[state];
   const coverage = untouched ? "Open this deal to review a move, your decisions or everyone." :
     `${seat} · ${g.done} of ${g.total} decisions saved with ${views}.`;
   const current = g.key === selected;
@@ -45,10 +47,9 @@ function gameCard(g, selected) {
       <span class="line"><span>${modeTag(manual)} · ${esc(title)}</span><strong>${score} pts</strong></span>
       <span class="contract">${esc(g.contract)}${suit ? ` <span data-suit="${suit}">${glyph[suit]} ${suits[suit]}</span>` : ""}</span>
       <span class="stamp">${esc(session)}${stamp ? " · " + esc(stamp.slice(0, 10)) : ""}</span>
-      ${untouched ? '<span class="line progress">No review requested</span>' :
-      `<span class="line progress ${label === "Error" || label === "Paused" ? "attention" : ""}">
-        <span>${label}</span><span class="track"><span style="width:${g.total ? 100*g.done/g.total : 0}%"></span></span><span>${g.done}/${g.total}</span>
-      </span>`}
+      <span class="line progress" data-review-state="${state}">
+        <span>${label}</span>${untouched ? "" : `<span class="track"><span style="width:${g.total ? 100*g.done/g.total : 0}%"></span></span><span>${g.done}/${g.total}</span>`}
+      </span>
     </button>` };
 }
 

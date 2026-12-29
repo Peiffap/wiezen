@@ -99,6 +99,8 @@ select:focus-visible, input:focus-visible {
   justify-content: space-between;
   flex-wrap: wrap;
   font-weight: 600;
+}
+.line:not(.progress) {
   color: var(--ink);
 }
 .deal strong {
@@ -122,16 +124,13 @@ select:focus-visible, input:focus-visible {
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  color: var(--mode-ink);
-}
-.attention {
-  color: var(--warning);
 }
 .track {
   flex: 1;
   height: 6px;
   border-radius: 3px;
-  background: var(--mode-fill);
+  --track: light-dark(#dae2e4, #394950);
+  background: var(--track);
   overflow: hidden;
 }
 .track span {
