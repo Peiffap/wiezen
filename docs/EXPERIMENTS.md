@@ -74,8 +74,9 @@ The [auction length comparison](AUCTION_LENGTH.md) found less
 concentration but weaker forecasts of turned-suit length and high-card
 points. Keep the existing divisor and close the exponent-one trial.
 
-1. **Check later bidding forecasts.** Separate variation from repricing
-   the same proposed deals from errors that persist across pricing seeds.
+1. **[Check later bidding forecasts](BID_PRICE_NOISE.md).** Separate
+   variation from repricing the same proposed deals from errors that
+   persist across pricing seeds.
    Compare owner and strength forecasts with the same unweighted deals.
    Keep the uniform legal bidding control separate.
 2. **Check opponent rank groups.** Audit simulated replies before
