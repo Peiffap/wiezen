@@ -372,3 +372,18 @@ def test_buffer_staged_trace_guard(tmp_path, file):
     (tmp_path / file).write_text("")
     with pytest.raises(ValueError, match="Missing"):
         build.check_profile_trace(tmp_path)
+
+
+def test_sampler_progress_needs_a_complete_final_marker(tmp_path):
+    path = tmp_path / "warmup.before"
+    for tail, expected in [
+        (b"", False),
+        (b"verified ", False),
+        (b"verified 7", False),
+        (b"verified 42\n", True),
+        (b"verified 18446744073709551615\n", True),
+        (b"verified 1\nextra\n", False),
+        (b"not verified 1\n", False),
+    ]:
+        path.write_bytes(b"row " + b"x" * 10000 + b"\n" + tail)
+        assert run.verified_tail(path) is expected

@@ -129,6 +129,8 @@ def launch(root, pin, out):
     _, cases, plan = inputs(root, pin)
     out.mkdir()
 
+    pairs = quiet_pair.PairCount(out / "pair/pairs.jsonl")
+
     def display(start, state):
         quiet_pair.progress(
             out,
@@ -139,6 +141,7 @@ def launch(root, pin, out):
             ROUNDS + 1,
             DRAWS,
             "The trace and two warmup rounds check parity only.",
+            pairs.update(),
         )
 
     cmd = [
