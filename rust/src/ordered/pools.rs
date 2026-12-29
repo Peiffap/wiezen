@@ -192,7 +192,9 @@ pub(crate) fn compare(
     let (roots, replies) = continuous.log.draws.split_at(16);
     assert!(roots.iter().all(|d| d.action.is_none()));
     let mut blocks = Vec::new();
-    for draws in roots.chunks_exact(4) {
+    let (groups, remainder) = roots.as_chunks::<4>();
+    assert!(remainder.is_empty());
+    for draws in groups {
         let mut block = bidder.take_block(draws);
         blocks.push(Run::measure(draws, || {
             h.menu(i, hand, small, prefix, &mut block)
