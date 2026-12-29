@@ -798,6 +798,45 @@ mod tests {
     use super::*;
     use rand::{RngExt, SeedableRng};
 
+    // Include the next RNG word to detect even a change in unused tickets.
+    // The fingerprint covers whole, ordered hands, not just suit lengths.
+    #[test]
+    fn constrained_sampling_streams() {
+        let known = [Hand((0xfff << 39) | (1 << 26)), Hand(0), Hand(0), Hand(0)];
+        let mut rng = StdRng::seed_from_u64(0xdc40_0000_0000_0001);
+        let mut fingerprints = Vec::new();
+        for declaration in [
+            None,
+            Some(("Troel", 1, None)),
+            Some(("Troela", 1, None)),
+            Some(("Troela", 1, Some(2))),
+        ] {
+            let opening =
+                declaration.and_then(|(_, _, partner)| partner.map(|_| Card::parse("HK").unwrap()));
+            for voids in [[0; 4], [0, 0, 2, 0], [0, 0, 2, 4]] {
+                let plan = DealSampler::new(known, &[], voids, declaration, opening, true).unwrap();
+                let mut digest = plan.total;
+                for i in 0..16 {
+                    for hands in [
+                        plan.draw(&mut rng).unwrap(),
+                        plan.stratified(i, 57, &mut rng).unwrap(),
+                    ] {
+                        assert_eq!(hands[0], known[0]);
+                        for (h, mask) in hands.into_iter().zip(voids) {
+                            assert_eq!(h.len(), 13);
+                            assert!(h.cards().all(|c| mask & (1 << c.suit as u8) == 0));
+                            digest = (digest ^ u128::from(h.0))
+                                .rotate_left(29)
+                                .wrapping_mul(0x100000001b3);
+                        }
+                    }
+                }
+                fingerprints.push(digest ^ u128::from(rng.random::<u64>()));
+            }
+        }
+        println!("{fingerprints:#x?}");
+    }
+
     #[test]
     fn stratification_keeps_rare_deals_at_their_exact_mass() {
         // Even when boundaries cut through deals, every possible index
