@@ -150,8 +150,7 @@ def navigation():
     """Both tables share the archive without touching the other table's state."""
     if "checked_review_jobs" not in st.session_state:
         try:
-            jobs = practice_review.status(practice_review.HISTORY)
-            if any(state in ("queued", "running") for state in jobs.values()):
+            if practice_review.pending(practice_review.HISTORY):
                 strategy.require_native()
                 practice_review.resume(practice_review.HISTORY, [])
         except (OSError, sqlite3.Error, RuntimeError) as exc:
