@@ -7,6 +7,9 @@ of overall prediction error remained inconclusive. The single-use reader
 and its tests are archived. No change to pricing effort, decision trial
 or playing-strength claim follows.
 
+The separate [four-world coupling design](VRAAG_COUPLING.md) proposes
+a fresh exposure and cost check before any assessment.
+
 ## Results
 
 The diagnostic covered 104 later-bid views and 3,981 uncertain card
