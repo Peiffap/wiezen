@@ -52,16 +52,25 @@ def init(root, probe, source, native):
     )
 
 
-def run(root, folder, kind, inputs, *, meter=None):
+CAPPED_DRIVERS = {
+    "teacher": "table::ordered_fixtures::ordered_teacher",
+    "bank": "table::ordered_probe::ordered_bank",
+    "replies": "table::responder::private_replies",
+}
+
+
+def run(root, folder, kind, inputs, *, meter=None, cap=None):
     """Run one ignored test on a fresh output. A failed stage cannot be appended."""
     check(not (root / "pause").exists(), "Study paused")
     target = root / "probe"
     info = json.loads((root / "probe.json").read_text())
     check(digest(target) == info["sha"], "Binary mismatch")
+    check(kind != "replies" or cap is not None, "Replies require a remaining budget")
     key = {
         "teacher": "TEACHER",
         "labels": "LABEL",
         "bank": "ORDERED",
+        "replies": "ORDERED",
         "mechanism": "MECHANISM",
         "joined_settlement": "SETTLED",
     }[kind]
@@ -88,6 +97,17 @@ def run(root, folder, kind, inputs, *, meter=None):
         "--nocapture",
         "--test-threads=1",
     ]
+    if cap is not None:
+        check(cap > 0, "Visit cap exhausted")
+        env["WIEZEN_VISIT_CAP"] = str(cap)
+        cmd = [
+            str(target),
+            "--exact",
+            CAPPED_DRIVERS[kind],
+            "--ignored",
+            "--test-threads=1",
+            "--show-output",
+        ]
     put(
         folder / (kind + ".manifest"),
         dict(
@@ -97,6 +117,7 @@ def run(root, folder, kind, inputs, *, meter=None):
             start=stamp(),
             cmd=cmd,
             meter=meter,
+            **({"cap": cap} if cap is not None else {}),
         ),
     )
     log = folder / (kind + ".log")
