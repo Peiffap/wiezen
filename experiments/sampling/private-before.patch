@@ -1,0 +1,38 @@
+diff --git a/rust/src/sampling.rs b/rust/src/sampling.rs
+--- a/rust/src/sampling.rs
++++ b/rust/src/sampling.rs
+@@ -643,3 +643,3 @@ impl PrivateChoice {
+     ) {
+-        #[cfg(all(test, feature = "rl"))]
++        #[cfg(all(test, feature = "rl", sampler_counted))]
+         private_audit::note(|m| m.considered += 1);
+@@ -690,3 +690,3 @@ impl PrivateChoice {
+                 }
+-                #[cfg(all(test, feature = "rl"))]
++                #[cfg(all(test, feature = "rl", sampler_counted))]
+                 private_audit::note(|m| m.splits += 1);
+@@ -746,3 +746,3 @@ pub(super) fn private_draw(
+ ) -> Result<[Hand; 4], String> {
+-    #[cfg(all(test, feature = "rl"))]
++    #[cfg(all(test, feature = "rl", sampler_counted))]
+     private_audit::start(declaration, opening, voids);
+@@ -760,3 +760,3 @@ pub(super) fn private_draw(
+         let hands = choice.draw(seats, rng)?;
+-        #[cfg(all(test, feature = "rl"))]
++        #[cfg(all(test, feature = "rl", sampler_counted))]
+         private_audit::record(hands);
+@@ -780,3 +780,3 @@ pub(super) fn private_draw(
+     for _ in 0..8 {
+-        #[cfg(all(test, feature = "rl"))]
++        #[cfg(all(test, feature = "rl", sampler_counted))]
+         private_audit::note(|m| m.attempts += 1);
+@@ -793,3 +793,3 @@ pub(super) fn private_draw(
+         {
+-            #[cfg(all(test, feature = "rl"))]
++            #[cfg(all(test, feature = "rl", sampler_counted))]
+             private_audit::record(hands);
+@@ -808,3 +808,3 @@ pub(super) fn private_draw(
+     let hands = sampler.draw(rng)?;
+-    #[cfg(all(test, feature = "rl"))]
++    #[cfg(all(test, feature = "rl", sampler_counted))]
+     private_audit::record(hands);

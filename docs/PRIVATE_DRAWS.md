@@ -82,3 +82,95 @@ plan. These are small fixed cases. Extra allocation can offset fewer
 preparations. Check elapsed time and memory separately before claiming
 a speedup. The later integration with the pricing and awareness test
 hooks is a separate build.
+
+## Isolated sampler comparison
+
+Use the shared sampling harness for the exact ignored test
+`table::sampler_bench::panel` and the counted fixture below.
+These overlays belong in fresh
+historical archives, never in the app, a historical ordered probe, or
+the [earlier private profile](#fixed-private-draw-audit). The two pins are
+`c279af17df5b176dc5fc116325d135d6566e5e291ab045261e8a8bbeb61ba4f6`
+before and `01119aa056559d6340fffa2556a35a096363f3113a2bd6325550b5e6fe1cefdc`
+after. From the repository root, check the overlays without building
+or generating a case.
+
+```sh
+set -eu
+src="$PWD/experiments/sampling"
+root=$(mktemp -d)
+for side in before after; do
+    rev=c279af1
+    if [ "$side" = after ]; then rev=01119aa; fi
+    mkdir "$root/$side"
+    git archive "$rev" rust/src | tar -xf - -C "$root/$side"
+    (
+        cd "$root/$side"
+        for patch in search private "private-$side"; do
+            git apply --whitespace=error "$src/$patch.patch"
+        done
+        cp "$src/private.rs" rust/src/table/sampler_adapter.rs
+        rustfmt --edition 2021 --config skip_children=true --check \
+            rust/src/{auction,budget,decision,sampling,search,seeded,tree}.rs \
+            rust/src/sampling/private_audit.rs \
+            rust/src/table/{ordered_probe,sampler_adapter}.rs
+    )
+done
+```
+
+The same `search.patch` goes first for both historical outer sampler
+pins (`73afc04` and `d1ddc86`). It removes unrelated ordered probe
+measurements and restores the production `Trials` storage. With fixed
+Rust A the shared driver uses `baseline::select` at 96 sweeps with no
+ordered effort override. Private effort starts at four and doubles for
+confirmation. Each standing price visits at most one trial per world,
+even when resumed. The offline reset before trial 33 cannot fire here.
+Keep the ordinary budget, visit count, seed order and caller's optional
+review rows. Do not apply this overlay to the validation-only picker.
+
+For the private comparison, use the same adapter and the same public
+prefix on both sides. Define `sampler_candidate` only after the change.
+Read `baseline::evidence` and the acting seat's current hand once. Each
+iteration supplies those facts to `private_draw` for every draw before,
+or constructs one `PrivateDraws` and calls `draw` repeatedly after.
+Include construction and drop. Compare one and 32 draws separately.
+There is no standalone construction on the control. Emit each deal to
+the driver's in-process sink in absolute seat order. Keep the RNG
+continuous within a batch.
+
+On each counted build, run the standard test filter
+`table::sampler_adapter::fixtures_private` without `--ignored`.
+The fixture takes the first ordinary, Troel and Troela shuffle out of
+16,384 synthetic dc4e seeds and uses dc4f draw streams. It compares
+the adapter with every other seat's hand removed against the original
+`Game::sample` on the full table. Repeat at the compulsory lead and
+the next card. Require complete hand equality, attempts, ticket and
+deal hashes, the next RNG word and the expected construction counts
+across two iterations of each batch size.
+
+Use the shared synthetic fixtures for ordinary negative ace constraints,
+exchanges, open hands and voids. Separate anonymous Troel and Troela
+by whether the actor holds the identifying card. Include displaced
+declarations, the pinned forced lead, the next seat and later voids.
+The resolver may label fixtures during discovery. Only the public
+declaration and public evidence reach the sampler. Keep forced views for
+the draw checks even when only one action group remains.
+
+* With `sampler_counted`, compare completed draws, attempts, digest
+  lengths and hashes, the next RNG word and full decision rows. Count
+  ticket words including rejected ones and four-seat deals, keeping the
+  original hashes over five and four words respectively. Tree steps
+  count recorded actor/card pairs. The ticket digest covers every
+  seeded ticket in the measured call. The deal digest covers private
+  draws only. The driver validates emitted deals outside the sampler.
+* Plan counts and positive splits measure preparation work. A retry in
+  the control can repeat the split enumeration. The single ordinary
+  pool needs none. Only the candidate reports summed final capacity in
+  bytes for extra splits. An unsupported counter is absent from the
+  counter header.
+* With `sampler_heap` alone, mark retained allocations once per live
+  candidate plan after its last draw and before drop. There is no
+  retained plan boundary on the control. With neither measurement flag,
+  all private audit hooks are compiled out and the driver owns timing.
+  Require separate clearance, full parity and the quiet guard before
+  interpreting elapsed measurements.
