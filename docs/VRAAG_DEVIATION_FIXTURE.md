@@ -127,6 +127,16 @@ outcomes directly from Rust, preserving unavailable branches.
   after a changed policy made the same choice. The first different
   action must come from the changed seat at a legal opportunity. When it
   never gets one, require identical complete games and payoffs.
+- Test the sender when Vraag is legal and the listener when Meegaan
+  is offered on the assigned asker's Vraag. In each case vary only
+  the hidden hands between two legal completions. Hold the actor's
+  observation, public prefix, ordered legal menu, assigned policy and
+  random streams fixed. For the listener, change the actual asker's
+  hand strength on the frozen scale. Require identical triggers,
+  weights, option prices, ranked choices, selected action and work at
+  that decision. Later outcomes may differ. As a positive control,
+  legally change the actor's own hand and require a different observation
+  digest even if the chosen action stays the same.
 - At fixed deal, repeat and assigned asker, require identical 10 games
   and absolute settlements for all three responder assignments. Only
   the sender has changed, and it cannot see which ordinary seat is
