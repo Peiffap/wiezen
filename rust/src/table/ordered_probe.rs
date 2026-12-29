@@ -1549,16 +1549,16 @@ fn ordered_streams_follow_accepted_deals_and_replay() {
         ordered::trace(|t| t.streams = Streams::Proposal);
         // Force at least one rejected ticket before scoring the same
         // physical deal twice. Only accepted proposals advance the index.
-        let mut rng = (0..128)
-            .map(StdRng::seed_from_u64)
-            .find(|r| {
-                let mut once = r.clone();
+        let key = (0..128)
+            .find(|&seed| {
+                let mut once = StdRng::seed_from_u64(seed);
                 let _: u128 = once.random();
-                let mut after = r.clone();
+                let mut after = StdRng::seed_from_u64(seed);
                 crate::seeded::ticket128(&mut after, 1);
                 once.random::<u64>() != after.random::<u64>()
             })
             .unwrap();
+        let mut rng = StdRng::seed_from_u64(key);
         for i in 0..3 {
             crate::seeded::ticket128(&mut rng, 1);
             let got = model.weight(proposal(&g, actor), true).unwrap();
