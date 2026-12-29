@@ -125,3 +125,85 @@ phase, plus paired B minus A changes. Distinguish total requested
 bytes from peak live requested bytes and retained capacity. Parked
 tree bytes already contribute to the peak and must never be added
 again. These counters do not measure process RSS or elapsed time.
+
+## Uninstrumented reply timing at #59
+
+Use a **separate** release build of historical af769ac. Later cache changes,
+including #149, are outside this comparison. The memory executable contains
+allocation hooks and must stay out of timing. Use the same positions-001
+library, 56 decisions, fixed 96 sweeps and streams as above. Reserve
+separate serial build and quiet measurement slots. Check app health,
+load and thermal status before either. Do not time under contention.
+
+### Prepare after build clearance
+
+From a clean, pinned analysis checkout with the toolchain above, set ROOT
+to a new absolute directory outside Git and LIBRARY to positions-001.
+The build command creates one clean detached af769ac worktree and
+dedicated extension copy. Verify the printed manifest SHA-256, revision,
+Rust tree, compiler settings and binary digest independently. Record PIN
+as that approved manifest digest and preserve this analysis revision.
+
+```sh
+uv run --no-sync python -m experiments.reply_timing prepare "$ROOT" "$LIBRARY"
+```
+
+The allocation comparison supplies a fixed-work checksum across both
+policies. To reproduce it offline from the [memory guide](REPLY_MEMORY.md)
+set MEMORY to that study's output directory. The projection preserves
+order, observations, choices, raw float bits, both stages, evaluations,
+eliminations and visits. It excludes machine-specific allocation sizes.
+
+```sh
+uv run --no-sync python - "$MEMORY/memory.jsonl" <<'PY'
+import sys
+from pathlib import Path
+
+from experiments.reply_audit import REFERENCE, signature
+from experiments.reply_timing import read
+
+assert signature(read(Path(sys.argv[1]))) == REFERENCE
+PY
+```
+
+### Compare only after separate quiet clearance
+
+Cool the host and use a new OUT for every attempt. Keep the playing app
+responsive. The same guard as #27–29 rejects warnings, throttling, competing
+workers and material load every five seconds. Discard known disruptions
+even between samples. Share OUT/index.html while running. Keep all partial
+records. A failed attempt cannot produce an accepted audit.
+
+```sh
+uv run --no-sync python -m experiments.reply_timing run "$ROOT" "$PIN" "$OUT"
+uv run --no-sync python -m experiments.reply_timing audit "$ROOT" "$PIN" "$OUT" > "$OUT/audit.json"
+```
+
+One persistent process per policy loads the same copied API 14 binary.
+Only one search runs at a time. Rust A and bounded replies alternate
+first by case and reverse every round. A traced round compares the legal
+menu, all estimates, paired uncertainties and allocation records. For
+unjoined Vraag, Rust returns both actions with one searched acceptance.
+Two plain warmup rounds and ten measured rounds follow. Each of the
+13 rounds must reproduce the memory projection, including the exact
+visit count of its own arm. The only permitted cross-policy work
+difference is a visit reduction. Verify all 728 pairs before interpreting
+the 560 measured ones. The saved audit checks the build, harness, panel,
+guard readings and output digests again.
+
+### Interpret by phase
+
+Report bidding and unjoined decisions separately, then pooled. Primary
+throughput change is 100 × (A seconds / B seconds − 1). Elapsed reduction
+is 100 × (1 − B seconds / A seconds). Report both native seconds,
+milliseconds per decision, visits and rates using each arm's own count.
+The wall sensitivity includes the Python call and excludes IPC and
+observation validation. Inspect both orders, ordinary and constructed
+cases, round ranges, individual slowdowns and one-case exclusions.
+
+Use 10,000 paired resamples of the five adjacent two-round blocks for
+the timing interval. Separately resample whole cases within phase and
+source, keeping all rounds for each case. Reset NumPy's generator to
+20261230 per phase. Five blocks give limited precision. Treat conflicting
+orders or intervals spanning zero as unresolved. A faster decision here
+does not establish any change in game strength or current production cost.
