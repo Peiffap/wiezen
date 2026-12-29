@@ -130,7 +130,7 @@ test("opponents show their own estimates and cards but never drive the personal 
   Object.assign(data.events[1], { context: "Bidding", analysis: result });
   paint();
   click({ to: 1 });
-  assert.match(root.innerHTML, /Expected points and gain chances are for <b>Left/);
+  assert.match(root.innerHTML, /Estimates for <b>Left/);
   assert.match(root.innerHTML, /17\.0%/);
   assert.match(hand(), /3 of Spades/);
   assert.doesNotMatch(hand(), /5 of Hearts/);
@@ -340,7 +340,7 @@ test("adaptive replay keeps standalone values, shared comparisons and challenger
   assert.match(aside(), /excludes model bias/);
   Object.assign(r, { paired: false, unresolved: true, gap: 9 });
   paint();
-  assert.match(aside(), /Unpaired.*unresolved/s);
+  assert.match(aside(), /Unresolved.*Unpaired/s);
   assert.doesNotMatch(root.innerHTML, /9\.00 pts|Revisit !|aria-label="Revisit"/);
   Object.assign(r, { best: "Miserie", paired: true, gap: 0, flag: false, unresolved: false });
   paint();
@@ -476,4 +476,16 @@ test("bot policy values stay labelled with their build and rounded effort", () =
   assert.match(root.innerHTML, /At play · Bot[\s\S]*Rust A · 0.25s[\s\S]*0.50 pts expected/);
   assert.match(root.innerHTML, /paired_screen_v2[\s\S]*Build abcdef/);
   assert.match(root.innerHTML, /212 ms elapsed/);
+});
+
+test("replay help leaves estimates and statuses visible without repeating definitions", () => {
+  const {root, requests, key} = fixture();
+  const help = [...root.innerHTML.matchAll(/aria-label="([^"]+)" aria-describedby="help-(\w+)" aria-expanded="false">\?<\/button><span id="help-\2" role="tooltip" hidden>/g)];
+  assert.deepEqual(help.map(m => m[2]), ["view", "estimates", "chart", "moves"]);
+  const visible = root.innerHTML.replaceAll(/<span id="help-[^>]+>.*?<\/span>/g, "");
+  assert.doesNotMatch(visible, /model bias|dot to jump|cannot be added/);
+  assert.match(visible, /Top estimate[\s\S]*-5.00 pts expected/);
+  key("Escape");
+  assert.equal(root.view.i, 0);
+  assert.deepEqual(requests, []);
 });

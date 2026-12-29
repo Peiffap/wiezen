@@ -197,7 +197,32 @@ function checkReturn(render, parentElement, data) {
   root.replaceChildren();
 }
 
-function markup(name, id, data) {
+function checkHelp(root, leaveOpen) {
+  const index = root.view.i;
+  for (const button of root.querySelectorAll(".help button")) {
+    const tip = button.nextElementSibling;
+    const area = button.parentElement;
+    if (!tip.hidden || tip.id !== button.getAttribute("aria-describedby")) throw Error("Help label");
+    area.onpointerenter({pointerType:"mouse"});
+    if (tip.hidden) throw Error("Hover missed");
+    area.onpointerleave();
+    button.focus({preventScroll:true});
+    if (tip.hidden) throw Error("Focus missed");
+    button.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+    if (!tip.hidden) throw Error("Escape missed");
+    button.click();
+    const box = tip.getBoundingClientRect();
+    const panel = root.getBoundingClientRect();
+    if (!box.width || box.left < panel.left || box.right > panel.right ||
+        box.top < panel.top || box.bottom > panel.bottom) throw Error("Help clipped");
+    button.click();
+    if (!tip.hidden || root.view.i !== index) throw Error("Help moved replay");
+    button.blur();
+  }
+  if (leaveOpen) root.querySelector(".legend button").click();
+}
+
+function markup(name, id, data, preview = "") {
   const src = (ext) => (ext === "css" ? ["mode", "table", name] : ["table", name]).map((stem) => read(stem + "." + ext, "utf8")).join("\n");
   return `<section></section><script>(()=>{const parentElement=document.scripts[document.scripts.length-1].previousElementSibling.attachShadow({mode:'open'});
 parentElement.innerHTML=${JSON.stringify("<style>" + src("css") + "</style><div id='" + id + "'></div>")};
@@ -206,6 +231,7 @@ const data = ${JSON.stringify(data)};
 ${id === "archive" ? "(" + checkReturn.toString() + ")(render, parentElement, data);" : ""}
 render({parentElement,data,setTriggerValue:()=>{throw Error("unexpected move")}});
 const root=parentElement.querySelector("#${id}"); if(root.querySelector('[data-open]'))root.querySelector('[data-open]').click();
+${id === "review" ? "(" + checkHelp.toString() + ")(root," + (preview === "help") + ");" : ""}
 const first=root.firstElementChild, index=root.view?.i;
 checks.push(mode=>{if(root.firstElementChild!==first||root.view?.i!==index)throw Error("remounted");
 if(root.scrollWidth>root.clientWidth)throw Error(root.id+" overflow");
@@ -248,6 +274,7 @@ const fixture = {
   bids: markup("practice", "table", bids),
   archive: markup("archive", "archive", archive),
   review: markup("review", "review", review),
+  help: markup("review", "review", review, "help"),
 };
 for (const [file, views] of Object.entries({
   navigation: ["navigation"],
@@ -255,6 +282,7 @@ for (const [file, views] of Object.entries({
   assist: ["assist"],
   bids: ["bids"],
   review: ["review"],
+  help: ["help"],
   tables: ["play", "assist"],
   archive: ["archive"],
 })) {

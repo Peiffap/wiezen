@@ -330,7 +330,7 @@ def hints(view):
                 ],
                 hide_index=True,
             )
-            st.caption("Rust ranks by expected points. " + live_advice.PRECISION_NOTE)
+            live_advice.estimate_help(bids=True)
 
 
 def render(native):

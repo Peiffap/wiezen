@@ -868,11 +868,6 @@ def render():
                     st.write(
                         f"{SEATS[seat]} · {name} · {bid / 1000:g} s per bid · {card / 1000:g} s per card"
                     )
-        st.caption(
-            "Revisit marks personal choices with the same better alternative on two searches. "
-            "Gaps are estimates for overlapping decisions and cannot be added."
-        )
-
         game_review.downloads(
             f"wiezen-deal-{number}",
             game,
