@@ -108,6 +108,8 @@ def parse(text, requests):
             )
             phase = PHASES[phase]
             expected = request["bid"] + int(turn)
+            if not int(turn) and "opening" in request:
+                expected = request["opening"]
             if phase == "exchange":
                 expected = request["play"] + 52
             if phase == "play":
@@ -188,6 +190,17 @@ def bank_input(c):
     return f"{position(c)} outer 128 {domain(11, key(c))} {domain(12, key(c))} 4 2 2 0.05 0.5"
 
 
+def search_seed(c, word):
+    if "opening" in c:
+        return (
+            ((0xDC80 + word) << 48)
+            + (c["cluster"] << 24)
+            + (c["world"] << 12)
+            + c["turn"]
+        )
+    return domain(word, key(c))
+
+
 def search(c, arm, mode, n, word, alternate=None):
-    seed = domain(word, key(c))
+    seed = search_seed(c, word)
     return f"{position(c, alternate)} paired {n} {seed} {seed ^ 0x2FEE8749D38D86B4} 4 2 2 0.05 0.5 {arm} {mode} 4 0 0"

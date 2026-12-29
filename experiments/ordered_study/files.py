@@ -63,6 +63,7 @@ def run(root, folder, kind, inputs, *, meter=None):
         "labels": "LABEL",
         "bank": "ORDERED",
         "mechanism": "MECHANISM",
+        "joined_settlement": "SETTLED",
     }[kind]
     src = folder / (kind + ".in")
     out = folder / (kind + ".out")
@@ -79,7 +80,10 @@ def run(root, folder, kind, inputs, *, meter=None):
         )
     cmd = [
         str(target),
-        "mechanism_teacher" if kind == "mechanism" else f"ordered_{kind}",
+        {
+            "mechanism": "mechanism_teacher",
+            "joined_settlement": "joined_settlement",
+        }.get(kind, f"ordered_{kind}"),
         "--ignored",
         "--nocapture",
         "--test-threads=1",
