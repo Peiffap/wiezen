@@ -133,6 +133,10 @@ for that move alone. Requests reuse estimates from the same model, engine
 build and applicable clock. Browsing, changing settings and switching views
 start no searches. **Resume review** retries interrupted work.
 
+Hover, focus or tap **?** for help with the estimates, views, graph and move
+list. Escape closes the explanation. Play and Assist also offer **Reading
+estimates** under the live comparisons.
+
 **Review history** opens a completed game review on its own. **Individual
 moves** can add the latest saved moves, one specific earlier run or none.
 Switching versions keeps the replay on the same move. The history picker
