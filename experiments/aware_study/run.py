@@ -28,6 +28,13 @@ from .panel import (
 STAGES = ("fit0", "fit1", "tables", "choices", "review")
 
 
+def legal_menu(row):
+    """The native fit and proxy use legal order. Review prices are EV-ranked."""
+    ids = tuple(row["proxies"][4]["p"])
+    check(set(ids) == row["prices"].keys(), "Missing review action")
+    return ids
+
+
 def verify(root, name, sha):
     meta = json.loads((root / name / "complete.json").read_text())
     check(
@@ -147,7 +154,7 @@ def launch(root, name):
             for r in data:
                 key = int(r["deal"]), r["prefix"]
                 check(
-                    (r["view"], r["actor"], list(r["prices"])) == views[key],
+                    (r["view"], r["actor"], list(legal_menu(r))) == views[key],
                     "Changed public or private view",
                 )
                 total += r["work"]["visits"] + r["work"]["standalone"]

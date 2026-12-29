@@ -9,7 +9,7 @@ from experiments.ordered_measure import check, estimate
 from experiments.ordered_study.files import put, read
 
 from .panel import LAYOUTS, PURE, N
-from .run import STAGES, verify
+from .run import STAGES, legal_menu, verify
 
 
 def rates(games):
@@ -48,7 +48,7 @@ def drift(choices):
         check(
             len(
                 {
-                    (v["deal"], v["prefix"], v["view"], v["actor"], tuple(v["prices"]))
+                    (v["deal"], v["prefix"], v["view"], v["actor"], legal_menu(v))
                     for v in group
                 }
             )
@@ -118,7 +118,7 @@ def assess(root):
         for r, v in zip(rows, choices["V2"], strict=True):
             check(
                 all(r[k] == v[k] for k in ("deal", "prefix", "actor", "view"))
-                and list(r["prices"]) == list(v["prices"]),
+                and legal_menu(r) == legal_menu(v),
                 "Inconsistent matched menu",
             )
     result = dict(

@@ -110,3 +110,15 @@ def test_generation_drift_counts_only_displaced_returns():
     assert drift(choices)["mean"] == [1, 1, 1, 0, 0]
     choices["G1"][0]["choice"] = "52"
     assert drift(choices)["mean"] == [0, 0, 0, 0, 0]
+
+
+def test_review_ranking_is_independent_of_legal_order():
+    from experiments.aware_study.run import legal_menu
+
+    row = dict(prices={"52": 2, "53": -1}, proxies={4: {"p": {"53": 0.3, "52": 0.7}}})
+    assert legal_menu(row) == ("53", "52")
+    row["prices"] = {"53": 1, "52": -3}
+    assert legal_menu(row) == ("53", "52")
+    del row["prices"]["52"]
+    with pytest.raises(ValueError, match="Missing review"):
+        legal_menu(row)
