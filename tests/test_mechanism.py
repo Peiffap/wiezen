@@ -172,3 +172,21 @@ def test_report_preserves_control_coverage_and_no_ratio():
     assert "1 / 1" in render(out)
     with pytest.raises(ValueError):
         summarize(games[:2], rows)
+
+
+def test_snapshot_does_not_read_raw_decisions(tmp_path):
+    import json
+
+    from experiments.mechanism.progress import overview
+
+    (tmp_path / "probe.json").write_text(json.dumps(dict(revision="id", sha="abc")))
+    panel = tmp_path / "pilot"
+    folder = panel / "choices"
+    folder.mkdir(parents=True)
+    (panel / "requests.jsonl").touch()
+    (folder / "bank.in").write_text("one\ntwo")
+    (folder / "bank.out").write_text("secret")
+    overview(tmp_path, "Started", "A & B")
+    text = (tmp_path / "index.html").read_text()
+    assert "secret" not in text and "A &amp; B" in text
+    assert "0 / 8" in text and "<td>2</td>" in text

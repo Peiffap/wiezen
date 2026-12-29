@@ -127,3 +127,10 @@ A fixed search can visit zero tree nodes when payout is already determined
 by the immediate move. A zero visit count does not mean zero computation.
 A timed shortcut can also bypass the weighting stage entirely. Avoid
 inferring a real-time penalty from those fixed-sweep rows.
+
+Refresh the local progress page with an explicit observed state and note.
+It reads only stage markers, input counts and the build identity.
+
+```sh
+uv run --no-sync python -m experiments.mechanism.progress "$study" "In progress" "Pilot in progress"
+```
