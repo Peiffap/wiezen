@@ -310,6 +310,53 @@ mod tests {
         }
     }
     #[test]
+    fn two_observer_choices_survive_a_hidden_swap_until_disclosure() {
+        // Same Piccolo as the live/replay test. Swap S5 and S4 before the
+        // auction so even the initial hands belong to different deals.
+        let mut a = game::Game::deal(13);
+        let mut hands = a.hands;
+        let x = crate::Card::parse("S5").unwrap();
+        let y = crate::Card::parse("S4").unwrap();
+        for (seat, from, to) in [(1, x, y), (2, y, x)] {
+            assert!(hands[seat].remove(from));
+            hands[seat].insert(to).unwrap();
+        }
+        let mut b = game::Game::start(hands, a.auction.dealer, a.auction.turned);
+        let observe = |g: &game::Game| {
+            let mut work = Policy::RustA.work();
+            let mut prices = baseline::Review::default();
+            let mut plan = Plan::timed(Instant::now(), 1, 4);
+            plan.fixed = 1;
+            let choice = baseline::select(g, plan, &mut work, Some(&mut prices)).unwrap();
+            assert_eq!(prices.actions.len(), g.legal().len());
+            assert!(prices.actions.iter().all(|row| row.2 == 1));
+            (choice, prices.actions, budget::last_tree_visits())
+        };
+        // Seat 0 follows H9, then leads after HK, H10 and H2.
+        for prefix in [&[55, 52, 52, 52, 7][..], &[11, 8, 0]] {
+            a = positions::replay_from(a, prefix).unwrap();
+            b = positions::replay_from(b, prefix).unwrap();
+            assert_eq!((a.actor(), b.actor()), (Some(0), Some(0)));
+            assert_ne!(a.hands, b.hands);
+            assert_eq!(a.hands[0], b.hands[0]);
+            assert_eq!(positions::fingerprint(&a), positions::fingerprint(&b));
+            assert_eq!(a.legal(), b.legal());
+            assert_eq!(
+                baseline::card_choices(&a, false).representatives(),
+                baseline::card_choices(&b, false).representatives()
+            );
+            assert_eq!(observe(&a), observe(&b));
+        }
+        // SA, the two swapped replies and S2. The remaining hands now
+        // coincide but seat 0 has observed different owners of the two cards.
+        a = positions::replay_from(a, &[51, 42, 41, 39]).unwrap();
+        b = positions::replay_from(b, &[51, 41, 42, 39]).unwrap();
+        assert_eq!((a.actor(), b.actor()), (Some(0), Some(0)));
+        assert_eq!(a.hands, b.hands);
+        assert_ne!(positions::fingerprint(&a), positions::fingerprint(&b));
+    }
+
+    #[test]
     fn follow_weights_match_reconstructed_legal_choices() {
         let mut rng = StdRng::seed_from_u64(7842);
         for scenario in [
