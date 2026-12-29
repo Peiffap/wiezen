@@ -272,14 +272,25 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
     ordered::meter::setup();
     let text = fs::read_to_string(env::var("WIEZEN_ORDERED_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_ORDERED_OUTPUT")?)?;
-    ordered_rows(&text, &mut out)?;
+    let mut cap = ordered::VisitCap::read()?;
+    read_rows(&text, &mut out, &mut cap)?;
     ordered::meter::finish();
+    std::io::Write::flush(&mut out)?;
+    cap.finish();
     Ok(())
 }
 
-fn ordered_rows(
+pub(super) fn ordered_rows(
+    text: &str,
+    out: impl std::io::Write,
+) -> Result<(), Box<dyn std::error::Error>> {
+    read_rows(text, out, &mut ordered::VisitCap::default())
+}
+
+fn read_rows(
     text: &str,
     mut out: impl std::io::Write,
+    cap: &mut ordered::VisitCap,
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
         ordered::meter::reset(index);
@@ -300,7 +311,9 @@ fn ordered_rows(
             "outer" => Some(Scope::Outer),
             "inner" => Some(Scope::Inner),
             "fixed" => Some(Scope::Fixed),
-            "sweep" | "joined" | "paired" | "tricks" | "actor" | "volunteer" => None,
+            "sweep" | "joined" | "paired" | "tricks" | "actor" | "volunteer" | "continuation" => {
+                None
+            }
             _ => return Err("unknown scope".into()),
         };
         let count = next()?.parse()?;
@@ -341,7 +354,12 @@ fn ordered_rows(
             game.phase,
             positions::fingerprint(&game)
         )?;
-        let result = if matches!(kind, "actor" | "volunteer") {
+        let result = if kind == "continuation" {
+            if fixture.is_some() || count != 16 || settings.seed != bank_seed ^ 0x2fee8749d38d86b4 {
+                return Err("expected ordinary responder and paired seed".into());
+            }
+            super::continuation::compare(&game, bank_seed, settings, cap)?
+        } else if matches!(kind, "actor" | "volunteer") {
             settings.validate()?;
             if !game.bidding() || count != 1 {
                 return Err("expected one pre-action bidding view".into());
@@ -369,7 +387,7 @@ fn ordered_rows(
             });
             ordered::meter::begin(p);
             ordered::meter::set_actor();
-            let menu = h.prices(i, game.hands[p as usize], settings)?;
+            let menu = cap.call(|| h.prices(i, game.hands[p as usize], settings))?;
             let mut body = String::new();
             for r in &menu {
                 writeln!(
@@ -400,9 +418,12 @@ fn ordered_rows(
             }
             body
         } else if let Some(scope) = scope {
+            if cap.enabled() {
+                return Err("visit cap requires decision or actor rows".into());
+            }
             bank(&game, scope, count, bank_seed, settings, fixture.is_some())?
         } else {
-            Sweep {
+            let sweep = Sweep {
                 joined: matches!(kind, "joined" | "tricks"),
                 paired: matches!(kind, "paired" | "tricks"),
                 draws: count,
@@ -413,8 +434,8 @@ fn ordered_rows(
                 effort: next()?.parse()?,
                 inner_worlds: next()?.parse()?,
                 inner_width: next()?.parse()?,
-            }
-            .run(&game)?
+            };
+            cap.call(|| sweep.run(&game))?
         };
         if fields.next().is_some() {
             return Err("unexpected fields".into());

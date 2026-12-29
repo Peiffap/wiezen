@@ -24,6 +24,7 @@ pub(crate) struct Cost {
 
 #[derive(Default)]
 pub(crate) struct Trace {
+    pub comparison: Option<crate::table::continuation::Comparison>,
     pub outer: Cost,
     pub inner: Cost,
     pub effort: usize,
@@ -34,6 +35,69 @@ pub(crate) struct Trace {
     // Width-one auction sweeps finish all trajectories before applying
     // the common relative weight. Consume each pending outcome once.
     pub pending: [Option<Joined>; 28],
+}
+
+/// File-level budget for serial synthetic studies. Each subprocess receives
+/// the unspent balance. A failed call never emits a successful final charge.
+#[derive(Default)]
+pub(crate) struct VisitCap {
+    limit: Option<u64>,
+    used: u64,
+}
+
+impl VisitCap {
+    pub fn read() -> Result<Self, Box<dyn std::error::Error>> {
+        let limit = std::env::var_os("WIEZEN_VISIT_CAP")
+            .map(|s| s.to_string_lossy().parse())
+            .transpose()?;
+        Ok(Self { limit, used: 0 })
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.limit.is_some()
+    }
+
+    pub fn call<T>(&mut self, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let Some(limit) = self.limit else { return f() };
+        if self.used >= limit {
+            return Err("visit cap exhausted before next call".into());
+        }
+        budget::reset_visits();
+        let result = f()?;
+        self.used = self
+            .used
+            .checked_add(budget::last_tree_visits())
+            .ok_or("visit overflow")?;
+        if self.used > limit {
+            return Err(format!("visit cap exceeded by {}", self.used - limit));
+        }
+        Ok(result)
+    }
+
+    pub fn finish(self) {
+        if let Some(limit) = self.limit {
+            println!("charged {} {}", self.used, limit - self.used);
+        }
+    }
+}
+
+#[test]
+fn visit_cap_counts_each_call_and_rejects_overruns() {
+    let mut cap = VisitCap {
+        limit: Some(5),
+        used: 0,
+    };
+    let spend = |n| {
+        budget::record_visits(n);
+        Ok(())
+    };
+    for n in [2, 3] {
+        cap.call(|| spend(n)).unwrap();
+    }
+    assert_eq!(cap.used, 5);
+    assert!(cap.call::<()>(|| panic!("should not start")).is_err());
+    cap.limit = Some(6);
+    assert!(cap.call(|| spend(4)).unwrap_err().ends_with("by 3"));
 }
 
 pub(crate) struct Sample {
