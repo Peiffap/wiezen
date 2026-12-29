@@ -97,7 +97,8 @@ def trajectories(text):
     for g in games:
         i = g["cluster"]
         check(
-            g["dealer"] in range(4)
+            g["declaration"] in ("-", "Troel", "Troela")
+            and g["dealer"] in range(4)
             and g["observer"] == (g["dealer"] + 1 + i % 4) % 4
             and g["steps"][0]["actor"] == (g["dealer"] + 1) % 4,
             "Changed observer assignment",
@@ -140,6 +141,7 @@ def trajectories(text):
         "Duplicate or reordered later bid",
     )
     for v in views:
+        v["declared"] = games[slot(v)]["declaration"] != "-"
         before = games[slot(v)]["steps"][: v["turn"]]
         check(
             all(s["phase"] == "bid" for s in before) and 0 < len(before) < 256,

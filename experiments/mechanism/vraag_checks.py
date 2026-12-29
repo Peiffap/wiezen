@@ -60,13 +60,16 @@ def history(rows, case, view, price):
             for item in actions:
                 menu = ((menu ^ item) * 0x100000001B3) & panel.MASK
     check(
-        (j0, k0) == target and int(n) == k and int(n) > 0,
+        (j0, k0) == target
+        and int(n) == k
+        and int(n) > 0
+        and not (view["declared"] and j0 != "-"),
         "Wrong first eligible response",
     )
     return (obs, identities), k, j0 != "-", f"{menu:016x}"
 
 
-def arm_work(rows, case, q, name, flips, menu, n):
+def arm_work(rows, case, q, name, flips, menu, n, declared):
     i, ordinal, arm, mask, *rest = fields(rows, "arm")
     work = tuple(map(int, rest[:6]))
     visits, worlds, invite, accept, attempts, fallbacks = work
@@ -85,6 +88,11 @@ def arm_work(rows, case, q, name, flips, menu, n):
         and 8 * fallbacks <= attempts <= 8 * worlds,
         "Impossible arm work",
     )
+    # A fallback consumes eight failed attempts instead of the usual minimum one.
+    if declared:
+        check(attempts == fallbacks == 0, "Ace-limit attempts under a declaration")
+    else:
+        check(attempts >= worlds + 7 * fallbacks, "Missing ace-limit attempts")
     return direct, work, nested, path
 
 
@@ -96,6 +104,7 @@ def bank(rows, case, view, price, count, base):
     identity, n, target, menu = history(rows, case, view, price)
     stats = Counter()
     deals = []
+    direct = set()
     balanced = []
     independent = []
     for q in range(count):
@@ -123,24 +132,35 @@ def bank(rows, case, view, price, count, base):
         stats["proposals"] += 1
         stats["non_ties"] += unequal.bit_count()
         stats["ties"] += 4 * int(target) - unequal.bit_count()
+        oriented = {}
         for name, word in (("A", high), ("I", r), ("C", c), ("B", high)):
             flips = (word ^ high) & unequal
-            trace = arm_work(rows, case, q, name, flips, menu, n)
+            trace = arm_work(rows, case, q, name, flips, menu, n, view["declared"])
             if name == "A":
                 reference = trace
+                direct.add((q, trace[0]))
             if name in "IC":
                 check(trace[0] == reference[0], "Different direct stream")
                 check(flips or trace == reference, "Changed unflipped work or path")
+                check(
+                    oriented.setdefault(flips, trace) == trace,
+                    "Different work or path for identical orientations",
+                )
                 stats[name + "_flips"] += flips.bit_count()
             for field, value in zip(WORK, trace[1], strict=True):
                 stats[f"{name}_{field}"] += value
     check(
-        base.setdefault(case // panel.REPEATS, (identity, deals)) == (identity, deals),
+        base.setdefault("proposals", (identity, deals)) == (identity, deals),
         "Changed proposal or actor view across repeats",
     )
     end = list(map(int, fields(rows, "end")))
     visits = sum(stats[a + "_visits"] for a in ARMS)
     check(end == [case, count, visits], "Unbalanced bank")
+    # The caller gives each view its own state. The outer deals are common,
+    # but every historical call must get a fresh pricing stream per repeat.
+    seen = base.setdefault("direct", set())
+    check(seen.isdisjoint(direct), "Replayed A pricing stream")
+    seen.update(direct)
     return dict(visits=visits, eligible=target, stats=stats)
 
 

@@ -10,7 +10,10 @@ from experiments.mechanism import vraag_panel as panel
 
 def sample(count=1, price=10, index=0):
     v = dict(
-        actor=0, observation="0" * 16, events=[(0, 53, [52, 53]), (1, 52, [52, 54])]
+        actor=0,
+        declared=False,
+        observation="0" * 16,
+        events=[(0, 53, [52, 53]), (1, 52, [52, 54])],
     )
     menu = 0
     for x in (52, 54):
@@ -77,6 +80,10 @@ def test_balance_and_repeat_identity():
     rows, v = sample()
     checks.bank(iter(rows), 0, v, 10, 1, base)
     rows, v = sample(price=11, index=1)
+    with pytest.raises(ValueError, match="Replayed A pricing"):
+        checks.bank(iter(rows), 1, v, 11, 1, base)
+    for i in (4, 5, 6):
+        rows[i] = rows[i].replace("a" * 16, "d" * 16)
     checks.bank(iter(rows), 1, v, 11, 1, base)
     rows[3] = rows[3].replace("a" * 16, "b" * 16)
     with pytest.raises(ValueError, match="across repeats"):
@@ -273,3 +280,39 @@ def test_incomplete_arm_cost_preserves_exact_spend_and_stops(tmp_path, monkeypat
     )
     with pytest.raises(ValueError, match="registration"):
         cost.execute(tmp_path, pin, False)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), [("b" * 16, "e" * 16), ("c" * 16, "d" * 16), (" 10 8 ", " 10 7 ")]
+)
+def test_same_nonzero_orientation_requires_identical_trace(old, new):
+    rows, v = sample()
+    # Different words, identical choices on both non-tied slots.
+    rows[3] = rows[3].replace(" 2 3 2 ", " 4 3 2 ")
+    rows[5] = rows[5].replace("I 0", "I 2")
+    checks.bank(iter(rows), 0, v, 10, 1, {})
+    rows[6] = rows[6].replace(old, new)
+    with pytest.raises(ValueError, match="identical orientations"):
+        checks.bank(iter(rows), 0, v, 10, 1, {})
+
+
+def test_removed_attempts_in_every_arm_and_declaration_exception():
+    rows, v = sample()
+    for i in range(4, 8):
+        rows[i] = rows[i].replace(" 8 0 ", " 0 0 ")
+    with pytest.raises(ValueError, match="Missing ace-limit"):
+        checks.bank(iter(rows), 0, v, 10, 1, {})
+
+    def arm(attempts, fallbacks, declared=False):
+        fields = rows[4].split()
+        fields[9:11] = [str(attempts), str(fallbacks)]
+        return checks.arm_work(
+            iter([" ".join(fields)]), 0, 0, "A", 0, fields[-1], 1, declared
+        )
+
+    arm(0, 0, True)
+    with pytest.raises(ValueError, match="declaration"):
+        arm(8, 0, True)
+    arm(15, 1)
+    with pytest.raises(ValueError, match="Missing ace-limit"):
+        arm(14, 1)

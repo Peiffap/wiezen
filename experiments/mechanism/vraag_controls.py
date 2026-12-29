@@ -45,7 +45,9 @@ def bank_cost(text, r, bases):
     for i, (_, prefix, n) in enumerate(CASES):
         # The synthetic actions start at seat zero and have no matching teacher.
         v = dict(
-            actor=len(prefix) % 4, events=[(j, a, None) for j, a in enumerate(prefix)]
+            actor=len(prefix) % 4,
+            declared=False,
+            events=[(j, a, None) for j, a in enumerate(prefix)],
         )
         data = checks.bank(lines, i, v, 601 + i + 1000 * r, n, bases[i])
         check(data["eligible"] == (i != 0), "Wrong synthetic target")
