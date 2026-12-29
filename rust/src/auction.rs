@@ -43,8 +43,13 @@ impl Trials {
                 self.0.push((spec, exposed, search::Tree::new(ranks)));
                 self.0.len() - 1
             });
+        #[cfg(all(test, feature = "rl"))]
+        ordered::meter::add(1, 1);
         let won = self.0[index].2.contract(hands, spec)?;
-        score_for_seat(won, spec, seat)
+        let points = score_for_seat(won, spec, seat)?;
+        #[cfg(all(test, feature = "rl"))]
+        ordered::meter::result(points);
+        Ok(points)
     }
 }
 
@@ -124,7 +129,10 @@ impl Bidder {
         let mut worlds = Vec::with_capacity(count);
         for _ in 0..count {
             search::check_time()?;
-            let mut rng = StdRng::seed_from_u64(seeds.random());
+            let ticket = seeds.random();
+            #[cfg(all(test, feature = "rl"))]
+            ordered::meter::ticket(ticket);
+            let mut rng = StdRng::seed_from_u64(ticket);
             let hands = sampling::private_draw(
                 public,
                 [Hand::default(); 4],
@@ -138,7 +146,14 @@ impl Bidder {
             worlds.push(World {
                 weight: 1.,
                 hands,
-                seeds: seeds.random(),
+                seeds: {
+                    let a: [u64; 4] = seeds.random();
+                    #[cfg(all(test, feature = "rl"))]
+                    for v in a {
+                        ordered::meter::ticket(v);
+                    }
+                    a
+                },
             });
         }
         Ok(Self {
@@ -171,7 +186,11 @@ impl Bidder {
         let mut prefix = Prefix::default();
         if let Some(i) = self.scores.iter().position(|(k, _)| *k == key) {
             match &self.scores[i].1 {
-                Price::Exact(v) => return Ok(Some(*v)),
+                Price::Exact(v) => {
+                    #[cfg(all(test, feature = "rl"))]
+                    ordered::meter::add(2, 1);
+                    return Ok(Some(*v));
+                }
                 Price::Paused(p) if incumbent.is_some_and(|c| p.upper <= c) => return Ok(None),
                 Price::Paused(_) => {
                     let (_, Price::Paused(saved)) = self.scores.swap_remove(i) else {
@@ -274,9 +293,13 @@ impl Bidder {
             if invite {
                 while let Some(p) = next.next_bidder() {
                     search::check_time()?;
+                    #[cfg(all(test, feature = "rl"))]
+                    let start = ordered::meter::tick();
                     let join = world
                         .vraag_actor(p, next, width)?
                         .joins(next, width, bounded)?;
+                    #[cfg(all(test, feature = "rl"))]
+                    ordered::meter::charge_nested(false, start);
                     next.advance(
                         p,
                         Bid {
@@ -296,10 +319,17 @@ impl Bidder {
             if next.bid.action == BidAction::Vraag {
                 let play = match accept {
                     Some(choice) => choice,
-                    None => world
-                        .vraag_actor(asker, next, width)?
-                        .price_until(next, bounded.then_some(0.))?
-                        .is_some_and(|v| v > 0.),
+                    None => {
+                        #[cfg(all(test, feature = "rl"))]
+                        let start = ordered::meter::tick();
+                        let accept = world
+                            .vraag_actor(asker, next, width)?
+                            .price_until(next, bounded.then_some(0.))?
+                            .is_some_and(|v| v > 0.);
+                        #[cfg(all(test, feature = "rl"))]
+                        ordered::meter::charge_nested(true, start);
+                        accept
+                    }
                 };
                 if !play {
                     continue;

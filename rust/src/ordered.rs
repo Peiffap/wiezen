@@ -1,5 +1,7 @@
 //! Opt-in ordered auction scorer. The estimator has no access to the
 //! table, truth labels, search RNG, future cards or an actual hidden hand.
+#[cfg(all(test, feature = "rl"))]
+pub(crate) mod meter;
 use crate::{auction::Bidder, budget, sampling::Exchange, AuctionState, Bid, BidAction, Hand};
 #[cfg(all(test, feature = "rl"))]
 mod measurements;
@@ -105,7 +107,12 @@ impl Proposal<'_> {
 impl History {
     /// A single actor sees its hypothetical auction hand and the prefix
     /// immediately before its move. A later lead cannot identify a partner.
-    fn prices(&self, index: usize, hand: Hand, settings: Settings) -> Result<Vec<Price>, String> {
+    pub(crate) fn prices(
+        &self,
+        index: usize,
+        hand: Hand,
+        settings: Settings,
+    ) -> Result<Vec<Price>, String> {
         let Event {
             actor,
             prefix,
@@ -127,10 +134,37 @@ impl History {
             ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();
+        #[cfg(all(test, feature = "rl"))]
+        let mut costs = Vec::new();
+        #[cfg(all(test, feature = "rl"))]
+        meter::init();
         if matches!(observed, Action::Bid(_)) {
-            for bid in prefix.legal_bids() {
-                let points = bidder.price(prefix, bid, settings.width)?;
+            let legal = prefix.legal_bids();
+            #[cfg(all(test, feature = "rl"))]
+            let (legal, mut ladder) = {
+                let mut bids = legal;
+                if meter::sharing() {
+                    bids.reverse();
+                }
+                (bids, meter::Ladder::new())
+            };
+            for bid in legal {
+                let mut run = || bidder.price(prefix, bid, settings.width);
+                #[cfg(all(test, feature = "rl"))]
+                let points = {
+                    let (value, cost) =
+                        ladder.price(hand, prefix, bid, settings.worlds, &mut run)?;
+                    costs.push(cost);
+                    value
+                };
+                #[cfg(not(all(test, feature = "rl")))]
+                let points = run()?;
                 menu.push(Price::new(Action::Bid(bid), points));
+            }
+            #[cfg(all(test, feature = "rl"))]
+            if meter::sharing() {
+                menu.reverse();
+                costs.reverse();
             }
         } else {
             if prefix.next_bidder().is_some()
@@ -139,10 +173,20 @@ impl History {
             {
                 return Err("expected unjoined Vraag".into());
             }
+            #[cfg(all(test, feature = "rl"))]
+            let start = meter::tick();
             menu.push(Price::new(Action::Accept, bidder.standing_value(prefix)?));
+            #[cfg(all(test, feature = "rl"))]
+            costs.push(meter::capture(start));
+            #[cfg(all(test, feature = "rl"))]
+            costs.push(meter::Tally::default());
             menu.push(Price::new(Action::Decline, 0.));
         }
         settings.normalize(&mut menu);
+        #[cfg(all(test, feature = "rl"))]
+        for (&r, t) in menu.iter().zip(costs) {
+            meter::emit(index, self.0[index], settings.worlds, Some(r), t);
+        }
         Ok(menu)
     }
 
@@ -155,6 +199,8 @@ impl History {
         mut inspect: impl FnMut(usize, Event, Option<Hand>, &[Price], f64),
     ) -> Result<f64, String> {
         settings.validate()?;
+        #[cfg(all(test, feature = "rl"))]
+        meter::begin(proposal.observer);
         let original = if proposal.fixed_outer {
             None
         } else {
@@ -164,6 +210,8 @@ impl History {
         let mut count = 0usize;
         for (index, &event) in self.0.iter().enumerate() {
             budget::check_time()?;
+            #[cfg(all(test, feature = "rl"))]
+            meter::proposal(proposal, index, event);
             if let Some(hands) = original.filter(|_| event.actor != proposal.observer) {
                 let hand = hands[event.actor as usize];
                 let menu = self.prices(index, hand, settings)?;
