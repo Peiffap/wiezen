@@ -131,7 +131,8 @@ can price a contract for several root candidates. Keep both exact and
 resumable prices for that bidder within the sweep. Changing its evidence
 still clears both.
 
-Use the instrumented revision for the following fixed-work check. The
+Use the [instrumented revision](https://github.com/Peiffap/wiezen/commit/93849addbbdfbf93403b581ec61d943e6e5628097da845afb8420d80f69023db)
+for the following fixed-work check. The
 test runs one pricing implementation with and without storage for
 single-use bidders. It records exact hits, rejections from a stored bound,
 resumes, writes, initial vector allocations, capacity growths and boxed
@@ -164,3 +165,25 @@ do
     cmp "$D/prices-$k" "$src/prices" || exit 1
 done
 ```
+
+### Results on 29 December 2026
+
+The test binary SHA-256 was
+`474c54a152b6a2452a9ced48169e990b598a461a765ca5c37d856c34f9f3548c`.
+Each policy saw the same five synthetic views on seed 0, including an
+opening, a live and a reopened invitation, unjoined Vraag and a displaced
+Misérie followed by play. The live invitation used 16 sweeps including
+confirmation. The others used three. These are parity cases on one deal.
+
+| Policy | Visits per side | Unused writes | Initial allocations | Growths | Paused boxes |
+|---|---:|---:|---:|---:|---:|
+| Rust A | 1,490,376 | 2,159 | 1,309 | 102 | 0 |
+| Bounded replies | 1,414,520 | 1,940 | 1,090 | 102 | 854 |
+| Ordered outer v2 | 1,513,336 | 2,478 | 1,445 | 129 | 0 |
+
+None of the 6,577 writes to single-use bidders yielded a hit or resume.
+Removing them preserved all 1,320 root outcomes and 4,418,232 visits per
+side. Reusable bidders kept 27,526 exact hits, 13,342 bound rejections and
+220 resumes. All 498 volunteer menus and their meters matched b94b789
+byte for byte. Keep the reusable cache and remove the temporary counters.
+No clock or playing-strength comparison was made.

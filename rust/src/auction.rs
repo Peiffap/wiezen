@@ -224,19 +224,11 @@ impl Bidder {
             match &self.scores[i].1 {
                 Price::Exact(v) => {
                     #[cfg(all(test, feature = "rl"))]
-                    cache_check::hit(self.reusable, |c| c.hits += 1);
-                    #[cfg(all(test, feature = "rl"))]
                     ordered::meter::add(2, 1);
                     return Ok(Some(*v));
                 }
-                Price::Paused(p) if incumbent.is_some_and(|c| p.upper <= c) => {
-                    #[cfg(all(test, feature = "rl"))]
-                    cache_check::hit(self.reusable, |c| c.bounds += 1);
-                    return Ok(None);
-                }
+                Price::Paused(p) if incumbent.is_some_and(|c| p.upper <= c) => return Ok(None),
                 Price::Paused(_) => {
-                    #[cfg(all(test, feature = "rl"))]
-                    cache_check::hit(self.reusable, |c| c.resumes += 1);
                     let (_, Price::Paused(saved)) = self.scores.swap_remove(i) else {
                         unreachable!()
                     };
@@ -271,7 +263,7 @@ impl Bidder {
                     .fold(prefix.sum, |sum, w| sum + w.weight * max)
                     / n as f64;
                 if upper <= cut {
-                    if self.bounded && self.save_price(true) {
+                    if self.bounded && self.reusable {
                         prefix.used = i + 1;
                         prefix.upper = upper;
                         self.scores.push((key, Price::Paused(Box::new(prefix))));
@@ -281,17 +273,10 @@ impl Bidder {
             }
         }
         let value = prefix.sum / n as f64;
-        if self.save_price(false) {
+        if self.reusable {
             self.scores.push((key, Price::Exact(value)));
         }
         Ok(Some(value))
-    }
-
-    fn save_price(&self, _paused: bool) -> bool {
-        #[cfg(all(test, feature = "rl"))]
-        return cache_check::save(self.reusable, &self.scores, _paused);
-        #[cfg(not(all(test, feature = "rl")))]
-        self.reusable
     }
 
     /// At the extra bidding layer, compare joining with letting the asker
@@ -1072,9 +1057,6 @@ pub(super) fn evaluate(
     Ok(output)
 }
 
-#[cfg(all(test, feature = "rl"))]
-pub(crate) mod cache_check;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1484,6 +1466,29 @@ mod tests {
         ] {
             let spec = ContractSpec::new(0, None, name, target, suit, 0).unwrap();
             assert_eq!(spec.standing_ceiling(0, hearts).unwrap(), max);
+        }
+    }
+
+    #[test]
+    fn one_menu_needs_no_price_storage_even_with_bounded_replies() {
+        let mut state =
+            AuctionState::new(PlayerId(3), Card::parse("S2").unwrap(), &[], None).unwrap();
+        state.replay(0, "Vraag", None, None).unwrap();
+        let join = state
+            .legal_bids()
+            .into_iter()
+            .find(|b| b.action == BidAction::Meegaan)
+            .unwrap();
+        let hand = suit(Suit::Hearts);
+        for bounded in [false, true] {
+            let mut once = Bidder::sample(1, hand, state, None, 123, search::effort()).unwrap();
+            let mut shared = Bidder::new(1, hand, state, None, 123).unwrap();
+            once.bounded = bounded;
+            shared.bounded = bounded;
+            let expected = shared.rank(state, Some(join)).unwrap();
+            assert_eq!(once.rank(state, Some(join)).unwrap(), expected);
+            assert_eq!(once.scores.capacity(), 0);
+            assert!(!shared.scores.is_empty());
         }
     }
 
