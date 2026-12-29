@@ -14,7 +14,7 @@ use crate::{
 use rand::{rngs::StdRng, SeedableRng};
 use std::fmt::Write;
 
-fn id(action: Action) -> usize {
+pub(crate) fn id(action: Action) -> usize {
     match action {
         Action::Bid(bid) => bid_id(bid),
         Action::Accept => ACCEPT,
@@ -268,10 +268,21 @@ fn bank(
 #[test]
 #[ignore = "explicit synthetic fixtures only, see docs/ORDERED_AUCTION_VALIDATION.md"]
 fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
-    use std::{env, fs, io::Write};
+    use std::{env, fs};
+    ordered::meter::setup();
     let text = fs::read_to_string(env::var("WIEZEN_ORDERED_INPUT")?)?;
     let mut out = fs::File::create_new(env::var("WIEZEN_ORDERED_OUTPUT")?)?;
+    ordered_rows(&text, &mut out)?;
+    ordered::meter::finish();
+    Ok(())
+}
+
+fn ordered_rows(
+    text: &str,
+    mut out: impl std::io::Write,
+) -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in text.lines().enumerate() {
+        ordered::meter::reset(index);
         let mut fields = line.split_whitespace();
         let mut next = || fields.next().ok_or("missing field");
         let token = next()?;
@@ -289,7 +300,7 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             "outer" => Some(Scope::Outer),
             "inner" => Some(Scope::Inner),
             "fixed" => Some(Scope::Fixed),
-            "sweep" | "joined" | "paired" => None,
+            "sweep" | "joined" | "paired" | "actor" => None,
             _ => return Err("unknown scope".into()),
         };
         let count = next()?.parse()?;
@@ -319,7 +330,37 @@ fn ordered_bank() -> Result<(), Box<dyn std::error::Error>> {
             game.phase,
             positions::fingerprint(&game)
         )?;
-        let result = if let Some(scope) = scope {
+        let result = if kind == "actor" {
+            settings.validate()?;
+            assert!(game.bidding() && count == 1);
+            let p = game.actor().unwrap();
+            let mut h = history(&game)?;
+            let observed = if game.phase == Phase::Alone {
+                Action::Accept
+            } else {
+                Action::Bid(game.auction.legal_bids()[0])
+            };
+            let i = h.0.len();
+            h.0.push(Event {
+                prefix: game.auction,
+                actor: p,
+                observed,
+            });
+            ordered::meter::begin(p);
+            ordered::meter::set_actor();
+            let menu = h.prices(i, game.hands[p as usize], settings)?;
+            let mut body = String::new();
+            for r in menu {
+                writeln!(
+                    body,
+                    "price {p} {} {} {}",
+                    id(r.action),
+                    r.points,
+                    r.probability
+                )?;
+            }
+            body
+        } else if let Some(scope) = scope {
             bank(&game, scope, count, bank_seed, settings, fixture.is_some())?
         } else {
             Sweep {
@@ -1266,6 +1307,56 @@ fn ordered_prices_do_not_depend_on_the_absolute_seat_numbers() {
 }
 
 #[test]
+fn meter_shared_repeated_public_prefixes() {
+    use ordered::meter;
+    let mut raised = table(&[52, 52, 53, 52, 54, 55]);
+    let suit = raised.auction.turned.suit as usize;
+    for a in [60 + (suit + 1) % 4, 60 + suit, 52, 52, 52] {
+        raised.step(a).unwrap();
+    }
+    for g in [
+        raised,
+        table(&[53, 54, 52, 52]),
+        table(&[72, 64, 52, 52, 52]),
+        table(&[53, 52, 52, 52, 80]),
+        table(&[78, 52, 52, 52]),
+        table(&[79]),
+    ] {
+        let h = history(&g).unwrap();
+        for observer in 0..4 {
+            for w in [4, 16, 32, 33] {
+                let settings = Settings {
+                    worlds: w,
+                    ..ordered::Config::candidate((0xdb53u64 << 48) + w as u64, false).outer
+                };
+                let run = |flag| {
+                    meter::toggle(flag);
+                    let mut log = Vec::new();
+                    budget::reset_visits();
+                    let total = h
+                        .log_weight(proposal(&g, observer), settings, |i, e, hand, menu, f| {
+                            assert_eq!(hand.is_none(), e.actor == observer);
+                            log.push((i, menu.to_vec(), f));
+                        })
+                        .unwrap();
+
+                    (
+                        (total, log, meter::digest_and_clear()),
+                        budget::last_tree_visits(),
+                    )
+                };
+                let base = run(0);
+                for flag in 1..=3 {
+                    let test = run(flag);
+                    assert_eq!(test.0, base.0);
+                    assert!(test.1 <= base.1);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn matched_forecasts_ignore_hidden_labels_and_keep_full_support() {
     let replay = |suffix: &str| {
         Fixture::parse(&format!("0@4@171{suffix}"))
@@ -1293,4 +1384,42 @@ fn matched_forecasts_ignore_hidden_labels_and_keep_full_support() {
         assert!((mass - 1.).abs() < 1e-12);
     }
     assert_eq!(count, 18);
+}
+
+#[test]
+fn meter_retains_ordinary_actor_and_matched_outputs() {
+    let run = |fixture: &str, flag| {
+        ordered::meter::toggle(flag);
+        let mut data = Vec::new();
+        let text=format!("{fixture} 52,52 outer 3 501 601 4 2 2 0.05 0.5\n{fixture} 52,52 actor 1 701 801 4 2 2 0.05 0.5");
+        ordered_rows(&text, &mut data).unwrap();
+        ordered::meter::digest_and_clear();
+        String::from_utf8(data).unwrap()
+    };
+    for token in ["0", "0@4@171", "0@4@171@199"] {
+        let baseline = run(token, 0);
+        assert!(baseline.contains("price 2 "));
+        assert_eq!(baseline.contains("forecast B "), token.contains('@'));
+        // Historical trial visits can change. All prices and support must match.
+        let prices = |s: &str| {
+            s.lines()
+                .map(|l| {
+                    let mut cells: Vec<_> = l.split_whitespace().collect();
+                    match cells[0] {
+                        "event" => {
+                            cells.remove(9);
+                        }
+                        "world" => {
+                            cells.remove(8);
+                        }
+                        _ => (),
+                    }
+                    cells.join(" ")
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(prices(&baseline), prices(&run(token, 2)));
+    }
+    assert_eq!(run("0@4@171", 0), run("0@4@171@199", 0));
 }

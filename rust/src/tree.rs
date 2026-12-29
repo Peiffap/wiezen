@@ -224,6 +224,8 @@ impl Tree {
         if link & TAIL == 0 {
             return;
         }
+        #[cfg(all(test, feature = "rl"))]
+        crate::ordered::meter::restore();
         let tail = &self.tails[(link ^ TAIL) as usize];
         self.push_child(
             parent,
@@ -353,6 +355,8 @@ impl Tree {
                 fresh = selected.visits == 0;
                 selected.card
             };
+            #[cfg(all(test, feature = "rl"))]
+            crate::ordered::meter::card(len == 0, index);
             len += 1;
             let card = Card::from_index(index);
             hand.remove(card);

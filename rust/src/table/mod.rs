@@ -9,7 +9,7 @@ mod neural;
 #[cfg(test)]
 mod ordered_fixtures;
 #[cfg(test)]
-mod ordered_probe;
+pub(crate) mod ordered_probe;
 mod player;
 mod positions;
 mod practice;
