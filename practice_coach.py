@@ -244,7 +244,7 @@ def replay(game, results, *, index=None, read_only=None):
         names=names,
         scores=game["scores"],
         contract=game["contract"],
-        target=rules.TARGETS.get(game["contract"]),
+        **rules.table_goal(game, read_only=read_only),
         side=game.get("side") or [],
         trump=game.get("trump"),
         turned=game["turned"],

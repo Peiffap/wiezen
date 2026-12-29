@@ -47,6 +47,7 @@ def require_native():
         )
     required = (
         "evaluate",
+        "contract_info",
         "contract_utility_fast",
         "score_game_fast",
         "legal_cards",
@@ -403,10 +404,6 @@ def recommend(
     """
     _check_cancel(cancel)
     started = time.perf_counter()
-    if contract is None:
-        contract = "Vraag alleen" if partner is None else "Vraag + meegaan"
-    if target is None:
-        target = rules.TARGETS.get(contract)
     if (
         type(samples) is not int
         or samples < 1
@@ -416,7 +413,14 @@ def recommend(
         raise ValueError("Provide positive sample count and time budget")
     if dealer is not None:
         _seat(dealer)
-    require_native()
+    native = require_native()
+    if contract is None or target is None:
+        info = native.contract_info(
+            "Vraag" if contract is None else contract,
+            None if target is None else _byte(target),
+            joined=partner is not None,
+        )
+        contract, target = info["contract"], info["target"]
     holding = codec.mask(list(hand))
     played_records = [tuple(row) for row in played_records]
     trick = [tuple(row) for row in trick]

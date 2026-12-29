@@ -31,10 +31,21 @@ EXPECTED = {
 }
 
 
+def goal(name):
+    """Use the first positive payout in the independent score vector."""
+    return next(i for i, score in enumerate(EXPECTED[name]) if score > 0)
+
+
 @pytest.mark.parametrize("name", EXPECTED)
 def test_all_score_boundaries_and_seat_changes(name):
     partner = 3 if name in ("Vraag + meegaan", "Troel", "Troela") else None
-    target = rules.TARGETS[name]
+    target = goal(name)
+    assert strategy.require_native().contract_info(name) == dict(
+        contract=name,
+        target=target,
+        partnership=partner is not None,
+        independent=name in ("Piccolo", "Miserie", "Miserie op tafel"),
+    )
     for n, u in enumerate(EXPECTED[name]):
         shared = n // 2 if partner else 0
         won = [13 - n, n - shared, 0, shared]
@@ -64,7 +75,7 @@ def test_all_score_boundaries_and_seat_changes(name):
 )
 def test_simultaneous_settlement(contract, players, won, expected):
     result = strategy.score_game(
-        contract, rules.TARGETS[contract], won, players[0], miserie_players=players
+        contract, goal(contract), won, players[0], miserie_players=players
     )
     assert result["score_changes"] == expected
     assert result["utility_per_opponent"] is None
@@ -164,7 +175,7 @@ def test_partner_can_only_lead_the_forced_card(name, opening):
         None,
         {},
         contract=name,
-        target=rules.TARGETS[name],
+        target=goal(name),
         declarer=3,
         partner=1,
         samples=2,
@@ -174,17 +185,17 @@ def test_partner_can_only_lead_the_forced_card(name, opening):
     assert strategy.partner_lead(partner_hand, name) == opening
     native = strategy.require_native()
     prefix = strategy.codec.records([(1, opening)])
-    state = native.replay_prefix(prefix, 1, None, name, rules.TARGETS[name], 3, 1)
+    state = native.replay_prefix(prefix, 1, None, name, goal(name), 3, 1)
     assert (state["won"], state["lead"], state["actor"]) == ([0] * 4, 1, 2)
     assert state["trump"] == opening[0] and state["trick_start"] == 0
     with pytest.raises(ValueError):
-        native.replay_prefix(prefix, 1, "C", name, rules.TARGETS[name], 3, 1)
+        native.replay_prefix(prefix, 1, "C", name, goal(name), 3, 1)
 
 
 @pytest.mark.parametrize("name,opening", [("Troel", "SA"), ("Troela", "HQ")])
 @native
 def test_hindsight_enforces_forced_opening(name, opening):
-    target = rules.TARGETS[name]
+    target = goal(name)
     declarer = {"CA", "DA", "HA", *[f"D{r}" for r in rules.RANKS[:8]]}
     declarer.update({"SA", "HK"} if name == "Troela" else {"S2", "S3"})
     partner = {opening, *[f"C{r}" for r in rules.RANKS[:-1]]}
@@ -695,7 +706,7 @@ def test_native_replay_including_exchange_has_no_python_simulation(review_report
 
 
 @pytest.mark.skipif(_wiezen_core is None, reason="Native extension not installed")
-@pytest.mark.parametrize("name", sorted(rules.MULTI))
+@pytest.mark.parametrize("name", ["Piccolo", "Miserie", "Miserie op tafel"])
 def test_hindsight_scores_every_independent_declarer_continuation(name):
     rng = random.Random(26)
     deck = sorted(rules.DECK)
@@ -714,7 +725,7 @@ def test_hindsight_scores_every_independent_declarer_continuation(name):
             {},
             declarer=players[0],
             contract=name,
-            target=rules.TARGETS[name],
+            target=goal(name),
             miserie_players=players,
             open_hands={p: hands[p] for p in players}
             if name == "Miserie op tafel"
@@ -838,6 +849,7 @@ def test_every_partial_settlement_against_final_score_vectors():
 
     for name, vector in EXPECTED.items():
         partner = 0 if name in ("Vraag + meegaan", "Troel", "Troela") else None
+        target = goal(name)
         groups = [None]
         if name in ("Piccolo", "Miserie", "Miserie op tafel"):
             groups.extend(([2, 0], [2, 0, 3]))
@@ -864,7 +876,7 @@ def test_every_partial_settlement_against_final_score_vectors():
                         }
                         result = children.pop() if len(children) == 1 else None
                     outcomes[won] = result
-                    args = (name, rules.TARGETS[name], won, 2, partner, players)
+                    args = (name, target, won, 2, partner, players)
                     assert _wiezen_core.payouts_fixed(*args[:4], players) == (
                         result is not None
                     )

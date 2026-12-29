@@ -42,7 +42,7 @@ def review_report():
         plays = [tuple(play) for play in record["played_records"]]
         contract, declarer = record["contract"], record["declarer"]
         partner = record.get("partner")
-        target = record.get("target", rules.TARGETS[contract])
+        target = rules.contract_info(record)["target"]
         rules.validate_play(
             record["hand"],
             plays[:-1],

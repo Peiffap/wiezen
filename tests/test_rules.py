@@ -326,7 +326,7 @@ def test_turned_suit_upgrade_restarts_all_three_responses():
     assert rules.resolve(bids, 3, "H9")["declarer"] == 3
 
 
-@pytest.mark.parametrize("name", sorted(rules.MULTI))
+@pytest.mark.parametrize("name", ["Piccolo", "Miserie", "Miserie op tafel"])
 def test_late_independent_bid_reopens_matching_until_full(name):
     bids = [dict(seat=p, action="Pass") for p in (1, 2, 3)]
     bids.append(dict(seat=0, action=name))
@@ -531,3 +531,36 @@ def test_exchange_and_refusal_menus_match_typed_entry(dealer, turned, owner):
             expected.append(card)
         assert menu == expected
         assert set(menu) == (HAND if owner == 0 else rules.DECK - HAND - {turned, "C4"})
+
+
+@pytest.mark.parametrize(
+    "label,side,level,canonical,target",
+    [
+        ("Vraag", [1], None, "Vraag alleen", 5),
+        ("Vraag", [1, 0], None, "Vraag + meegaan", 8),
+        ("Meegaan", [2, 3], None, "Vraag + meegaan", 8),
+        ("Alleen", [0], None, "Vraag alleen", 5),
+        ("High-heart variant", [3, 0], None, "Troela", 9),
+        ("Open Miserie", [0, 3], 0, "Miserie op tafel", 0),
+        ("Abondance", [2], 11, "Abondance 11", 11),
+        ("Abondance 12 (S)", [2], None, "Abondance 12", 12),
+    ],
+)
+def test_recorded_contracts_share_the_resolved_bid(
+    label, side, level, canonical, target
+):
+    info = rules.contract_info(dict(contract=label, side=side, target=level))
+    assert (info["contract"], info["target"]) == (canonical, target)
+    assert info["independent"] == (canonical == "Miserie op tafel")
+    assert info["partnership"] == (canonical in ("Vraag + meegaan", "Troela"))
+
+
+@pytest.mark.parametrize(
+    "name,target",
+    [("Abondance", None), ("Abondance 10", 11), ("Miserie", False), ("Pass", 0)],
+)
+def test_bad_target_never_silently_changes_a_saved_game(name, target):
+    game = dict(contract=name, target=target)
+    with pytest.raises(ValueError):
+        rules.contract_info(game)
+    assert rules.table_goal(game) == dict(target=target, independent=None)

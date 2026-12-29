@@ -3,6 +3,7 @@ use super::*;
 use pyo3::exceptions::PyValueError;
 
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(contract_info, m)?)?;
     m.add_function(wrap_pyfunction!(validate_position, m)?)?;
     m.add_function(wrap_pyfunction!(turned_cards, m)?)?;
     m.add_function(wrap_pyfunction!(declarations, m)?)?;
@@ -16,6 +17,27 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(replay_prefix, m)?)?;
     m.add_function(wrap_pyfunction!(payouts_fixed, m)?)?;
     Ok(())
+}
+
+#[derive(IntoPyObject)]
+struct ContractInfo {
+    contract: &'static str,
+    target: u8,
+    independent: bool,
+    partnership: bool,
+}
+
+#[pyfunction]
+#[pyo3(signature=(label, target=None, *, joined=true))]
+fn contract_info(label: &str, target: Option<u8>, joined: bool) -> PyResult<ContractInfo> {
+    let (kind, target) =
+        ContractKind::resolve(label, target, joined).map_err(PyValueError::new_err)?;
+    Ok(ContractInfo {
+        contract: kind.display(target),
+        target,
+        independent: kind.independent(),
+        partnership: kind.is_partnership(),
+    })
 }
 
 pub(super) fn parse_records(played_records: Vec<(PlayerId, Card)>) -> PyResult<Vec<(u8, Card)>> {
@@ -97,8 +119,8 @@ fn replay_prefix(
     let spec = ContractSpec::from_prefix(
         declarer,
         partner,
-        contract,
-        target,
+        ContractKind::resolve(contract, Some(target), partner.is_some())
+            .map_err(PyValueError::new_err)?,
         parse_trump(trump).map_err(PyValueError::new_err)?,
         leader,
         records.first().map(|p| p.1),
@@ -137,9 +159,8 @@ fn payouts_fixed(
     players: Option<Vec<u8>>,
 ) -> PyResult<bool> {
     let declarer = PlayerId::try_from(declarer).map_err(PyValueError::new_err)?;
-    let kind = ContractKind::parse(contract).map_err(PyValueError::new_err)?;
-    kind.validate_target(contract, target)
-        .map_err(PyValueError::new_err)?;
+    let (kind, _) =
+        ContractKind::resolve(contract, Some(target), true).map_err(PyValueError::new_err)?;
     let mask = declarer_mask(kind, declarer, players.as_deref()).map_err(PyValueError::new_err)?;
     let won = totals(tricks_won)?;
     Ok(scoring::payouts_fixed(

@@ -97,6 +97,7 @@ def test_stored_review_and_both_downloads_without_play_rules(
         hand=["H" + r for r in "2 3 4 5 6 7 8 9 10 J Q K A".split()],
         turned_card="S2",
         contract="Vraag alleen",
+        target=5,
         declarer=0,
         trump="S",
         bids=[dict(seat=i, action="Pass" if i else "Vraag") for i in range(4)],
@@ -169,6 +170,7 @@ def test_stored_review_and_both_downloads_without_play_rules(
     assert not app.exception and not app.error and not app.slider
     assert any("Read-only review" in c.value for c in app.caption)
     assert app.selectbox(key="saved_review_saved").value == run
+    assert practice_review.cards(path)["saved"]["target"] == views[-1]["target"] == 5
     events = views[-1]["events"]
     assert events[4]["label"] == "Unjoined Vraag"
     assert [events[i]["turn"] for i in (0, 4, 5)] == [0, 1, 2]
@@ -178,6 +180,7 @@ def test_stored_review_and_both_downloads_without_play_rules(
     assert events[-2]["winner"] is None
     assert events[-1]["won"] == view.get("tricks_won", [None] * 4)
     data = json.loads(files["application/json"]())
+    assert data["target"] == 5
     assert data["posthoc_auction"][1]["phase"] == "ask_alone"
     assert data["posthoc_analysis"][0]["chosen_card"] == "H2"
     assert data["posthoc_analysis"][0]["seed"] == 12

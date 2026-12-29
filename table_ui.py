@@ -17,7 +17,7 @@ def live_view(view):
     return dict(
         view,
         records=records[start:],
-        target=rules.TARGETS.get(view.get("contract")),
+        **rules.table_goal(view),
         trump_card=records[0][1]
         if records and view.get("contract") in ("Troel", "Troela")
         else None,

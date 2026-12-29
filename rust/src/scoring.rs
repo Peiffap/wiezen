@@ -30,48 +30,38 @@ pub(super) fn contract_utility_value(
     side_tricks: u8,
     declarer_tricks: u8,
 ) -> Result<i32, String> {
+    let exact = |unit: i32| {
+        if declarer_tricks == target {
+            unit
+        } else {
+            -unit
+        }
+    };
+    let over = i32::from(side_tricks) - i32::from(target);
     let utility = match kind {
         ContractKind::VraagWithPartner => match side_tricks {
             13 => 14,
-            8..=12 => 2 + i32::from(side_tricks) - 8,
+            _ if over >= 0 => 2 + over,
             _ => 2 * i32::from(side_tricks) - 20,
         },
         ContractKind::Troel => match side_tricks {
             13 => 28,
-            8..=12 => 4 + 2 * (i32::from(side_tricks) - 8),
+            _ if over >= 0 => 4 + 2 * over,
             _ => 2 * i32::from(side_tricks) - 20,
         },
         ContractKind::VraagAlone => match side_tricks {
             13 => 20,
-            5..=12 => 2 + i32::from(side_tricks) - 5,
+            _ if over >= 0 => 2 + over,
             _ => 2 * i32::from(side_tricks) - 12,
         },
         ContractKind::Troela => match side_tricks {
             13 => 24,
-            9..=12 => 4 + 2 * (i32::from(side_tricks) - 9),
+            _ if over >= 0 => 4 + 2 * over,
             _ => 2 * i32::from(side_tricks) - 22,
         },
-        ContractKind::Piccolo => {
-            if declarer_tricks == 1 {
-                5
-            } else {
-                -5
-            }
-        }
-        ContractKind::Miserie => {
-            if declarer_tricks == 0 {
-                7
-            } else {
-                -7
-            }
-        }
-        ContractKind::MiserieOnTable => {
-            if declarer_tricks == 0 {
-                14
-            } else {
-                -14
-            }
-        }
+        ContractKind::Piccolo => exact(5),
+        ContractKind::Miserie => exact(7),
+        ContractKind::MiserieOnTable => exact(14),
         ContractKind::Abondance => {
             let points = match target {
                 9 => 5,
@@ -90,20 +80,8 @@ pub(super) fn contract_utility_value(
                 -points
             }
         }
-        ContractKind::Solo => {
-            if declarer_tricks == 13 {
-                25
-            } else {
-                -25
-            }
-        }
-        ContractKind::SoloSlim => {
-            if declarer_tricks == 13 {
-                30
-            } else {
-                -30
-            }
-        }
+        ContractKind::Solo => exact(25),
+        ContractKind::SoloSlim => exact(30),
     };
     Ok(utility)
 }

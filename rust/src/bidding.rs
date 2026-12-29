@@ -1,5 +1,5 @@
 //! Clockwise bidding rules and contract resolution. Search lives in auction.rs.
-use crate::{parse_trump, Card, ContractSpec, Hand, PlayerId, Rank, Suit};
+use crate::{parse_trump, Card, ContractKind, ContractSpec, Hand, PlayerId, Rank, Suit};
 
 /// Closed vocabulary of legal auction actions, including parameterized Abondance.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,6 +47,24 @@ impl BidAction {
             .expect("known bid")
             .1
     }
+    /// The standing bid fixes the trick target. A joined Vraag stands as Meegaan.
+    pub(super) fn contract(self) -> Option<(ContractKind, u8)> {
+        use ContractKind as Kind;
+        Some(match self {
+            Self::Pass => return None,
+            Self::Vraag => (Kind::VraagAlone, 5),
+            Self::Meegaan => (Kind::VraagWithPartner, 8),
+            Self::Troel => (Kind::Troel, 8),
+            Self::Troela => (Kind::Troela, 9),
+            Self::Piccolo => (Kind::Piccolo, 1),
+            Self::Miserie => (Kind::Miserie, 0),
+            Self::MiserieOpTafel => (Kind::MiserieOnTable, 0),
+            Self::Abondance(level) => (Kind::Abondance, level),
+            Self::Solo => (Kind::Solo, 13),
+            Self::SoloSlim => (Kind::SoloSlim, 13),
+        })
+    }
+
     pub(super) fn priority(self) -> u8 {
         match self {
             Self::Pass => 0,
@@ -126,7 +144,7 @@ impl Bid {
         use BidAction::*;
         match self.action {
             Vraag => Some(Meegaan),
-            a @ (Piccolo | Miserie | MiserieOpTafel) if count < 3 => Some(a),
+            a if count < 3 && a.contract().is_some_and(|(kind, _)| kind.independent()) => Some(a),
             _ => None,
         }
     }
@@ -155,8 +173,8 @@ impl Bid {
                 Troel | Troela => false,
                 Vraag => level == 0,
                 Meegaan => invitation == Some(Meegaan),
-                Piccolo | Miserie | MiserieOpTafel if same => invitation == Some(action),
                 Abondance(_) if same => self.trump != turned,
+                _ if same => invitation == Some(action),
                 _ => action.priority() > level,
             };
             if !legal {
@@ -189,31 +207,27 @@ impl Bid {
     ) -> Result<ContractSpec, String> {
         use BidAction::*;
         let left = (dealer + 1) % 4;
-        let action = self.action;
-        match action {
-            Pass | Troel | Troela => Err("expected an ordinary contract".into()),
-            Vraag => ContractSpec::new(d, None, "Vraag alleen", 5, turned, left),
+        let contract = self
+            .action
+            .contract()
+            .ok_or("expected an ordinary contract")?;
+        let (partner, trump, leader) = match self.action {
+            Pass | Troel | Troela => return Err("expected an ordinary contract".into()),
+            Vraag => (None, turned, left),
             Meegaan => {
                 let partner = (0..4)
                     .find(|&p| p != d && standing[p as usize])
                     .ok_or("missing Vraag partner")?;
-                ContractSpec::new(d, Some(partner), "Vraag + meegaan", 8, turned, left)
+                (Some(partner), turned, left)
             }
-            Piccolo | Miserie | MiserieOpTafel => {
-                let mut spec = ContractSpec::new(
-                    d,
-                    None,
-                    action.label(),
-                    u8::from(action == Piccolo),
-                    None,
-                    left,
-                )?;
-                spec.independent = standing;
-                Ok(spec)
-            }
-            Abondance(n) => ContractSpec::new(d, None, action.label(), n, self.trump, d),
-            Solo | SoloSlim => ContractSpec::new(d, None, action.label(), 13, self.trump, d),
+            Abondance(_) | Solo | SoloSlim => (None, self.trump, d),
+            _ => (None, None, left),
+        };
+        let mut spec = ContractSpec::from_bid(d, partner, contract, trump, leader)?;
+        if spec.kind.independent() {
+            spec.independent = standing;
         }
+        Ok(spec)
     }
 }
 
@@ -383,11 +397,10 @@ impl AuctionState {
             let (p, card) = (0..4)
                 .find_map(|p| troel_forced_card(deal, action.label(), d, p).map(|c| (p, c)))
                 .ok_or("deal contradicts declaration")?;
-            ContractSpec::new(
+            ContractSpec::from_bid(
                 d,
                 Some(p),
-                action.label(),
-                if action == Troel { 8 } else { 9 },
+                action.contract().expect("declaration"),
                 Some(card.suit),
                 p,
             )?
@@ -403,7 +416,7 @@ impl AuctionState {
 mod auction_engine_tests {
     use super::*;
 
-    use crate::{ContractKind, DealSampler, HashSet, SeedableRng, StdRng};
+    use crate::{DealSampler, HashSet, SeedableRng, StdRng};
     fn auction() -> AuctionState {
         AuctionState::new(PlayerId(0), Card::parse("H9").unwrap(), &[], None).unwrap()
     }

@@ -145,7 +145,7 @@ fn auction_view<'py>(
     let result = PyDict::new(py);
     if matches!(top.action, Troel | Troela) {
         result.set_item("contract", top.action.label())?;
-        result.set_item("target", if top.action == Troel { 8 } else { 9 })?;
+        result.set_item("target", top.action.contract().expect("declaration").1)?;
         result.set_item("declarer", caller)?;
         result.set_item("partner", partner)?;
         result.set_item("leader", partner)?;
@@ -175,12 +175,7 @@ fn ordinary(
     let spec = top
         .ordinary_contract(first, standing, dealer, turned)
         .map_err(PyValueError::new_err)?;
-    let label = if spec.kind == ContractKind::Abondance {
-        top.action.label()
-    } else {
-        spec.kind.label()
-    };
-    result.set_item("contract", label)?;
+    result.set_item("contract", spec.kind.display(spec.target))?;
     result.set_item("target", spec.target)?;
     result.set_item("declarer", spec.declarer.0)?;
     result.set_item("partner", spec.partner.map(|p| p.0))?;

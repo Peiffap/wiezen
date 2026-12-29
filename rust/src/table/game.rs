@@ -120,8 +120,7 @@ impl Game {
 
     pub(super) fn contract(&self) -> &'static str {
         match self.spec {
-            Some(spec) if spec.kind == ContractKind::Abondance => self.auction.bid.action.label(),
-            Some(spec) => spec.kind.label(),
+            Some(spec) => spec.kind.display(spec.target),
             None if self.phase == Phase::Done => "Redeal",
             None => "Auction",
         }

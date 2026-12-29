@@ -195,7 +195,7 @@ test("teams, suit marks and trump stay visible without a live move list", () => 
 });
 
 test("independent bidders are distinct and Troel retains the trump-setting card", () => {
-  const { html } = fixture({ phase: "Play", contract: "Piccolo", side: [0, 2] });
+  const { html } = fixture({ phase: "Play", contract: "Piccolo", independent: true, side: [0, 2] });
   assert.match(html, /Playing separately · .*You.*, .*Across/);
   assert.match(html, /data-team="solo0"/);
   assert.match(html, /data-team="solo1"/);
@@ -232,10 +232,10 @@ test("only manual opponent entry offers a picker and sends a single public choic
 });
 
 test("the public contract goal distinguishes separate and combined targets and stays out of bidding", () => {
-  const values = { side: [1, 2], target: 1, contract: "Piccolo" };
+  const values = { side: [1, 2], target: 1, independent: true, contract: "Piccolo" };
   assert.doesNotMatch(fixture(values).html, /Declarer goal/);
   assert.match(fixture({ ...values, phase: "Play" }).html, /Exactly 1 trick each/);
-  const partnership = { ...values, phase: "Play", target: 8, contract: "Troel" };
+  const partnership = { ...values, phase: "Play", target: 8, independent: false, contract: "Troel" };
   assert.match(fixture(partnership).html, /At least 8 tricks together/);
 });
 

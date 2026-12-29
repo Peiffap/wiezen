@@ -410,7 +410,7 @@ def test_earlier_passer_can_raise_or_join_in_native_advice():
     assert all(row["samples"] > 0 for row in rows)
 
 
-@pytest.mark.parametrize("name", sorted(rules.MULTI))
+@pytest.mark.parametrize("name", ["Piccolo", "Miserie", "Miserie op tafel"])
 @native
 def test_passers_can_match_or_raise_the_new_independent_contract(name):
     bids = [dict(seat=p, action="Pass") for p in (0, 1, 2)]

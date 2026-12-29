@@ -14,7 +14,7 @@ import review_store
 
 def test_card_progress_tracks_requested_scope_and_manual_original(queue, monkeypatch):
     path, _, _ = queue
-    view = dict(exchanged(), players=["You", "A", "B", "C"], game_no=4)
+    view = dict(exchanged(), target=0, players=["You", "A", "B", "C"], game_no=4)
     review.enqueue(path, "first", view)
     review.enqueue(path, "second", dict(view, source="manual"))
     cards = review.cards(path)

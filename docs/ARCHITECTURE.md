@@ -499,6 +499,12 @@ Python interpreter lock and reparsing history for each decision.
 and four seat changes. A settled Game computes the vector once, a search
 reads the actor's entry and PyO3 also returns per-opponent units where
 defined. Python has no alternative scoring table.
+`BidAction::contract` supplies the resolved kind and trick target to the
+auction and to `ContractKind::resolve` for recorded labels. The API 16
+`contract_info` capability also exposes partnership and independent
+declarer status. Saved targets stay in the compact catalog and replay,
+including zero. Without a matching engine, Review shows recorded fields
+and leaves unavailable goals and team relationships unspecified.
 The manual card API converts
 a single declarer's return to units per opponent for its existing callers.
 
