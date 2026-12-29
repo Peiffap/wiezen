@@ -115,68 +115,7 @@ outputs and pins separate.
 
 ## Next test of private replies
 
-**Proposal only.** An auction search simulates future responders with
-`Bidder::choose`. The previous experiment changed the value assigned
-to one bid. It left those responders' beliefs unchanged. Test whether
-hearing the earlier Vraag helps a responder estimate the asker's strength,
-then whether that information improves the simulated choice.
-
-1. Freeze fresh ordinary auctions under an independent Rust A teacher.
-   Keep every voluntary response to an opening Vraag, including nonjoins,
-   displacement and redeals. Replay each strict prefix with only the
-   responder's hand and public observations. Obtain the original choice
-   and three independent 192-sweep teacher repeats on that view. Use
-   Rust A's four initial and eight confirmation draws. Retain all four
-   seats and first, middle and last responders separately. No prior
-   study hands or fitted labels.
-2. Draw one ordered bank of legal private worlds per responder and seed.
-   On the same hands compare the existing unweighted reply and a reply
-   conditioned once on the observed auction via `Bidder::condition`.
-   Use four private worlds at screening effort and repeat separately at
-   eight for confirmation. Use the existing four-world, width-two ordered
-   scorer. Match candidate order, tie rules, nested invitation policy
-   and play streams. Keep earlier self-actions in the prefix but omit
-   their likelihood. Leave deeper replies unchanged.
-   Include a unit-weight replay that must recover the original choice
-   and prices exactly. Never loop the new policy into its own labels.
-3. Before revealing truth, record weighted distributions of the asker's
-   original turned-suit length and high-card points using the existing
-   [mechanism definitions](ORDERED_MECHANISM.md). Compare ranked
-   probability scores against sealed synthetic holdings. Fixed-world
-   weights and effective sample size distinguish weak evidence from loss
-   of sampling support. For the negative control draw a second independent
-   bank under identical constraints, holding the responder fixed. Evaluate
-   each bid likelihood on the corresponding second-bank hands with the
-   same scoring streams. Apply those weights to the original worlds for
-   both strength forecasts and reply pricing. This breaks the link between
-   the weight and the evaluated hand while preserving the prefix, menu
-   and scorer effort. No true hidden holding enters either bank.
-4. For the primary comparison measure the change in disagreement on
-   joining against the original teacher, conditioned minus unweighted,
-   at screening effort. Lower is better. Average over paired streams,
-   then responses, then opening hands. Separately report the three
-   independent labels, pairwise teacher disagreements and the same two
-   contrasts against the independent-hand control for choices and
-   strength. Keep zero effects.
-   Report full-action disagreement, false joins and missed joins,
-   teacher repeat disagreement, paired uncertainty by opener and adverse
-   cases. Within identical prefixes and menus, compare the native join
-   margins for actual joiners and nonjoiners. Avoid turning a single
-   simulated choice into a confident probability.
-5. If strength scores improve but reply agreement does not, examine
-   the responder's valuation and private effort before another round
-   of inference. If strength scores fail, investigate the evidence
-   model first. Require benefit beyond independent-hand weighting.
-   Freeze banks, independent streams, costs and stopping criteria with
-   benchmarking before collecting data.
-
-For a later decision check keep both root policies on identical
-information. Vary only the simulated respondent. Use disjoint cost-only
-streams to match all visits including evidence and redraws. Retain actual
-ratios and sensitivity within 5% and 10%. Rotate through all four seats,
-pair the private deals and play streams for independent continuations,
-and report personal settlement by seat and responder order with paired
-intervals by deal. Keep redeals and unchanged outcomes. Apply the
-[separate downside checks](ORDERED_MECHANISM.md) before considering
-a reference change. No full-game or clock conclusion follows from the
-response test.
+The matched intervention left the responders' beliefs unchanged.
+The [private responder protocol](PRIVATE_RESPONDER.md) isolates whether
+earlier bids help the next simulated bidder judge the asker's strength
+and decide whether to join.
