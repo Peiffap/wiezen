@@ -353,11 +353,12 @@ fn check_last_reply(prefix: AuctionState, hands: [Hand; 4], reply: BidAction, de
 #[test]
 fn last_responder_joins_and_two_defends_against_the_sweep() {
     // The opening leader and partner own every heart and spade.
+    // The last responder can see seven top trumps in their own hand.
     let hands = [
-        hand("H9 H10 HJ HQ HK HA S3 S4 S5 S6 S7 S8 S9"),
+        hand("H7 H8 H9 H10 HJ HQ HK HA S3 S4 S5 S6 S7"),
         suit(Suit::Clubs),
         suit(Suit::Diamonds),
-        hand("H2 H3 H4 H5 H6 H7 H8 S2 S10 SJ SQ SK SA"),
+        hand("H2 H3 H4 H5 H6 S2 S8 S9 S10 SJ SQ SK SA"),
     ];
     check_last_reply(invitation(), hands, BidAction::Meegaan, -14.);
 }
