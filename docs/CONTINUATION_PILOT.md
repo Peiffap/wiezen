@@ -100,3 +100,27 @@ losses in both directions and the full legal menu. Unit weights and the
 historical proxy are secondary comparisons. Report signed displacement
 effects separately from action prediction errors. No result here establishes
 better play or authorizes a policy switch.
+
+## Score only the completed independent assessment
+
+After an independent check of the complete ledger, set SEAL to the
+approved SHA-256 of complete.json. HARNESS is the original pinned clean
+generation checkout. Run this command from the clean reader checkout.
+Use a fresh REPORT path outside both checkouts. The command invokes
+the pinned audit, rechecks hashes and reads recorded outputs only.
+
+```bash
+uv run --no-sync python -m experiments.mechanism.continuation_report \
+    "$HARNESS" "$ROOT" "$PIN" "$SEAL" "$REPORT"
+```
+
+The report preserves the three individual probability vectors and actor
+repeats for every offer. The rates in the main table and the losses use
+equal weight per opener. For descriptive ranking only, compare the mean
+forecast probability between different hands at the same prefix and
+ordered menu. Bootstrap opening hands together across streams and labels.
+Treat log losses as natural logarithms. A positive change in Brier or log
+loss is worse. Summary JSON retains the per-hand differences, all offers
+sorted by downside, and all pointwise intervals. Simulated displacement
+effects include unchanged draws at zero and use the exact recorded
+weights within each stream.
