@@ -1,0 +1,164 @@
+"""Saved versions and live estimates on synthetic, isolated tables."""
+
+from datetime import datetime
+
+import pytest
+from test_review_runs import queue as queue
+from test_review_storage import redeal
+
+import practice_review as review
+import scoreboard
+import strategy
+
+
+def test_pick_one_immutable_position_and_preserve_estimate_origins(queue, monkeypatch):
+    path, launches, calls = queue
+    review.save(path, "a", redeal())
+    review.save(path, "b", redeal())
+    first = review.request_position(path, "a", 1, 0, bid_seconds=5)
+    review._worker(path)
+    original = review.selected(path, "a")
+    source = original["provenance"][1, 0, False]
+    assert source["run"] == first and source["seconds"] == 5
+    assert source["scope"] == "position" and source["build"] == "engine-A"
+    assert datetime.fromisoformat(source["generated_utc"]).tzinfo
+    everyone = review.request_review(path, "a", 5, 2, scope="everyone")
+    review._worker(path)
+    later = review.request_position(
+        path, "a", 1, 0, bid_seconds=7, model="ordered_outer_v2"
+    )
+    other = review.request_position(path, "b", 1, 0, bid_seconds=7)
+    review._worker(path)
+    pending = review.request_position(path, "a", 2, 0, bid_seconds=8)
+    before = path.read_bytes(), len(launches), len(calls)
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    monkeypatch.setattr(review, "decisions", lambda *_: pytest.fail("replayed"))
+
+    def select(pair=None):
+        return review.selected(
+            path, "a", everyone, include_positions=False, position_runs=pair
+        )
+
+    base = select()
+    assert base["provenance"][1, 0, False] == source
+    assert base["positions"][1, 0]["published"] is None
+    assert base["game"]["others"][1][0]["actual"] == 5
+    latest = select({(1, 0): later})
+    assert latest["provenance"][1, 0, True]["model"] == "ordered_outer_v2"
+    assert latest["game"]["others"][1][0]["fixed"]["actual"] == 7
+    prior = select({(1, 0): first})
+    assert prior["positions"][1, 0]["published"]["run"] == first
+    assert prior["game"]["others"] == base["game"]["others"]
+    assert review.selected(path, "a")["positions"][1, 0]["published"]["run"] == later
+    for pair in (
+        {(1, 0): other},
+        {(2, 0): first},
+        {(2, 0): pending},
+        {(1, 0): everyone},
+        {(1, 0): True},
+    ):
+        with pytest.raises(ValueError):
+            select(pair)
+    assert before == (path.read_bytes(), len(launches), len(calls))
+
+
+def test_assist_advice_uses_recorded_turns_and_never_guesses_old_settings(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "test.db"
+    row = dict(action="Vraag", expected_score=1.5, samples=6)
+    game = dict(
+        redeal(),
+        source="manual",
+        contract="Vraag alleen",
+        records=[(0, "H2"), (1, "C2"), (2, "D2"), (3, "S2")],
+        auction_log=[
+            dict(phase="auction", bid_index=0, advice=[row]),
+            dict(
+                phase="ask_alone",
+                bid_index=4,
+                advice=[dict(row, action="Vraag alleen")],
+                model="rust_a",
+                generated_utc="2026-03-01T10:00:00+00:00",
+                settings={"seconds": 5},
+            ),
+            dict(phase="auction", bid_index=1, advice=[row]),
+        ],
+        decision_log=[
+            dict(
+                trick_number=1,
+                chosen_card="H2",
+                recommendations=[dict(card="H2", expected_score=1)],
+            )
+        ],
+    )
+    game["bids"][0] = (0, "Vraag", "S")
+    review.save(path, "game", game)
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    live = review.selected(path, "game")["at_play"]
+    assert set(live) == {(0, 0), (0, 1), (0, 2)}
+    assert live[0, 0]["model"] is live[0, 0]["generated_utc"] is None
+    assert live[0, 0]["settings"] == {}
+    assert (
+        live[0, 1]["chosen"] == "Vraag alleen"
+        and live[0, 1]["settings"]["seconds"] == 5
+    )
+    assert live[0, 2]["options"][0]["name"] == "H2"
+    assert live[0, 2]["options"][0]["samples"] is None
+
+
+def test_play_captures_only_saved_estimates_and_exact_build(queue, monkeypatch):
+    path, launches, calls = queue
+    monkeypatch.setattr(review, "HISTORY", path)
+    board = scoreboard.Board("practice", setup={"checkpoints": [None, "net-123", None]})
+    bot = dict(
+        seat=1,
+        phase="auction",
+        index=1,
+        engine="rust_a",
+        policy="paired_screen_v2",
+        chosen="Pass",
+        bid_ms=1000,
+        card_ms=250,
+        generated_ms=1000,
+        rows=[dict(action="Pass", expected_score=1.5, samples=6)],
+    )
+    game = dict(
+        redeal(),
+        bot_decisions=[
+            bot,
+            dict(
+                bot,
+                seat=2,
+                index=2,
+                engine="neural",
+                policy="observer_puct_v1",
+                rows=None,
+                expected_score=-0.5,
+            ),
+        ],
+        at_play=[
+            dict(
+                actor=0,
+                phase="auction",
+                index=0,
+                model="rust_a",
+                settings={"seconds": 8},
+                options=[dict(name="Pass", ev=1)],
+            )
+        ],
+    )
+    review.archive_play("a", game, board, [])
+    monkeypatch.setattr(
+        review, "engine_build", lambda: pytest.fail("used current build")
+    )
+    snap = review.selected(path, "a")
+    live = snap["at_play"]
+    assert set(live) == {(0, 0), (1, 0), (2, 0)}
+    assert live[0, 0]["chosen"] == "Pass"
+    assert live[1, 0]["settings"]["build"] == "engine-A"
+    assert live[1, 0]["settings"]["seconds"] == 1
+    assert live[1, 0]["generated_utc"] == "1970-01-01T00:00:01+00:00"
+    assert live[2, 0]["settings"]["checkpoint"] == "net-123"
+    assert live[2, 0]["options"] == [] and live[2, 0]["positive_probability"] is None
+    assert not calls and not launches and not snap["runs"]
