@@ -1,9 +1,9 @@
 # Can four private draws give steadier owner forecasts?
 
-The cost pilot passed. The [fresh assessment proposal](VRAAG_ASSESSMENT.md)
-records its coverage and freezes the two variance comparisons for review.
+The cost pilot passed, then [both variance comparisons failed](VRAAG_RESULT.md).
+Keep ordinary Rust A. The original design follows for reference.
 
-**Design only. Stop for low exposure or excess cost first.** Keep Rust A
+**Archived design.** Keep Rust A
 and opt-in v2 unchanged. Before considering an assessment, require a
 separately approved [cost-only pilot](VRAAG_COUPLING_COST.md) of 16
 fresh observer hands, four per opening position, two redraws each.

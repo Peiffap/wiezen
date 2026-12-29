@@ -79,6 +79,10 @@ variation from repricing with Rust A than with v2. On the 19 eligible
 hands under stronger bidding, the difference in owner prediction error
 remained inconclusive. Keep Rust A and the existing four private worlds.
 
+The [balanced Vraag study](VRAAG_RESULT.md) repriced fixed proposals on
+86 eligible strong-bidding hands. It missed both 10% variance targets at
+comparable work. Retain ordinary A without a downstream decision trial.
+
 **Check opponent rank groups.** Audit simulated replies before extending
 contraction to equally exposed hands. This needs exact
 [symmetry checks](#deferred-symmetry-checks-after-bidding-awareness)

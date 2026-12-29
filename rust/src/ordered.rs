@@ -132,8 +132,6 @@ impl History {
         let seed = settings.seed
             ^ 0xc653_48ef_0125_9b71
             ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        #[cfg(all(test, feature = "rl"))]
-        crate::table::ordered_probe::vraag::root(seed);
         let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();
         #[cfg(all(test, feature = "rl"))]

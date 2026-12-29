@@ -16,11 +16,7 @@ def count_score(words, truth, maximum):
         [int(x[0]) for x in bins] == list(range(maximum + 1)) and 0 <= truth <= maximum,
         "Count support",
     )
-    return count_metrics([float(x[1]) for x in bins], truth)
-
-
-def count_metrics(p, truth):
-    check(0 <= truth < len(p), "Count truth")
+    p = [float(x[1]) for x in bins]
     check(
         all(0 <= v <= 1 + 1e-10 for v in p) and math.isclose(sum(p), 1, abs_tol=1e-9),
         "Invalid count forecast",

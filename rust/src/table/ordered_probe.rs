@@ -1,6 +1,5 @@
 //! Offline paired proposal banks for docs/ORDERED_AUCTION_VALIDATION.md.
 //! Only the replay driver sees the deal seed. The scorer sees proposals.
-pub(crate) mod vraag;
 use super::{
     baseline,
     game::{bid_id, Game, Phase, ACCEPT, DECLINE},
@@ -124,33 +123,6 @@ fn bank(
     settings: Settings,
     matched: bool,
 ) -> Result<String, String> {
-    bank_work(g, scope, count, bank_seed, settings, matched, None)
-}
-
-fn a_history(history: &History, observer: u8, origin: u8) -> Vec<(AuctionState, u8, crate::Bid)> {
-    history
-        .0
-        .iter()
-        .filter_map(|e| match e.observed {
-            Action::Bid(bid) if e.actor != observer => Some((
-                e.prefix.relative_to(origin),
-                (e.actor + 4 - origin) % 4,
-                bid,
-            )),
-            _ => None,
-        })
-        .collect()
-}
-
-fn bank_work(
-    g: &Game,
-    scope: Scope,
-    count: usize,
-    bank_seed: u64,
-    settings: Settings,
-    matched: bool,
-    mut vraag: Option<&mut vraag::Case<'_>>,
-) -> Result<String, String> {
     settings.validate()?;
     if !(1..=4096).contains(&count)
         || (scope == Scope::Fixed && count != 1)
@@ -164,17 +136,23 @@ fn bank_work(
     // Match the native root rotation for the new matched forecasts.
     // Preserve absolute-seat tickets on the original archived banks.
     let origin = if matched && g.bidding() { observer } else { 0 };
-    let declaration = g
-        .declaration
-        .map(|(label, p, _)| (label, (p + 4 - origin) % 4, None));
-    let reference = a_history(&history, observer, origin);
+    let local = |p: u8| (p + 4 - origin) % 4;
+    let declaration = g.declaration.map(|(label, p, _)| (label, local(p), None));
+    let reference: Vec<_> = history
+        .0
+        .iter()
+        .filter_map(|e| match e.observed {
+            Action::Bid(bid) if e.actor != observer => {
+                Some((e.prefix.relative_to(origin), local(e.actor), bid))
+            }
+            _ => None,
+        })
+        .collect();
     let (known, sampler) = mechanism::proposals(g, observer)?;
     let mut out = String::new();
     let mut deals = Vec::new();
     let mut control = Vec::new();
     let mut candidate = Vec::new();
-    let mut independent = Vec::new();
-    let mut balanced = Vec::new();
     let mut support = std::collections::HashSet::new();
     for i in 0..count {
         let offset = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -191,10 +169,8 @@ fn bank_work(
             observer,
             fixed_outer: scope == Scope::Fixed,
         };
-        let price_a = || {
-            if !g.bidding() || scope != Scope::Outer {
-                return Ok(0.);
-            }
+        let before = (ordered::worlds(), budget::last_tree_visits());
+        let a = if g.bidding() && scope == Scope::Outer {
             let mut relative = hands;
             relative.rotate_left(origin as usize);
             auction::evidence_weight(
@@ -203,24 +179,11 @@ fn bank_work(
                 declaration,
                 settings.seed ^ offset,
                 false,
-            )
-            .map(f64::ln)
+            )?
+            .ln()
+        } else {
+            0.
         };
-        if let Some(case) = &mut vraag {
-            if let Some([a, iid, c, b]) =
-                case.row(i, &history, proposal, settings, price_a, &mut out)?
-            {
-                deals.push(hands);
-                support.insert(hands.map(|h| h.0));
-                control.push(a);
-                independent.push(iid);
-                balanced.push(c);
-                candidate.push(b);
-            }
-            continue;
-        }
-        let before = (ordered::worlds(), budget::last_tree_visits());
-        let a = price_a()?;
         let mid = (ordered::worlds(), budget::last_tree_visits());
         let mut event_work = mid;
         let b = history.log_weight(proposal, settings, |j, event, hand, menu, factor| {
@@ -284,9 +247,6 @@ fn bank_work(
         control.push(a);
         candidate.push(b);
     }
-    if deals.is_empty() {
-        return Ok(out);
-    }
     writeln!(out, "support {observer} {count} {}", support.len()).unwrap();
     let facts = if matched && scope == Scope::Outer && deals.len() >= 2 {
         deals
@@ -296,22 +256,11 @@ fn bank_work(
     } else {
         vec![]
     };
-    let unit = vec![0.; count];
-    let mut emit = |arm: &str, log: &[f64]| {
-        let weights = summarize(&mut out, arm, &deals, &known, log);
+    for (arm, log) in [("A", control), ("U", vec![0.; count]), ("B", candidate)] {
+        let weights = summarize(&mut out, arm, &deals, &known, &log);
         if !facts.is_empty() {
             mechanism::forecasts(&mut out, arm, observer, &facts, &weights);
         }
-    };
-    emit("A", &control);
-    if vraag.is_some() {
-        emit("I", &independent);
-        emit("C", &balanced);
-        emit("B", &candidate);
-        emit("U", &unit);
-    } else {
-        emit("U", &unit);
-        emit("B", &candidate);
     }
     Ok(out)
 }

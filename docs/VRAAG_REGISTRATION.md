@@ -1,5 +1,8 @@
 # Registering paired Vraag forecasts
 
+**Archived.** Use clean `52e704a` for the forecast commands below.
+See [results and immutable pins](VRAAG_RESULT.md#evidence-and-reproduction).
+
 The [assessment plan](VRAAG_ASSESSMENT.md) fixes the population, work
 limits and later comparisons. The source review covers the forecast
 stage only. The independently checked pins below identify the materials.
