@@ -149,3 +149,43 @@ def test_cross_hand_and_leave_one_out_weights():
     assert s["original"]["rank"]["rates"] == [0.5] * 4
     assert s["original"]["changes"]["probabilities"]["brier"]["leave_one"] == [0, 0]
     assert "Matched ranks" in "\n".join(table(s))
+
+
+def test_native_pool_smoke():
+    """Read the standalone native fixture before admitting a study binary."""
+    import os
+    from pathlib import Path
+
+    folder = os.environ.get("WIEZEN_POOL_SMOKE")
+    if not folder:
+        pytest.skip(
+            "Set WIEZEN_POOL_SMOKE to the isolated pool.in and pool.out directory"
+        )
+    from experiments.ordered_measure import blocks, header
+    from wiezen_core import _wiezen_core as native
+
+    root = Path(folder)
+    requests = (root / "pool.in").read_text().splitlines()
+    exports = blocks((root / "pool.out").read_text().splitlines())
+    for i, (prefix, request, rows) in enumerate(
+        zip(([53], [53, 52, 52]), requests, exports, strict=True)
+    ):
+        csv = ",".join(map(str, prefix))
+        assert request == f"0 {csv} pools 1 {800 + i} {900 + i} 16 2 2 0.05 0.5"
+        replay, actor, legal, phase, _, played, obs = native.position_view(0, prefix)
+        assert replay == prefix and played == 0 and 54 in legal
+        c = dict(actor=actor, legal=legal, phase=phase, observation=obs)
+        header(c, rows)
+        calls = pool_checks.parse(c, rows)["calls"]
+        bank = calls["continuous"]
+        assert bank["nested_worlds"] == sum(
+            calls[g]["nested_worlds"] for g in pool_checks.GROUPS
+        )
+        print(
+            obs,
+            actor,
+            len(legal),
+            bank["ticket"],
+            bank["visits"],
+            calls["control4"]["visits"],
+        )

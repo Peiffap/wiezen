@@ -85,3 +85,16 @@ root tickets in those two records must still match. Inspect within-view
 standard deviations across three forecasts separately from the standard
 deviation of hand means. Identify adverse cases by zero-based deal
 index and pre-action turn.
+
+## Preflight on the first and last volunteer
+
+Before the panel freeze, use the two synthetic requests from the
+[probe guide](ORDERED_PROBE.md) with the exact proposed binary.
+Set the directory below to the folder containing its `pool.in` and
+`pool.out`. Check the native observer fingerprints and legal menus
+against the pinned API 16 bridge, including controls and nested counts.
+A skip gives no clearance.
+
+```sh
+WIEZEN_POOL_SMOKE="$out" uv run --no-sync pytest -qs tests/test_pool_forecasts.py::test_native_pool_smoke
+```
