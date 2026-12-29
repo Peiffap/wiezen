@@ -220,3 +220,35 @@ def test_dirty_checkout_creates_no_outputs(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Dirty"):
         report.report(tmp_path, "wrong", tmp_path, "no", out)
     assert not out.exists()
+
+
+def test_signed_role_error_averages_seats_then_banks_then_redraws_then_hands():
+    records = []
+    for i, w, n, error in [(0, 0, 2, 1), (0, 1, 1, -1), (1, 0, 0, 0), (1, 1, 1, 4)]:
+        for repeat in (0, 1):
+            delta = repeat * 2 - 1
+            seats = [
+                dict(
+                    offset=p + 1,
+                    role="other" if p < n else "partner",
+                    T=error + delta,
+                    H=-2 * error + delta,
+                )
+                for p in range(3)
+            ]
+            records.append(
+                dict(
+                    cluster=i,
+                    id=f"{i}-{w}",
+                    world=w,
+                    repeat=repeat,
+                    values={"one": dict(ess=1, peak=0.1, roles=seats)},
+                )
+            )
+
+    def other(items):
+        return summary.detail(items, "one")["role_errors"]["other"]
+
+    assert other(records[:4]) == dict(T=0, H=0, hands=1, views=2)
+    assert other(records[4:]) == dict(T=4, H=-8, hands=1, views=1)
+    assert other(records) == dict(T=2, H=-4, hands=2, views=3)

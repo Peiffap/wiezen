@@ -138,18 +138,29 @@ def reliability(rows, arm):
 def detail(rows, arm):
     vals = [r["values"][arm] for r in rows]
     ess = [v["ess"] for v in vals]
-    role = defaultdict(lambda: defaultdict(list))
+    # Seats sharing a role split a bank's weight. A redraw on which no
+    # seat holds this role is absent from that hand's role-specific mean.
+    role = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     for r, v in zip(rows, vals, strict=True):
+        seats = defaultdict(list)
         for seat in v["roles"]:
             for name in (seat["role"], f"clockwise-{seat['offset']}"):
-                role[name][r["cluster"]].append(seat)
+                seats[name].append(seat)
+        for name, group in seats.items():
+            role[name][r["cluster"]][r["id"]].append(
+                {k: mean(s[k] for s in group) for k in ("T", "H")}
+            )
     errors = {}
     for name, hands in role.items():
         errors[name] = {
-            k: mean(mean(p[k] for p in parts) for parts in hands.values())
+            k: mean(
+                mean(mean(bank[k] for bank in pair) for pair in views.values())
+                for views in hands.values()
+            )
             for k in ("T", "H")
         }
         errors[name]["hands"] = len(hands)
+        errors[name]["views"] = sum(len(views) for views in hands.values())
     return dict(
         ess_median=float(np.median(ess)),
         ess_fifth=float(np.quantile(ess, 0.05)),
