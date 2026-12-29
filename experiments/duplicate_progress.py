@@ -60,14 +60,14 @@ class Progress:
         try:
             self._read()
         except (ValueError, IndexError):
-            self._publish("Invalid record")
+            self.publish("Invalid record")
             raise
         state = "Collecting" if self.offset else "Waiting"
         if self.stopped:
             state = "Stopped"
         elif self.done == self.targets:
             state = "Pending audit"
-        self._publish(state)
+        self.publish(state)
 
     def finish(self, log, returncode):
         try:
@@ -77,16 +77,16 @@ class Progress:
                     self.requests, stream, log, cap=self.cap, returncode=returncode
                 )
         except Exception:
-            self._publish("Failed")
+            self.publish("Failed")
             raise
         self.used = sum(row["visits"] for row in results.values())
         self.games = 4 * len(results)
         self.done = self.targets.copy()
         self.stopped = None
-        self._publish("Verified")
+        self.publish("Verified")
         return results
 
-    def _publish(self, state):
+    def publish(self, state, note=""):
         total = 4 * len(self.requests)
         rows = "".join(
             f"<tr><td>{key[0]} / {key[1]}</td><td>{self.done[key]} / {self.targets[key]}</td></tr>"
@@ -118,6 +118,7 @@ progress{{width:100%;accent-color:#98e9ca}}td,th{{text-align:left;padding:.4em 2
 <p>{self.count:,} independent deals planned. Four games per deal at each assigned level.</p>
 <table><tr><th>Sweeps per bid / card</th><th>Four-game sets</th></tr>{rows}</table>
 <p>{self.used:,} tree visits recorded · {budget}</p>
+<p>{escape(note)}</p>
 <p>{escape(self.stopped or "")}</p>
 <small>Counts are provisional until verified. A stalled update does not establish worker status.</small>
 """,

@@ -70,6 +70,9 @@ before retirement. The separate timed-match checks remain unchanged.
 
 ## Cost pilot before scale
 
+See the [proposed registration and audit](FIXED_DUPLICATE_PILOT.md)
+for the ordering, exclusions, independent stops and blinded decision.
+
 | Proposed stage | Independent deals | Low games | Higher games |
 |---|---:|---:|---:|
 | Separate development pilot | 24 | 96 | 96 |
