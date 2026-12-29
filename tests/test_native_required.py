@@ -186,3 +186,23 @@ def test_stored_review_and_both_downloads_without_play_rules(monkeypatch, source
         files["application/json"]()
     )
     assert path.read_bytes() == original
+
+
+def test_release_caption_uses_serving_revision_even_in_read_only_review(monkeypatch):
+    revision = "ab12" * 16
+    monkeypatch.setenv("WIEZEN_REVISION", revision)
+    monkeypatch.setenv("WIEZEN_RELEASED_AT", "29 Dec 01:55 CET")
+    monkeypatch.setattr(strategy, "_rust_core", None)
+    app = AppTest.from_file(str(APP), default_timeout=30)
+    app.query_params["mode"] = "review"
+    app.run()
+    assert not app.exception
+    caption = app.sidebar.caption[0].value
+    assert (
+        f"[{revision[:8]}](https://github.com/Peiffap/wiezen/commit/{revision})"
+        in caption
+    )
+    assert "29 Dec 01:55 CET" in caption
+    monkeypatch.delenv("WIEZEN_REVISION")
+    app.run()
+    assert all(revision not in c.value for c in app.sidebar.caption)
