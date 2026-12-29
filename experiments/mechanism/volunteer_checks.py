@@ -57,10 +57,10 @@ def priced(c, block, meter, n, *, full=False):
     return result
 
 
-def sealed_info(root):
+def sealed_info(root, source=SOURCE, sha=SHA):
     (info,) = read(root / "probe.json")
     check(
-        info["sha"] == SHA == digest(root / "probe") and info["revision"] == SOURCE,
+        info["sha"] == sha == digest(root / "probe") and info["revision"] == source,
         "Wrong probe",
     )
     (sealed,) = read(root / "sealed.json")
@@ -71,9 +71,7 @@ def sealed_info(root):
     return info
 
 
-def load(root, study="depth"):
-    info = sealed_info(root)
-    start, arms = STUDIES[study]
+def choices(root, info, start):
     requests = teachers(start)
     games, offers = panel(
         stage(root, info, "auctions", requests, "teacher").read_text().splitlines(),
@@ -93,10 +91,22 @@ def load(root, study="depth"):
 
     selections("parity", start + 1)
     for c in offers:
-        c.update(actor_repeats=[], **{key: [] for key in arms})
+        c["actor_repeats"] = []
     for k in range(3):
         for c, r in zip(offers, selections(f"repeat-{k}", start + 2 + k), strict=True):
             c["actor_repeats"].append(r)
+    return games, offers
+
+
+def load(root, study="depth"):
+    info = sealed_info(root)
+    start, arms = STUDIES[study]
+    games, offers = choices(root, info, start)
+    if not offers:
+        return games, offers
+    for c in offers:
+        c.update({key: [] for key in arms})
+    for k in range(3):
         for key, (n, scale) in arms.items():
             label = n if study == "depth" else scale
             path = stage(
