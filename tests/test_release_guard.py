@@ -74,19 +74,94 @@ def test_new_session_only_discards_its_own_table(gate):
     click(app, "Save players and continue")
     app.text_input(key="draft_hand").input("H2").run()
     app.segmented_control[0].select("Play").run()
-    old_key = app.session_state["practice_match"]["key"]
+    click(app, "Deal cards")
+    assert "practice_match" in app.session_state
     new_session(app)
-    fresh = app.session_state["practice_match"]
-    assert fresh["key"] != old_key and not fresh.get("saved")
-    assert fresh["number"] == 1 and not app.error
+    assert "practice_match" not in app.session_state
+    with guard.between_hands(gate) as safe:
+        assert not safe  # The other table still has an unfinished draft.
     app.segmented_control[0].select("Assist").run()
     assert app.text_input(key="draft_hand").value == "H2"
     new_session(app)
     assert not app.error and app.session_state["phase"] == "players"
-    assert app.session_state["practice_match"]["key"] == fresh["key"]
-    # Play deals immediately after reset. Its new hand is still unsaved.
+    with guard.between_hands(gate) as safe:
+        assert safe
+
+
+def test_play_waits_for_explicit_deal_and_releases_after_discard(gate):
+    app = AppTest.from_file(str(APP), default_timeout=20)
+    app.query_params["mode"] = "practice"
+    app.run().run()
+    app.text_input(key="practice_name").input("South")
+    click(app, "Save table settings")
+    assert "practice_match" not in app.session_state and not app.error
+    board = app.session_state["play_board"]
+    with guard.between_hands(gate) as safe:
+        assert safe
+
+    click(app, "Deal cards")
+    match = app.session_state["practice_match"]
+    before = match["table"].view()
+    assert len(before["hand"]) == 13
+    click(app, "Discard hand")
     with guard.between_hands(gate) as safe:
         assert not safe
+    click(app, "Keep playing")
+    assert app.session_state["practice_match"]["table"].view() == before
+    app.segmented_control[0].select("Review").run()
+    with guard.between_hands(gate) as safe:
+        assert not safe
+    app.segmented_control[0].select("Play").run()
+    assert app.session_state["practice_match"] is match
+    click(app, "Discard hand")
+    click(app, "Confirm discard")
+    app.run()
+    assert "practice_match" not in app.session_state
+    assert app.session_state["play_board"] == board
+    assert not review.cards(review.HISTORY)
+    with guard.between_hands(gate) as safe:
+        assert safe
+
+    click(app, "Deal cards")
+    fresh = app.session_state["practice_match"]
+    assert fresh["key"] != match["key"] and fresh["names"][0] == "South"
+    assert fresh["number"] == match["number"]
+    new_session(app)
+    assert "practice_match" not in app.session_state
+    assert app.text_input(key="practice_name").value == "You"
+    with guard.between_hands(gate) as safe:
+        assert safe
+
+
+def test_next_deal_is_explicit_and_saved_history_survives_discard(
+    gate, component_click
+):
+    app = finished_play()
+    # Make the next deal start on the human seat, before any bot can act.
+    table = app.session_state["practice_match"]["table"]
+    view = table.view()
+    view.update(
+        dealer=2,
+        turned=view["remaining"][2][0],
+        bids=view["bids"][-1:] + view["bids"][:-1],
+    )
+    table.view = lambda: view
+    app.run()
+    before = app.session_state["play_board"]
+    token = app.session_state["practice_match"]["saved"]
+    assert "Discard hand" not in [b.label for b in app.button]
+    with guard.between_hands(gate) as safe:
+        assert safe
+    component_click(app, "wiezen_table", "move", dict(token=token, action="next"))
+    match = app.session_state["practice_match"]
+    assert match["number"] == before.game_no and match["key"] != "test"
+    assert match["table"].view()["dealer"] == before.dealer
+    click(app, "Discard hand")
+    click(app, "Confirm discard")
+    assert app.session_state["play_board"] == before
+    assert list(review.cards(review.HISTORY)) == [token]
+    with guard.between_hands(gate) as safe:
+        assert safe
 
 
 def test_multiple_tabs_and_release_exclusion(gate):

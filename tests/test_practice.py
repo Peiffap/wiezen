@@ -84,6 +84,8 @@ def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(tmp_path):
     ] * 3
     app.selectbox[0].select(label)
     next(b for b in app.button if b.label == "Save table settings").click().run()
+    assert "practice_match" not in app.session_state
+    app.button(key="deal_practice").click().run()
     match = app.session_state["practice_match"]
     assert match["picks"][0][0] == label
     (winner.parent / "0000384.safetensors").write_bytes(winner.read_bytes())
@@ -99,6 +101,8 @@ def test_three_default_seats_without_any_published_checkpoint():
     app = AppTest.from_function(settings).run()
     assert not app.exception
     assert [seat.options for seat in app.selectbox] == [["Rust · full rollouts"]] * 3
+    assert "practice_match" not in app.session_state
+    app.button(key="deal_practice").click().run()
     assert (
         app.session_state["practice_match"]["table"]
         == [("rust_a", 250, 2000, None)] * 3
@@ -107,6 +111,8 @@ def test_three_default_seats_without_any_published_checkpoint():
     assert not scoreboard.sessions(practice_review.HISTORY)
     next(b for b in app.button if b.label == "New session").click().run()
     next(b for b in app.button if b.label == "Confirm new session").click().run()
+    assert "practice_match" not in app.session_state
+    app.button(key="deal_practice").click().run()
     fresh = app.session_state["practice_match"]
     assert fresh["number"] == 1 and fresh["totals"] == [0] * 4
     assert fresh["key"] != match["key"]
@@ -133,6 +139,8 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     app.number_input[1].set_value(5.0)
     next(b for b in app.button if b.label == "Save table settings").click().run()
     assert not app.exception and not app.error
+    assert "practice_match" not in app.session_state
+    app.button(key="deal_practice").click().run()
     match = app.session_state["practice_match"]
     assert match["picks"][0] == ("Net example", 500, 5000)
     assert match["picks"][1][0] == "Rust · full rollouts"
@@ -347,15 +355,19 @@ def test_play_skips_replaced_network_until_explicit_save(tmp_path):
     data["head.bias"] = np.ones(84, dtype=np.float32)
     save_file(data, file)
     changed = AppTest.from_function(settings).run()
+    changed.button(key="deal_practice").click().run()
     assert "changed" in changed.error[0].value
     assert "practice_match" not in changed.session_state
     file.unlink()
     missing = AppTest.from_function(settings).run()
+    missing.button(key="deal_practice").click().run()
     assert "unavailable" in missing.error[0].value
     assert "practice_match" not in missing.session_state
     assert scoreboard.load(practice_review.HISTORY, "practice") == old
     missing.selectbox[0].select(practice.RUST_PLAYER)
     next(b for b in missing.button if b.label == "Save table settings").click().run()
+    assert not missing.error and "practice_match" not in missing.session_state
+    missing.button(key="deal_practice").click().run()
     assert not missing.error and "practice_match" in missing.session_state
 
 
@@ -380,6 +392,7 @@ def test_play_reload_independent_settings_and_new_session(archive):
         "first", view, scoreboard.load(path, "practice"), picks
     )
     app = open_play()
+    click(app, "Deal cards")
     match = app.session_state["practice_match"]
     assert match["number"] == 2 and match["totals"] == [75, -25, -25, -25]
     assert match["picks"] == picks
@@ -405,8 +418,9 @@ def test_play_reload_independent_settings_and_new_session(archive):
         assert loaded.number_input(key="card_1").value == 0.25
         assert loaded.number_input(key="bid_1").value == 2.0
         assert loaded.text_input(key="practice_name").value == "You"
-        assert loaded.session_state["practice_match"]["totals"] == [0] * 4
-        assert loaded.session_state["practice_match"]["number"] == 1
+        assert "practice_match" not in loaded.session_state
+        board = loaded.session_state["play_board"]
+        assert board.scores(board.players) == [0] * 4 and board.game_no == 1
     app.segmented_control[0].select("Assist").run()
     assert app.slider(key="bid_seconds").value == 19
     assert app.text_input(key="draft_hand").value == "H3 D2"

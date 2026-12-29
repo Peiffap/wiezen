@@ -54,6 +54,14 @@ viewing. Save the session ID and actual settings with each game. Play
 totals follow seats so identical names cannot merge two players.
 Reject stale saves in the same transaction that stores the game.
 
+Play waits for **Deal cards** after opening an idle table or confirming
+a reset. **Next deal** is itself an explicit request. **Discard hand**
+requires confirmation, drops the unsaved hand and its hints, and preserves
+the session. **New session** resets the scoreboard and settings after
+confirmation. Both leave prior reviews intact. An idle Play screen allows
+a guarded UI update when no other tab, Assist draft or worker blocks it.
+Keep unfinished hands protected across navigation and pending confirmations.
+
 Use one optional startup setting, `WIEZEN_DATA_DIR`, for the database
 and practice checkpoint discovery. Preserve checkout-local defaults.
 Never silently fall back to another directory or migrate a user's data

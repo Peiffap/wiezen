@@ -56,9 +56,11 @@ and let reviews drain before switching releases. See the
 ## Play against three bots
 
 Choose **Play** at the top or open `/?mode=practice`.
-A fresh hand starts with you left of the dealer. In the sidebar, choose
+Opening Play waits for **Deal cards**. In the sidebar, choose
 your name, each bot and its card and bid clocks, then **Save table settings**.
-This keeps the deal and scores. Once play starts, change opponents after settlement.
+Saving settings leaves the cards undealt. Select **Deal cards** when ready.
+You start left of the dealer in a new session. Changes before the first
+action keep the same cards. After that, finish or discard the hand first.
 Choose the reference Rust full-rollout player or a frozen network.
 Turn on **Play with assistant** to request advice on your turn. The default
 bot clocks are 0.25 seconds per card and 2 seconds per bid. Tournament minimums apply separately.
@@ -85,6 +87,10 @@ current browser session. Switch pages freely, and finish the hand before
 reloading. In either sidebar, **New session** asks for confirmation before
 discarding the current hand and resetting that mode to default settings,
 Game 1 and zero scores. Cancel to keep playing. The other table is unaffected.
+In Play, **Discard hand** asks you to confirm or keep playing. Discarding
+keeps the session scores, game number, dealer and saved settings. Both
+discarding a hand and resetting Play return to **Deal cards**.
+
 In **Review**, expand **Session standings** to see earlier scoreboards.
 
 ## Review a deal

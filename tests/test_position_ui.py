@@ -88,7 +88,7 @@ def test_request_uses_seat_turn_and_clocks_and_rejects_stale_clicks(
     )
     old = replay(app)["token"]
     app.segmented_control[0].select("Play").run()
-    assert not app.exception and app.session_state["practice_match"]
+    assert not app.exception and "practice_match" not in app.session_state
     app.segmented_control[0].select("Review").run()
     click(old, 1)
     assert len(calls) == 2

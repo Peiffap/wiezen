@@ -78,7 +78,7 @@ def _weights(content):
     )
 
 
-def _seat_players(native, picks, published, seed, dealer, expected):
+def _players(picks, published, expected):
     networks = {}
     bots, identities = [], []
     for i, (name, card, bid) in enumerate(picks):
@@ -100,10 +100,10 @@ def _seat_players(native, picks, published, seed, dealer, expected):
             )
         bots.append(("neural", card, bid, model))
         identities.append(digest)
-    return native.PracticeTable(seed, dealer, bots), identities
+    return bots, identities
 
 
-def setup(native):
+def _settings():
     state = st.session_state
     if not session_ui.controls("practice"):
         return
@@ -116,8 +116,10 @@ def setup(native):
     match = state.get("practice_match")
     active = session.setup.get("picks") or (match and match["picks"])
     # Before the first action a change can reuse exactly the same deal.
-    locked = (
-        match is not None and match.get("started", False) and not match.get("saved")
+    locked = bool(
+        match
+        and not match.get("saved")
+        and (match.get("started") or match.get("discard"))
     )
     st.header("Players")
     st.caption(
@@ -175,23 +177,51 @@ def setup(native):
         st.caption(
             "Clocks are search budgets. Forced moves skip search. Rust exchanges use a fixed search."
         )
-    if match and (not save or locked):
-        return match
+    if locked:
+        save = False
     if not save and active:
         picks = [tuple(pick) for pick in active]
+    return save, human, picks
+
+
+def setup(native):
+    state = st.session_state
+    with st.sidebar:
+        settings = _settings()
+    if not settings:
+        return
+    if state.get("confirm_session") == "practice":
+        st.info("Confirm the new session or cancel in the sidebar.")
+        return
+    save, human, picks = settings
+    session = state.play_board
+    match = state.get("practice_match")
+    if match is None:
+        st.subheader(f"Ready for Game {session.game_no}?")
+        if session.games:
+            st.caption(
+                f"Your session score · {session.scores(session.players)[0]:+d} points"
+            )
+        st.write(
+            "Play against three bots. Save any changes to players and clocks in the sidebar before dealing."
+        )
+        deal = st.button("Deal cards", type="primary", key="deal_practice")
+    else:
+        deal = match.pop("next", False)
+    if not deal and not save:
+        return match
     if save and (not human or any(not name for name, *_ in picks)):
         st.error("Enter your name and select all three opponents.")
         return match
-    seed = match["seed"] if match and not match.get("saved") else secrets.randbits(64)
     try:
-        table, identities = _seat_players(
-            native,
+        bots, identities = _players(
             picks,
-            published,
-            seed,
-            session.dealer,
+            state.published_bots,
             None if save else session.setup.get("checkpoints"),
         )
+        if deal or (match and not match.get("saved")):
+            seed = secrets.randbits(64) if deal else match["seed"]
+            table = native.PracticeTable(seed, session.dealer, bots)
     except (OSError, KeyError, ValueError, RuntimeError, SafetensorError) as exc:
         st.error(f"Could not seat the players. {exc}")
         return match
@@ -205,7 +235,7 @@ def setup(native):
         ):
             return match
         session = state.play_board
-        if match and match.get("saved"):
+        if not match or match.get("saved"):
             st.success("Settings saved for the next deal.")
             return match
     state.pop("practice_advice", None)
@@ -218,6 +248,8 @@ def setup(native):
         number=session.game_no,
         key=secrets.token_hex(8),
     )
+    if match is None:
+        st.rerun()  # Remove the start screen before rendering the table.
     return state.practice_match
 
 
@@ -337,8 +369,7 @@ def render(native):
     if not hasattr(native, "PracticeTable"):
         st.error("Rebuild the extension and restart Streamlit to enable practice.")
         return
-    with st.sidebar:
-        match = setup(native)
+    match = setup(native)
     if not match:
         return
     table = match["table"]
@@ -365,6 +396,18 @@ def render(native):
             saved = True
         except (OSError, sqlite3.Error, ValueError) as exc:
             st.error(f"This deal could not be saved for review. {exc}")
+    elif match.get("discard"):
+        st.warning(
+            "Discard this hand without saving it? Your scores, dealer and table settings will stay the same."
+        )
+        if st.button("Keep playing", type="primary"):
+            match.pop("discard")
+            st.rerun()
+        if st.button("Confirm discard", key=f"discard_{token}"):
+            st.session_state.pop("practice_match")
+            st.session_state.pop("practice_advice", None)
+            st.rerun()
+        return
     view.update(
         token=token,
         number=match["number"],
@@ -381,6 +424,9 @@ def render(native):
     hint = st.empty()
     if saved:
         practice_coach.after_play(token, match)
+    elif "scores" not in view and st.button("Discard hand", key=f"leave_{token}"):
+        match["discard"] = True
+        st.rerun()
     move = result.move
     if st.session_state.practice_help and not move and view["actor"] == 0:
         with hint.container():
@@ -390,7 +436,7 @@ def render(native):
             if move["action"] == "next" and "scores" in view:
                 if not saved:
                     return
-                st.session_state.pop("practice_match")
+                match["next"] = True
             else:
                 table.act(version, int(move["action"]))
                 hint = st.session_state.get("practice_advice")
