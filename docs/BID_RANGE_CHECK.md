@@ -96,3 +96,37 @@ executable with feature rl. Set WIEZEN_FROZEN to imitation.safetensors and
 WIEZEN_TRANSFER to a fresh output file. Use the exact test name
 `table::ordered_fixtures::ranges::transfer::transfer` with one thread.
 The persistent Python process only performs batched network inference.
+
+## Does the amount to infer depend on who asked?
+
+A retrospective check on the archived Rust `asker_strength` forecasts
+used 438 offers on 294 development deals. Keep the first open offer per
+deal and bidder style facing a Rust A responder. Average squared errors
+over recorded styles within each deal. Rotate the four sources, fitting
+on three and predicting the fourth. All rotations of a deal stay together.
+
+Use a convex combination of the predicted means from ordinary bid replay
+and the reference including its extra partnership signal. Fit the fraction
+of the reference by least squares on asker high-card points, clipped to
+[0, 1]. Apply the same fraction to trump counts. Compare fitting one
+fraction for all bidders with fitting separately by known bot style.
+This mixes forecasts after normalization. Halving the log signal before
+normalization is a different experiment.
+
+| 64 layouts | Asker high-card mean squared error | Asker trump mean squared error |
+|---|---:|---:|
+| Full reference | 15.600 | 2.396 |
+| Replay alone | 12.545 | 1.769 |
+| One fitted fraction | 12.548 | 1.765 |
+| Known bidder style | 12.186 | 1.716 |
+
+Reference fractions across folds were 0.57–0.67 for Rust A askers
+and zero for ordered v2 askers. Both still use bid replay. The pooled
+fraction was only 0.013–0.069. Known style minus pooled high-card error
+was −0.362 (95% interval −0.659 to −0.062) at 64 layouts and −0.299
+(−0.595 to +0.004) at 128. Use 10,000 paired whole-deal resamples within
+source, holding the fitted fractions fixed. These intervals omit fitting
+uncertainty. The inputs were previously inspected, so this is a lead for
+fresh validation. We had bot identities here. A real table would need
+a profile learned from observable choices before the current deal.
+There is no new human evidence or game result from this check.
