@@ -2054,3 +2054,37 @@ Use all 512 opportunities for trained minus current as primary, initial
 minus current as secondary. Resample as above. Keep −0.05 as the
 practical loss boundary. Check sensitivity to individual deals,
 earlier passes and stronger versus weaker estimates descriptively.
+
+#### One-search result
+
+On `6c4c5a0`, 130 of 512 searches preferred Vraag. All 382 other
+choices stayed identical. Among the 130, the runner-up earned more
+46 times, less 61 times and tied 23 times. On the shared machine
+the extra calculation averaged 11 microseconds per opportunity.
+One unchanged non-ask was late in both versions. None missed.
+
+| Policy | Ask | Estimated strength on asks | Made / standing pairs | Change per opportunity (95%) |
+| --- | ---: | ---: | ---: | ---: |
+| Current | 25.4% | 4.26 | 44 / 61 | — |
+| Initial filter | 9.1% | 5.34 | 20.7 / 24.8 | +0.053 (−0.151, +0.257) |
+| Trained filter | 5.8% | 5.64 | 13.9 / 16.2 | +0.032 (−0.204, +0.266) |
+
+Fractional counts integrate over the bid probabilities. The trained
+filter raised conditional success from 72% to 86%, but gave up about
+30 made partnerships while avoiding about 15 failed ones. On the
+39 standing partnerships where the asker estimated under five tricks,
+25 succeeded. A personal estimate is a poor substitute for whether
+the team can make eight. In case 272 the challenger almost always
+preferred Piccolo for −15 over a neutral Vraag exit. In case 325
+it usually passed for +5 instead of losing ten after an overcall.
+
+Keep the reference. At equal time the current player already asked
+less often than on the earlier fixed-sample panel. Both population
+and effort changed, so the difference cannot be attributed to time
+alone. The next comparison should reprice the joint outcome with
+selective volunteers, retaining compatible weaker hands. Test both
+players against several fixed partner behaviours. Count missed wins
+as well as failures avoided, and keep human validation separate.
+The report reader stripped a test harness prefix before the first
+record. All 512 ordered choices and scores or ties were checked
+against the original output without regenerating games.
