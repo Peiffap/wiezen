@@ -11,6 +11,7 @@ import streamlit as st
 
 import practice_review
 import strategy
+from rl.player_names import LABELS
 
 SUIT_NAMES = {"H": "Hearts", "C": "Clubs", "D": "Diamonds", "S": "Spades"}
 
@@ -30,7 +31,7 @@ def bid_name(row):
 
 def search_controls(*, practice=False):
     st.subheader("Analysis")
-    st.caption("Rust · Monte Carlo estimates")
+    st.caption(f"{LABELS['rust_a']} · Monte Carlo estimates")
     prefix = "practice_" if practice else ""
     st.slider("Seconds per bid", 1, 120, key=prefix + "bid_seconds")
     st.slider("Seconds per play", 1, 30, key=prefix + "play_seconds")

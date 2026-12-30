@@ -105,7 +105,7 @@ analysis clocks and pending manual score in this session.
 
 **Play** saves each finished deal without starting analysis. Choose **Next
 deal** to skip review, **Review my moves** to analyze your own decisions or
-**Review all moves** to include the bots. Both requests use Rust A with up
+**Review all moves** to include the bots. Both requests use **Private rollouts** with up
 to 30 seconds per bid and 10 seconds per card per view. You can keep playing.
 Open **Review** and select the saved game to replay it without starting analysis.
 
@@ -136,9 +136,11 @@ Green means complete, teal running, amber queued, orange paused or incomplete,
 and red an error. Play confirms a request once. Open Review for live progress.
 Untouched Play deals show **No review requested**. Open a game and choose
 **Review settings** to change the model and the seconds per bid and play.
-Rust A is the default. On supported builds, **Ordered bids v2** is an
-experimental alternative that uses earlier bids as evidence about unknown
-hands. It adds no evidence when all four hands are fixed.
+**Private rollouts** uses earlier bids and passes during bidding. During card
+play it samples hands consistent with the known cards and rules. On supported
+builds, **Auction-weighted rollouts** also weighs those hands by the auction
+during card play. Actual-deal review fixes all four hands.
+See the [player guide](docs/PLAYER_MODELS.md) for examples and experimental players.
 
 Choose **Review my moves** or **Review all moves**. In a Play game, you
 can also select any recorded bid or card and choose **Analyze this position**

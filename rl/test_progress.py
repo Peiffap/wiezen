@@ -46,7 +46,7 @@ def test_append_separate_batches_and_split_by_clock(tmp_path):
     assert [gaps for _, _, gaps, _, _ in progress.matches(tmp_path)] == [[10, 10], [10]]
     page = progress.render(tmp_path, True)
     assert 'http-equiv="refresh"' in page and "16,384 run deals" in page
-    assert page.count("Against Rust · full rollouts") == 2 and "250 ms per card" in page
+    assert page.count("Against Private rollouts") == 2 and "250 ms per card" in page
     assert "50.0% redeals" in page
     (tmp_path / "repeat.jsonl").write_text("".join(board(1)))
     with pytest.raises(ValueError, match="Duplicate rotation"):

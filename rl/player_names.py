@@ -6,10 +6,10 @@ from pathlib import Path
 LABELS = {
     "inference": "Rust · bid and card inference",
     "ordered": "Rust · ordered auction evidence v1",
-    "ordered_outer_v2": "Rust · ordered auction evidence v2",
+    "ordered_outer_v2": "Auction-weighted rollouts",
     "follow_count": "Rust · follow-suit counts",
     "uniform": "Rust · uniform legal hands",
-    "rust_a": "Rust · full rollouts",
+    "rust_a": "Private rollouts",
     "fixed_shortlist": "Rust · fixed bid shortlist",
     "incumbent_v1": "Rust · early card pruning",
     "incumbent_v2": "Rust · early bid and card pruning",
@@ -18,6 +18,19 @@ LABELS = {
     "adaptive_v2": "Rust · two-trick screening with rechecks",
     "observer_puct_v1": "Network-guided search",
     "policy_only": "Network policy only",
+}
+
+
+DESCRIPTIONS = {
+    "rust_a": (
+        "The engine samples possible deals and plays them forward. Each player sees only "
+        "their hand and public information. Earlier bids and passes influence bidding. "
+        "Card play uses known cards and legal constraints."
+    ),
+    "ordered_outer_v2": (
+        "The engine scores how likely other players were to choose their bids "
+        "and passes on each possible deal. It uses those weights during bidding and card play."
+    ),
 }
 
 

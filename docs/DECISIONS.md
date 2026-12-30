@@ -1,5 +1,13 @@
 # Decisions
 
+## Player names
+
+Use a descriptive name in Play, Assist, Review and new comparisons. Give each
+new model a plain-language definition in the [player guide](PLAYER_MODELS.md)
+or its experimental protocol before benchmarking. Identify the information it
+uses, how it chooses and what changes from the comparison player. Preserve
+stored engine IDs and read older table settings without requiring a reset.
+
 ## Table rules and settlement
 
 Follow the [IWWA rules and scoring table with the agreed extensions](RULES.md).

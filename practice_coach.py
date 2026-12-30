@@ -15,7 +15,7 @@ import rules
 import scoreboard
 import strategy
 from live_advice import SUIT_NAMES, card_name
-from rl.player_names import LABELS
+from rl.player_names import DESCRIPTIONS, LABELS
 from table_ui import table_component
 
 SEATS = ("You", "Left", "Across", "Right")
@@ -279,7 +279,10 @@ _poll = st.components.v2.component(
 )
 
 
-MODELS = {"rust_a": "Rust A", "ordered_outer_v2": "Ordered bids v2 · experimental"}
+MODELS = {
+    "rust_a": LABELS["rust_a"],
+    "ordered_outer_v2": f"{LABELS['ordered_outer_v2']} · experimental",
+}
 SCOPES = {"all": "Original", "personal": "My moves", "everyone": "All moves"}
 
 
@@ -456,7 +459,7 @@ def after_play(key, match):
                 label,
                 key=f"{key}_{scope}",
                 help=(
-                    f"Rust A · up to {review.BID_SECONDS}s per bid and {review.CARD_SECONDS}s per play, per view. "
+                    f"{LABELS['rust_a']} · up to {review.BID_SECONDS}s per bid and {review.CARD_SECONDS}s per play, per view. "
                     + (
                         "Includes the three bots."
                         if scope == "everyone"
@@ -507,10 +510,7 @@ def _settings(key, snapshot, payload, selected, choices, busy):
         model = st.selectbox(
             "Model", models, format_func=MODELS.get, key="review_model"
         )
-        if model == "ordered_outer_v2":
-            st.caption(
-                "Experimental. Uses earlier bids as evidence about unknown hands. Actual-deal hindsight already fixes all four hands."
-            )
+        st.caption(DESCRIPTIONS[model])
         left, right = st.columns(2)
         bid = left.slider("Seconds per bid", 1, 120, key="review_bid_seconds")
         play = right.slider("Seconds per play", 1, 30, key="review_play_seconds")

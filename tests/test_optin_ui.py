@@ -160,9 +160,12 @@ def test_expand_and_switch_model_without_duplicate_work(
     position(2)
     finish()
     assert calls[-2:] == [(2, 5, True)] * 2
-    assert "Ordered" in replay(app)["events"][2]["position"]["saved_model"]
+    assert (
+        "Auction-weighted rollouts"
+        in replay(app)["events"][2]["position"]["saved_model"]
+    )
     app.selectbox(key="position_history_game").select(0).run()
-    assert replay(app)["events"][2]["position"]["saved_model"] == "Rust A"
+    assert replay(app)["events"][2]["position"]["saved_model"] == "Private rollouts"
     app.selectbox(key="saved_review_game").select(mine).run()
     assert replay(app)["events"][1]["position"]["reuse"]
     assert not review.pending(path)

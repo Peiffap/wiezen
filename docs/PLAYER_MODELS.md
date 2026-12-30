@@ -1,0 +1,68 @@
+# How the players decide
+
+**Private rollouts** is the current Play and Assist player. A model answers two
+different questions. Which hidden hands look plausible? How will people play
+if those are their hands? We can change either answer independently.
+
+## In the app
+
+| Player | How it chooses |
+|---|---|
+| **Private rollouts** (formerly Rust A, `rust_a`) | Samples legal deals and estimates each choice's points by playing forward. Future players use their own cards and public information. Bids and passes help price later bids. During play the deal sampler uses known cards and legal constraints such as failure to follow suit. |
+| **Auction-weighted rollouts** (formerly Ordered bids v2, `ordered_outer_v2`) | Rates each possible deal by replaying the other players' earlier auction choices from their own seats. Uses those weights in both bidding and card play. An experimental Review option on supported builds. |
+| **Network-guided search** | A trained network suggests moves and estimates points during a search. Play shows this option when a compatible checkpoint is available. |
+
+In Private rollouts a Vraag raises the weight of hands likely to contribute
+more tricks. The asker anticipates that response, including after passes.
+The partner can still pass, join or overcall. There is no required 5/3 split.
+A review with all the actual hands supplied is a separate hindsight view.
+
+## Experimental choices
+
+These names describe what changes in the comparison. They are not additional
+settings in the live app.
+
+| Card player | What happens after sampling a legal deal |
+|---|---|
+| **Sampled double dummy** | Both sides see that hypothetical layout and play optimally. Average each card's payout across layouts before choosing one card. The player never receives the actual hidden hands. |
+| **Auction-weighted double dummy** | As above, giving greater weight to layouts consistent with earlier bids. |
+| **History-weighted double dummy** | Also considers how well earlier card choices fit those layouts. |
+| **Private correction** | Uses double dummy on many layouts and estimates the difference from a private continuation on a subset. |
+| **Common next lead** | If the player keeps the lead, requires one next lead across compatible layouts instead of choosing separately with sight of each layout. |
+
+The most promising use is **joined Vraag endings**. Partners share an
+objective. Perfect play can still rely on a partner finding a card they
+cannot see is needed. A two-trick lookup table speeds up some exact searches.
+It answers the same question on the same layout, leaving the odds of that
+layout unchanged. Grouping interchangeable ranks is another search shortcut.
+Which physical card to show can still matter to the other players.
+
+| Auction variant | How it interprets a partnership |
+|---|---|
+| **Neutral** | Retains the auction evidence and removes the extra strength assumption for Vraag. |
+| **Standard** | Each additional estimated trick of personal contribution doubles the relative weight of that hypothetical asker hand. This is the current private player's convention. |
+| **Selective** | Each extra trick multiplies that weight by four. |
+| **Bounded** | Strength matters around average hands, but the boost levels off for unusually strong hands. |
+| **Frozen asker profile** | Uses the observed relative frequency of asking in prior synthetic games, grouped by estimated strength and preceding passes. No fitting to a person at the table. |
+| **Open partnership** | Lets simulated bidders judge a partnership with sight of the sampled hands. A diagnostic for the cost of uncertainty. |
+
+For a human-facing comparison, hold the same observer hand and public history
+fixed. Choose one action before revealing the table's style. Show how that
+choice fares separately with neutral, standard and selective players, including
+declines and overcalls. A bot that cooperates well with its own copies can
+still give poor advice against people.
+
+## Reading a signal
+
+Both defenders in bridge still have private hands. [Lia's carding conventions](https://intobridge.com/blog/lias-carding-explained/)
+illustrate why the same high card can encourage a suit, indicate its length,
+or serve another purpose. In [Skat research](https://ieee-cog.org/2019/papers/paper_123.pdf),
+the likelihood of an observed move under possible hands helps distinguish them.
+
+For Wiezen, keep the expensive search shared within a group. Test the choice
+of high or low separately for leads, follows, ruffs and discards. Compare
+people who ignore the rank, read the intended convention or read it the other
+way. Let opponents use the same public clues. A forced card gives no evidence
+of rank preference. Score actual points after everyone responds.
+
+[Experimental methods and results](https://github.com/Peiffap/wiezen/blob/e1decd3c4439969c1ae1bf7a8c91146f631e81ec33fc02fc9b6a85ed422a081c/docs/ENDGAME_SEARCH.md)
