@@ -230,3 +230,62 @@ depth, both times (microseconds), both node counts and future team
 tricks. The `fast` rows give board, threshold result, elapsed time,
 full trick count, cumulative time, nodes and table hits. Missing answers
 use 99. Results describe one local run.
+
+### What contraction saves
+
+Both original searches already used the engine's rank contraction. On one
+fixed deal, cards in a sequence can represent one another. Only ranks
+removed on **completed** tricks bridge gaps. A second optimization borrows
+the idea of [partition search](https://web.cecs.pdx.edu/~bart/cs510games-summer2002/papers/partition.pdf).
+Back up which ranks mattered to the trick winners in a proof. If a losing
+alternative uses a card below every necessary rank in its suit, the same
+proof rules out other low cards in that suit. Apply this locally within a
+node. A cache hit on different physical ranks disables that extra shortcut
+for the proof. Neither shortcut implies that two real cards communicate
+the same information to a human.
+
+On 48 five-trick positions the exact results agreed in all three modes.
+Times are local sums in a fixed order. Node counts are the more repeatable
+comparison. All three modes keep the same bound search and instrumentation.
+
+| Candidate handling | Nodes | Total ms |
+|---|---:|---:|
+| All physical cards | 40,594 | 3.661 |
+| Ordinary contraction | 26,214 | 2.264 |
+| Contraction plus proof skips | 16,185 | 1.770 |
+
+That is 35% fewer nodes from ordinary contraction and another 38% from
+proof skips. In this run the final search matched all 192 original
+scores. It ran 23.88× faster in aggregate at six tricks, while at
+three tricks initialization made it slightly slower. On the 48 full deals
+it proved 29 threshold answers and finished two complete scores. A change
+of two threshold answers in one timed run is weak evidence. Discarding
+unsolved layouts would introduce selection bias.
+
+The extra `control` rows contain board, mode (0 all cards or 1 ordinary
+contraction), microseconds, nodes and contracted cards. The `saved` rows
+give board, depth, ordinary contracted cards and additional skips for the
+final method. To run the separate randomized regression use
+`uv run --no-sync cargo test --locked --release --manifest-path rust/Cargo.toml --features ending-clock contraction_preserves_the_physical_result`.
+
+The separate check on 1,024 fresh joined Vraag endings matched the
+uncontracted search on all 4,608 trick targets. This verifies the tested
+perfect-information answers, with both sides using the same bound logic.
+
+### Where this applies in the reference
+
+The [reference](../rust/src/search.rs) already contracts sequences.
+It protects exposed cards and separates some winning sequences in second
+and third hand because the next player sees the physical rank. Leads and
+discards can carry information too. The new skip proves a threshold on
+one layout against optimal replies. It cannot certify equal review values,
+or identical partner reactions, for two real moves.
+
+Use such skips inside a fixed-layout calculation. At the real decision,
+reuse only a payout proved across all compatible histories and replies,
+or prune a dominated action if even its upper bound cannot beat a common
+alternative's lower bound across those layouts. Keep unresolved cards
+available to private search. If the bound depends on the sampled deals,
+use it to prioritize work and confirm the choice on fresh private draws.
+A timed-out layout stays in the sample with a fallback. Excluding it would
+favor deals that were easy for the solver.

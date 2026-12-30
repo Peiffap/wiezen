@@ -65,6 +65,21 @@ impl Position {
         Ok(())
     }
 
+    #[cfg(feature = "ending-clock")]
+    pub(super) fn contest(self, last: Card, winner: u8, spent: u64) -> u64 {
+        let card = if winner == self.next {
+            last
+        } else {
+            self.winning.unwrap().card
+        };
+        let suit = 8191u64 << (card.suit as u8 * 13);
+        if ((spent ^ self.spent) & suit).count_ones() > 1 {
+            suit & (u64::MAX << card.index())
+        } else {
+            0
+        }
+    }
+
     pub(super) fn legal(self, hand: Hand) -> Hand {
         if let Some(suit) = self.lead {
             return hand.following(suit);

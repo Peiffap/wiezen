@@ -10,6 +10,8 @@ struct Entry {
     low: u8,
     high: u8,
     first: u8,
+    live: u64,
+    deps: u64,
 }
 struct Search {
     table: Vec<Entry>,
@@ -19,6 +21,9 @@ struct Search {
     team: u8,
     nodes: u64,
     hits: u64,
+    mode: u8,
+    groups: u64,
+    skips: u64,
 }
 fn mask(s: usize) -> u64 {
     8191 << (s * 13)
@@ -42,6 +47,9 @@ impl Search {
             team: (1 << pos.spec.declarer.0) | (1 << pos.spec.partner.unwrap().0),
             nodes: 0,
             hits: 0,
+            mode: 2,
+            groups: 0,
+            skips: 0,
         }
     }
     fn ours(&self, p: u8) -> bool {
@@ -80,7 +88,7 @@ impl Search {
     }
     // A leader can cash consecutive top cards of a single suit. Stop
     // before ANY other hand could ruff, even the leader's partner.
-    fn cash(&self, h: [Hand; 4], live: u64, p: u8, goal: u8) -> bool {
+    fn cash(&self, h: [Hand; 4], live: u64, p: u8, goal: u8) -> Option<u64> {
         for s in 0..4 {
             let suit = mask(s);
             let lead = h[p as usize].0 & suit;
@@ -93,23 +101,29 @@ impl Search {
                 || h.iter()
                     .all(|x| x.0 & self.trumps == 0 || (x.0 & suit).count_ones() >= u32::from(goal))
             {
-                return true;
+                return Some(suit & (u64::MAX << top.trailing_zeros()));
             }
         }
-        false
+        None
     }
 
     fn wins(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<bool, String> {
+        Ok(self.prove(pos, h, need)?.0)
+    }
+
+    // Only ranks needed by a proof must keep their relative order.
+    // The returned mask includes every rank above each critical winner.
+    fn prove(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<(bool, u64), String> {
         self.nodes += 1;
         if self.nodes.is_multiple_of(512) {
             budget::check_time()?;
         }
         if need == 0 {
-            return Ok(true);
+            return Ok((true, 0));
         }
         let left = pos.left.div_ceil(4);
         if need > left {
-            return Ok(false);
+            return Ok((false, 0));
         }
         let ours = self.ours(pos.next);
         let boundary = pos.left.is_multiple_of(4);
@@ -124,11 +138,16 @@ impl Search {
             entry = self.table[slot];
             if entry.key == key {
                 self.hits += 1;
+                // A relative-order hit on different physical ranks proves
+                // the value, but its original dependency bits are unsafe.
+                if entry.live != live {
+                    entry.deps = u64::MAX;
+                }
                 if entry.low >= need {
-                    return Ok(true);
+                    return Ok((true, entry.deps));
                 }
                 if entry.high < need {
-                    return Ok(false);
+                    return Ok((false, entry.deps));
                 }
             } else {
                 entry = Entry {
@@ -136,11 +155,13 @@ impl Search {
                     low: 0,
                     high: left,
                     first: 99,
+                    live,
+                    deps: 0,
                 };
             }
             let goal = if ours { need } else { left + 1 - need };
-            if self.cash(h, live, pos.next, goal) {
-                return Ok(ours);
+            if let Some(mask) = self.cash(h, live, pos.next, goal) {
+                return Ok((ours, mask));
             }
             // Whichever hand has the highest trump can always win one.
             let trump = live & self.trumps;
@@ -148,15 +169,21 @@ impl Search {
                 let top = 1u64 << (63 - trump.leading_zeros());
                 let winner = (0..4).find(|&p| h[p].0 & top != 0).unwrap();
                 if self.ours(winner as u8) && need == 1 {
-                    return Ok(true);
+                    return Ok((true, self.trumps & (u64::MAX << top.trailing_zeros())));
                 }
                 if !self.ours(winner as u8) && need == left {
-                    return Ok(false);
+                    return Ok((false, self.trumps & (u64::MAX << top.trailing_zeros())));
                 }
             }
         }
         let hand = h[pos.next as usize];
-        let choices = Ranks::default().choices(pos.legal(hand), pos.spent);
+        let legal = pos.legal(hand);
+        let choices = if self.mode == 0 {
+            legal
+        } else {
+            Ranks::default().choices(legal, pos.spent)
+        };
+        self.groups += u64::from((legal.0 ^ choices.0).count_ones());
         let mut ordered = [(0i16, 0u8); 13];
         let mut n = 0;
         for card in choices.cards() {
@@ -182,14 +209,40 @@ impl Search {
             n += 1;
         }
         let mut result = !ours;
+        let mut deps = 0;
+        let mut skip = 0u64;
         for &(_, i) in &ordered[..n] {
+            if skip & (1 << i) != 0 {
+                self.skips += 1;
+                continue;
+            }
             let (next, hands) = after(pos, h, Card::from_index(i));
             let got = next.left.is_multiple_of(4) && self.ours(next.next);
-            if self.wins(next, hands, need - u8::from(got))? == ours {
+            let (answer, mut proof) = self.prove(next, hands, need - u8::from(got))?;
+            if next.left.is_multiple_of(4) {
+                proof |= pos.contest(Card::from_index(i), next.next, next.spent);
+            }
+            let suit = mask((i / 13) as usize);
+            let above = suit & (u64::MAX << i);
+            // The chosen card is the bottom of its run. A higher member
+            // used later in the proof pins the whole contracted run.
+            let outside = live & above & !hand.0;
+            let run = above & hand.0 & (outside.isolate_lowest_one().wrapping_sub(1));
+            if proof & run != 0 {
+                proof |= above;
+            }
+            if answer == ours {
+                deps = proof;
                 result = ours;
                 entry.first = i;
                 break;
             }
+            // Swapping this low card with another below every contested
+            // winner leaves every trick winner in this proof unchanged.
+            if self.mode >= 2 && proof & (1 << i) == 0 {
+                skip |= suit & !proof;
+            }
+            deps |= proof;
         }
         if boundary {
             if result {
@@ -197,9 +250,10 @@ impl Search {
             } else {
                 entry.high = entry.high.min(need - 1)
             }
+            entry.deps |= deps;
             self.table[slot] = entry;
         }
-        Ok(result)
+        Ok((result, deps))
     }
 }
 
@@ -242,6 +296,22 @@ fn check(mut g: Game, n: usize) -> Result<(), String> {
         let can = table.wins(pos, g.hands, goal)?;
         let exact = table.count(pos, g.hands, goal, can)?;
         let fast = t.elapsed().as_micros();
+        if k == 5 {
+            for mode in 0..=1 {
+                let t = Instant::now();
+                let mut control = Search::new(pos);
+                control.mode = mode;
+                let yes = control.wins(pos, g.hands, goal)?;
+                assert_eq!(control.count(pos, g.hands, goal, yes)?, exact);
+                println!(
+                    "control {n} {mode} {} {} {}",
+                    t.elapsed().as_micros(),
+                    control.nodes,
+                    control.groups
+                );
+            }
+        }
+        println!("saved {n} {k} {} {}", table.groups, table.skips);
         let won: u8 = (0..4)
             .filter(|&p| table.ours(p))
             .map(|p| pos.won[p as usize])
@@ -299,4 +369,46 @@ fn run() -> Result<(), String> {
 #[pyfunction]
 pub(in crate::table) fn fast_tricks() -> PyResult<()> {
     run().map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+#[test]
+fn contraction_preserves_the_physical_result() {
+    let mut skipped = 0;
+    let mut contracted = 0;
+    let mut n = 0;
+    for seed in 0xebd4_0000_0000_0000..=u64::MAX {
+        let mut g = Game::deal(seed);
+        if !g.legal().contains(&53) {
+            continue;
+        }
+        g.step(53).unwrap();
+        for p in 0..3 {
+            g.step(if p == n % 3 { 54 } else { 52 }).unwrap();
+        }
+        let mut rng = StdRng::seed_from_u64(seed ^ 0xb271_3421);
+        let depth = 3 + n % 4;
+        while g.records.len() < 52 - 4 * depth {
+            let card = *crate::seeded::pick(&g.legal(), &mut rng).unwrap();
+            g.step(card).unwrap();
+        }
+        let pos = g.position();
+        let mut plain = Search::new(pos);
+        plain.mode = 0;
+        let mut grouped = Search::new(pos);
+        // Probe every threshold, including both sides of the actual result.
+        for target in 1..=depth as u8 {
+            assert_eq!(
+                plain.wins(pos, g.hands, target).unwrap(),
+                grouped.wins(pos, g.hands, target).unwrap(),
+                "deal {n}, target {target}"
+            );
+        }
+        skipped += grouped.skips;
+        contracted += grouped.groups;
+        n += 1;
+        if n == 1024 {
+            break;
+        }
+    }
+    assert!(contracted > 0 && skipped > 0);
 }
