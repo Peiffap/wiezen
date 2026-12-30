@@ -903,6 +903,17 @@ has its seed, then four groups (baseline, hint, winners, both) with
 threshold answer, threshold nodes, final trick count and total nodes.
 An answer of 99 means unknown. No training or human deals are involved.
 
+### Full-layout results
+
+On all 384 layouts the four methods each finished only four exact trick
+counts. The baseline proved make or set 107 times. Trying an earlier
+cutoff move first reduced that to 80 (10 gains and 37 losses). Counting
+sure winners alone proved 110 (three gains and no losses), and combining
+both proved 81. Use only the winner check in the joint auction experiment.
+The native test reported success and all 384 rows passed the independent
+checks. The shell returned 145 following a cooling suspension. Treat this
+as fixed-node development evidence only, with no speed claim.
+
 ## Does a solver buy better bids at longer clocks?
 
 Compare the same **decision**, keeping Rust A's private auction replies,
@@ -916,25 +927,30 @@ never sees the actual asker's hand.
 * Tail plays seven tricks by the earlier one-trick full-information
   policy, then solves all six remaining tricks exactly.
 * Full attempt first spends up to 16,384 proof nodes on the entire
-  layout, asking for eight tricks first, then the exact score. Use both
-  opening shortcuts, rank grouping and proof-based skips. Use 16,384
+  layout, asking for eight tricks first, then the exact score. Use the
+  winner check, rank grouping and proof-based skips. Use 16,384
   table slots instead of 131,072 on this short probe. If unfinished,
   use Tail and respect any proven make or set bound. Neither variant
   discards a layout because the solver hit the node limit. As for A, a
   clock interruption drops the whole incomplete comparison.
 
-Use 128 Vraag opportunities and 128 Meegaan opportunities at 250 ms
-each. Repeat the first 64 per role at 2 s and first 24 at 10 s. These
+Use 64 Vraag opportunities and 64 Meegaan opportunities at 250 ms
+each. Repeat the first 24 per role at 2 s and first 12 at 10 s. These
 are nested comparisons, never additional independent deals. Rotate
 through the four positions to ask and the three positions to volunteer.
 For each index take the first reaching deal in its own 2,048-seed block
-starting at 0xebed000000000000 or 0xebee000000000000 respectively.
+from 0xebed000000000000 or 0xebee000000000000 respectively,
+using indices starting at 240. Two earlier four-lane trials at index zero
+stopped on host speed limits after 35 decisions each. Exclude both.
 All prior decisions come from private Rust A at 16 sweeps. This balances
 opportunities, so the frequency of offers in the sample cannot estimate
 a table's natural join rate.
 
 Rotate method order. Use the same search seed and a single thread per
-decision, with four independent boards in parallel. Lock choices before
+decision, with two independent boards in parallel, one per role. Combine all five
+methods below in one run to share the A control. A host cooling flag
+(WIEZEN_BID_COOL) may delay a new decision but never pause its clock.
+Record speed limits and interpret throughput only on this shared host. Lock choices before
 settlement. Play each distinct action through on the original synthetic
 deal, with common seeds by phase and turn, private Rust A at 16 bidding
 and 8 card sweeps. Retain all agreements and report any failure to finish
@@ -990,9 +1006,7 @@ private settlement after commitment is used for grading. Report how many
 extra asks actually find partners and how they score, since escaping
 every bad partnership on paper can make weak asks look too safe.
 
-Run the same clock protocol at
-`table::positions::double_dummy::offer::bid_dd::partnership::comparison`.
-The three work fields now count repriced alternatives, distinct solver
-calls and cached trick totals used. The counts cover work in interrupted
-comparisons. Compare against the concurrent A control, not a pooled A
-from the other test. Repeated deals across studies are not new evidence.
+Open and the 50/50 mixture are the fourth and fifth groups of the
+same biddd row. For those two groups the three work fields count repriced
+alternatives, distinct solver calls and cached trick totals used.
+Repeated positions across clocks are not independent.

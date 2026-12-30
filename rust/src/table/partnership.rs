@@ -114,12 +114,6 @@ pub(super) fn price<const MIX: bool>(
 }
 
 #[test]
-#[ignore = "offline sampled partnership choices"]
-fn comparison() {
-    panel([price::<false>, price::<true>]);
-}
-
-#[test]
 fn three_partitions_cover_twelve_ordered_pairs() {
     for seed in 0..16 {
         let g = Game::deal(seed);
