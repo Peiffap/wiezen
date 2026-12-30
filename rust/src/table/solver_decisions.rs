@@ -233,6 +233,7 @@ fn free_relead_recovers_solver_for_every_card() {
 pub(super) fn parallel(study: &str) -> Result<(), String> {
     use rayon::prelude::*;
     let (base, blocks) = match study {
+        "consensus" => (0xebfd_0000_0000_0000u64, 384),
         "fixed_cards" => (0xebe5_0000_0000_0000u64, 384),
         "signals" => (0xebe6_0000_0000_0000, 384),
         "roles" => (0xebe8_0000_0000_0000, 64),
@@ -247,7 +248,7 @@ pub(super) fn parallel(study: &str) -> Result<(), String> {
                 if study.ends_with("roles") {
                     roles(base + i as u64, i, study == "mixed_roles")
                 } else {
-                    board(base, i, study == "signals")
+                    board(base, i, study)
                 }
             })
             .collect();
@@ -258,7 +259,8 @@ pub(super) fn parallel(study: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn board(base: u64, i: usize, signals: bool) -> Result<String, String> {
+fn board(base: u64, i: usize, study: &str) -> Result<String, String> {
+    let signals = study == "signals";
     let seed = base + i as u64;
     let depth = 4 + i % 3;
     let turn = (i / 3) % 4;
@@ -304,7 +306,7 @@ fn board(base: u64, i: usize, signals: bool) -> Result<String, String> {
         }
         return Ok(line);
     }
-    let (n, [low, high]) = fixed_solver(&g, key, &cards)?;
+    let (n, [low, high], stable) = fixed_solver(&g, key, &cards)?;
     let ids = [pick, low, high];
     let mut line = header;
     line.push_str(&format!(" {n}"));
@@ -314,6 +316,9 @@ fn board(base: u64, i: usize, signals: bool) -> Result<String, String> {
             slot.insert(settle(g.clone(), id, follow)?);
         }
         line.push_str(&format!(" {id} {}", points[&id]));
+    }
+    if study == "consensus" {
+        line.push_str(&format!(" {}", u8::from(stable)));
     }
     Ok(line)
 }
@@ -326,7 +331,14 @@ fn parallel_boards_match_serial() {
         .build()
         .unwrap();
     for signals in [false, true] {
-        let one = |i| board(0xebe7_0000_0000_0000, i, signals).unwrap();
+        let one = |i| {
+            board(
+                0xebe7_0000_0000_0000,
+                i,
+                if signals { "signals" } else { "consensus" },
+            )
+            .unwrap()
+        };
         let serial: Vec<_> = (0..24).map(one).collect();
         assert!(serial.iter().any(|r| r.split_whitespace().count() > 2));
         let parallel: Vec<_> = pool.install(|| (0..24).into_par_iter().map(one).collect());
@@ -334,7 +346,23 @@ fn parallel_boards_match_serial() {
     }
 }
 
-fn fixed_solver(g: &Game, key: u64, cards: &[Card]) -> Result<(usize, [usize; 2]), String> {
+// Both disjoint groups must strictly prefer the pooled winner.
+fn consensus(first: &[i64], total: &[i64]) -> bool {
+    let b = best(total);
+    (0..total.len())
+        .all(|i| i == b || (first[b] > first[i] && total[b] - first[b] > total[i] - first[i]))
+}
+
+#[test]
+fn ties_and_disagreement_defer_to_private_search() {
+    assert!(consensus(&[-1, 0, -1], &[-4, -2, -5]));
+    assert!(!consensus(&[0, 0], &[1, 0]));
+    assert!(!consensus(&[1, 0], &[1, 0]));
+    assert!(!consensus(&[2, 0], &[1, 0]));
+    assert!(!consensus(&[0, 2], &[0, 0]));
+}
+
+fn fixed_solver(g: &Game, key: u64, cards: &[Card]) -> Result<(usize, [usize; 2], bool), String> {
     let pos = g.position();
     let bank = sampler(g)?;
     let mut left = bank.layouts();
@@ -344,6 +372,8 @@ fn fixed_solver(g: &Game, key: u64, cards: &[Card]) -> Result<(usize, [usize; 2]
 
     let mut n = 0;
     let mut ids = [0; 2];
+    let mut first = [0i64; 6];
+    let mut stable = false;
     for (id, limit) in ids.iter_mut().zip([32, 256]) {
         while n < limit && left > 0 {
             let h = unique(&bank, &mut rng, &mut swaps, &mut left)?;
@@ -352,11 +382,17 @@ fn fixed_solver(g: &Game, key: u64, cards: &[Card]) -> Result<(usize, [usize; 2]
                 *sum += i64::from(x)
             }
             n += 1;
+            if n == 16 {
+                first = totals;
+            }
+            if n == 32 {
+                stable = consensus(&first[..cards.len()], &totals[..cards.len()]);
+            }
         }
         *id = cards[best(&totals[..cards.len()])].index() as usize;
     }
 
-    Ok((n, ids))
+    Ok((n, ids, stable))
 }
 
 // Absolute public play index pairs the streams even after divergence.
@@ -388,7 +424,8 @@ fn roles(seed: u64, i: usize, mixed: bool) -> Result<String, String> {
             let id = if cards.len() == 1 {
                 cards.cards().next().unwrap().index() as usize
             } else if Some(table.position().next) == target {
-                let (n, [_, id]) = fixed_solver(&table, key, &cards.cards().collect::<Vec<_>>())?;
+                let (n, [_, id], _) =
+                    fixed_solver(&table, key, &cards.cards().collect::<Vec<_>>())?;
                 calls += 1;
                 samples += n;
                 id

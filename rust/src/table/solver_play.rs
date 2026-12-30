@@ -349,7 +349,11 @@ pub(in crate::table) fn solver_match(
         (false, false, None) => "match",
         (true, false, None) => "long",
         (false, true, None) => "seat",
-        (false, false, Some(name @ ("fixed_cards" | "signals" | "roles" | "mixed_roles"))) => name,
+        (
+            false,
+            false,
+            Some(name @ ("consensus" | "fixed_cards" | "signals" | "roles" | "mixed_roles")),
+        ) => name,
         (false, false, Some("second")) => "second",
         (true, false, Some("second")) => "second_long",
         (false, false, Some("decisions")) => "decisions",
@@ -374,7 +378,10 @@ pub(in crate::table) fn solver_match(
     matches(study).map_err(pyo3::exceptions::PyValueError::new_err)
 }
 fn matches(study: &str) -> Result<(), String> {
-    if matches!(study, "fixed_cards" | "signals" | "roles" | "mixed_roles") {
+    if matches!(
+        study,
+        "consensus" | "fixed_cards" | "signals" | "roles" | "mixed_roles"
+    ) {
         return decisions::parallel(study);
     }
     assert_eq!(rayon::current_num_threads(), 1);

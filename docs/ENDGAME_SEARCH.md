@@ -2088,3 +2088,29 @@ as well as failures avoided, and keep human validation separate.
 The report reader stripped a test harness prefix before the first
 record. All 512 ordered choices and scores or ties were checked
 against the original output without regenerating games.
+
+### Can two small solver samples identify safe shortcuts?
+
+Use `solver_match(panel="consensus")` with the experimental extension
+on 24,576 new scripted joined Vraag boards from 0xebfd000000000000,
+with the fixed-search seat, depth and partner schedule above. Use
+seven workers across independent boards. The previously stopped panel
+remains excluded. This development check tests a new decision rule.
+
+Split the first 32 distinct compatible layouts into consecutive groups
+of 16. Use their pooled solver choice only when both groups prefer it
+strictly to every alternative. Otherwise use the ordinary 32-sweep
+private choice, including when fewer than 32 layouts exist. Freeze
+the indicator before sampling any more layouts. Keep the 256-layout
+solver as a separate comparator. Each eligible fixed-search row ends
+in the indicator. Only the acting hand and public observations inform
+any of the choices. Replay and settle each different action once.
+
+Primary outcome is hybrid minus private seat points per eligible deal,
+including ties. Use 10,000 paired whole-deal resamples with seed
+20261231. Report the 95% interval, triggers, changed moves, outcomes
+and adverse examples. Also compare both solver budgets to private play
+and count when the larger solver reverses an accepted recommendation.
+A lower bound above −0.05 and at least 25% coverage justify a separate
+equal-clock test. Stop otherwise. This experiment runs the controls
+on every eligible board and cannot measure elapsed savings.
