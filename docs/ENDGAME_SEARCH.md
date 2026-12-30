@@ -491,3 +491,32 @@ partnership player. The longer-clock advantage is uncertain. Neither test
 covers bidding, early play, unfamiliar partner behavior or other contracts.
 Keep the solver offline. An important follow-up is to change only one
 seat, leaving its partner on private search.
+
+### One solver with a private partner
+
+Run `m.solver_match(single=True)` on 384 further synthetic joined deals,
+20 ms from the last six tricks. Keep the same prefixes, order rotation
+and physical card rules within a deal. In each of four endings replace
+just one player with fast double dummy. The partner and both opponents
+use Rust A. The `seat` record repeats the short-clock format in order of
+asker, partner, then the two defenders clockwise from the asker. The
+first work block covers all three Rust A seats, the second the solver.
+
+Average the solver's own seat points over its four roles on each deal.
+This equals its advantage over putting Rust A in all seats and averaging
+their scores on the same board, since that sum is exactly zero. Use all
+deals including ties and clock misses. Report a paired 95% interval by
+resampling deals within the three partner offsets 10,000 times. Raw role
+scores confound role and policy. This is a separate transfer screen with
+private partners, without a direct comparison to two solver seats.
+
+Across the 384 deals the one-seat player earned +0.052 points per
+game (95% interval −0.025 to +0.130). It came out ahead on 86 boards,
+tied on 242 and lost on 56. On its worst board (16995459093789409482)
+the declaring team scored −6 with the solver in either declaring seat
+and +2 or +3 when the solver defended. Dropping any single deal left
++0.040 to +0.063. Excluding the nine deals with a missed decision or
+an overrun left +0.058. Of 5,138 solver calls one missed and nine
+overran. Of 15,113 Rust A calls three missed and ten overran.
+A one-seat benefit is plausible but uncertain. The earlier team test
+used different boards and changed two seats at once.

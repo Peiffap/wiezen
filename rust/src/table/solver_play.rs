@@ -231,8 +231,30 @@ fn every_root_matches_plain_minimax() {
     assert!(covered.iter().flatten().all(|&n| n > 0));
 }
 
-// Switch both seats together and repeat from exactly the same public history.
-fn finish(mut g: Game, seed: u64, mode: Mode, declaring: bool, ms: u64) -> Result<String, String> {
+// In a single-seat rotation the solver has an ordinary private partner.
+fn seats(pos: Position) -> [u8; 4] {
+    let asker = pos.spec.declarer.0;
+    let partner = pos.spec.partner.unwrap().0;
+    let mut defenders = (1..4).map(|i| (asker + i) % 4).filter(|&p| p != partner);
+    [
+        asker,
+        partner,
+        defenders.next().unwrap(),
+        defenders.next().unwrap(),
+    ]
+}
+
+fn team(pos: Position, slot: usize, single: bool) -> u8 {
+    if single {
+        1 << seats(pos)[slot]
+    } else {
+        (0..4)
+            .filter(|&p| side(pos, p) == slot.is_multiple_of(2))
+            .fold(0, |mask, p| mask | (1 << p))
+    }
+}
+
+fn finish(mut g: Game, seed: u64, mode: Mode, players: u8, ms: u64) -> Result<String, String> {
     let d = g.position().spec.declarer.0 as usize;
     let mut calls = [0; 2];
     let mut us = [0u128; 2];
@@ -241,7 +263,7 @@ fn finish(mut g: Game, seed: u64, mode: Mode, declaring: bool, ms: u64) -> Resul
     let mut late = [0; 2];
     while g.phase == Phase::Play {
         let pos = g.position();
-        let k = usize::from(side(pos, pos.next) == declaring);
+        let k = usize::from(players & (1 << pos.next) != 0);
         let legal = g.legal();
         let options = baseline::card_choices(&g, false).kept;
         let (key, alias) = budget::sweep_seeds(seed, g.records.len() as u64);
@@ -277,14 +299,19 @@ fn finish(mut g: Game, seed: u64, mode: Mode, declaring: bool, ms: u64) -> Resul
 }
 
 #[pyfunction]
-#[pyo3(signature=(longer=false))]
-pub(in crate::table) fn solver_match(longer: bool) -> PyResult<()> {
-    matches(longer).map_err(pyo3::exceptions::PyValueError::new_err)
+#[pyo3(signature=(longer=false, single=false))]
+pub(in crate::table) fn solver_match(longer: bool, single: bool) -> PyResult<()> {
+    matches(longer, single).map_err(pyo3::exceptions::PyValueError::new_err)
 }
-fn matches(longer: bool) -> Result<(), String> {
+fn matches(longer: bool, single: bool) -> Result<(), String> {
     assert_eq!(rayon::current_num_threads(), 1);
     let mut n = 0;
-    let (base, ms, count) = if longer {
+    if longer && single {
+        return Err("single seat uses the short clock".into());
+    }
+    let (base, ms, count) = if single {
+        (0xebdc_0000_0000_0000u64, 20, 4)
+    } else if longer {
         (0xebdb_0000_0000_0000u64, 100, 2)
     } else {
         (0xebda_0000_0000_0000, 20, 4)
@@ -296,16 +323,21 @@ fn matches(longer: bool) -> Result<(), String> {
         let mut games = vec![String::new(); count];
         for i in 0..count {
             let slot = (n + i) % count;
-            let mode = if slot < 2 { Mode::Fast } else { Mode::Shallow };
+            let mode = if single || slot < 2 {
+                Mode::Fast
+            } else {
+                Mode::Shallow
+            };
             games[slot] = finish(
                 g.clone(),
                 seed ^ 0xad12_b7aa_b201_005e,
                 mode,
-                slot % 2 == 0,
+                team(g.position(), slot, single),
                 ms,
             )?;
         }
-        println!("match {seed} {}{}", n % 3, games.concat());
+        let tag = if single { "seat" } else { "match" };
+        println!("{tag} {seed} {}{}", n % 3, games.concat());
         n += 1;
         if n == 384 {
             break;
@@ -313,4 +345,21 @@ fn matches(longer: bool) -> Result<(), String> {
     }
     assert_eq!(n, 384);
     Ok(())
+}
+
+#[test]
+fn one_seat_per_role() {
+    for partner in 0..3 {
+        let g = (0..128)
+            .find_map(|s| joined(s, partner, 24).unwrap())
+            .unwrap();
+        let pos = g.position();
+        let masks: [u8; 4] = std::array::from_fn(|i| team(pos, i, true));
+        assert!(masks.iter().all(|m| m.count_ones() == 1));
+        assert_eq!(masks.iter().fold(0, |x, y| x | y), 15);
+        assert_eq!(masks[0] | masks[1], team(pos, 0, false));
+        assert_eq!(masks[2] | masks[3], team(pos, 1, false));
+        assert_eq!(masks[0], 1 << pos.spec.declarer.0);
+        assert_eq!(masks[1], 1 << pos.spec.partner.unwrap().0);
+    }
 }
