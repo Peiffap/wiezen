@@ -1868,3 +1868,35 @@ new indices 16384–17151 only, 192 per opening position. Repeat the
 original contrasts. Also compare responder replacement with each of
 the standard, initial and jointly trained askers fixed across both
 sides. Report results separately from the original 192.
+
+#### Can we avoid relying on a cooperative partner?
+
+Use the first 192 held-out deals now as development data. Keep the 768
+replication deals out of policy selection. No new gameplay is needed.
+The existing ten profiles contain a complete three-by-three comparison
+of current (0), initial (1) and jointly trained (2) players. Independent
+tuning is the remaining profile. The standalone Rust reader indexes those
+settlements without choosing actions from the actual layout.
+
+Choose one pair for opening and one for any preceding passes. For each
+seat, compute its own replacement gain against each of the three possible
+counterparts. Reject a pair if any mean falls below −0.05 points per
+opportunity. This train-only constraint is not a guarantee. Rank
+survivors by the sum of own replacement gains, giving half weight to
+the selected pairing and half to the fixed styles equally. Never tell
+a bidder which counterpart it faces. Measure each unilateral change
+against current play and the actual joint score change for each seat.
+Include ties and unaccepted offers. Neither seat is a guaranteed ally.
+
+```sh
+rustc --edition 2021 --test experiments/joint_selection.rs -o "$OUT/check"
+"$OUT/check"
+rustc --edition 2021 experiments/joint_selection.rs -o "$OUT/select"
+"$OUT/select" "$FIRST" > "$OUT/frozen"
+"$OUT/select" "$FIRST" "$REPLICATION" > "$OUT/test"
+```
+
+The selection from the first output (SHA-256 `957e0df9aefe450659863db1505fc4ff9f64bb0b7729299d56a06e4d1c3a650f`)
+was [2, 0] on opening and [1, 0] after passes. Both use the current
+first response. Freeze these before reading replication payoffs.
+This follow-up was proposed during collection and is exploratory.
