@@ -8,7 +8,9 @@ use crate::auction::convention::{
 use rayon::prelude::*;
 
 fn style<T>(slope: u8, f: impl FnOnce() -> T) -> T {
-    if slope == 1 {
+    if slope == 5 {
+        learned::with(&Model::bounded_signal(), 1., f)
+    } else if slope == 1 {
         f()
     } else {
         learned::with(&Model::slope(f64::from(slope)), 1., f)
@@ -27,7 +29,7 @@ fn choose_root(g: &Game, key: u64, arm: u8) -> Result<(usize, f64), String> {
         4 => Some(joined::<false>),
         _ => None,
     };
-    let pick = style(if arm >= 3 { 1 } else { arm }, || {
+    let pick = style(if matches!(arm, 3 | 4) { 1 } else { arm }, || {
         baseline::select(g, plan, &mut work, Some(&mut review))
     })?;
     assert_eq!(review.actions.len(), g.legal().len());
@@ -109,7 +111,7 @@ fn trust_is_local_and_reference_is_reproduced() {
     invitation.step(53).unwrap();
     let mut hidden = invitation.clone();
     hidden.hands.swap(a as usize, ((a + 2) % 4) as usize);
-    for arm in 0..5 {
+    for arm in 0..=5 {
         assert_eq!(
             choose_root(&invitation, seed, arm).unwrap(),
             choose_root(&hidden, seed, arm).unwrap()
@@ -144,7 +146,7 @@ fn panel_rows(start: usize, f: fn(usize) -> Result<String, String>) {
 
 // One common response to this information set. Source flags select
 // opportunities only at analysis time and never reach the responder.
-fn listen(i: usize) -> Result<String, String> {
+fn listen<const BOUNDED: bool>(i: usize) -> Result<String, String> {
     let (seed, mut g) = prefix(i, 53)?;
     let asker = g.actor().unwrap();
     let t = potential(g.auction, asker, g.hands[asker as usize])?;
@@ -155,7 +157,12 @@ fn listen(i: usize) -> Result<String, String> {
     }
     g.step(53)?;
     let mut picks = Vec::new();
-    for arm in 0..5 {
+    let arms: &[u8] = if BOUNDED {
+        &[0, 1, 2, 5]
+    } else {
+        &[0, 1, 2, 3, 4]
+    };
+    for &arm in arms {
         picks.push(choose_root(&g, seed ^ 0x16ab_4730_801b_dd83, arm)?);
     }
     let mut outcomes = HashMap::new();
@@ -177,5 +184,11 @@ fn listen(i: usize) -> Result<String, String> {
 #[test]
 #[ignore = "first responder against independently selected private asks"]
 fn listeners() {
-    panel_rows(960, listen);
+    panel_rows(960, listen::<false>);
+}
+
+#[test]
+#[ignore = "bounded response on new private asks"]
+fn bounded_listeners() {
+    panel_rows(1440, listen::<true>);
 }

@@ -1232,3 +1232,29 @@ for +6 while A's Piccolo lost 20. Both cases had two prior passes.
 Keep the entire menu in future comparisons. These are synthetic decisions
 from the fixed-work experiment at `590f1f2`. Human calibration is still
 open under [the separate validation design](HUMAN_VRAAG_VALIDATION.md).
+
+### Can the evidence for a strong asker level off?
+
+Compare the reference doubling rule with a smooth alternative on fresh
+opportunities 1440 to 1823. Set x to estimated individual potential minus
+13/4. The alternative relative weight is `3 / (1 + 2 × 2^(−1.5x))`.
+This corresponds to an illustrative one-third chance at average potential.
+Both weights equal one there and have the same local log slope. The
+alternative approaches three at high potential and stays positive on
+weak hands. There is no required trick split. Both tails change.
+
+Use `trust::bounded_listeners` in the same setup with neutral, reference,
+stronger and bounded listeners. The primary outcome is the paired
+difference in responder points, bounded minus reference, conditional on
+a voluntary reference ask. Use 10,000 whole-deal resamples within
+opening position. Report the other two sources separately. Keep every
+menu and all outcomes. Inspect predicted join bias, decisions involving
+other bids, leave-one-out means and exposure to costly mistakes.
+
+As a sensitivity check, give each invitation a probability proportional to
+`1 / (1 + 2 × 2^(−b x))` using b = 0, 1.5 and 3. Average points under
+these selection weights, normalizing within each resample. This assumes
+an artificial sender whose decision depends only on private potential.
+It includes a deliberately favorable model match. The real hand feature
+is used only in evaluation, never supplied to a listener. Neither these
+scenarios nor the voluntary bot asks represent observed human play.

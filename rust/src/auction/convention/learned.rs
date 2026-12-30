@@ -20,6 +20,19 @@ impl Model {
         }
     }
 
+    // Likelihood relative to a one-third chance at average potential.
+    // Same local log slope as the reference, with diminishing returns.
+    #[cfg(feature = "ending-clock")]
+    pub(crate) fn bounded_signal() -> Self {
+        Self {
+            rates: [0.5; 2],
+            ratio: std::array::from_fn(|i| {
+                let t = i as f64 / 12. - 13. / 4.;
+                3. / (1. + 2. * (-1.5 * t).exp2())
+            }),
+        }
+    }
+
     pub(crate) fn fit(rows: &[(f64, [bool; 2])]) -> Self {
         assert!(!rows.is_empty());
         let rates = [0, 1].map(|i| {
@@ -97,4 +110,19 @@ fn selective_asks_change_both_hand_and_table_beliefs() {
         Err(())
     });
     assert!(failure.is_err() && factor(7.).is_none());
+}
+
+#[cfg(feature = "ending-clock")]
+#[test]
+fn bounded_signal_is_smooth_and_has_positive_support() {
+    with(&Model::bounded_signal(), 1., || {
+        assert_eq!(factor(3.25), Some(1.));
+        let mut last = 0.;
+        for i in 0..=156 {
+            let w = factor(f64::from(i) / 12.).unwrap();
+            assert!(last < w && w < 3.);
+            last = w;
+        }
+    });
+    assert!(factor(3.25).is_none());
 }
