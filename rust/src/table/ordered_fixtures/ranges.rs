@@ -5,6 +5,7 @@ use crate::{auction, table::ledger::Ledger, AuctionState, Bid, PlayerId, Rank};
 use rand::{rngs::StdRng, SeedableRng};
 use std::{collections::BTreeSet, env, fs, io::Write};
 
+mod choice;
 mod transfer;
 
 const DRAWS: usize = 64;
@@ -72,6 +73,7 @@ fn probabilities(logs: impl Iterator<Item = f64>) -> Vec<f64> {
 }
 
 struct Bank {
+    events: Vec<Event>,
     board: usize,
     kind: &'static str,
     proposals: Vec<Deal>,
@@ -121,6 +123,15 @@ fn kind(g: &Game) -> &'static str {
 }
 
 fn bank(g: &Game, board: usize, seed: u64, ledger: &mut Ledger) -> Result<Bank, String> {
+    draw(g, board, seed, Some(ledger))
+}
+
+fn draw(
+    g: &Game,
+    board: usize,
+    seed: u64,
+    mut ledger: Option<&mut Ledger>,
+) -> Result<Bank, String> {
     let actor = g.actor().ok_or("no actor")?;
     let local = |s: u8| (s + 4 - actor) % 4;
     let dealer = local(g.auction.dealer);
@@ -144,6 +155,10 @@ fn bank(g: &Game, board: usize, seed: u64, ledger: &mut Ledger) -> Result<Bank, 
     for i in 0..DRAWS {
         let (draw, rollout) = budget::sweep_seeds(seed, i as u64);
         let h = sampler.draw(&mut StdRng::seed_from_u64(draw))?;
+        proposals.push(h);
+        let Some(ledger) = ledger.as_deref_mut() else {
+            continue;
+        };
         let (base, w) = ledger.measure(|| {
             let before = budget::last_tree_visits();
             let result =
@@ -157,7 +172,6 @@ fn bank(g: &Game, board: usize, seed: u64, ledger: &mut Ledger) -> Result<Bank, 
             (result, budget::last_tree_visits() - before)
         })?;
         assert!(w.is_finite() && w > 0.);
-        proposals.push(h);
         current.push(w.ln());
         prior.push(base.ln());
     }
@@ -176,6 +190,7 @@ fn bank(g: &Game, board: usize, seed: u64, ledger: &mut Ledger) -> Result<Bank, 
         }
     }
     Ok(Bank {
+        events,
         board,
         kind: kind(g),
         proposals,
@@ -217,18 +232,11 @@ fn score(b: &Bank, weights: &[f64]) -> (f64, f64, f64) {
     )
 }
 
-// Input is one recorded auction per rotation. Keep the first Rust A view
-// of each type per board, before reading its action. No outcome filters.
-#[test]
-#[ignore = "archived development only"]
-fn ranges() -> Result<(), Box<dyn std::error::Error>> {
-    let input = fs::read_to_string(env::var("WIEZEN_RANGE_INPUT")?)?;
-    let mut out = fs::File::create_new(env::var("WIEZEN_RANGE_OUTPUT")?)?;
-    let mut ledger = Ledger {
-        limit: Some(4_000_000_000),
-        used: 0,
-    };
-    budget::reset_visits();
+fn replay(
+    input: &str,
+    mut ledger: Option<&mut Ledger>,
+    mut visit: impl FnMut(&Game, usize, usize),
+) -> Result<Vec<Bank>, Box<dyn std::error::Error>> {
     let mut kept = BTreeSet::new();
     let mut seeds = BTreeSet::new();
     let mut banks = vec![];
@@ -256,15 +264,40 @@ fn ranges() -> Result<(), Box<dyn std::error::Error>> {
             {
                 let key = 0xeb91_0000_0000_0000 + (row as u64) * 128 + turn as u64;
                 assert!(seeds.insert(key));
-                banks.push(bank(&g, board, key, &mut ledger)?);
+                banks.push(draw(&g, board, key, ledger.as_deref_mut())?);
             }
-            g.step(id.parse()?)?;
+            let id = id.parse()?;
+            if g.declaration.is_none() && g.legal().len() > 1 {
+                visit(&g, board, id);
+            }
+            g.step(id)?;
         }
         assert!(g.phase != Phase::Auction);
         if row % 24 == 23 {
-            println!("progress {} {} {}", row + 1, banks.len(), ledger.used);
+            println!(
+                "progress {} {} {}",
+                row + 1,
+                banks.len(),
+                ledger.as_ref().map_or(0, |l| l.used)
+            );
         }
     }
+    Ok(banks)
+}
+
+// Input is one recorded auction per rotation. Keep the first Rust A view
+// of each type per board, before reading its action. No outcome filters.
+#[test]
+#[ignore = "archived development only"]
+fn ranges() -> Result<(), Box<dyn std::error::Error>> {
+    let input = fs::read_to_string(env::var("WIEZEN_RANGE_INPUT")?)?;
+    let mut out = fs::File::create_new(env::var("WIEZEN_RANGE_OUTPUT")?)?;
+    let mut ledger = Ledger {
+        limit: Some(4_000_000_000),
+        used: 0,
+    };
+    budget::reset_visits();
+    let banks = replay(&input, Some(&mut ledger), |_, _, _| {})?;
     for fold in 0..4 {
         let w = fit(&banks, fold);
         for b in banks.iter().filter(|b| b.board / 102 == fold) {

@@ -1679,3 +1679,88 @@ partner offsets and joint success separately. Keep the original deals
 paired in 10,000 resamples within opening position using seed 20261230.
 A single continuation per choice cannot certify an individual bid.
 The conditional comparison also leaves missed invitations unresolved.
+
+### What happened when the bot chose Vraag?
+
+On the 414 selected hands the search predicted a mean **+1.470** point
+advantage for Vraag. Playing both choices through gave **−0.766** points
+per offer against standard responders (95% interval −1.488 to −0.065).
+Asking did better 171 times, tied 92 and did worse 151. Deal 4184
+illustrates the downside. The player chose Vraag over Pass by 0.31
+expected points. Asking scored −12 in a standing partnership, while
+passing scored +21 against another contract. One outcome cannot tell us
+which prediction was better for this particular hand.
+
+| Standard responders | Offers | Vraag minus next choice | 95% interval |
+|---|---:|---:|---:|
+| Opening bidder | 97 | −3.031 | −4.732 to −1.351 |
+| After one or more passes | 317 | −0.073 | −0.861 to +0.691 |
+
+Partners made eight or more tricks in 128 of 210 standing partnerships.
+Another 25 joins were displaced. There were 116 other overcalls, 12
+alone games and 51 redeals. On the alternative path a passer can later
+join someone else's Vraag. The readback corrected its check for that
+case and separated the test harness prefix from the first record.
+All 1,152 choices matched the original panel without rerunning the games.
+
+The same overall contrast was −0.010 (−0.703 to +0.676) with bounded trust
+and +1.430 (+0.795 to +2.082) with the extra signal disabled. Both paths
+can encounter the changed responders. Selection on the highest search
+estimate can also exaggerate its advantage. These comparisons do not
+identify a single cause or measure how a human would respond.
+
+### Learning to read an auction
+
+[Lockhart et al.](https://arxiv.org/pdf/2011.14124#page=5) estimate how
+likely each player was to have taken their observed actions under a
+proposed deal. Their bridge experiments also test an agent with a fixed
+partner separately from a pair trained together. In Wiezen the partnership
+itself depends on the auction. The first experiment tests the inference
+step alone.
+
+The Rust test `ranges::choice::choice_likelihood` reads the existing
+`WIEZEN_RANGE_INPUT` development archive. Fit a regularized multinomial
+choice model on three groups of 102 deals and test on the fourth, rotating
+through all groups. All four rotations of each deal stay together.
+Normalize over the actual legal bids. Use bid identity, contract family,
+opening position and the acting hand's strength, length and shape.
+For each of 64 legal allocations multiply the probabilities of earlier
+actions by other seats. Replay own actions only to update the public
+state. No player labels, extra Vraag multiplier or required trick counts.
+This is a small approximation using public context at each step. It
+does not learn an arbitrary history-dependent strategy.
+
+Across 6,859 unforced bot decisions without declarations, adding private
+hand features reduced held-out bid log loss from 1.022 to 0.911 nats.
+All four groups improved. Score the same 1,117 observer views on 331
+deals as the earlier comparison. All legal-only losses matched exactly.
+Average within deal, then across deals. Intervals use 10,000 paired
+whole-deal resamples by group with the fits fixed.
+
+| Mean squared high-card point error per other seat | Legal only | Current | Current without extra Vraag signal | Learned choices |
+|---|---:|---:|---:|---:|
+| All histories | 13.192 | 13.129 | 12.465 | 11.967 |
+| Vraag open | 12.558 | 14.048 | 12.456 | 12.459 |
+| Passes only | 12.859 | 12.871 | 12.871 | 12.832 |
+| Piccolo | 14.552 | 12.166 | 12.166 | 10.069 |
+| Abondance (25 deals) | 14.857 | 14.466 | 14.466 | 15.937 |
+| Misérie | 16.044 | 14.136 | 14.136 | 11.482 |
+
+The overall strength difference versus current was −1.162 (−1.557 to
+−0.765). With Vraag open it was −1.589 (−2.149 to −1.014), but the
+difference versus simply removing the signal was +0.003 (−0.207 to
++0.215). Across the other histories on 308 deals, the learned model
+reduced that error by 0.929 (0.504 to 1.342) in a follow-up check.
+Overall individual card ownership loss was 0.67780 versus
+0.69249 current and 0.67706 legal only. The difference versus legal only
+was +0.00074 (−0.00020 to +0.00173). The earlier allocation classifier
+did better at card ownership (0.67613) and worse at strength (12.446).
+Dividing log likelihood by the square root of the number of observations
+gave 0.67628 and 12.088, respectively, in a sensitivity check.
+
+This is evidence about bot choices. High-card points are an imperfect
+proxy for partnership tricks. For a human-facing bidder, validate the
+same choice probabilities on independent voluntary bids including passes.
+Test both the asker's expectation of responses and the prospective
+partner's decision using joint wins and seat points against fixed players.
+Keep the simple removal control, all nonjoins and displaced contracts.
