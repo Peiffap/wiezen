@@ -1467,3 +1467,53 @@ before resampling. The original play streams are excluded. Compare
 pair-only with defender-only, the two individual roles with each
 other, and early with late. These are sensitivity checks on selected
 deals, not fresh population estimates or matched-time comparisons.
+
+### Repeated private play results
+
+At `2a49386` all 254 switches were accounted for, with 228 standing
+partnerships and three new card streams per deal. On the 95 standing
+reference partnerships, the success rate moved from 59.6% with eight
+draws throughout to 70.2% with 32 for the partners only. The gain
+was +1.33 points per partner [+0.76, +1.91]. Improving only the defenders
+cost the partners 1.10 [0.45, 1.78]. Improving everyone yielded +0.35
+[−0.26, +0.93]. On the 91 selective cases the corresponding point
+changes were +1.47, −0.73 and +0.52. Groups overlap.
+
+The apparent advantage for extra work on the joiner alone disappeared.
+Joiner minus asker was −0.09 [−0.62, +0.44] on reference offers and
+−0.29 [−0.83, +0.25] on selective offers. Early minus late was +0.25
+[−0.31, +0.79] and +0.18 [−0.43, +0.77]. No clear reason to specialize
+by role or phase. On 2732 the pair won +2 every time at eight but lost
+6, 8 and 10 at 32 against unchanged defenders. On 3330 they went from
+three losses of six to wins of 2, 3 and 2. Keep private continuations
+with more than one level of partner and defender play in the evaluation.
+
+### Can a frozen partner model interpret a selective invitation?
+
+Use `trust::ask_profile` with the original signal-price input and hash
+above. Fit the existing smoothed invitation likelihood ratio separately
+for zero, one, two and three preceding public passes. Fit on 384 prior
+opportunities per position, using only private potential and whether
+neutral and selective synthetic bidders asked. Apply the selective to
+neutral ratio on top of ordinary bid evidence. This approximates a
+specific change in bidder behavior. The ordinary evidence model need
+not match neutral play exactly.
+
+Use fresh indices 3840 through 4991. Compare neutral, reference, bounded
+and fitted listeners on identical 128-draw banks with the full legal
+menu. Nobody receives the new sender's identity. Play distinct choices,
+Pass and Meegaan with ordinary later listeners and 32 card draws.
+Primary diagnostic is fitted minus bounded mean squared potential
+error on voluntary selective offers. Check voluntary A and neutral
+sources for transfer, plus unselected controls. Keep the two seat
+scores, join errors, effective samples and prior pass splits. Use
+10,000 paired whole-deal resamples within position. Keep the profile
+frozen. A benefit on its training style alone cannot establish
+compatibility with unfamiliar human partners.
+
+This borrows the fixed partner premise of [Lockhart et al.](https://arxiv.org/abs/2011.14124)
+and the distinction between hidden cards and uncertain strategy in
+[Bayes’ Bluff](https://arxiv.org/abs/1207.1411). The previous play
+sensitivity checks vary continuation policies externally. [Pluribus](https://noambrown.com/papers/19-Science-Superhuman_Supp.pdf)
+also gives players a choice of continuation inside search, constrained
+by their own information. That stronger operation is still untested here.

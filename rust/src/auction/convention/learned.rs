@@ -55,7 +55,7 @@ impl Model {
         Self { rates, ratio }
     }
 
-    fn factor(&self, potential: f64, prior: f64) -> f64 {
+    pub(crate) fn factor(&self, potential: f64, prior: f64) -> f64 {
         // The usual bid evidence is already present. Apply only the change
         // in likelihood from ordinary to the predicted mixture of styles.
         let index = (potential * 12.).round() as usize;

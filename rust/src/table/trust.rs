@@ -136,7 +136,7 @@ fn cross() {
     panel_rows(480, row);
 }
 
-fn panel_rows(start: usize, f: fn(usize) -> Result<String, String>) {
+fn panel_rows(start: usize, f: impl Fn(usize) -> Result<String, String> + Sync) {
     for block in (start..start + 384).step_by(12) {
         let rows: Vec<_> = (block..block + 12)
             .into_par_iter()
@@ -200,6 +200,10 @@ fn bounded_listeners() {
 // Each responder sees identical hypothetical deals. Compute the private
 // strength label for sampled hands only after the search has returned.
 fn diagnose(i: usize) -> Result<String, String> {
+    forecast_panel(i, None)
+}
+
+fn forecast_panel(i: usize, fitted: Option<&Model>) -> Result<String, String> {
     let (seed, mut g) = prefix(i, 53)?;
     let asker = g.actor().unwrap();
     let mut line = format!("diagnose {i} {seed} {asker} {}", g.bids.len());
@@ -212,10 +216,21 @@ fn diagnose(i: usize) -> Result<String, String> {
     assert_eq!(state.primary, Some(3));
     let mut actions = Vec::new();
     let mut proposals = Vec::new();
-    for draws in [32, 128] {
-        for arm in [0, 1, 5] {
+    let budgets: &[usize] = if fitted.is_some() { &[128] } else { &[32, 128] };
+    let arms: &[u8] = if fitted.is_some() {
+        &[0, 1, 5, 6]
+    } else {
+        &[0, 1, 5]
+    };
+    for &draws in budgets {
+        for &arm in arms {
             let (choice, bank) = learned::samples::capture(|| {
-                choose_at(&g, seed ^ 0x16ab_4730_801b_dd83, arm, draws)
+                let choose = |a| choose_at(&g, seed ^ 0x16ab_4730_801b_dd83, a, draws);
+                if arm == 6 {
+                    learned::with(fitted.unwrap(), 1., || choose(1))
+                } else {
+                    choose(arm)
+                }
             });
             let (id, ev) = choice?;
             assert_eq!(bank.len(), draws);
@@ -233,7 +248,8 @@ fn diagnose(i: usize) -> Result<String, String> {
                 let signal = match arm {
                     0 => 1.,
                     1 => x.exp2(),
-                    _ => 3. / (1. + 2. * (-1.5 * x).exp2()),
+                    5 => 3. / (1. + 2. * (-1.5 * x).exp2()),
+                    _ => fitted.unwrap().factor(t, 1.),
                 };
                 assert!((w / base - signal).abs() < 1e-10);
                 sum += w;
@@ -246,6 +262,17 @@ fn diagnose(i: usize) -> Result<String, String> {
     }
     let label = potential(g.auction, asker, g.hands[asker as usize])?;
     line += &format!(" {label}");
+    if fitted.is_some() {
+        let mut outcomes = HashMap::new();
+        for action in [52, 54].into_iter().chain(actions) {
+            if let std::collections::hash_map::Entry::Vacant(e) = outcomes.entry(action) {
+                e.insert(impact(&g, seed, action, 32, 1)?);
+            }
+            let v = outcomes[&action];
+            line += &format!(" {} {} {}", v[0], v[1], v[4]);
+        }
+        return Ok(line);
+    }
     let mut outcomes = HashMap::new();
     for action in [52, 54].into_iter().chain(actions) {
         if let std::collections::hash_map::Entry::Vacant(e) = outcomes.entry(action) {
@@ -485,5 +512,45 @@ fn replay_changed(mode: Replay) {
         for r in rows {
             println!("{r}");
         }
+    }
+}
+
+#[test]
+fn equal_sender_profiles_recover_neutral_predictions() {
+    let model = Model::fit(&[(1., [false; 2]), (6., [true; 2])]);
+    let row = forecast_panel(360, Some(&model)).unwrap();
+    let fields: Vec<_> = row.split_whitespace().skip(1).collect();
+    assert_eq!(fields.len(), 42);
+    assert_eq!(fields[7..11], fields[19..23]);
+    assert_eq!(fields[30..33], fields[39..42]);
+}
+
+// A fixed approximation to the change in invitation likelihood from a
+// neutral to a selective sender, conditional on preceding public passes.
+// Neither observed play nor the new sender's identity enters this fit.
+#[test]
+#[ignore = "new synthetic first responses with a frozen profile"]
+fn ask_profile() {
+    let txt = std::fs::read_to_string(std::env::var("WIEZEN_SIGNAL_ROWS").unwrap()).unwrap();
+    let mut groups: [Vec<_>; 4] = std::array::from_fn(|_| Vec::new());
+    for (i, s) in txt
+        .lines()
+        .filter_map(|line| line.split_once("diagnose ").map(|p| p.1))
+        .enumerate()
+    {
+        let r: Vec<_> = s.split_whitespace().collect();
+        assert_eq!(r.len(), 48);
+        assert_eq!(r[0].parse::<usize>().unwrap(), i + 1920);
+        assert_eq!(r[3].parse::<usize>().unwrap(), i % 4);
+        let t = r[31].parse::<f64>().unwrap();
+        assert!((0. ..=13.).contains(&t));
+        groups[i % 4].push((t, [r[4] == "53", r[6] == "53"]));
+    }
+    let models = groups.map(|data| {
+        assert_eq!(data.len(), 384);
+        Model::fit(&data)
+    });
+    for start in [3840, 4224, 4608] {
+        panel_rows(start, |i| forecast_panel(i, Some(&models[i % 4])));
     }
 }
