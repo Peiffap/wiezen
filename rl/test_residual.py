@@ -76,6 +76,11 @@ def test_opponent_pool():
     args = uniform, 41025, 1, 1, False
     baseline, counts = native.rl_pool(*args, ["reference"] * 4)
     assert baseline == native.rl_hybrid(*args)
+    strong, _ = native.rl_pool(*args, ["reference"] * 4, strong=True)
+    assert sum(strong[1]) == 0 and strong[2] != baseline[2]
+    # The switch cannot affect the learner when all seats self-play.
+    own = uniform, 1, 15, 2, True, ["reference"] * 4
+    assert native.rl_pool(*own) == native.rl_pool(*own, strong=True)
     assert not any(c[1] for c in counts)
     changed, actions = native.rl_pool(*args, ["ask"] * 4)
     assert sum(changed[1]) == 0

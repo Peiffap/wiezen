@@ -95,6 +95,7 @@ pub(super) fn rl_hybrid(
         trials,
         train,
         std::array::from_fn(|_| "reference".to_owned()),
+        false,
     )?
     .0)
 }
@@ -158,6 +159,7 @@ impl Style {
 // Vraag opportunities, asks, Meegaan opportunities and joins.
 type Counts = [[u32; 6]; 4];
 #[pyfunction]
+#[pyo3(signature=(predict,seed,learner,trials,train,styles,*,strong=false))]
 pub(super) fn rl_pool(
     predict: Bound<'_, PyAny>,
     seed: u64,
@@ -165,6 +167,7 @@ pub(super) fn rl_pool(
     trials: u32,
     train: bool,
     styles: [String; 4],
+    strong: bool,
 ) -> PyResult<(Match, Counts)> {
     if !(1..=15).contains(&learner) || !(1..=256).contains(&trials) {
         return Err(PyValueError::new_err("invalid seats or trials"));
@@ -176,7 +179,8 @@ pub(super) fn rl_pool(
             return Err(PyValueError::new_err("ordered is evaluation only"));
         }
     }
-    collect(&Frozen(predict), seed, learner, trials, train, pool).map_err(PyValueError::new_err)
+    collect(&Frozen(predict), seed, learner, trials, train, pool, strong)
+        .map_err(PyValueError::new_err)
 }
 
 fn collect(
@@ -186,6 +190,7 @@ fn collect(
     trials: u32,
     train: bool,
     pool: [Style; 4],
+    strong: bool,
 ) -> Result<(Match, Counts), String> {
     let mut counts = [[0; 6]; 4];
     let mut game = Game::deal(seed);
@@ -208,7 +213,9 @@ fn collect(
         }
         let action = if learner & (1 << p) == 0 {
             let mut plan = budget::Plan::timed(Instant::now(), 1, key);
-            plan.fixed = if game.bidding() { 16 } else { 4 };
+            // Double only the Rust outer budget. Keep the learner and historical replay unchanged.
+            let cards = if strong { 8 } else { 4 };
+            plan.fixed = if game.bidding() { 4 * cards } else { cards };
             budget::reset_visits();
             let style = pool[p as usize];
             let policy = if style == Style::Ordered {

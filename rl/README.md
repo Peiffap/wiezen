@@ -543,7 +543,10 @@ bidder (12 fresh deals, excluded from online training). Compare current and
 starting networks with exploration off, identical deals and four rotations.
 The point change per neural seat uses a paired bootstrap over deals.
 Repeated intervals are descriptive. Keep redeals and inspect raw settlements
-in matches-*.jsonl. Fixed 16 bid and 4 play trials per side give different
-work costs. The archived holdout tracks imitation and value error. Neither
+in matches-*.jsonl. Rust now uses 32 bid and 8 card sweeps in both mixed training and
+evaluation. The learner stays at 16 bid and 4 card simulations. Trials
+and sweeps cost different amounts. Start in a new directory with a frozen
+network from the earlier run as the parent. The earlier 16/4 Rust run
+uses revision 5177351, separate seeds and its own optimizer state. The archived holdout tracks imitation and value error. Neither
 it nor these small panels qualify a network for live play. Confirm a frozen
 candidate on independent deals at matched clocks first.

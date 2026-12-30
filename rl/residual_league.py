@@ -14,8 +14,8 @@ from safetensors.torch import load_file, save_file
 from train import native, tensors
 
 POOL = ("reference", "pass", "ask", "join", "raise")
-TRAIN = 0xEBA0000000000000
-TEST = {"reference": 0xEBA1000000000000, "ordered": 0xEBA2000000000000}
+TRAIN = 0xEBB0000000000000
+TEST = {"reference": 0xEBB1000000000000, "ordered": 0xEBB2000000000000}
 
 
 def mask(seats):
@@ -36,7 +36,7 @@ def generate(net, start, counts):
     for i in range(start, start + 16):
         seats, styles = assignment(i)
         ((_, rows), _, _, _), actions = native.rl_pool(
-            predict, TRAIN + i, seats, 4, True, styles
+            predict, TRAIN + i, seats, 4, True, styles, strong=True
         )
         fresh[i % 2].extend(rows)
         for p, values in enumerate(actions):
@@ -78,7 +78,7 @@ def assess(out, games, parent, net):
                     m = mask(seats)
                     for k, predict in enumerate(models):
                         ((contract, _), points, visits, sims), counts = native.rl_pool(
-                            predict, seed, m, 4, False, [style] * 4
+                            predict, seed, m, 4, False, [style] * 4, strong=True
                         )
                         score[k] += (points[seats[0]] + points[seats[1]]) / 8
                         print(
@@ -130,7 +130,12 @@ def run(archive, initial, out, until=None):
         report = out / f"panel-{games}.json"
         if (games == 64 or games % 512 == 0) and not report.exists():
             result = dict(
-                games=games, held=metrics(net, test), counts=counts, identity=identity
+                games=games,
+                held=metrics(net, test),
+                counts=counts,
+                identity=identity,
+                rust_sweeps=[32, 8],
+                neural_trials=[16, 4],
             )
             if games:
                 result["matches"] = assess(out, games, parent, net)
