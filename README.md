@@ -105,14 +105,15 @@ analysis clocks and pending manual score in this session.
 
 **Play** saves each finished deal without starting analysis. Choose **Next
 deal** to skip review, **Review my moves** to analyze your own decisions or
-**Review all moves** to include the bots. Both requests use Rust A with up
+**Review all moves** to include the bots. Both requests use **Private rollouts** with up
 to 30 seconds per bid and 10 seconds per card per view. You can keep playing.
 Open **Review** and select the saved game to replay it without starting analysis.
 
 If a comparison stays unresolved, the recheck changes its pick or another
 move is still in contention, choose **Deeper analysis** in Review. Only
-this decision runs again, with twice the displayed time per view. For
-example, a card can go from 10 to 20 to 40 seconds. Watch the current
+the displayed view of this decision runs again. Each click doubles its
+own time. A card can go from 10 to 20 to 40 seconds in Player view while
+Actual deal stays at 10. A bid starts at 30 and doubles to 60, then 120. Watch the current
 search's time bar and select earlier versions under **Individual moves**.
 Matching estimates are reused. Longer searches start fresh.
 
@@ -136,9 +137,11 @@ Green means complete, teal running, amber queued, orange paused or incomplete,
 and red an error. Play confirms a request once. Open Review for live progress.
 Untouched Play deals show **No review requested**. Open a game and choose
 **Review settings** to change the model and the seconds per bid and play.
-Rust A is the default. On supported builds, **Ordered bids v2** is an
-experimental alternative that uses earlier bids as evidence about unknown
-hands. It adds no evidence when all four hands are fixed.
+**Private rollouts** uses earlier bids and passes during bidding. During card
+play it samples hands consistent with the known cards and rules. On supported
+builds, **Auction-weighted rollouts** also weighs those hands by the auction
+during card play. Actual-deal review fixes all four hands.
+See the [player guide](docs/PLAYER_MODELS.md) for examples and experimental players.
 
 Choose **Review my moves** or **Review all moves**. In a Play game, you
 can also select any recorded bid or card and choose **Analyze this position**
@@ -214,9 +217,9 @@ reviews retain their initial and rechecked estimates.
   their own hand and public facts. The difference between the two views
   can help explain a good decision that went badly.
 
-Rust uses up to 30 seconds per bid and 10 seconds per card on your decisions
-in each available view by default. In **Assist**, the other seats follow at 5 seconds per bid and
-3 seconds per card when the hands are known. In a review, private cards
+Review defaults to 30 seconds per bid and 10 seconds per card for
+each available view of every reviewed seat. **Assist** reviews you first,
+then the other seats when the hands are known. In a review, private cards
 of one suit share an estimate when no live rank separates them. For
 example, ♥5 and ♥7 share one search if ♥6 was played in a completed
 trick. If ♥6 is still in a hand or on the table this trick, they stay

@@ -297,6 +297,8 @@ def test_weightless_rust_players_share_one_long_clock_anchor(engine, mode, index
         assert "consecutive rank grouping" in partial
     elif engine == "follow_count":
         assert "follow-suit counts" in partial
+    elif engine == "ordered":
+        assert "Auction-weighted rollouts" in partial
     else:
         assert engine in partial
     ratings = fit([(None, left, right, [1, -1, 1])], LONG_ANCHOR)
@@ -419,12 +421,12 @@ def test_league_gate_is_separate_from_neural_screening():
 
     wins = [1] * 90 + [-1] * 12
     assert "confirmation" in status(wins)
-    assert "Keep Rust A" in status([1] * 90 + [-30] * 12)
+    assert "Keep Private rollouts" in status([1] * 90 + [-30] * 12)
     assert "No nomination" in status(wins[:-1])
     assert "No nomination" in status([1] * 29 + [0] * 73)
     assert "Diagnostic" in status(wins, (1500, 15000))
     assert "Diagnostic" in status(wins, mode="uniform")
-    assert "Keep Rust A" in status([1] * 102)
+    assert "Keep Private rollouts" in status([1] * 102)
 
 
 def test_partial_rotation_and_changed_provenance_cannot_enter_standings():

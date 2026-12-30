@@ -841,7 +841,7 @@ test("deeper analysis targets the current view once and reports each running sta
   const deeper = {analysis:{seconds:60, label:"Rust A"}};
   data.events[0].position = {deeper, total:2, requestable:false};
   paint();
-  assert.match(root.innerHTML, /60s per view[\s\S]*Deeper analysis/);
+  assert.match(root.innerHTML, /Player view only[^<]*<b>60s<\/b>[\s\S]*Deeper analysis/);
   click({mode:"fixed"});
   assert.doesNotMatch(root.innerHTML, /Deeper analysis/);
   const target = {position:"0", token:"start", deeper:"analysis"};
@@ -852,8 +852,9 @@ test("deeper analysis targets the current view once and reports each running sta
   click(target);
   assert.deepEqual(requests, [["position", {token:"start", index:0, deeper:"analysis"}]]);
   data.token = "running";
-  data.events[0].position = {state:"running", done:0, seconds:60, elapsed:11, stage:"Independent recheck"};
+  data.events[0].position = {state:"running", target:"analysis", total:1, done:0, seconds:60, elapsed:11, stage:"Independent recheck"};
   paint();
+  assert.match(root.innerHTML, /Running · Player view only · 60s/);
   assert.match(root.innerHTML, /<progress [^>]+max="60" value="11"/);
   assert.match(root.innerHTML, /Independent recheck · 11s \/ 60s/);
   assert.doesNotMatch(root.innerHTML, /Deeper analysis/);

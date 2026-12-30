@@ -121,7 +121,7 @@ def test_display_names_cover_engines_and_identify_frozen_weights(tmp_path):
     )
     page = render([path])
     assert "Network-guided search · 2,100,032 deals · aaaabbbb" in page
-    assert "Rust · full rollouts" in page
+    assert "Private rollouts" in page
 
 
 @pytest.mark.parametrize(

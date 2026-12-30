@@ -175,6 +175,8 @@ def reuse(db, key, run, clock_for):
                 current["turn"],
             ):
                 continue
+            if "view" in current and fixed != (current["view"] == "fixed"):
+                continue
             if compatible(old, current, clock_for(seat, turn), seat):
                 refs.append((run, seat, turn, fixed, owner))
                 available.add((seat, turn, fixed))
@@ -641,7 +643,7 @@ def request_position(db, key, settings, clock):
         (key, settings["seat"], settings["turn"]),
     ):
         old = json.loads(encoded)
-        if all(
+        if old.get("view") == settings.get("view") and all(
             old.get(k, "rust_a") == settings[k]
             for k in ("build", "policy", "confirmation_gap", "model", clock)
         ):
@@ -677,7 +679,7 @@ def finish_saved_position(db, run, required):
 
 
 def _positions(db, deal, key, *, include_positions, position_runs, owners):
-    """Overlay only a complete pair. Keep the last pair visible during a retry."""
+    """Overlay the latest completed request per view. Leave pending work hidden."""
     positions = {}
     requested = dict(position_runs or {})
     if not _has(db, "position_jobs"):
@@ -696,7 +698,12 @@ def _positions(db, deal, key, *, include_positions, position_runs, owners):
         data.setdefault("model", None)
         pair = data["seat"], data["turn"]
         summary = dict(
-            **data, run=run, state=state, completed_utc=completed, done=count, total=2
+            **data,
+            run=run,
+            state=state,
+            completed_utc=completed,
+            done=count,
+            total=1 if "view" in data else 2,
         )
         if state == "running" and _has(db, "position_progress"):
             stage = db.execute(
@@ -706,21 +713,30 @@ def _positions(db, deal, key, *, include_positions, position_runs, owners):
                 summary.update(
                     stage=stage[0], elapsed=max(0, int(monotonic() - stage[1]))
                 )
-        current = positions.setdefault(pair, dict(**summary, published=None, saved=[]))
+        current = positions.setdefault(
+            pair, dict(**summary, published=None, saved=[], by_view={})
+        )
         if completed:
             current["saved"].append(summary)
-        if not completed or current["published"] is not None:
+        if not completed:
             continue
         if pair in requested:
             if type(requested[pair]) is not int or requested[pair] != run:
                 continue
             del requested[pair]
-        elif not include_positions:
+        elif not include_positions or (position_runs and pair in position_runs):
             continue
+        # A previous two-view request can still supply the untouched side.
+        views = [data["view"] == "fixed"] if "view" in data else [False, True]
+        chosen = current["by_view"]
+        if all(fixed in chosen for fixed in views):
+            continue
+        for fixed in views:
+            chosen.setdefault(fixed, run)
         sources.append((run, run, *pair))
         if prior is not None and prior != run:
             sources.append((run, prior, *pair))
-        current["published"] = summary
+        current["published"] = current["published"] or summary
     if requested:
         raise ValueError("No completed position for this deal, seat and turn")
     if sources:
@@ -728,18 +744,22 @@ def _positions(db, deal, key, *, include_positions, position_runs, owners):
         # Direct keys reach both primary indexes in review_values. Joining the
         # union to position_jobs here can scan every deal for each overlay.
         placeholders = ",".join("(?,?,?,?)" for _ in sources)
-        for _, source, seat, turn, fixed, value in db.execute(
+        for published, source, seat, turn, fixed, value in db.execute(
             f"""WITH wanted(published,run,seat,turn) AS (VALUES {placeholders})
                 SELECT published,run,seat,turn,fixed,result
                 FROM wanted JOIN {_values(db)} USING(run,seat,turn)
                 ORDER BY published,fixed""",
             tuple(value for source in sources for value in source),
         ):
+            if positions[seat, turn]["by_view"].get(fixed) != published:
+                continue
             owners[seat, turn, fixed] = source
             if not fixed:
-                # A replacement must never inherit an older nested fixed estimate.
+                # Replace every player field, preserving the independent actual deal.
                 old = game.get("others", {}).get(seat, []) if seat else rows
                 if turn < len(old):
-                    old[turn] = {}
+                    old[turn] = (
+                        {"fixed": old[turn]["fixed"]} if "fixed" in old[turn] else {}
+                    )
             _add(deal, seat, turn, fixed, json.loads(value))
     return positions

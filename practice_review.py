@@ -24,8 +24,6 @@ from review_store import status as status
 
 BID_SECONDS = 30
 CARD_SECONDS = strategy.REVIEW_CARD_SECONDS
-OPPONENT_BID_SECONDS = 5
-OPPONENT_CARD_SECONDS = 3
 MIN_GAP = 0.5
 HISTORY = data_paths.DATA_DIR / "practice_history.sqlite3"
 
@@ -227,8 +225,8 @@ def _settings(bid_seconds, move_seconds, model="rust_a", *, deeper=False):
         policy=POLICY,
         model=model,
         confirmation_gap=MIN_GAP,
-        opponent_bid_seconds=OPPONENT_BID_SECONDS,
-        opponent_move_seconds=OPPONENT_CARD_SECONDS,
+        opponent_bid_seconds=BID_SECONDS,
+        opponent_move_seconds=CARD_SECONDS,
     )
 
 
@@ -419,9 +417,11 @@ def request_position(
     bid_seconds=BID_SECONDS,
     move_seconds=CARD_SECONDS,
     model="rust_a",
-    deeper=False,
+    view=None,
 ):
-    """Queue a single decision using the same paired storage at every depth."""
+    """Ordinary requests cover all available views. Deeper requests name one."""
+    if view not in (None, "analysis", "fixed"):
+        raise ValueError("Select player view or actual deal")
     if (
         type(seat) is not int
         or seat not in range(4)
@@ -430,15 +430,19 @@ def request_position(
     ):
         raise ValueError("Select a seat and a recorded turn")
     settings = dict(
-        _settings(bid_seconds, move_seconds, model, deeper=deeper), seat=seat, turn=turn
+        _settings(bid_seconds, move_seconds, model, deeper=view is not None),
+        seat=seat,
+        turn=turn,
     )
     with review_store.write(path) as db:
         row = db.execute("SELECT game FROM deals WHERE id=?", (key,)).fetchone()
         if not row:
             raise KeyError(key)
         game = json.loads(row[0])
-        if (game.get("source") == "manual" and not deeper) or (
-            seat and not fixed_available(game)
+        if view is not None:
+            settings["view"] = view
+        if (game.get("source") == "manual" and view is None) or (
+            (seat or view == "fixed") and not fixed_available(game)
         ):
             raise ValueError("Select a complete practice deal")
         decision = next(
@@ -449,7 +453,9 @@ def request_position(
         clock = "move_seconds" if decision.card else "bid_seconds"
         run = review_store.request_position(db, key, settings, clock)
         review_store.reuse(db, key, run, lambda *_: clock)
-        review_store.finish_saved_position(db, run, 2 if fixed_available(game) else 1)
+        review_store.finish_saved_position(
+            db, run, 2 if view is None and fixed_available(game) else 1
+        )
         _start(db, path)
         return run
 
@@ -549,8 +555,6 @@ class Turn:
     def seconds(self):
         if self.budget is not None:
             return self.budget
-        if self.actor:
-            return OPPONENT_CARD_SECONDS if self.card else OPPONENT_BID_SECONDS
         return CARD_SECONDS if self.card else BID_SECONDS
 
 
@@ -926,6 +930,12 @@ def review_deal(path, key):
             for index, fixed, turn in _updates(
                 game, seat, prior, settings["turn"] if position else None
             ):
+                if (
+                    position
+                    and "view" in settings
+                    and fixed != (settings["view"] == "fixed")
+                ):
+                    continue
                 # The previous estimate is committed before the iterator advances.
                 if (
                     game.get("source") != "manual"

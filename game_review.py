@@ -302,6 +302,7 @@ def downloads(stem, game, results, payload, *, index, run=None, raw=()):
                 [
                     "Seat",
                     "Seat decision",
+                    "Views",
                     "Model",
                     "Bid seconds",
                     "Play seconds",
@@ -311,6 +312,7 @@ def downloads(stem, game, results, payload, *, index, run=None, raw=()):
                     [
                         p["seat"],
                         p["turn"] + 1,
+                        ", ".join(p["views"]),
                         p["model"],
                         p["bid_seconds"],
                         p["move_seconds"],

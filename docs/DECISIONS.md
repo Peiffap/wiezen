@@ -1,5 +1,13 @@
 # Decisions
 
+## Player names
+
+Use a descriptive name in Play, Assist, Review and new comparisons. Give each
+new model a plain-language definition in the [player guide](PLAYER_MODELS.md)
+or its experimental protocol before benchmarking. Identify the information it
+uses, how it chooses and what changes from the comparison player. Preserve
+stored engine IDs and read older table settings without requiring a reset.
+
 ## Table rules and settlement
 
 Follow the [IWWA rules and scoring table with the agreed extensions](RULES.md).
@@ -327,10 +335,10 @@ Discard later advice and redo choices when the recorded line changes.
 Assist redeals also enter the queue. Play redeals wait for a request.
 
 Use 30 seconds per bid and 10 per card by default for requested reviews
-and automatic Assist analysis of the human. Keep the shorter automatic
-opponent clocks. Allow explicit doubling for an unresolved comparison,
+and automatic Assist analysis for every seat and each available view. Allow explicit doubling for an unresolved comparison,
 a changed recheck or competing distinct options. Use the displayed model
-and clock for that decision only. Preserve both perspectives and every
+and double the clock for that decision and perspective only. Keep the other
+view unchanged. Preserve both perspectives and every
 previous version. Keep live clocks unchanged.
 
 ## Reading saved reviews

@@ -206,18 +206,17 @@ def test_manual_private_results_and_fixed_results_are_separate(tmp_path, monkeyp
     game, rows = snapshot["game"], snapshot["results"]
     assert not list(review._updates(game, 0, rows))
     assert len(rows) == 14 and len(calls) == 4 * 2 * len(rows)
+    for seat_rows in [rows, *game["others"].values()]:
+        for i, row in enumerate(seat_rows):
+            assert row["seconds"] == row["fixed"]["seconds"] == (30 if i == 0 else 10)
     assert coach.replay(game, rows)["complete"]
     assert not coach.replay(dict(game, others={}), rows)["complete"]
     assert set(game["others"]) == {1, 2, 3}
     for seat, other in game["others"].items():
         assert len(other) == len(rows)
         assert not any(row["flag"] or "repeat" in row for row in other)
-        assert (
-            other[0]["gap"] == 2 and other[0]["seconds"] == review.OPPONENT_BID_SECONDS
-        )
-        assert (
-            other[-1]["forced"] and other[-1]["seconds"] == review.OPPONENT_CARD_SECONDS
-        )
+        assert other[0]["gap"] == 2 and other[0]["seconds"] == review.BID_SECONDS
+        assert other[-1]["forced"] and other[-1]["seconds"] == review.CARD_SECONDS
     assert rows[-1]["forced"] and rows[-1]["options"][0]["positive"] == 0.5
     assert rows[0]["gap"] == 0 and rows[0]["fixed"]["gap"] == 2
     assert not any(row["flag"] or row["fixed"]["flag"] for row in rows)

@@ -97,10 +97,25 @@ def test_only_highest_cumulative_checkpoint_is_offered_at_all_seats(tmp_path):
     assert app.session_state["practice_match"] is match
 
 
+def test_old_opponent_names_load_without_resaving():
+    app = AppTest.from_function(settings).run()
+    old = [["Rust · full rollouts", 500, 3000] for _ in range(3)]
+    app.session_state["play_board"].setup["picks"] = old
+    app.run()
+    assert not app.warning
+    assert [seat.value for seat in app.selectbox] == ["Private rollouts"] * 3
+    app.button(key="deal_practice").click().run()
+    assert (
+        app.session_state["practice_match"]["table"]
+        == [("rust_a", 500, 3000, None)] * 3
+    )
+    assert old[0][0] == "Rust · full rollouts"
+
+
 def test_three_default_seats_without_any_published_checkpoint():
     app = AppTest.from_function(settings).run()
     assert not app.exception
-    assert [seat.options for seat in app.selectbox] == [["Rust · full rollouts"]] * 3
+    assert [seat.options for seat in app.selectbox] == [["Private rollouts"]] * 3
     assert "practice_match" not in app.session_state
     app.button(key="deal_practice").click().run()
     assert (
@@ -132,8 +147,8 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     app.run()
     assert not app.exception and len(app.selectbox) == 3
     for seat in app.selectbox:
-        assert seat.options == ["Rust · full rollouts", "Net example"]
-        assert seat.value == "Rust · full rollouts"
+        assert seat.options == ["Private rollouts", "Net example"]
+        assert seat.value == "Private rollouts"
     app.selectbox[0].select("Net example")
     app.number_input[0].set_value(0.5)
     app.number_input[1].set_value(5.0)
@@ -143,7 +158,7 @@ def test_practice_ui_freezes_three_independent_seats(tmp_path, monkeypatch):
     app.button(key="deal_practice").click().run()
     match = app.session_state["practice_match"]
     assert match["picks"][0] == ("Net example", 500, 5000)
-    assert match["picks"][1][0] == "Rust · full rollouts"
+    assert match["picks"][1][0] == "Private rollouts"
     assert len(match["table"].view()["hand"]) == 13
 
 

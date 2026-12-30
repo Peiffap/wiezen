@@ -49,13 +49,13 @@ def nomination(gaps, target, card_ms, bid_ms, reference_clock, reference_mode):
         or bid_ms < 15000
         or (reference_clock and reference_clock != (card_ms, bid_ms))
     ):
-        return "Diagnostic comparison only. Nomination requires equal league clocks against Rust A."
+        return f"Diagnostic comparison only. Nomination requires equal league clocks against {LABELS['rust_a']}."
     if len(gaps) != target or target < 100 or target % 6 or decisive < 30:
         return f"No nomination · {len(gaps)}/{target} boards · {decisive} decisive. Require a complete balanced block and ≥30 decisive boards."
     bounds = [interval(gaps, stat) for stat in (fmean, elo_delta)]
     if all(b and b[0] > 0 for b in bounds):
-        return "Eligible for independent confirmation on fresh boards. Retain Rust A pending confirmation."
-    return "Keep Rust A. Both lower bounds must be positive."
+        return f"Eligible for independent confirmation on fresh boards. Retain {LABELS['rust_a']} pending confirmation."
+    return f"Keep {LABELS['rust_a']}. Both lower bounds must be positive."
 
 
 # The dashboard must still accept complete logs from retired engines.

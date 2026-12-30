@@ -18,7 +18,7 @@ import rules
 import session_ui
 import strategy
 from practice_coach import SEATS
-from rl.player_names import LABELS
+from rl.player_names import DESCRIPTIONS, LABELS
 from table_ui import MODE_STYLE, live_view, table_component
 
 RUST_PLAYER = LABELS["rust_a"]
@@ -115,6 +115,12 @@ def _settings():
     options = [RUST_PLAYER, *published]
     match = state.get("practice_match")
     active = session.setup.get("picks") or (match and match["picks"])
+    if active:
+        # Older Play sessions stored the display name in the seat configuration.
+        active = [
+            (RUST_PLAYER if name == "Rust · full rollouts" else name, card, bid)
+            for name, card, bid in active
+        ]
     # Before the first action a change can reuse exactly the same deal.
     locked = bool(
         match
@@ -169,7 +175,10 @@ def _settings():
         st.rerun()
     with st.expander("About the players"):
         st.write(
-            "Full rollouts use the same search as Assist. Vraag suggests a stronger hand even after passes, "
+            RUST_PLAYER
+            + ". "
+            + DESCRIPTIONS["rust_a"]
+            + " Assist uses the same search. Vraag suggests a stronger hand even after passes, "
             "and the asker expects others to take that into account. "
             "Network-guided search uses a frozen model to prioritize moves and estimate points."
         )

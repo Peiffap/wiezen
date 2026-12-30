@@ -160,9 +160,12 @@ def test_expand_and_switch_model_without_duplicate_work(
     position(2)
     finish()
     assert calls[-2:] == [(2, 5, True)] * 2
-    assert "Ordered" in replay(app)["events"][2]["position"]["saved_model"]
+    assert (
+        "Auction-weighted rollouts"
+        in replay(app)["events"][2]["position"]["saved_model"]
+    )
     app.selectbox(key="position_history_game").select(0).run()
-    assert replay(app)["events"][2]["position"]["saved_model"] == "Rust A"
+    assert replay(app)["events"][2]["position"]["saved_model"] == "Private rollouts"
     app.selectbox(key="saved_review_game").select(mine).run()
     assert replay(app)["events"][1]["position"]["reuse"]
     assert not review.pending(path)
@@ -235,12 +238,12 @@ def test_deeper_targets_displayed_estimate_and_keeps_history(
     archive(app, "game")
     app.slider(key="review_bid_seconds").set_value(7).run()
 
-    def deepen(token):
+    def deepen(token, field="analysis"):
         component_click(
             app,
             "wiezen_review",
             "position",
-            dict(index=0, token=token, deeper="analysis", seconds=9999),
+            dict(index=0, token=token, deeper=field, seconds=9999),
         )
 
     first = replay(app)["token"]
@@ -249,14 +252,17 @@ def test_deeper_targets_displayed_estimate_and_keeps_history(
         offer = data["events"][0]["position"]["deeper"]["analysis"]
         assert offer["seconds"] == seconds and offer["model"] == "rust_a"
         deepen(data["token"])
-        assert replay(app)["events"][0]["position"]["state"] == "queued"
+        job = replay(app)["events"][0]["position"]
+        assert (job["state"], job["target"], job["total"]) == ("queued", "analysis", 1)
         assert replay(app)["events"][0]["analysis"]["seconds"] == seconds // 2
         finish()
         app.run()
         assert replay(app)["events"][0]["analysis"]["seconds"] == seconds
         deepen(first)
         assert not review.pending(path)
-    assert not replay(app)["events"][0]["position"]["deeper"]
+    event = replay(app)["events"][0]
+    assert set(event["position"]["deeper"]) == {"fixed"}
+    assert event["fixed"]["seconds"] == 30
     snapshot = review.selected(path, "game")
     assert snapshot["selected"] == original
     assert [r["bid_seconds"] for r in snapshot["positions"][0, 0]["saved"]] == [
@@ -264,10 +270,21 @@ def test_deeper_targets_displayed_estimate_and_keeps_history(
         120,
         60,
     ]
-    assert calls == [(0, s, f) for s in (30, 60, 120, 240) for f in (False, True)]
+    assert calls == [(0, 30, False), (0, 30, True)] + [
+        (0, s, False) for s in (60, 120, 240)
+    ]
+    for seconds in (60, 120):
+        deepen(replay(app)["token"], "fixed")
+        assert replay(app)["events"][0]["position"]["target"] == "fixed"
+        finish()
+        app.run()
+        event = replay(app)["events"][0]
+        assert event["analysis"]["seconds"] == 240
+        assert event["fixed"]["seconds"] == seconds
+    assert calls[5:] == [(0, 60, True), (0, 120, True)]
     # Select the original 30s version and recover its 60s successor without work.
     app.selectbox(key="position_history_game").select(0).run()
     deepen(replay(app)["token"])
     assert not review.pending(path)
     assert replay(app)["events"][0]["analysis"]["seconds"] == 60
-    assert len(calls) == 8
+    assert len(calls) == 7

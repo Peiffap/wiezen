@@ -72,7 +72,7 @@ def test_reopen_position_on_saved_version_without_recalculation(
     first = replay(app)
     assert first["events"][0]["live"]["origin"]["clock"] == "6s"
     assert first["events"][1]["analysis_origin"]["run"] == new
-    assert "Ordered" in first["events"][1]["analysis_origin"]["model"]
+    assert "Auction-weighted rollouts" in first["events"][1]["analysis_origin"]["model"]
     for version, expected in ((old, old), (new, new), (0, old), (-1, new)):
         app.selectbox(key="position_history_one").select(version).run()
         payload = replay(app)
@@ -82,7 +82,7 @@ def test_reopen_position_on_saved_version_without_recalculation(
         assert turn["analysis_origin"]["clock"] == ("7s" if expected == new else "5s")
         assert "unavailable" not in turn["analysis_origin"]["time"]
         assert payload["events"][2]["analysis_origin"]["run"] == base
-        assert turn["live"]["origin"]["model"] == "Rust A"
+        assert turn["live"]["origin"]["model"] == "Private rollouts"
         assert turn["live"]["origin"]["policy"] == "paired_screen_v2"
         assert "live" not in payload["events"][2]
     monkeypatch.setattr(strategy, "_rust_core", None)
@@ -120,8 +120,8 @@ def test_mixed_automatic_clocks_and_missing_legacy_time(queue, monkeypatch, arch
     archive(app, "manual")
     turns = replay(app)["events"]
     assert turns[0]["analysis_origin"]["clock"] == f"{review.BID_SECONDS}s"
-    assert turns[1]["analysis_origin"]["clock"] == f"{review.OPPONENT_BID_SECONDS}s"
-    assert turns[1]["fixed_origin"]["clock"] == f"{review.OPPONENT_BID_SECONDS}s"
+    assert turns[1]["analysis_origin"]["clock"] == f"{review.BID_SECONDS}s"
+    assert turns[1]["fixed_origin"]["clock"] == f"{review.BID_SECONDS}s"
     assert turns[0]["live"]["origin"]["model"] == "Model unavailable"
     assert turns[0]["live"]["origin"]["time"] == "Time unavailable"
     assert "live" not in turns[1]
