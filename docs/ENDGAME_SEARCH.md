@@ -289,3 +289,69 @@ available to private search. If the bound depends on the sampled deals,
 use it to prioritize work and confirm the choice on fresh private draws.
 A timed-out layout stays in the sample with a fallback. Excluding it would
 favor deals that were easy for the solver.
+
+## Can private Rust A stop with a safe choice?
+
+A separate Rust experiment keeps the real player's information boundary.
+It enumerates the feasible hands, then **every physical reply** until
+settlement, without assuming that players make optimal moves. For each
+card and layout, record the lowest and highest possible actor points.
+
+* **Robust** means that on every layout, one card's minimum matches
+  or beats every alternative's maximum. Changing the probabilities of
+  these layouts cannot make that choice worse.
+* **Uniform** uses the same inequality after summing each bound over
+  all layouts. It applies to the unweighted Rust A card root only.
+* **Search** means no proof was found. Give the normal player the
+  remainder of the original clock, charging for the failed check too.
+
+Every physical member of a group must qualify before the player may
+select the group. This admits arbitrary responses to the card shown.
+It does not estimate which card is the clearest signal. Even a reliable
+move can have an uncertain score. This experiment returns a move only.
+Advice and review still need the values of alternatives.
+
+A first screen on 128 positions per depth at 20 ms saved 54% of elapsed
+time with two tricks left and 11% with three. It found no proofs at four.
+Restrict the second run to the last three tricks with at most 90 layouts,
+16,384 recursive calls and a 1 ms check with periodic deadline polling.
+Discard incomplete proofs. Keep all eligible decisions in the timing
+denominator, including those with too many layouts. Alternate call order
+and compare against the existing timed reference with its own shortcuts.
+Use fresh synthetic auctions, one decision per deal, including compulsory
+and independent contracts. Recheck disagreements with 128 paired private
+continuations. Resample whole deals within depth 10,000 times and treat
+the two clocks separately.
+
+| Fresh panel, 20 ms | 2 tricks | 3 tricks |
+|---|---:|---:|
+| Positions | 256 | 256 |
+| Already resolved without draws | 115 | 7 |
+| Additional robust choices | 65 | 21 |
+| Additional choices under uniform weights | 7 | 3 |
+| Median time to check, including failures | 13 µs | 24.5 µs |
+| Reference → trial total seconds | 2.320 → 1.247 | 4.478 → 4.049 |
+| Time saved (95% interval) | 46.3% (37.8–54.8%) | 9.6% (6.0–13.5%) |
+
+Across these 512 decisions elapsed time fell 22.1% (18.2–26.0%).
+The check avoided 96 additional searches. Of the 218 positions with a
+proven choice, 172 also had fixed payouts for every move within each
+layout. Exactly four proved moves changed the reference recommendation.
+Three tied in the independent review and one gained 0.063 points.
+Three fallback decisions also changed, including the worst loss of 0.156
+on Troel (seed 16994051718905864558). The full mean review change was
++0.0008 points (−0.0010 to +0.0035). On fallbacks median draw counts
+went from 346 to 340 and from 97 to 95.
+
+At 250 ms the first 16 cases at each depth saved 16.0% (4.0–30.4%),
+with all 32 recommendations unchanged. No call exceeded its allowance
+in the fresh run. These are local choice timings on a balanced late-game
+panel. They cannot establish a full-game speedup or stronger play.
+
+Reproduce with `m.private_bounds()` in the same one-thread release build.
+A `bound` row records deal seed, clock, remaining cards, contract, layout
+count, method, all-payouts-fixed-within-layout flag, proof microseconds,
+reference and trial microseconds, both draw counts, both action IDs,
+uniform lower bound on gain for a changed proven choice (zero placeholder
+otherwise), and the sum of 128 private review differences. A missing
+choice is 99 with a dash for the review. No live policy changed.

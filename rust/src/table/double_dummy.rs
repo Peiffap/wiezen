@@ -292,23 +292,36 @@ fn paired_endings() -> Result<(), String> {
     Ok(())
 }
 
-// No policy assumption at all. Bound the payout over every possible reply,
-// including mistakes by the root player. Used only on very short endings.
-#[cfg(test)]
-fn bounds(pos: Position, hands: [Hand; 4], actor: u8) -> Result<(i32, i32), String> {
+// Include even mistakes by the original player. The caller must discard
+// the entire proof on exhaustion. No perfect-information best replies.
+fn bounds(
+    pos: Position,
+    hands: [Hand; 4],
+    actor: u8,
+    left: &mut usize,
+) -> Result<Option<(i32, i32)>, String> {
+    if *left == 0 {
+        return Ok(None);
+    }
+    *left -= 1;
+    if (*left).is_multiple_of(64) {
+        budget::check_time()?;
+    }
     if pos.settled() {
         let v = pos.spec.scores(pos.won)?[actor as usize];
-        return Ok((v, v));
+        return Ok(Some((v, v)));
     }
     let mut low = i32::MAX;
     let mut high = i32::MIN;
     for card in pos.legal(hands[pos.next as usize]).cards() {
         let (next, rest) = after(pos, hands, card);
-        let (l, h) = bounds(next, rest, actor)?;
+        let Some((l, h)) = bounds(next, rest, actor, left)? else {
+            return Ok(None);
+        };
         low = low.min(l);
         high = high.max(h);
     }
-    Ok((low, high))
+    Ok(Some((low, high)))
 }
 
 #[cfg(test)]
@@ -348,7 +361,8 @@ fn complete(g: &Game, seed: u64) -> Result<(), String> {
             totals[i] += v;
             weighted[i] += w * f64::from(v);
             if pos.left <= 8 {
-                let range = bounds(next, rest, pos.next)?;
+                let mut limit = usize::MAX;
+                let range = bounds(next, rest, pos.next, &mut limit)?.unwrap();
                 assert!((range.0..=range.1).contains(&v));
                 fixed[i] &= range.0 == range.1 && *first[i].get_or_insert(v) == v;
                 ranges.push(range);
