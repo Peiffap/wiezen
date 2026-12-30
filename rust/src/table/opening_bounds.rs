@@ -70,7 +70,7 @@ pub(in super::super) fn probe(
         .filter(|&p| t.ours(p))
         .map(|p| pos.won[p as usize])
         .sum();
-    let goal = 8u8.saturating_sub(won).clamp(1, pos.left / 4);
+    let goal = pos.spec.target.saturating_sub(won).clamp(1, pos.left / 4);
     let threshold = match t.wins(pos, hands, goal) {
         Ok(v) => v,
         Err(e) if e == STOP => return Ok([99, t.nodes, 99, t.nodes]),

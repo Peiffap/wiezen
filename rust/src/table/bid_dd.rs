@@ -8,17 +8,28 @@ thread_local! {
     static WORK:Cell<[u64;3]>=const{Cell::new([0;3])};
 }
 
+#[path = "partnership.rs"]
+mod partnership;
+
+fn tail(mut pos: Position, mut hands: [Hand; 4]) -> Result<u8, String> {
+    while pos.left > 24 {
+        budget::check_time()?;
+        (_, pos, hands) = trick(pos, hands, i32::MIN, i32::MAX, 0);
+    }
+    Ok(fast::opening::probe(pos, hands, 3, None)?[2] as u8)
+}
+
 fn joined<const FULL: bool>(
     _: AuctionState,
     _: Bid,
-    mut hands: [Hand; 4],
+    hands: [Hand; 4],
     spec: Option<ContractSpec>,
     stands: bool,
 ) -> Result<Option<(f64, bool)>, String> {
     let Some(s) = spec.filter(|s| s.kind == ContractKind::VraagWithPartner) else {
         return Ok(None);
     };
-    let mut pos = Position::new(s, [0; 4], &Trick::default());
+    let pos = Position::new(s, [0; 4], &Trick::default());
     let [make, _, exact, _] = if FULL {
         fast::opening::probe(pos, hands, 3, Some(16_384))?
     } else {
@@ -29,11 +40,7 @@ fn joined<const FULL: bool>(
     } else {
         // Never select only layouts that happen to be easy to prove. Keep
         // the make/set proof if the exact number of overtricks timed out.
-        while pos.left > 24 {
-            budget::check_time()?;
-            (_, pos, hands) = trick(pos, hands, i32::MIN, i32::MAX, 0);
-        }
-        let tail = fast::opening::probe(pos, hands, 3, None)?[2];
+        let tail = u64::from(tail(pos, hands)?);
         match make {
             0 => tail.min(7),
             1 => tail.max(8),
@@ -126,7 +133,7 @@ fn settle(mut g: Game, root: usize, seed: u64) -> Result<(i32, u8), String> {
     Ok((g.scores()?[actor] as i32, kind))
 }
 
-fn compare(index: usize, target: usize, ms: u64) -> Result<(), String> {
+fn compare(index: usize, target: usize, ms: u64, arms: [Forecast; 2]) -> Result<(), String> {
     let (seed, g) = prefix(index, target)?;
     let key = seed ^ 0x3e95_652c_440e_4719;
     let mut rows = [(99, 0, 0, [0; 3]); 3];
@@ -134,8 +141,8 @@ fn compare(index: usize, target: usize, ms: u64) -> Result<(), String> {
         let a = (index + j + target) % 3;
         let mut work = Policy::RustA.work();
         work.auction.forecast = match a {
-            1 => Some(joined::<false>),
-            2 => Some(joined::<true>),
+            1 => Some(arms[0]),
+            2 => Some(arms[1]),
             _ => None,
         };
         WORK.set([0; 3]);
@@ -175,6 +182,10 @@ fn compare(index: usize, target: usize, ms: u64) -> Result<(), String> {
 #[test]
 #[ignore = "offline matched bidding clocks"]
 fn comparison() {
+    panel([joined::<false>, joined::<true>]);
+}
+
+fn panel(arms: [Forecast; 2]) {
     assert_eq!(rayon::current_num_threads(), 1);
     let ms = std::env::var("WIEZEN_BID_MS")
         .unwrap()
@@ -191,7 +202,7 @@ fn comparison() {
             s.spawn(move || {
                 for i in (lane..count).step_by(4) {
                     for target in [53, 54] {
-                        compare(i, target, ms).unwrap();
+                        compare(i, target, ms, arms).unwrap();
                     }
                 }
             });
@@ -209,7 +220,12 @@ fn same_view_and_private_response() {
             .filter(|&p| p != a && p != g.auction.dealer)
             .collect();
         alt.hands.swap(seats[0] as usize, seats[1] as usize);
-        for f in [joined::<true> as Forecast, joined::<false>] {
+        for f in [
+            joined::<true> as Forecast,
+            joined::<false>,
+            partnership::price::<false>,
+            partnership::price::<true>,
+        ] {
             let pick = |game: &Game| {
                 let mut work = Policy::RustA.work();
                 work.auction.forecast = Some(f);

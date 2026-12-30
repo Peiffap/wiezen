@@ -39,7 +39,10 @@ impl Search {
         Self::sized(pos, 17)
     }
     fn sized(pos: Position, bits: usize) -> Self {
-        assert_eq!(pos.spec.kind, ContractKind::VraagWithPartner);
+        assert!(matches!(
+            pos.spec.kind,
+            ContractKind::VraagWithPartner | ContractKind::VraagAlone
+        ));
         Self {
             table: vec![
                 Entry::default();
@@ -53,7 +56,7 @@ impl Search {
             ],
             relative: vec![0; 4 * 8192],
             trumps: mask(pos.spec.trump.unwrap() as usize),
-            team: (1 << pos.spec.declarer.0) | (1 << pos.spec.partner.unwrap().0),
+            team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
             nodes: 0,
             hits: 0,
             mode: 2,

@@ -957,3 +957,42 @@ forecasts, full-layout threshold and exact proofs, seat points and final
 contract (0 redeal, 1 partnered, 2 alone, 3 other). Forecast work includes
 finished calls within discarded sweeps. Count completed sweeps separately
 from proofs. This experiment is offline only.
+
+### What if the simulated bidders can see the layout too?
+
+On the **same panels** give each simulated player full knowledge of one
+sampled deal. Work backwards through the *remaining* partnership auction.
+When no one has asked yet, a player can pass or ask. After Vraag, compare
+joining now with that seat's own score after passing, including later
+volunteers. At the end an unjoined asker can decline for zero. Break ties
+by passing. An earlier Pass can therefore lead to a different asker and
+even invite the original player back. Keep the higher contracts from
+the ordinary private simulation. This optimizes partnership choices
+conditional on no such overcall, with estimated contract values. It does
+not solve all possible auctions.
+
+Use the same seven-trick heuristic and exact six-trick finish for both
+solo and partnership. A layout with a fixed opening lead and turned trump
+has only three two-against-two partitions. Cache the number of tricks by
+team within one candidate and one layout. If one side can take n tricks
+the opposite side takes 13 − n. Recalculate native payoffs for each
+contract, since reversing declarer and defender scores directly is
+incorrect. Compare all twelve ordered pairings with fresh solves in the
+regression test. Solo values use their own target and 3-to-1 payout.
+
+Compare Rust A, the open partnership calculation, and an equal average
+of the open and private continuations' points on each sampled layout.
+For the average, price both terminal contracts by the same card method.
+The half weight is an exploratory stress test. Private bids still supply
+the overcall check and original standing flag in both variants. Bidder
+zero commits to a single choice over weighted layouts. Only the matched
+private settlement after commitment is used for grading. Report how many
+extra asks actually find partners and how they score, since escaping
+every bad partnership on paper can make weak asks look too safe.
+
+Run the same clock protocol at
+`table::positions::double_dummy::offer::bid_dd::partnership::comparison`.
+The three work fields now count repriced alternatives, distinct solver
+calls and cached trick totals used. The counts cover work in interrupted
+comparisons. Compare against the concurrent A control, not a pooled A
+from the other test. Repeated deals across studies are not new evidence.
