@@ -126,27 +126,29 @@ fn joined(seed: u64, partner: usize, left: usize) -> Result<Option<Game>, String
 // Subsequent decisions always see private information with a fresh search.
 fn settle(mut g: Game, root: usize, key: u64) -> Result<i32, String> {
     let actor = g.position().next as usize;
+    let legal = g.legal();
     let mut rng = StdRng::seed_from_u64(key);
+    let id = Policy::RustA.execute(&g, &legal, root, rng.random());
+    g.step(id)?;
+    Ok(continue_play(g, &mut rng)?.scores()?[actor] as i32)
+}
+
+fn continue_play(mut g: Game, rng: &mut StdRng) -> Result<Game, String> {
     let mut work = Policy::RustA.work();
-    let mut first = Some(root);
     while g.phase == Phase::Play {
         let legal = g.legal();
-        let id = if let [id] = legal.as_slice() {
-            *id
+        let id = if let [only] = legal.as_slice() {
+            *only
         } else {
             let seed = rng.random();
-            let id = if let Some(action) = first.take() {
-                action
-            } else {
-                let mut plan = Plan::timed(Instant::now(), 1, seed);
-                plan.fixed = 8;
-                baseline::select(&g, plan, &mut work, None)?
-            };
-            Policy::RustA.execute(&g, &legal, id, seed)
+            let mut plan = Plan::timed(Instant::now(), 1, seed);
+            plan.fixed = 8;
+            let action = baseline::select(&g, plan, &mut work, None)?;
+            Policy::RustA.execute(&g, &legal, action, seed)
         };
         g.step(id)?;
     }
-    Ok(g.scores()?[actor] as i32)
+    Ok(g)
 }
 
 fn measure(g: &Game, seed: u64, n: usize, ms: u64) -> Result<(), String> {
@@ -346,6 +348,7 @@ pub(in crate::table) fn solver_match(
         (false, false, None) => "match",
         (true, false, None) => "long",
         (false, true, None) => "seat",
+        (false, false, Some(name @ ("fixed_cards" | "signals"))) => name,
         (false, false, Some("decisions")) => "decisions",
         (false, false, Some("relead")) => "relead",
         (false, false, Some("natural_short")) => "natural_short",
@@ -365,6 +368,9 @@ pub(in crate::table) fn solver_match(
     matches(study).map_err(pyo3::exceptions::PyValueError::new_err)
 }
 fn matches(study: &str) -> Result<(), String> {
+    if matches!(study, "fixed_cards" | "signals") {
+        return decisions::parallel(study == "signals");
+    }
     assert_eq!(rayon::current_num_threads(), 1);
     if matches!(study, "decisions" | "relead") {
         return decisions::run(study == "relead");

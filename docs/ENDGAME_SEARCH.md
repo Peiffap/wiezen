@@ -731,3 +731,59 @@ Subgroups overlap and are exploratory. Each row gives the seed, depth,
 zero-based place, role, situation, option count, total optimism gap,
 then microseconds, layouts or draws and miss flag per method, then
 choice and points for control, trial and same-layout control.
+
+### Single decisions at 20 ms
+
+| Situation | Decisions | Changed | Mean points vs Rust A (95%) |
+|---|---:|---:|---:|
+| All | 1,536 | 539 | +0.012 (−0.063, +0.088) |
+| Lead | 384 | 183 | −0.003 (−0.214, +0.203) |
+| Follow suit | 511 | 143 | −0.027 (−0.141, +0.080) |
+| Void with trump available | 306 | 78 | +0.127 (−0.010, +0.278) |
+| Void without trumps | 335 | 135 | −0.015 (−0.152, +0.125) |
+| Second to play | 384 | 128 | +0.146 (+0.010, +0.289) |
+| Third to play | 384 | 104 | −0.044 (−0.180, +0.089) |
+| Fourth to play | 384 | 124 | −0.049 (−0.169, +0.057) |
+
+The solver made 100 improvements and 79 losses. Its median was 370.5
+distinct layouts versus 19 draws for Rust A. The earlier lead advantage
+did not repeat. Second to play looks interesting among several comparisons.
+On seed 16997147943649673967, playing the ace of spades instead of
+the five brought the asker from −8 to +2. On 16997147943649673951,
+playing the ace of clubs instead of the three cost a defender eight
+points. Even in this subgroup the solver can be badly wrong.
+
+Both searches ran late once, on the same board. Excluding that deal
+gave +0.014 overall. Neither missed a move. The report initially stopped
+because it assumed that zero draws imply a missing action. Rust A can
+prove a move directly. One such row had a valid choice and the same
+score as the solver. Retain the original results and validate the
+explicit miss flag. The second panel had not begun at this stop.
+
+### Larger independent checks with fixed work
+
+Use `panel="fixed_cards"` and `panel="signals"` in the same API. Each
+assigns 24,576 consecutive synthetic boards, starting at 0xebe5000000000000
+and 0xebe6000000000000 respectively. Set Rayon threads to available
+hardware threads. Each decision uses one thread. Parallelize independent
+boards and write results in input order. Cycle through depths four to six,
+all four places in the trick and all three partner offsets. Keep explicit
+rows for unavailable and forced cases. Compare one physical action per
+policy on a common deal, then ordinary eight-sweep private play. Use
+10,000 paired resamples of the eligible deal differences, with seeds
+equal to the starting IDs. Also report the mean across all assigned deals
+including unchanged rows as zero. Neither comparison estimates speed.
+
+* **Fixed search.** Require two distinct representatives. Compare the
+  solver on up to 256 unique layouts to 32 private sweeps, with second
+  seat as a planned subgroup. Also keep the solver's decision on the
+  first 32 layouts to measure what additional samples buy. Stop at
+  exhaustion. The groups are executed with the usual physical card draw.
+* **Physical signalling.** Let Rust A choose the group at 32 sweeps. If
+  it contains multiple cards, play the highest and lowest separately.
+  Retain the same partner and opponents and pair continuation randomness.
+  Measure the point change and how often a partner still to play in the
+  trick plays a different card. A different reply may also reflect
+  changed opponents or sampling order. This measures sensitivity to the
+  physical card with current bots. It cannot establish an intentional
+  convention or its value to humans.

@@ -206,3 +206,116 @@ fn free_relead_recovers_solver_for_every_card() {
     }
     assert!(cases.iter().all(|&n| n > 0));
 }
+
+// One Rayon task per independent board. The actual decision streams have
+// fixed width one. No deadline or shared tree can depend on worker order.
+pub(super) fn parallel(signals: bool) -> Result<(), String> {
+    use rayon::prelude::*;
+    let base = if signals {
+        0xebe6_0000_0000_0000u64
+    } else {
+        0xebe5_0000_0000_0000
+    };
+    for block in 0..384 {
+        let rows: Result<Vec<_>, String> = (0..64usize)
+            .into_par_iter()
+            .map(|i| board(base, block * 64 + i, signals))
+            .collect();
+        for row in rows? {
+            println!("{row}");
+        }
+    }
+    Ok(())
+}
+
+fn board(base: u64, i: usize, signals: bool) -> Result<String, String> {
+    let seed = base + i as u64;
+    let depth = 4 + i % 3;
+    let turn = (i / 3) % 4;
+    let Some(g) = joined(seed, (i / 12) % 3, depth * 4 - turn)? else {
+        return Ok(format!("{seed} skip"));
+    };
+    let choices = baseline::card_choices(&g, false);
+    let cards: Vec<_> = choices.kept.cards().collect();
+    if (!signals && cards.len() < 2) || (signals && g.legal().len() == cards.len()) {
+        return Ok(format!("{seed} forced"));
+    }
+    let pos = g.position();
+    let role = seats(pos).iter().position(|&a| a == pos.next).unwrap();
+    let header = format!("{seed} {depth} {turn} {role} {}", situation(&g, &cards));
+    let key = seed ^ 0x4ab5_270b_4b06_a79d;
+    let mut plan = Plan::timed(Instant::now(), 1, key);
+    plan.fixed = 32;
+    let pick = baseline::select(&g, plan, &mut Policy::RustA.work(), None)?;
+    let follow = seed ^ 0xfaca_41de_a9ae_d725;
+    if signals {
+        let group = choices.members(Card::from_index(pick as u8));
+        if group.len() == 1 {
+            return Ok(format!("{seed} singleton"));
+        }
+        let mut line = header;
+        let partner = (0..4)
+            .find(|&p| p != pos.next && side(pos, p) == side(pos, pos.next))
+            .unwrap();
+        for c in [group.cards().next().unwrap(), group.cards().last().unwrap()] {
+            // Physical identity is the intervention. Do not randomize it again.
+            let mut clone = g.clone();
+            clone.step(c.index() as usize)?;
+            let end = continue_play(clone, &mut StdRng::seed_from_u64(follow))?;
+            let reply = end
+                .records
+                .iter()
+                .skip(g.records.len() + 1)
+                .take(3 - turn)
+                .find(|(p, _)| *p == partner)
+                .map_or(99, |(_, c)| c.index());
+            let value = end.scores()?[pos.next as usize] as i32;
+            line.push_str(&format!(" {} {value} {reply}", c.index()));
+        }
+        return Ok(line);
+    }
+    let bank = sampler(&g)?;
+    let mut left = bank.layouts();
+    let mut rng = StdRng::seed_from_u64(key);
+    let mut swaps = HashMap::new();
+    let mut totals = [0i64; 6];
+    let mut line = header;
+    let mut n = 0;
+    let mut ids = vec![pick];
+    for limit in [32, 256] {
+        while n < limit && left > 0 {
+            let h = unique(&bank, &mut rng, &mut swaps, &mut left)?;
+            let scores = fast::values(pos, h, &cards)?;
+            for (sum, x) in totals.iter_mut().zip(scores) {
+                *sum += i64::from(x)
+            }
+            n += 1;
+        }
+        ids.push(cards[best(&totals[..cards.len()])].index() as usize);
+    }
+    line.push_str(&format!(" {n}"));
+    let mut points = HashMap::new();
+    for id in ids {
+        if let std::collections::hash_map::Entry::Vacant(slot) = points.entry(id) {
+            slot.insert(settle(g.clone(), id, follow)?);
+        }
+        line.push_str(&format!(" {id} {}", points[&id]));
+    }
+    Ok(line)
+}
+
+#[test]
+fn parallel_boards_match_serial() {
+    use rayon::prelude::*;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .unwrap();
+    for signals in [false, true] {
+        let one = |i| board(0xebe7_0000_0000_0000, i, signals).unwrap();
+        let serial: Vec<_> = (0..24).map(one).collect();
+        assert!(serial.iter().any(|r| r.split_whitespace().count() > 2));
+        let parallel: Vec<_> = pool.install(|| (0..24).into_par_iter().map(one).collect());
+        assert_eq!(serial, parallel);
+    }
+}
