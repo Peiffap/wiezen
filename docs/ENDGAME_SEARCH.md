@@ -611,3 +611,34 @@ Each row starts with panel, deal seed, ordered bidder mask and status.
 `other` and `settled` require no play comparison. A `joined` row then
 gives absolute asker and partner seats, followed by the four single-seat
 game blocks for each method above in order.
+
+| 20 ms, seat points on eligible deals (95%) | All Rust A bidders | Two ordered bidders |
+|---|---:|---:|
+| Joined deals | 150/512 | 108/512 |
+| Uniform solver vs Rust A | +0.098 (−0.030, +0.232) | +0.208 (+0.019, +0.403) |
+| Bids vs uniform | −0.027 (−0.118, +0.063) | −0.088 (−0.197, +0.014) |
+| Bids and plays vs uniform | +0.008 (−0.078, +0.112) | −0.035 (−0.130, +0.051) |
+
+Including every auction as assigned, the uniform solver gained 0.029
+and 0.044 points respectively. Removing deals with misses or overruns
+left +0.106 and +0.197 per qualifying deal. In the mixed panel, ordered
+players accounted for 82 of 108 asks and 32 joins. On mixed seed
+16996303518719541341 the declaring side made +2 with the uniform
+solver in the joining seat but lost 6 with either evidence model.
+The bids-only model also conceded an extra overtrick in one defensive
+rotation. That cost 2.25 points averaged across roles. There is no
+clear gain from these soft weights. Use uniform sampling in the next
+test. Human bidding and different evidence models remain open questions.
+
+### Does the advantage hold at a longer clock on the same deals?
+
+Use `m.solver_match(longer=True, panel="natural")` and repeat with
+`panel="mixed"`. Use the same inclusion and bidding rules on new sets
+of 512 deals starting at 0xebe0000000000000 and 0xebe1000000000000.
+Record eight games per qualifying board, four roles at 20 ms followed
+in file order by four at 100 ms. Alternate clock order within the deal.
+All seats get the same clock within each game. The primary comparison
+is uniform solver seat points against Rust A at 100 ms. Also estimate
+the change in that advantage from 20 ms using the paired board results.
+Keep the auction populations separate. The width of each interval
+matters when interpreting a change of sign.

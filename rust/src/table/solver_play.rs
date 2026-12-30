@@ -336,6 +336,8 @@ pub(in crate::table) fn solver_match(
         (false, false, None) => "match",
         (true, false, None) => "long",
         (false, true, None) => "seat",
+        (true, false, Some("natural")) => "natural_long",
+        (true, false, Some("mixed")) => "mixed_long",
         (false, false, Some("natural")) => "natural",
         (false, false, Some("mixed")) => "mixed",
         (false, false, Some("partners")) => "partners",
@@ -351,7 +353,7 @@ pub(in crate::table) fn solver_match(
 fn matches(study: &str) -> Result<(), String> {
     assert_eq!(rayon::current_num_threads(), 1);
     let mut n = 0;
-    if matches!(study, "natural" | "mixed") {
+    if matches!(study, "natural" | "mixed" | "natural_long" | "mixed_long") {
         return natural(study);
     }
     let (base, ms, count, boards) = match study {
@@ -416,11 +418,18 @@ fn one_seat_per_role() {
 // Freeze the entire auction and the first seven tricks before assigning
 // the solver. One line for every board, even with no eligible contract.
 fn natural(study: &str) -> Result<(), String> {
-    let mixed = study == "mixed";
-    let base = if mixed {
-        0xebdf_0000_0000_0000u64
+    let mixed = study.starts_with("mixed");
+    let variants: &[(Mode, u64)] = if study.ends_with("_long") {
+        &[(Mode::Fast, 20), (Mode::Fast, 100)]
     } else {
-        0xebde_0000_0000_0000
+        &[(Mode::Fast, 20), (Mode::Bids, 20), (Mode::History, 20)]
+    };
+    let base = match study {
+        "natural" => 0xebde_0000_0000_0000u64,
+        "mixed" => 0xebdf_0000_0000_0000,
+        "natural_long" => 0xebe0_0000_0000_0000,
+        "mixed_long" => 0xebe1_0000_0000_0000,
+        _ => unreachable!(),
     };
     let mut eligible = 0;
     for i in 0..512 {
@@ -456,20 +465,20 @@ fn natural(study: &str) -> Result<(), String> {
         }
         let pos = g.position();
         let [a, b, ..] = seats(pos);
-        let mut games = std::array::from_fn::<_, 12, _>(|_| String::new());
+        let mut games = vec![String::new(); variants.len() * 4];
         // Rotate both mode and seat order, interleaving variants for each
         // assigned player. No policy receives the auction style labels.
         for r in 0..4 {
             let seat = (r + eligible) % 4;
-            for j in 0..3 {
-                let m = (j + eligible + seat) % 3;
-                let mode = [Mode::Fast, Mode::Bids, Mode::History][m];
+            for j in 0..variants.len() {
+                let m = (j + eligible + seat) % variants.len();
+                let (mode, ms) = variants[m];
                 games[m * 4 + seat] = finish(
                     g.clone(),
                     seed ^ 0xad12_b7aa_b201_005e,
                     mode,
                     team(pos, seat, true),
-                    20,
+                    ms,
                 )?;
             }
         }
