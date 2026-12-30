@@ -518,3 +518,7 @@ fn collect_choices() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "double_dummy.rs"]
+mod double_dummy;
