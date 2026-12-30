@@ -760,6 +760,20 @@ prove a move directly. One such row had a valid choice and the same
 score as the solver. Retain the original results and validate the
 explicit miss flag. The second panel had not begun at this stop.
 
+### Making the next lead playable
+
+The common-lead restriction reduced the apparent value of the best
+line on 375 of 768 deals, by 0.160 points averaged over all 768.
+But it changed only 13 decisions when comparing the same layouts.
+The change in actual seat points was −0.010 (−0.035, +0.007).
+At 20 ms per method it covered a median of 216 layouts versus 332
+and changed 17 choices. Two improved, four worsened and the other
+762 deals tied, giving −0.013 (−0.039, +0.004). Neither missed a move.
+The trial ran late once. On seed 16997429418626387152 the defender
+played the ten of hearts instead of the king and went from +6 to −2.
+This restriction exposed optimistic valuations but did not improve
+recommendations. Keep ordinary sampled double dummy as the comparator.
+
 ### Larger independent checks with fixed work
 
 Use `panel="fixed_cards"` and `panel="signals"` in the same API. Each
@@ -787,3 +801,61 @@ including unchanged rows as zero. Neither comparison estimates speed.
   changed opponents or sampling order. This measures sensitivity to the
   physical card with current bots. It cannot establish an intentional
   convention or its value to humans.
+
+The 16-thread fixed search stopped on the host speed guard at 17,344
+of 24,576 assigned boards. Preserve the partial file and draw no
+strength conclusion. The signalling check used seven threads and
+completed all 24,576 assignments.
+
+| High minus low | Eligible choices | Mean seat points (95%) |
+|---|---:|---:|
+| All | 7,099 | −0.034 (−0.072, +0.003) |
+| Lead | 2,220 | −0.082 (−0.159, −0.006) |
+| Follow suit | 2,402 | +0.005 (−0.067, +0.076) |
+| Void with trump available | 906 | −0.059 (−0.159, +0.043) |
+| Void without trumps | 1,571 | −0.012 (−0.064, +0.042) |
+
+The partner still had a turn in 3,764 cases. The partner's physical card
+changed in 797 (21.2%), including a different suit in 366 (9.7%).
+Playing high gained points 512 times and lost points 578 times. Mean
+change across all assigned boards was −0.010. On seed 16998273843556518278
+a defender leading the eight of hearts earned +10, with a ten of spades
+from the partner. Leading the nine instead earned −2, with a two of
+diamonds from the partner. Other players also respond to the lead.
+On 16998273843556523207 the joiner gained 14 by playing the higher
+spade in fourth seat, after the partner had already played. These
+observations justify studying the physical choice, including the cost
+of signalling to opponents. There is no case here for always playing
+the high card.
+
+### Does the solver help across roles after an ordinary auction?
+
+Use `panel="roles"` and `panel="mixed_roles"` on 4,096 fresh assignments
+each, starting at 0xebe8000000000000 and 0xebe9000000000000. Retain
+the natural and mixed auction construction above, including the
+seven-trick private prefix. On each eligible deal run an all-private
+control and then switch just the asker, just the joiner, and each
+defender separately to the solver for the rest of play. Use 32 fixed
+sweeps for private players and up to 256 unique legal layouts per
+solver decision. Pair by play index. Keep public turn order, partner,
+hidden deal, and physical selection rules fixed. No future actor sees
+the layout used to generate the game.
+
+Record the seed, bidder mask and status. For joined deals record the
+four seat IDs in role order and five triples of declaring score, solver
+decisions and completed layouts. Subtract the control score in each
+declaring role and reverse the sign on defense. Average the four effects
+per deal for the primary outcome, with separate estimates by role as
+diagnostics. Use 10,000 paired whole-deal resamples within auction
+population, seeded by its starting ID, and show the all-assigned mean
+with zeros outside eligible play. Keep all ties. Fixed work measures a
+different comparison from a shared time limit. Do not combine the two.
+
+**Which shortcuts are shared?** Every method starts from the same
+player-view card groups, including the exceptions for visible winning
+cards. Both variants in the next-lead comparison use proof skips for
+both teams inside each double-dummy search. Only the solver seat uses
+them in the role comparison. Rust A searches private continuations
+with ordinary grouping. The physical signalling comparison uses Rust A
+on both sides and changes only the physical card at the selected turn.
+The role comparison cannot attribute a score difference to pruning alone.

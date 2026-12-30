@@ -209,17 +209,26 @@ fn free_relead_recovers_solver_for_every_card() {
 
 // One Rayon task per independent board. The actual decision streams have
 // fixed width one. No deadline or shared tree can depend on worker order.
-pub(super) fn parallel(signals: bool) -> Result<(), String> {
+pub(super) fn parallel(study: &str) -> Result<(), String> {
     use rayon::prelude::*;
-    let base = if signals {
-        0xebe6_0000_0000_0000u64
-    } else {
-        0xebe5_0000_0000_0000
+    let (base, blocks) = match study {
+        "fixed_cards" => (0xebe5_0000_0000_0000u64, 384),
+        "signals" => (0xebe6_0000_0000_0000, 384),
+        "roles" => (0xebe8_0000_0000_0000, 64),
+        "mixed_roles" => (0xebe9_0000_0000_0000, 64),
+        _ => unreachable!(),
     };
-    for block in 0..384 {
-        let rows: Result<Vec<_>, String> = (0..64usize)
+    for block in 0..blocks {
+        let start = block * 64;
+        let rows: Result<Vec<_>, String> = (start..start + 64usize)
             .into_par_iter()
-            .map(|i| board(base, block * 64 + i, signals))
+            .map(|i| {
+                if study.ends_with("roles") {
+                    roles(base + i as u64, i, study == "mixed_roles")
+                } else {
+                    board(base, i, study == "signals")
+                }
+            })
             .collect();
         for row in rows? {
             println!("{row}");
@@ -274,25 +283,9 @@ fn board(base: u64, i: usize, signals: bool) -> Result<String, String> {
         }
         return Ok(line);
     }
-    let bank = sampler(&g)?;
-    let mut left = bank.layouts();
-    let mut rng = StdRng::seed_from_u64(key);
-    let mut swaps = HashMap::new();
-    let mut totals = [0i64; 6];
+    let (n, [low, high]) = fixed_solver(&g, key, &cards)?;
+    let ids = [pick, low, high];
     let mut line = header;
-    let mut n = 0;
-    let mut ids = vec![pick];
-    for limit in [32, 256] {
-        while n < limit && left > 0 {
-            let h = unique(&bank, &mut rng, &mut swaps, &mut left)?;
-            let scores = fast::values(pos, h, &cards)?;
-            for (sum, x) in totals.iter_mut().zip(scores) {
-                *sum += i64::from(x)
-            }
-            n += 1;
-        }
-        ids.push(cards[best(&totals[..cards.len()])].index() as usize);
-    }
     line.push_str(&format!(" {n}"));
     let mut points = HashMap::new();
     for id in ids {
@@ -318,4 +311,92 @@ fn parallel_boards_match_serial() {
         let parallel: Vec<_> = pool.install(|| (0..24).into_par_iter().map(one).collect());
         assert_eq!(serial, parallel);
     }
+}
+
+fn fixed_solver(g: &Game, key: u64, cards: &[Card]) -> Result<(usize, [usize; 2]), String> {
+    let pos = g.position();
+    let bank = sampler(g)?;
+    let mut left = bank.layouts();
+    let mut rng = StdRng::seed_from_u64(key);
+    let mut swaps = HashMap::new();
+    let mut totals = [0i64; 6];
+
+    let mut n = 0;
+    let mut ids = [0; 2];
+    for (id, limit) in ids.iter_mut().zip([32, 256]) {
+        while n < limit && left > 0 {
+            let h = unique(&bank, &mut rng, &mut swaps, &mut left)?;
+            let scores = fast::values(pos, h, cards)?;
+            for (sum, x) in totals.iter_mut().zip(scores) {
+                *sum += i64::from(x)
+            }
+            n += 1;
+        }
+        *id = cards[best(&totals[..cards.len()])].index() as usize;
+    }
+
+    Ok((n, ids))
+}
+
+// Absolute public play index pairs the streams even after divergence.
+// First run is all private. Then change just one player at a time.
+fn roles(seed: u64, i: usize, mixed: bool) -> Result<String, String> {
+    let (g, mask, status) = prefix(seed, i, mixed)?;
+    let mut line = format!("{seed} {mask} {status}");
+    if status != "joined" {
+        return Ok(line);
+    }
+    let order = seats(g.position());
+    for seat in order {
+        line.push_str(&format!(" {seat}"))
+    }
+    for target in [
+        None,
+        Some(order[0]),
+        Some(order[1]),
+        Some(order[2]),
+        Some(order[3]),
+    ] {
+        let mut table = g.clone();
+        let mut calls = 0;
+        let mut samples = 0;
+        while table.phase == Phase::Play {
+            let cards = baseline::card_choices(&table, false).kept;
+            let (key, alias) =
+                budget::sweep_seeds(seed ^ 0xad12_b7aa_b201_005e, table.records.len() as u64);
+            let id = if cards.len() == 1 {
+                cards.cards().next().unwrap().index() as usize
+            } else if Some(table.position().next) == target {
+                let (n, [_, id]) = fixed_solver(&table, key, &cards.cards().collect::<Vec<_>>())?;
+                calls += 1;
+                samples += n;
+                id
+            } else {
+                let mut plan = Plan::timed(Instant::now(), 1, key);
+                plan.fixed = 32;
+                baseline::select(&table, plan, &mut Policy::RustA.work(), None)?
+            };
+            let physical = Policy::RustA.execute(&table, &table.legal(), id, alias);
+            table.step(physical)?;
+        }
+        let score = table.scores()?[order[0] as usize] as i32;
+        line.push_str(&format!(" {score} {calls} {samples}"));
+    }
+    Ok(line)
+}
+
+#[test]
+fn role_control_uses_real_auction() {
+    let seed = 0xebea_0000_0000_0000;
+    for i in 0..48 {
+        let row = roles(seed + i, i as usize, false).unwrap();
+        let v: Vec<_> = row.split_whitespace().collect();
+        if v[2] == "joined" {
+            assert_eq!(v.len(), 22);
+            assert_eq!(&v[8..10], ["0", "0"]);
+            assert_eq!(row, roles(seed + i, i as usize, false).unwrap());
+            return;
+        }
+    }
+    panic!("expected at least one joined Vraag")
 }

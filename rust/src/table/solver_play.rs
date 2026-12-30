@@ -348,7 +348,7 @@ pub(in crate::table) fn solver_match(
         (false, false, None) => "match",
         (true, false, None) => "long",
         (false, true, None) => "seat",
-        (false, false, Some(name @ ("fixed_cards" | "signals"))) => name,
+        (false, false, Some(name @ ("fixed_cards" | "signals" | "roles" | "mixed_roles"))) => name,
         (false, false, Some("decisions")) => "decisions",
         (false, false, Some("relead")) => "relead",
         (false, false, Some("natural_short")) => "natural_short",
@@ -368,8 +368,8 @@ pub(in crate::table) fn solver_match(
     matches(study).map_err(pyo3::exceptions::PyValueError::new_err)
 }
 fn matches(study: &str) -> Result<(), String> {
-    if matches!(study, "fixed_cards" | "signals") {
-        return decisions::parallel(study == "signals");
+    if matches!(study, "fixed_cards" | "signals" | "roles" | "mixed_roles") {
+        return decisions::parallel(study);
     }
     assert_eq!(rayon::current_num_threads(), 1);
     if matches!(study, "decisions" | "relead") {
@@ -469,33 +469,10 @@ fn natural(study: &str) -> Result<(), String> {
     let mut eligible = 0;
     for i in 0..512 {
         let seed = base + i;
-        let mut g = Game::deal(seed);
-        let mut rng = StdRng::seed_from_u64(seed ^ 0x74b9_b2e1_2c03_89df);
-        let mask = if mixed {
-            [3u8, 6, 12, 9, 5, 10][i as usize % 6]
-        } else {
-            0
-        };
-        while matches!(g.phase, Phase::Auction | Phase::Alone) {
-            let seat = g.actor().ok_or("missing bidder")?;
-            let policy = if mask & (1 << seat) == 0 {
-                Policy::RustA
-            } else {
-                Policy::Inference(baseline::Inference::Ordered)
-            };
-            forward(&mut g, &policy, 16, &mut rng)?;
-        }
+        let (g, mask, status) = prefix(seed, i as usize, mixed)?;
         let header = format!("{study} {seed} {mask}");
-        if g.phase != Phase::Play || g.position().spec.kind != crate::ContractKind::VraagWithPartner
-        {
-            println!("{header} other");
-            continue;
-        }
-        while g.phase == Phase::Play && g.records.len() < 28 {
-            forward(&mut g, &Policy::RustA, 4, &mut rng)?;
-        }
-        if g.phase != Phase::Play {
-            println!("{header} settled");
+        if status != "joined" {
+            println!("{header} {status}");
             continue;
         }
         let pos = g.position();
@@ -533,4 +510,36 @@ fn forward(g: &mut Game, policy: &Policy, sweeps: usize, rng: &mut StdRng) -> Re
     plan.fixed = sweeps;
     let chosen = baseline::select(g, plan, &mut policy.work(), None)?;
     g.step(policy.execute(g, &legal, chosen, seed))
+}
+
+fn prefix(seed: u64, i: usize, mixed: bool) -> Result<(Game, u8, &'static str), String> {
+    let mut g = Game::deal(seed);
+    let mut rng = StdRng::seed_from_u64(seed ^ 0x74b9_b2e1_2c03_89df);
+    let mask = if mixed {
+        [3u8, 6, 12, 9, 5, 10][i % 6]
+    } else {
+        0
+    };
+    while matches!(g.phase, Phase::Auction | Phase::Alone) {
+        let seat = g.actor().ok_or("missing bidder")?;
+        let policy = if mask & (1 << seat) == 0 {
+            Policy::RustA
+        } else {
+            Policy::Inference(baseline::Inference::Ordered)
+        };
+        forward(&mut g, &policy, 16, &mut rng)?;
+    }
+
+    if g.phase != Phase::Play || g.position().spec.kind != crate::ContractKind::VraagWithPartner {
+        return Ok((g, mask, "other"));
+    }
+    while g.phase == Phase::Play && g.records.len() < 28 {
+        forward(&mut g, &Policy::RustA, 4, &mut rng)?;
+    }
+    let status = if g.phase == Phase::Play {
+        "joined"
+    } else {
+        "settled"
+    };
+    Ok((g, mask, status))
 }
