@@ -902,3 +902,58 @@ including thresholds against uncontracted shorter endings. Then run
 has its seed, then four groups (baseline, hint, winners, both) with
 threshold answer, threshold nodes, final trick count and total nodes.
 An answer of 99 means unknown. No training or human deals are involved.
+
+## Does a solver buy better bids at longer clocks?
+
+Compare the same **decision**, keeping Rust A's private auction replies,
+bid inference, shortlist and final confirmation. Change only how the
+outer bidder prices a sampled deal that ends in a joined Vraag. This
+includes a partnership after passing. Solo, displacement, decline and
+unrelated contracts keep their normal continuations. The responder
+never sees the actual asker's hand.
+
+* A uses the usual private play on every sampled deal.
+* Tail plays seven tricks by the earlier one-trick full-information
+  policy, then solves all six remaining tricks exactly.
+* Full attempt first spends up to 16,384 proof nodes on the entire
+  layout, asking for eight tricks first, then the exact score. Use both
+  opening shortcuts, rank grouping and proof-based skips. Use 16,384
+  table slots instead of 131,072 on this short probe. If unfinished,
+  use Tail and respect any proven make or set bound. Neither variant
+  discards a layout because the solver hit the node limit. As for A, a
+  clock interruption drops the whole incomplete comparison.
+
+Use 128 Vraag opportunities and 128 Meegaan opportunities at 250 ms
+each. Repeat the first 64 per role at 2 s and first 24 at 10 s. These
+are nested comparisons, never additional independent deals. Rotate
+through the four positions to ask and the three positions to volunteer.
+For each index take the first reaching deal in its own 2,048-seed block
+starting at 0xebed000000000000 or 0xebee000000000000 respectively.
+All prior decisions come from private Rust A at 16 sweeps. This balances
+opportunities, so the frequency of offers in the sample cannot estimate
+a table's natural join rate.
+
+Rotate method order. Use the same search seed and a single thread per
+decision, with four independent boards in parallel. Lock choices before
+settlement. Play each distinct action through on the original synthetic
+deal, with common seeds by phase and turn, private Rust A at 16 bidding
+and 8 card sweeps. Retain all agreements and report any failure to finish
+one sweep separately, substituting Pass. The primary comparison is the
+paired change in the acting seat's actual points versus A. Report each
+role and clock separately, with 10,000 paired whole-deal resamples,
+disagreement counts and sensitivity to individual swings. Clock changes
+use only overlapping boards. A favorable average from a few changed bids
+is exploratory. Neither the continuation players nor the auction
+prehistory constitute human validation.
+
+Use the same release test executable as above with RAYON_NUM_THREADS=1
+and WIEZEN_BID_MS set to 250, 2000 or 10000. Run
+`table::positions::double_dummy::offer::bid_dd::comparison` with
+`--exact --ignored --nocapture --test-threads=1`. Each biddd line gives
+milliseconds, opportunity ID, index, deal seed, prior bids and actor.
+For A, Tail and Full attempt it gives choice (99 on timeout), completed
+sweeps including confirmation, elapsed microseconds, completed joined
+forecasts, full-layout threshold and exact proofs, seat points and final
+contract (0 redeal, 1 partnered, 2 alone, 3 other). Forecast work includes
+finished calls within discarded sweeps. Count completed sweeps separately
+from proofs. This experiment is offline only.

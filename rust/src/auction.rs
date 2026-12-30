@@ -951,7 +951,8 @@ pub(super) fn evaluate(
                     }
                     #[cfg(feature = "ending-clock")]
                     if let Some(forecast) = work.forecast {
-                        if let Some((value, held)) = forecast(state, roots[i], *deal, spec)? {
+                        if let Some((value, held)) = forecast(state, roots[i], *deal, spec, stands)?
+                        {
                             rows.push((i, value, held));
                             continue;
                         }

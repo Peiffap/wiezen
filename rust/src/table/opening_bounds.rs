@@ -45,22 +45,40 @@ impl Search {
     }
 }
 
-fn probe(g: &Game, arm: u8, limit: Option<u64>) -> Result<[u64; 4], String> {
-    let pos = g.position();
-    let mut t = Search::new(pos);
+pub(in super::super) fn probe(
+    pos: Position,
+    hands: [Hand; 4],
+    arm: u8,
+    limit: Option<u64>,
+) -> Result<[u64; 4], String> {
+    // Bound the allocation as well as the nodes on short probes. Collisions
+    // evict a proof, never supply a bound without a full key match.
+    let mut t = Search::sized(
+        pos,
+        if limit.is_some_and(|n| n <= 16_384) {
+            14
+        } else {
+            17
+        },
+    );
     t.trial = Trial {
         hints: (arm & 1 != 0).then(|| Box::new([99; 4096])),
         cash: arm & 2 != 0,
         limit,
     };
-    let threshold = match t.wins(pos, g.hands, 8) {
+    let won: u8 = (0..4)
+        .filter(|&p| t.ours(p))
+        .map(|p| pos.won[p as usize])
+        .sum();
+    let goal = 8u8.saturating_sub(won).clamp(1, pos.left / 4);
+    let threshold = match t.wins(pos, hands, goal) {
         Ok(v) => v,
         Err(e) if e == STOP => return Ok([99, t.nodes, 99, t.nodes]),
         Err(e) => return Err(e),
     };
     let first = t.nodes;
-    let score = match t.count(pos, g.hands, 8, threshold) {
-        Ok(v) => v,
+    let score = match t.count(pos, hands, goal, threshold) {
+        Ok(v) => v + won,
         Err(e) if e == STOP => 99,
         Err(e) => return Err(e),
     };
@@ -133,7 +151,7 @@ fn ablation() {
                 let mut row = format!("opening {seed}");
                 let mut known = [99; 2];
                 for arm in 0..4 {
-                    let v = probe(g, arm, Some(500_000)).unwrap();
+                    let v = probe(g.position(), g.hands, arm, Some(500_000)).unwrap();
                     for (i, &x) in [v[0], v[2]].iter().enumerate() {
                         if x == 99 {
                             continue;

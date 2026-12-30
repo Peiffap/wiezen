@@ -4,8 +4,17 @@ use super::*;
 use crate::{AuctionState, Bid, BidAction, ContractKind, ContractSpec, Trick};
 use pyo3::prelude::*;
 
-pub(crate) type Forecast =
-    fn(AuctionState, Bid, [Hand; 4], Option<ContractSpec>) -> Result<Option<(f64, bool)>, String>;
+pub(crate) type Forecast = fn(
+    AuctionState,
+    Bid,
+    [Hand; 4],
+    Option<ContractSpec>,
+    bool,
+) -> Result<Option<(f64, bool)>, String>;
+
+#[cfg(test)]
+#[path = "bid_dd.rs"]
+mod bid_dd;
 
 // A bounded full-information approximation. Optimize this trick over every
 // legal reply, trading off its winner against the controls spent winning it.
@@ -119,6 +128,7 @@ fn price<const OPEN: bool>(
     root: Bid,
     hands: [Hand; 4],
     spec: Option<ContractSpec>,
+    _stands: bool,
 ) -> Result<Option<(f64, bool)>, String> {
     use BidAction::*;
     let pass = root.action == Pass && state.bid.action == Vraag;

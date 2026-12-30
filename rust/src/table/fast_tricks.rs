@@ -4,7 +4,7 @@ use super::*;
 
 #[cfg(test)]
 #[path = "opening_bounds.rs"]
-mod opening;
+pub(super) mod opening;
 use crate::ContractKind;
 use pyo3::prelude::*;
 
@@ -36,6 +36,9 @@ fn mask(s: usize) -> u64 {
 }
 impl Search {
     fn new(pos: Position) -> Self {
+        Self::sized(pos, 17)
+    }
+    fn sized(pos: Position, bits: usize) -> Self {
         assert_eq!(pos.spec.kind, ContractKind::VraagWithPartner);
         Self {
             table: vec![
@@ -45,7 +48,7 @@ impl Search {
                 } else if pos.left <= 24 {
                     12
                 } else {
-                    17
+                    bits
                 }
             ],
             relative: vec![0; 4 * 8192],
