@@ -299,51 +299,68 @@ fn finish(mut g: Game, seed: u64, mode: Mode, players: u8, ms: u64) -> Result<St
 }
 
 #[pyfunction]
-#[pyo3(signature=(longer=false, single=false))]
-pub(in crate::table) fn solver_match(longer: bool, single: bool) -> PyResult<()> {
-    matches(longer, single).map_err(pyo3::exceptions::PyValueError::new_err)
+#[pyo3(signature=(longer=false, single=false, *, panel=None))]
+pub(in crate::table) fn solver_match(
+    longer: bool,
+    single: bool,
+    panel: Option<&str>,
+) -> PyResult<()> {
+    let study = match (longer, single, panel) {
+        (false, false, None) => "match",
+        (true, false, None) => "long",
+        (false, true, None) => "seat",
+        (false, false, Some("partners")) => "partners",
+        (false, false, Some("replicate")) => "replicate",
+        _ => {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "select a single solver panel",
+            ))
+        }
+    };
+    matches(study).map_err(pyo3::exceptions::PyValueError::new_err)
 }
-fn matches(longer: bool, single: bool) -> Result<(), String> {
+fn matches(study: &str) -> Result<(), String> {
     assert_eq!(rayon::current_num_threads(), 1);
     let mut n = 0;
-    if longer && single {
-        return Err("single seat uses the short clock".into());
-    }
-    let (base, ms, count) = if single {
-        (0xebdc_0000_0000_0000u64, 20, 4)
-    } else if longer {
-        (0xebdb_0000_0000_0000u64, 100, 2)
-    } else {
-        (0xebda_0000_0000_0000, 20, 4)
+    let (base, ms, count, boards) = match study {
+        "partners" => (0xebdc_0000_0000_0000u64, 20, 3, 384),
+        "replicate" => (0xebdd_0000_0000_0000, 20, 4, 1536),
+        "seat" => (0xebdc_0000_0000_0000, 20, 4, 384),
+        "long" => (0xebdb_0000_0000_0000, 100, 2, 384),
+        "match" => (0xebda_0000_0000_0000, 20, 4, 384),
+        _ => unreachable!(),
     };
+    let single = matches!(study, "seat" | "replicate");
     for seed in base..base + 4096 {
         let Some(g) = joined(seed, n % 3, 24)? else {
             continue;
         };
         let mut games = vec![String::new(); count];
         for i in 0..count {
-            let slot = (n + i) % count;
-            let mode = if single || slot < 2 {
-                Mode::Fast
-            } else {
+            // Rotate within each offset when there are exactly three games.
+            let order = if study == "partners" { n / 3 } else { n };
+            let slot = (order + i) % count;
+            let mode = if study == "match" && slot >= 2 {
                 Mode::Shallow
+            } else {
+                Mode::Fast
             };
-            games[slot] = finish(
-                g.clone(),
-                seed ^ 0xad12_b7aa_b201_005e,
-                mode,
-                team(g.position(), slot, single),
-                ms,
-            )?;
+            // The third companion is the common all-private benchmark.
+            let players = if study == "partners" && slot == 2 {
+                0
+            } else {
+                team(g.position(), slot, single)
+            };
+            games[slot] = finish(g.clone(), seed ^ 0xad12_b7aa_b201_005e, mode, players, ms)?;
         }
-        let tag = if single { "seat" } else { "match" };
+        let tag = if study == "long" { "match" } else { study };
         println!("{tag} {seed} {}{}", n % 3, games.concat());
         n += 1;
-        if n == 384 {
+        if n == boards {
             break;
         }
     }
-    assert_eq!(n, 384);
+    assert_eq!(n, boards);
     Ok(())
 }
 

@@ -520,3 +520,33 @@ an overrun left +0.058. Of 5,138 solver calls one missed and nine
 overran. Of 15,113 Rust A calls three missed and ten overran.
 A one-seat benefit is plausible but uncertain. The earlier team test
 used different boards and changed two seats at once.
+
+### Is there an extra benefit when both switch?
+
+The first 384 one-seat deals permit a direct comparison. Reuse those
+four recorded outcomes. On the exact same boards and prefixes, run
+`m.solver_match(panel="partners")`. Add three games at 20 ms, alternating
+order within partner offset. In file order, the solver controls both
+declaring seats, both defenders, then no seats. Check the original seed
+and offset row by row. Compare only after all three games on every deal.
+This is a development check, since the four single-seat results were
+already known and the two batches run at different times.
+
+Let A and B be declarer scores with just the asker or just the partner
+switched. Let C and D be declarer scores when switching each defender
+alone. Let X and Y be the corresponding scores with both declaring seats
+or both defenders switched and Z the all-private score. The four isolated
+effects from the switched player's perspective are A−Z, B−Z, Z−C and Z−D.
+The extra effect for declaring is X−A−B+Z, and for defending is C+D−Y−Z.
+The main comparison averages these two effects. Equivalently subtract
+twice the one-seat average from the team average. Z cancels, including
+any timing noise in that control. A positive team score alone does not
+show that the solver needs a like-minded partner.
+
+Separately, `m.solver_match(panel="replicate")` repeats the four one-seat
+games on 1,536 fresh deals, 512 for each partner offset. Seeds begin at
+`0xebdd000000000000`. Keep the same search settings, score and whole-deal
+interval as the first one-seat test. The primary result uses these new
+deals alone. Retain all misses, overruns and ties. No tuning on this set.
+Both panels use the same fields as the earlier seat rows with a leading
+panel name and one work block pair per game.
