@@ -512,10 +512,14 @@ still make private decisions. Both views report personal expected points
 and the chance of a positive settlement. Whether a bid stands and whether
 it succeeds when played are separate conditional statistics.
 
-Automatic Assist review processes the human first (30 seconds per bid,
-10 per card per view), then the other seats when known (5 and 3 seconds).
+Automatic Assist review processes the human first and then the other
+seats when known. All use 30 seconds per bid and 10 per card per view.
+Previously saved runs retain their own clocks.
 The settings sliders allow 1–120 seconds per bid and 1–30 seconds per card.
-A deeper request doubles the displayed estimate's clock for one decision.
+A deeper request doubles the displayed estimate's clock for one decision
+in one view. Position jobs store the selected view in their settings.
+An ordinary job without this field covers every available view. Overlay
+the latest completed result independently for each perspective.
 Only focused review searches can exceed live limits. The worker records
 a start time for each position search, including any independent recheck.
 The bar tracks elapsed time within that stage. Only committed estimates

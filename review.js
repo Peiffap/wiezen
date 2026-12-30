@@ -267,12 +267,14 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const saved = p.saved && !(state.fixed ? e.fixed_origin : e.analysis_origin) ? `<small data-review-state="done">Saved analysis · ${p.saved}s per view${p.saved_model ? " · " + esc(p.saved_model) : ""}</small>` : "";
     const model = p.model ? " · " + esc(p.model) : "";
     if (data.read_only) return saved;
+    const viewName = field => field === "fixed" ? "Actual deal only" : "Player view only";
     if (p.state === "queued" || p.state === "running") {
       const current = p.state === "running" && p.stage && Number.isFinite(p.elapsed);
       const clock = current ? Math.min(p.elapsed, p.seconds) : 0;
       const label = current ? esc(p.stage) + " · " + clock + "s / " + p.seconds + "s" : "";
       const bar = `<progress aria-label="Analysis time for this stage" max="${p.seconds}" ${current ? 'value="' + clock + '"' : ""}></progress>`;
-      return saved + `<p role="status" data-review-state="${p.state}">${p.state === "queued" ? "Queued" : "Running"} · ${p.done}/${p.total ?? 2} views · ${p.seconds}s per view${model}</p>${bar}<small>${label}</small>`;
+      const scope = p.target ? viewName(p.target) : `${p.done}/${p.total ?? 2} views`;
+      return saved + `<p role="status" data-review-state="${p.state}">${p.state === "queued" ? "Queued" : "Running"} · ${scope} · ${p.seconds}s${p.target ? "" : " per view"}${model}</p>${bar}<small>${label}</small>`;
     }
     const failed = p.state?.startsWith("error");
     const retry = p.error ? `<p role="status" data-review-state="${failed ? "error" : "paused"}">${failed ? "Error" : "Paused"} · ${esc(p.error)}</p>` : "";
@@ -281,7 +283,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const field = state.fixed ? "fixed" : "analysis";
     const deeper = p.deeper?.[field];
     const request = (label, seconds, engine, attribute = "") =>
-      `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · ${views}${engine} · up to <b>${seconds}s per view</b></p>
+      `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · ${attribute ? viewName(field) : views}${engine} · up to <b>${seconds}s${attribute ? "" : " per view"}</b></p>
        <button data-position="${i}" ${attribute} data-token="${data.token}" ${root.request ? "disabled" : ""}>${waiting ? "Requesting…" : label}</button>`;
     let html = saved + retry;
     if (deeper) {

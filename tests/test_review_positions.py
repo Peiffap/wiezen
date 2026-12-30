@@ -129,13 +129,13 @@ def test_compatible_existing_bot_view_is_reused(queue, fixed):
             "INSERT INTO review_estimates VALUES(1,1,0,?,?)",
             (fixed, json.dumps(dict(actual=23, options=[]))),
         )
-    review.request_position(path, "game", 1, 0, bid_seconds=review.OPPONENT_BID_SECONDS)
+    review.request_position(path, "game", 1, 0, bid_seconds=review.BID_SECONDS)
     review._worker(path)
     assert len(calls) == 3 and calls[-1][2] is not fixed
     snapshot = review.selected(path, "game")
     assert snapshot["positions"][1, 0]["done"] == 2
     row = snapshot["game"]["others"][1][0]
-    assert (row["actual"], row["fixed"]["actual"]) == ((5, 23) if fixed else (23, 5))
+    assert (row["actual"], row["fixed"]["actual"]) == ((30, 23) if fixed else (23, 30))
 
 
 def test_invalid_or_manual_positions_never_queue(queue):
@@ -270,3 +270,36 @@ def test_review_reads_skip_unrelated_estimates(tmp_path, monkeypatch):
     )
     assert updated == cards
     assert 0 < cost <= 2 * baseline
+
+
+def test_deeper_card_reuses_each_view_independently(queue):
+    path, _, calls = queue
+    review.save(path, "game", exchanged())
+
+    def request(seconds, view=None):
+        return review.request_position(
+            path, "game", 1, 2, move_seconds=seconds, view=view
+        )
+
+    pair = request(10)
+    review._worker(path)
+    fixed = request(20, "fixed")
+    review._worker(path)
+    saved = review.selected(path, "game")
+    assert saved["provenance"][1, 2, 0]["run"] == pair
+    assert saved["provenance"][1, 2, 1]["run"] == fixed
+    assert saved["positions"][1, 2]["done"] == saved["positions"][1, 2]["total"] == 1
+    player = request(20, "analysis")
+    review._worker(path)
+    assert player != fixed
+    assert request(20, "fixed") == fixed
+    combined = request(20)
+    assert combined not in (player, fixed)
+    assert not review.pending(path)
+    assert [c[2:] for c in calls] == [(False, 10), (True, 10), (True, 20), (False, 20)]
+    saved = review.selected(path, "game")
+    assert (
+        saved["provenance"][1, 2, 0]["run"] == player
+        and saved["provenance"][1, 2, 1]["run"] == fixed
+    )
+    assert saved["positions"][1, 2]["done"] == 2

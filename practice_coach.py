@@ -349,10 +349,13 @@ def _sources(payload, snapshot):
         if live:
             event["live"] = dict(live, origin=_origin(live, live["settings"]))
         for row in snapshot["positions"].get(pair, {}).get("saved", []):
+            view = {"analysis": "Player view · ", "fixed": "Actual deal · "}.get(
+                row.get("view"), ""
+            )
             clock = snapshot["index"].clock(*pair)
             label = (
                 f"#{row['run']} · {payload['names'][seat]} · {event['label']} · "
-                f"{_model(row.get('model'))} · {row[clock]}s · {_when(row.get('completed_utc'))}"
+                f"{view}{_model(row.get('model'))} · {row[clock]}s · {_when(row.get('completed_utc'))}"
             )
             positions[row["run"]] = pair, label
     return positions
@@ -495,10 +498,14 @@ def _settings(key, snapshot, payload, selected, choices, busy):
         state.get("review_settings_for") != identity
         or "review_bid_seconds" not in state
     ):
-        state.review_settings_for = identity
         saved = selected or {}
-        state.review_bid_seconds = saved.get("bid_seconds", review.BID_SECONDS)
-        state.review_play_seconds = saved.get("move_seconds", review.CARD_SECONDS)
+        if (
+            state.get("review_settings_for", (None,))[0] != key
+            or "review_bid_seconds" not in state
+        ):
+            state.review_bid_seconds = review.BID_SECONDS
+            state.review_play_seconds = review.CARD_SECONDS
+        state.review_settings_for = identity
         state.review_model = (
             saved.get("model") if saved.get("model") in models else "rust_a"
         )
@@ -698,14 +705,21 @@ def _viewer(key, snapshot, payload):
         shown = (
             compatible
             and saved
-            and saved.get("model") == model
-            and saved[clock] == seconds
-            and saved["build"] == build
+            and all(
+                origin.get("model") == model
+                and origin.get("seconds") == seconds
+                and origin.get("build") == build
+                for origin in (
+                    snapshot["provenance"].get((*pair, fixed), {})
+                    for fixed in range(1 + payload["available"])
+                )
+            )
         )
         p.update(
             state=status,
             done=job.get("done", 0),
-            total=2 if payload["available"] else 1,
+            total=job["total"] if active else (2 if payload["available"] else 1),
+            target=job.get("view") if active else None,
             seconds=job[clock] if active else seconds,
             model=MODELS.get(job.get("model") if active else model, "Earlier model"),
             saved=saved[clock] if saved else None,
@@ -752,7 +766,7 @@ def _viewer(key, snapshot, payload):
                 options = dict(bid_seconds=bid, move_seconds=play, model=model)
                 if offer:
                     clock = "bid_seconds" if event["kind"] == "bid" else "move_seconds"
-                    options.update(deeper=True, model=offer["model"])
+                    options.update(view=field, model=offer["model"])
                     options[clock] = offer["seconds"]
                 state.pop("position_ticket")
                 try:
@@ -912,13 +926,20 @@ def render():
             dict(
                 seat=seat,
                 turn=turn,
+                views=[
+                    name
+                    for fixed, name in enumerate(("Player view", "Actual deal"))
+                    if p["by_view"].get(fixed) == row["run"]
+                    and (not fixed or review.fixed_available(game))
+                ],
                 **{
-                    k: p["published"].get(k)
+                    k: row.get(k)
                     for k in ("model", "build", "bid_seconds", "move_seconds", "run")
                 },
             )
             for (seat, turn), p in snapshot["positions"].items()
-            if p.get("published")
+            for row in p.get("saved", [])
+            if row["run"] in p["by_view"].values()
         ]
         if overlays:
             game["individual_reviews"] = overlays

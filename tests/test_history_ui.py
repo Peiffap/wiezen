@@ -120,8 +120,8 @@ def test_mixed_automatic_clocks_and_missing_legacy_time(queue, monkeypatch, arch
     archive(app, "manual")
     turns = replay(app)["events"]
     assert turns[0]["analysis_origin"]["clock"] == f"{review.BID_SECONDS}s"
-    assert turns[1]["analysis_origin"]["clock"] == f"{review.OPPONENT_BID_SECONDS}s"
-    assert turns[1]["fixed_origin"]["clock"] == f"{review.OPPONENT_BID_SECONDS}s"
+    assert turns[1]["analysis_origin"]["clock"] == f"{review.BID_SECONDS}s"
+    assert turns[1]["fixed_origin"]["clock"] == f"{review.BID_SECONDS}s"
     assert turns[0]["live"]["origin"]["model"] == "Model unavailable"
     assert turns[0]["live"]["origin"]["time"] == "Time unavailable"
     assert "live" not in turns[1]

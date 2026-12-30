@@ -111,8 +111,9 @@ Open **Review** and select the saved game to replay it without starting analysis
 
 If a comparison stays unresolved, the recheck changes its pick or another
 move is still in contention, choose **Deeper analysis** in Review. Only
-this decision runs again, with twice the displayed time per view. For
-example, a card can go from 10 to 20 to 40 seconds. Watch the current
+the displayed view of this decision runs again. Each click doubles its
+own time. A card can go from 10 to 20 to 40 seconds in Player view while
+Actual deal stays at 10. A bid starts at 30 and doubles to 60, then 120. Watch the current
 search's time bar and select earlier versions under **Individual moves**.
 Matching estimates are reused. Longer searches start fresh.
 
@@ -216,9 +217,9 @@ reviews retain their initial and rechecked estimates.
   their own hand and public facts. The difference between the two views
   can help explain a good decision that went badly.
 
-Rust uses up to 30 seconds per bid and 10 seconds per card on your decisions
-in each available view by default. In **Assist**, the other seats follow at 5 seconds per bid and
-3 seconds per card when the hands are known. In a review, private cards
+Review defaults to 30 seconds per bid and 10 seconds per card for
+each available view of every reviewed seat. **Assist** reviews you first,
+then the other seats when the hands are known. In a review, private cards
 of one suit share an estimate when no live rank separates them. For
 example, ♥5 and ♥7 share one search if ♥6 was played in a completed
 trick. If ♥6 is still in a hand or on the table this trick, they stay
