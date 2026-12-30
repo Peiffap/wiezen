@@ -29,6 +29,28 @@ fn enumerate(p: Position, h: [Hand; 4]) -> u8 {
     value
 }
 
+// Every contested winner needs a lower live rank in the same suit.
+// Cover all possible winners, even those off the optimal line. Include
+// higher physical ranks that were removed on the path into the lookup.
+pub(super) fn dependencies(live: u64) -> u64 {
+    let mut deps = 0;
+    for s in 0..4 {
+        let suit = mask(s);
+        let cards = live & suit;
+        let above = cards & cards.wrapping_sub(1);
+        deps |= suit & !above.isolate_lowest_one().wrapping_sub(1);
+    }
+    deps
+}
+
+#[test]
+fn keep_ranks_above_possible_contests() {
+    // A gap below the second live card can be skipped, a gap above cannot.
+    assert_eq!(dependencies(0b1010001 | (1 << 14)), mask(0) & !15);
+    assert_eq!(dependencies((1 << 51) | (1 << 50)), 1 << 51);
+    assert_eq!(dependencies(0), 0);
+}
+
 impl Table {
     fn build() -> Self {
         let mut word = vec![u16::MAX; 65536];

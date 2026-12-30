@@ -914,6 +914,27 @@ The native test reported success and all 384 rows passed the independent
 checks. The shell returned 145 following a cooling suspension. Treat this
 as fixed-node development evidence only, with no speed claim.
 
+### What the asker compares
+
+Rust A ranks the legal bids by estimated **points for the acting seat**.
+For each possible deal, consider who joins, who raises and what happens
+if everyone passes. Passing is a real alternative whose continuation may
+earn or lose points. Only a redeal is necessarily zero. A joined Vraag
+with seven tricks scores −6 per partner, eight scores +2 and nine scores
++3. If the only possible partnership outcomes were seven or eight, even
+a 70% chance of making eight would give 0.7 × 2 − 0.3 × 6 = −0.4.
+
+The search uses each layout across the active options. It downweights
+hands on which earlier voluntary actions looked costly compared with
+the alternatives, including earlier passes. While a Vraag is open,
+the reference also gives more weight to stronger hypothetical askers.
+One extra estimated trick of personal contribution doubles this relative
+weight. The reference anticipates this inference in replies to its own
+Vraag. There is no required 5/3 split. Private estimates use each
+player's own hand and public observations. Surviving bids get further
+comparisons when the budget permits. See [bidding](../rust/src/auction.rs)
+and [the reference convention](../rust/src/auction/convention.rs).
+
 ## Does a solver buy better bids at longer clocks?
 
 Compare the same **decision**, keeping Rust A's private auction replies,
@@ -1069,8 +1090,12 @@ The corresponding three-card layout would already have
 
 Generate once by playing every legal card in Rust, without grouping.
 Store the tricks taken by the side on lead. Convert to the other side
-by subtraction from two. Keep all dependency bits set on a table hit,
-since it provides no proof identifying which physical ranks mattered.
+by subtraction from two. The first version marked every physical rank as potentially important
+on a lookup. This is safe but blocks pruning on earlier tricks. A
+tighter bound covers every possible contested winner. In each suit
+there must be a lower live rank for a winner to beat. Mark the second
+lowest live rank and every physical rank above it. Singletons need no
+rank dependency. Keep suit and follow obligations unchanged.
 Check both thresholds on 4,096 positions with all trump, lead and
 partnership offsets covered. Check entry into the table from five
 tricks out as well.
@@ -1084,3 +1109,11 @@ blocks of 32. Require identical trick counts. Report the ratio of
 total elapsed times, with paired block intervals. Fewer nodes alone
 do not establish a speed improvement. A solver timing does not measure
 the complete bidding loop.
+
+On 1,024 positions per depth the all-ranks version at a37c0cd ran at
+1.104×, 0.889× and 0.938× baseline throughput at four, six and seven
+tricks left. The tighter mask reduced table-assisted six-trick work from
+1,700,624 to 1,610,636 nodes. That still exceeds the original 1,418,513
+nodes without the table. Throughput relative to the concurrent baseline
+was 1.076×, 0.835× and 0.859×. All counts matched in both runs. These
+are repeat measurements on development layouts, not fresh evidence.

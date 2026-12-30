@@ -157,8 +157,7 @@ impl Search {
             if pos.left == 8 && pos.spec.partner.is_some() {
                 if let Some(db) = self.trial.endings {
                     let n = db.total(key, pos, self.team);
-                    // The cached count carries no dependencies on physical ranks.
-                    return Ok((n >= need, u64::MAX));
+                    return Ok((n >= need, endings::dependencies(live)));
                 }
             }
             let mix =
