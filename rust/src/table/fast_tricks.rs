@@ -153,13 +153,6 @@ impl Search {
         let mut entry = Entry::default();
         if boundary {
             let key = self.key(live, h, pos.next);
-            #[cfg(test)]
-            if pos.left == 8 && pos.spec.partner.is_some() {
-                if let Some(db) = self.trial.endings {
-                    let n = db.total(key, pos, self.team);
-                    return Ok((n >= need, endings::dependencies(live)));
-                }
-            }
             let mix =
                 key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
             slot = (mix >> (64 - self.table.len().trailing_zeros())) as usize;
@@ -206,6 +199,15 @@ impl Search {
                 }
                 if !self.ours(winner as u8) && need == left {
                     return Ok((false, self.trumps & (u64::MAX << top.trailing_zeros())));
+                }
+            }
+            // Existing cache hits and quick winners can carry a much
+            // narrower rank dependency than the general table bound.
+            #[cfg(test)]
+            if pos.left == 8 && pos.spec.partner.is_some() {
+                if let Some(db) = self.trial.endings {
+                    let n = db.total(key, pos, self.team);
+                    return Ok((n >= need, endings::dependencies(live)));
                 }
             }
         }

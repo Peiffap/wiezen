@@ -193,7 +193,9 @@ fn lookup_matches_fresh_play() {
         let p = g.position();
         let mut plain = Search::new(p);
         plain.mode = 0;
-        let n = solve(&g, Some(db)).0;
+        let key = plain.key(((1 << 52) - 1) ^ p.spent, g.hands, p.next);
+        let n = db.total(key, p, plain.team);
+        assert_eq!(n, solve(&g, Some(db)).0);
         for goal in 1..=2 {
             assert_eq!(n >= goal, plain.wins(p, g.hands, goal).unwrap());
         }

@@ -1117,3 +1117,12 @@ tricks left. The tighter mask reduced table-assisted six-trick work from
 nodes without the table. Throughput relative to the concurrent baseline
 was 1.076×, 0.835× and 0.859×. All counts matched in both runs. These
 are repeat measurements on development layouts, not fresh evidence.
+
+Letting deal-local bounds and quick winners answer **before** consulting
+the table restored much of the lost pruning. At six tricks the table now
+took 1,381,208 nodes against 1,418,513 and at seven it took 5,341,035
+against 5,479,075. Solver throughput ratios were 1.108 [1.071, 1.146]
+at four tricks, 0.981 [0.953, 1.010] at six and 0.981 [0.957, 1.006]
+at seven. All 3,072 results still matched. Building the table took 307 ms,
+excluded from these ratios. Keep the table offline. The four-trick gain
+does not extend reliably to the six-trick bidding fallback.
