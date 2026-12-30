@@ -18,9 +18,13 @@ fn style<T>(slope: u8, f: impl FnOnce() -> T) -> T {
 }
 
 fn choose_root(g: &Game, key: u64, arm: u8) -> Result<(usize, f64), String> {
+    choose_at(g, key, arm, 32)
+}
+
+fn choose_at(g: &Game, key: u64, arm: u8, draws: usize) -> Result<(usize, f64), String> {
     let mut plan = Plan::timed(Instant::now(), 1, key);
     plan.review = true;
-    plan.fixed = 32;
+    plan.fixed = draws;
     let mut review = baseline::Review::default();
     let mut work = Policy::RustA.work();
     assert!(!work.fixed_outer);
@@ -33,7 +37,7 @@ fn choose_root(g: &Game, key: u64, arm: u8) -> Result<(usize, f64), String> {
         baseline::select(g, plan, &mut work, Some(&mut review))
     })?;
     assert_eq!(review.actions.len(), g.legal().len());
-    assert!(review.actions.iter().all(|r| r.2 == 32));
+    assert!(review.actions.iter().all(|r| r.2 == draws));
     let target = if g.legal().contains(&53) { 53 } else { 54 };
     let ev = review.actions.iter().find(|r| r.0 == target).unwrap().1;
     Ok((pick, ev))
@@ -191,4 +195,78 @@ fn listeners() {
 #[ignore = "bounded response on new private asks"]
 fn bounded_listeners() {
     panel_rows(1440, listen::<true>);
+}
+
+// Each responder sees identical hypothetical deals. Compute the private
+// strength label for sampled hands only after the search has returned.
+fn diagnose(i: usize) -> Result<String, String> {
+    let (seed, mut g) = prefix(i, 53)?;
+    let asker = g.actor().unwrap();
+    let mut line = format!("diagnose {i} {seed} {asker} {}", g.bids.len());
+    for arm in 0..3 {
+        let (id, _) = choose_root(&g, seed ^ 0xad40_b315_41cd_81d5, arm)?;
+        line += &format!(" {id}");
+    }
+    g.step(53)?;
+    let state = g.auction.relative_to(g.actor().unwrap());
+    assert_eq!(state.primary, Some(3));
+    let mut actions = Vec::new();
+    let mut proposals = Vec::new();
+    for draws in [32, 128] {
+        for arm in [0, 1, 5] {
+            let (choice, bank) = learned::samples::capture(|| {
+                choose_at(&g, seed ^ 0x16ab_4730_801b_dd83, arm, draws)
+            });
+            let (id, ev) = choice?;
+            assert_eq!(bank.len(), draws);
+            let mut sum = 0.;
+            let mut sq = 0.;
+            let mut moment = 0.;
+            for (j, (deal, w)) in bank.into_iter().enumerate() {
+                if proposals.len() == j {
+                    assert_eq!(arm, 0);
+                    proposals.push((deal, potential(state, 3, deal[3])?, w));
+                }
+                let (expected, t, base) = proposals[j];
+                assert_eq!(expected, deal);
+                let x = t - 3.25;
+                let signal = match arm {
+                    0 => 1.,
+                    1 => x.exp2(),
+                    _ => 3. / (1. + 2. * (-1.5 * x).exp2()),
+                };
+                assert!((w / base - signal).abs() < 1e-10);
+                sum += w;
+                sq += w * w;
+                moment += w * t;
+            }
+            line += &format!(" {id} {ev} {} {}", moment / sum, sum * sum / sq);
+            actions.push(id);
+        }
+    }
+    let label = potential(g.auction, asker, g.hands[asker as usize])?;
+    line += &format!(" {label}");
+    let mut outcomes = HashMap::new();
+    for action in [52, 54].into_iter().chain(actions) {
+        if let std::collections::hash_map::Entry::Vacant(e) = outcomes.entry(action) {
+            e.insert(settle(g.clone(), action, seed)?);
+        }
+        let (points, kind) = outcomes[&action];
+        line += &format!(" {points} {kind}");
+    }
+    Ok(line)
+}
+
+#[test]
+fn same_private_banks_across_signals_and_search_sizes() {
+    // Existing synthetic control, outside the measurement panel.
+    assert_eq!(diagnose(360).unwrap().split_whitespace().count(), 49);
+}
+
+#[test]
+#[ignore = "development panel of paired asker and contract forecasts"]
+fn signal_price() {
+    for start in [1920, 2304, 2688, 3072] {
+        panel_rows(start, diagnose);
+    }
 }

@@ -126,3 +126,34 @@ fn bounded_signal_is_smooth_and_has_positive_support() {
     });
     assert!(factor(3.25).is_none());
 }
+
+// Test-only reader of accepted responder proposals, before any results
+// or ground truth are available. No game state goes back into the search.
+#[cfg(feature = "ending-clock")]
+pub(crate) mod samples {
+    use crate::Hand;
+    use std::cell::RefCell;
+
+    type Bank = Vec<([Hand; 4], f64)>;
+    thread_local! {
+        static BANK: RefCell<Option<Bank>> = const { RefCell::new(None) };
+    }
+    pub(crate) fn record(deal: [Hand; 4], weight: f64) {
+        BANK.with_borrow_mut(|b| {
+            if let Some(rows) = b {
+                rows.push((deal, weight));
+            }
+        });
+    }
+    pub(crate) fn capture<T>(choose: impl FnOnce() -> T) -> (T, Bank) {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                BANK.take();
+            }
+        }
+        assert!(BANK.replace(Some(Vec::new())).is_none());
+        let _guard = Reset;
+        (choose(), BANK.take().unwrap())
+    }
+}

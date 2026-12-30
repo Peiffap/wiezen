@@ -914,6 +914,10 @@ pub(super) fn evaluate(
                     })
                 };
                 let weight = reference()?;
+                #[cfg(all(test, feature = "ending-clock"))]
+                if listen {
+                    convention::learned::samples::record(*deal, weight);
+                }
                 let mut streams = StdRng::seed_from_u64(sweep_seed);
                 let mut replies = (!alone).then(|| Replies::new(declaration, &mut streams));
                 let play_seed = streams.random();

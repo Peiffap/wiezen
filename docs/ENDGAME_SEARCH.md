@@ -1294,3 +1294,39 @@ case for a cautious policy at a selective table. Keep A. Next separate
 how much the listener learns about the asker's hand from how well it
 prices a partnership once the hand distribution is given. Validate the
 selection model on withheld players before inferring human performance.
+
+### Separate the evidence in Vraag from the price of Meegaan
+
+Use `trust::signal_price` on 1,536 fresh development opportunities
+1920 through 3455. This extends the first-response setup above. Three
+voluntary askers each use 32 draws as before. Intervene with Vraag on
+every board, including those where none asked, for an unselected control.
+For each immediate listener (neutral, reference, bounded), compare
+32 draws with 128 at the same fixed review effort. Verify each ordered
+layout and recompute each relative weight from the neutral observation
+weight. The shorter bank is the exact prefix. All menu options remain
+available. Settle each distinct choice once with the same private
+continuation as before, including forced Pass and Meegaan.
+
+For each listener, forecast the asker's own potential as the weighted
+mean over sampled hands. Check against the same 12-draw private feature
+of the true synthetic hand only after decisions are locked. This is a
+noisy proxy for hand strength. It differs from tricks actually scored.
+Also compare the predicted personal value of joining against its realized
+points on the forced continuation including displacement. Use the same
+bank for both predictions and report effective sample size.
+
+Primary comparison on voluntary reference offers at 128 draws is the
+paired change in mean squared potential error for bounded vs reference.
+Check signed errors, join squared error and responder points as diagnostics,
+including adverse decisions and splits by prior Pass. Resample whole deals
+within opening position 10,000 times and preserve overlapping offers.
+Check whether more draws close the gaps and whether the same pattern
+holds against the more selective source. A better payout estimate with
+worse hand inference would suggest compensation between errors. Neither
+would establish a human partner model.
+
+The `diagnose` row has index, seed, asker, prefix length, three asker bids,
+six tuples (bid, join estimate, estimated potential, effective samples)
+in budget then listener order, true potential and eight (points, final
+code) pairs in Pass, Meegaan and the six choices' order.
