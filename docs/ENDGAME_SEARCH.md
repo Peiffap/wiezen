@@ -1010,3 +1010,77 @@ Open and the 50/50 mixture are the fourth and fifth groups of the
 same biddd row. For those two groups the three work fields count repriced
 alternatives, distinct solver calls and cached trick totals used.
 Repeated positions across clocks are not independent.
+
+### Equal-time results
+
+Keep Rust A. Giving simulated responders full information makes asking
+look too safe against private players. Every method still uses the
+earlier public bids and only the real actor's hand. A is the ordinary
+private reference. Each entry below gives the number of times the player
+chose the named action followed by the **mean change in seat points
+versus A across all opportunities**, including agreements.
+
+| Opportunity | Clock | Hands | A count | Tail | Full attempt | Open | 50/50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Vraag | 250 ms | 64 | 21 | 26 / −1.16 | 23 / −0.19 | 59 / −1.23 | 42 / −0.75 |
+| Vraag | 2 s | 24 | 6 | 8 / −0.29 | 6 / −0.13 | 23 / −0.96 | 16 / −0.96 |
+| Vraag | 10 s | 12 | 1 | 4 / −0.92 | 4 / −0.92 | 11 / −3.75 | 9 / −4.33 |
+| Meegaan | 250 ms | 64 | 25 | 25 / −0.91 | 25 / +0.13 | 26 / −0.97 | 24 / −0.92 |
+| Meegaan | 2 s | 24 | 11 | 12 / +0.50 | 11 / +0.21 | 12 / −0.29 | 12 / +0.46 |
+| Meegaan | 10 s | 12 | 7 | 7 / 0 | 6 / +0.67 | 9 / −2.00 | 7 / 0 |
+
+On the same first 12 ask opportunities, Open asked 11 times at every
+clock. A asked six, four and one times respectively. At 250 ms on all
+64, 20 of Open's 39 extra asks ended in partnerships and five of those
+won. The 95% paired interval for Open's score change was −2.73 to +0.19.
+At 10 s it was −8.92 to +1.33. On synthetic case 243 at 10 s, Open's
+Vraag lost six where A's Piccolo earned 15. On 240 it earned ten where
+Pass lost two. For Meegaan, the apparent 10 s gain for Full attempt
+came from a single changed decision. These panels do not establish an
+improvement or a population loss.
+
+All 1,000 decisions finished. The full attempt proved make or set on
+1,481 of 18,847 contract calls including work in incomplete sweeps. It
+finished two exact full trick counts. Most calls used the six-trick
+fallback. On 10 s Meegaan decisions Open completed a median 813.5
+sweeps versus A's 474, yet its two changed joins both lost. CPU speed
+limits ranged from 85 to 100 percent, including 80 of 471 readings below
+90 percent at 10 s. The same wall budgets and rotating order help, but
+do not treat this as a calibrated speed comparison. More samples can
+stabilize a biased model of which partnerships will form.
+
+## A table for the final two tricks
+
+Test only at a fresh lead with two cards per hand in a joined Vraag.
+No forced lead, remaining exchange or hidden-deal weighting is decided
+by the table. Each lookup gives the remaining tricks under perfect
+information on **one sampled layout**. A bidder must still aggregate
+over layouts.
+
+Rotate the leader to seat zero, keep clockwise order, and record the
+offset of the other seat on that side. Put trumps first. Sort the other
+suits, forget gaps between ranks and keep the order of ownership in
+each suit. There are 41 patterns for the lengths, 8! / (2!)⁴ = 2,520
+owner words, and three partner offsets. A dense table keeps some
+redundancy between equal-length suits to simplify the index. The
+309,960 one-byte results and 131,801 index bytes take about 431 KiB.
+The corresponding three-card layout would already have
+102 × 369,600 × 3 = 113,097,600 result slots before indexing.
+
+Generate once by playing every legal card in Rust, without grouping.
+Store the tricks taken by the side on lead. Convert to the other side
+by subtraction from two. Keep all dependency bits set on a table hit,
+since it provides no proof identifying which physical ranks mattered.
+Check both thresholds on 4,096 positions with all trump, lead and
+partnership offsets covered. Check entry into the table from five
+tricks out as well.
+
+Run the release test executable with feature `ending-clock` and
+`table::positions::double_dummy::fast::endings::ablation` using
+`--exact --ignored --nocapture --test-threads=1`. Measure table
+construction separately. Compare the same 1,024 synthetic positions
+at each of four, six and seven tricks left, alternating order in
+blocks of 32. Require identical trick counts. Report the ratio of
+total elapsed times, with paired block intervals. Fewer nodes alone
+do not establish a speed improvement. A solver timing does not measure
+the complete bidding loop.

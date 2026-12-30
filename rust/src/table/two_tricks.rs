@@ -1,0 +1,221 @@
+//! Two tricks, four seats, a fixed trump and two teams. The value is a
+//! trick count for the side on lead, independent of the score so far.
+use super::*;
+use crate::{ContractSpec, Suit, Trick};
+use std::sync::OnceLock;
+
+const WORDS: usize = 2520; // 8! / (2!)^4
+const SHAPES: usize = 41; // trump length and three sorted side lengths
+pub(super) struct Table {
+    word: Vec<u16>,
+    shape: [u8; 729],
+    totals: Vec<u8>,
+}
+static DB: OnceLock<Table> = OnceLock::new();
+
+// Exhaustive legal play, including physical equivalents. No shortcuts
+// inherited from the solver under test.
+fn enumerate(p: Position, h: [Hand; 4]) -> u8 {
+    if p.left == 0 {
+        return p.won[0] + p.won[p.spec.partner.unwrap().0 as usize];
+    }
+    let max = side(p, p.next);
+    let mut value = if max { 0 } else { 2 };
+    for c in p.legal(h[p.next as usize]).cards() {
+        let (q, r) = after(p, h, c);
+        let x = enumerate(q, r);
+        value = if max { value.max(x) } else { value.min(x) };
+    }
+    value
+}
+
+impl Table {
+    fn build() -> Self {
+        let mut word = vec![u16::MAX; 65536];
+        let mut words = Vec::new();
+        for (i, id) in word.iter_mut().enumerate() {
+            let mut n = [0; 4];
+            for j in 0..8 {
+                n[(i >> (2 * j)) & 3] += 1;
+            }
+            if n == [2; 4] {
+                *id = words.len() as u16;
+                words.push(i);
+            }
+        }
+        assert_eq!(words.len(), WORDS);
+        let mut shape = [u8::MAX; 729];
+        let mut totals = Vec::with_capacity(SHAPES * WORDS * 3);
+        let starts = [1, 2, 3].map(|partner| {
+            let s = ContractSpec::from_bid(
+                0,
+                Some(partner),
+                (ContractKind::VraagWithPartner, 8),
+                Some(Suit::Hearts),
+                0,
+            )
+            .unwrap();
+            let mut won = [0; 4];
+            won[if partner == 1 { 2 } else { 1 }] = 11;
+            Position::new(s, won, &Trick::default())
+        });
+        for a in 0..=8 {
+            for b in a..=8 {
+                for c in b..=8 {
+                    if a + b + c > 8 {
+                        break;
+                    }
+                    shape[81 * a + 9 * b + c] = (totals.len() / (3 * WORDS)) as u8;
+                    let len = [8 - a - b - c, a, b, c];
+                    for &w in &words {
+                        let mut h = [Hand(0); 4];
+                        let mut code = w;
+                        for s in (0..4).rev() {
+                            for i in (0..len[s]).rev() {
+                                h[code & 3].0 |= 1 << (13 * s + i);
+                                code >>= 2;
+                            }
+                        }
+                        for mut pos in starts {
+                            pos.spent = ((1 << 52) - 1) ^ h.iter().fold(0, |m, h| m | h.0);
+                            totals.push(enumerate(pos, h));
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(totals.len(), SHAPES * WORDS * 3);
+        Self {
+            word,
+            shape,
+            totals,
+        }
+    }
+
+    pub(super) fn total(&self, k: [u64; 2], p: Position, team: u8) -> u8 {
+        // Reuse the solver's relative ranks. Each suit has a high sentinel
+        // followed by two bits per owner. The leader sits above the suits.
+        let mut suits = [k[0], k[0] >> 28, k[1], k[1] >> 28].map(|x| (x & 0x0fff_ffff) as u32);
+        suits.swap(0, p.spec.trump.unwrap() as usize);
+        suits[1..].sort_unstable();
+        let mut code = suits[0];
+        let mut shape = 0;
+        for &s in &suits[1..] {
+            let bits = s.ilog2();
+            shape = 9 * shape + bits as usize / 2;
+            code = (code << bits) | (s ^ (1 << bits));
+        }
+        // Subtract the leader modulo four, independently in each 2-bit lane.
+        let mut word = code as u16 ^ (u16::from(p.next) * 0x5555);
+        if p.next & 1 != 0 {
+            word ^= (word & 0x5555) << 1;
+        }
+        let on_lead = team & (1 << p.next) != 0;
+        let allies = if on_lead { team } else { 15 ^ team };
+        let other = (allies ^ (1 << p.next)).trailing_zeros();
+        let partner = (other + 3 - u32::from(p.next)) & 3;
+        let i = self.shape[shape] as usize * WORDS + self.word[word as usize] as usize;
+        let tricks = self.totals[3 * i + partner as usize];
+        if on_lead {
+            tricks
+        } else {
+            2 - tricks
+        }
+    }
+}
+
+fn deals(depth: usize, n: usize) -> Vec<Game> {
+    let mut games = Vec::new();
+    let base = 0xebf1_0000_0000_0000 + ((depth as u64) << 32);
+    for seed in base.. {
+        let Some(mut g) = opening::opening(seed, games.len() % 3).unwrap() else {
+            continue;
+        };
+        let mut rng = StdRng::seed_from_u64(seed ^ 0x2154_7316_b3ec_5aa9);
+        while g.records.len() < 52 - 4 * depth {
+            g.step(*crate::seeded::pick(&g.legal(), &mut rng).unwrap())
+                .unwrap();
+        }
+        games.push(g);
+        if games.len() == n {
+            break;
+        }
+    }
+    games
+}
+
+fn solve(g: &Game, db: Option<&'static Table>) -> (u8, u64) {
+    let pos = g.position();
+    let mut t = Search::new(pos);
+    t.trial.cash = true;
+    t.trial.endings = db;
+    let goal = pos
+        .spec
+        .target
+        .saturating_sub(
+            (0..4)
+                .filter(|&p| t.ours(p))
+                .map(|p| pos.won[p as usize])
+                .sum(),
+        )
+        .clamp(1, pos.left / 4);
+    let made = t.wins(pos, g.hands, goal).unwrap();
+    (t.count(pos, g.hands, goal, made).unwrap(), t.nodes)
+}
+
+#[test]
+fn lookup_matches_fresh_play() {
+    let db = DB.get_or_init(Table::build);
+    let mut covered = [[[false; 3]; 4]; 4];
+    for g in deals(2, 4096) {
+        let p = g.position();
+        let mut plain = Search::new(p);
+        plain.mode = 0;
+        let n = solve(&g, Some(db)).0;
+        for goal in 1..=2 {
+            assert_eq!(n >= goal, plain.wins(p, g.hands, goal).unwrap());
+        }
+        let offset = (p.spec.partner.unwrap().0 + 3 - p.spec.declarer.0) % 4;
+        covered[p.next as usize][p.spec.trump.unwrap() as usize][offset as usize] = true;
+    }
+    assert_eq!(covered, [[[true; 3]; 4]; 4]);
+    for g in deals(5, 128) {
+        assert_eq!(solve(&g, None).0, solve(&g, Some(db)).0);
+    }
+}
+
+#[test]
+#[ignore = "paired offline development timings, no bidding choices"]
+fn ablation() {
+    let start = Instant::now();
+    let db = DB.get_or_init(Table::build);
+    println!(
+        "tablebuild {} {} {}",
+        start.elapsed().as_micros(),
+        db.totals.len(),
+        db.word.len() * 2 + db.shape.len()
+    );
+    for depth in [4, 6, 7] {
+        let games = deals(depth, 1024);
+        for (block, chunk) in games.as_chunks::<32>().0.iter().enumerate() {
+            let mut answers = [Vec::new(), Vec::new()];
+            let mut ns = [0; 2];
+            let mut nodes = [0; 2];
+            for j in 0..2 {
+                let arm = (block + j) % 2;
+                let start = Instant::now();
+                for g in chunk {
+                    let (value, n) = solve(g, (arm == 1).then_some(db));
+                    answers[arm].push(value);
+                    nodes[arm] += n;
+                }
+                ns[arm] = start.elapsed().as_nanos();
+            }
+            assert_eq!(answers[0], answers[1]);
+            println!(
+                "tablepair {depth} {block} {} {} {} {}",
+                nodes[0], nodes[1], ns[0], ns[1]
+            );
+        }
+    }
+}

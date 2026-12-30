@@ -3,6 +3,9 @@
 use super::*;
 
 #[cfg(test)]
+#[path = "two_tricks.rs"]
+mod endings;
+#[cfg(test)]
 #[path = "opening_bounds.rs"]
 pub(super) mod opening;
 use crate::ContractKind;
@@ -150,6 +153,14 @@ impl Search {
         let mut entry = Entry::default();
         if boundary {
             let key = self.key(live, h, pos.next);
+            #[cfg(test)]
+            if pos.left == 8 && pos.spec.partner.is_some() {
+                if let Some(db) = self.trial.endings {
+                    let n = db.total(key, pos, self.team);
+                    // The cached count carries no dependencies on physical ranks.
+                    return Ok((n >= need, u64::MAX));
+                }
+            }
             let mix =
                 key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
             slot = (mix >> (64 - self.table.len().trailing_zeros())) as usize;

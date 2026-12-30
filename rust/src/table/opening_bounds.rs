@@ -8,6 +8,7 @@ pub(super) struct Trial {
     pub hints: Option<Box<[u8; 4096]>>,
     pub cash: bool,
     pub limit: Option<u64>,
+    pub endings: Option<&'static endings::Table>,
 }
 
 // A hint can move a legal candidate to the front, never change a bound.
@@ -65,6 +66,7 @@ pub(in super::super) fn probe(
         hints: (arm & 1 != 0).then(|| Box::new([99; 4096])),
         cash: arm & 2 != 0,
         limit,
+        endings: None,
     };
     let won: u8 = (0..4)
         .filter(|&p| t.ours(p))
@@ -85,7 +87,7 @@ pub(in super::super) fn probe(
     Ok([u64::from(threshold), first, u64::from(score), t.nodes])
 }
 
-fn opening(seed: u64, offset: usize) -> Result<Option<Game>, String> {
+pub(super) fn opening(seed: u64, offset: usize) -> Result<Option<Game>, String> {
     let mut g = Game::deal(seed);
     if !g.legal().contains(&53) {
         return Ok(None);
