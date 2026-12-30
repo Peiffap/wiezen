@@ -1385,3 +1385,47 @@ opponents, so their sum is descriptive only. Keep the same whole-deal
 intervals. A loss to the asker alongside a gain to the responder
 would flag a possible mismatch with the partnership goal. These are
 counterfactual continuations on development deals, not a replication.
+
+### When the original partners benefit
+
+The replay at `f889b2f` recovered both terminal categories and responder
+scores on all 300 disagreements. On 577 voluntary reference offers,
+changing the first response from A to bounded had these effects in
+points per offer. The paired intervals include unchanged decisions.
+
+| Card draws per seat | Later listeners | Asker | First responder |
+|---:|---|---:|---:|
+| 8 | A | +0.66 [+0.34, +1.00] | +0.66 [+0.28, +1.06] |
+| 8 | Bounded | +0.78 [+0.46, +1.13] | +0.51 [+0.14, +0.90] |
+| 32 | A | +0.24 [−0.06, +0.55] | +0.30 [−0.12, +0.72] |
+| 32 | Bounded | +0.30 [+0.01, +0.61] | +0.20 [−0.20, +0.61] |
+
+Of 110 switches from Meegaan to Pass, the immediate partnership would
+have stood on 95. It won 49 times with eight draws and 64 with 32.
+With eight draws and ordinary later listeners, 51 switches helped both
+seats, 15 hurt both, 28 moved them in opposite directions and 16 tied
+at least one seat. On deal 2112 both went from −14 to +7. On 2484 both
+would earn +4 together, but passing paid the responder +12 and left
+the asker with −12. The 34 switches ending in other contracts after a
+pass contributed 233 of the asker's 366 points gained on these switches.
+
+As an exploratory stress test, retain reference offers with probability
+`1 / (1 + 2^(2 × (c − potential)))`, setting c to give half the original
+offers in expectation. Weighting fixed decisions this way increased
+mean potential from 4.22 to 5.14. The responder's gain at eight draws
+with A listeners shrank to +0.07 [−0.39, +0.56]. A table of selective
+human bidders could differ materially from these bots.
+
+### Isolate card-play strength by seat
+
+Use `trust::card_effort` with the same inputs. Replay both actions on
+all 300 disagreements at 128 card draws with ordinary later listeners.
+Require unchanged contract categories and join flags. For every
+Meegaan-to-Pass switch where Meegaan stands, hold that original
+partnership fixed. Starting from eight draws each, give 32 draws to
+the declaring pair only, the defenders only, the asker only and the
+first responder only. Keep the same public auction and private play
+streams. Compare with the recorded eight and 32 draws for everyone.
+Report paired differences among standing joins separately from points
+per offer. These are exploratory mechanism checks. More card draws
+are a search intervention, not a model of human play.

@@ -274,8 +274,24 @@ fn signal_price() {
 // Replay only disagreements. Equal decisions imply identical settlements
 // in each matched continuation, but their absolute points are unknown.
 fn impact(g: &Game, seed: u64, id: usize, cards: usize, later: u8) -> Result<[i32; 6], String> {
+    seat_outcome(g, seed, id, [cards; 4], later)
+}
+
+fn seat_outcome(
+    g: &Game,
+    seed: u64,
+    id: usize,
+    draws: [usize; 4],
+    later: u8,
+) -> Result<[i32; 6], String> {
     let asker = g.auction.primary.unwrap();
     let (end, kind) = finish(g.clone(), id, seed, |game, key| {
+        let seat = (game.actor().unwrap() + 4 - asker) % 4;
+        let cards = if game.phase == Phase::Play {
+            draws[seat as usize]
+        } else {
+            draws[0]
+        };
         if game.phase == Phase::Auction
             && game.auction.primary == Some(asker)
             && game.legal().contains(&54)
@@ -308,6 +324,8 @@ fn paired_seats_recover_reference_and_later_listeners_cannot_change_a_join() {
         assert_eq!((v[1], v[4] as u8), settle(g.clone(), id, seed).unwrap());
         if id == 54 {
             assert_eq!(v[5], 1);
+            let seats = seat_outcome(&g, seed, id, [8, 8, 32, 32], 1).unwrap();
+            assert_eq!(seats[4..], v[4..]);
             assert_eq!(v, impact(&g, seed, id, 8, 5).unwrap());
         }
     }
@@ -316,6 +334,16 @@ fn paired_seats_recover_reference_and_later_listeners_cannot_change_a_join() {
 #[test]
 #[ignore = "read only the completed synthetic signal_price panel"]
 fn paired_seats() {
+    replay_changed(false);
+}
+
+#[test]
+#[ignore = "seat-specific card effort on the same recorded private decisions"]
+fn card_effort() {
+    replay_changed(true);
+}
+
+fn replay_changed(by_seat: bool) {
     let txt = std::fs::read_to_string(std::env::var("WIEZEN_SIGNAL_ROWS").unwrap()).unwrap();
     let mut cases = Vec::new();
     for (i, s) in txt
@@ -347,6 +375,26 @@ fn paired_seats() {
                 g.step(53).unwrap();
                 assert_eq!(g.actor(), Some(((asker + 1) % 4) as u8));
                 let mut line = format!("impact {i} {seed}");
+                if by_seat {
+                    // Same physical root bids. The early partnership is public
+                    // before asymmetric play budgets take effect.
+                    for id in ids {
+                        let outcome = impact(&g, seed, id, 128, 1).unwrap();
+                        for v in outcome {
+                            line += &format!(" {v}");
+                        }
+                        if ids == [54, 52] && id == 54 && outcome[4] == 1 {
+                            for draws in
+                                [[32, 32, 8, 8], [8, 8, 32, 32], [32, 8, 8, 8], [8, 32, 8, 8]]
+                            {
+                                let result = seat_outcome(&g, seed, id, draws, 1).unwrap();
+                                assert_eq!(result[4..], [1, 1]);
+                                line += &format!(" {}", result[1]);
+                            }
+                        }
+                    }
+                    return line;
+                }
                 for id in ids {
                     assert!(g.legal().contains(&id));
                     for cards in [8, 32] {
