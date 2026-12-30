@@ -277,26 +277,32 @@ fn finish(mut g: Game, seed: u64, mode: Mode, declaring: bool, ms: u64) -> Resul
 }
 
 #[pyfunction]
-pub(in crate::table) fn solver_match() -> PyResult<()> {
-    matches().map_err(pyo3::exceptions::PyValueError::new_err)
+#[pyo3(signature=(longer=false))]
+pub(in crate::table) fn solver_match(longer: bool) -> PyResult<()> {
+    matches(longer).map_err(pyo3::exceptions::PyValueError::new_err)
 }
-fn matches() -> Result<(), String> {
+fn matches(longer: bool) -> Result<(), String> {
     assert_eq!(rayon::current_num_threads(), 1);
     let mut n = 0;
-    for seed in 0xebda_0000_0000_0000..0xebda_0000_0000_1000 {
+    let (base, ms, count) = if longer {
+        (0xebdb_0000_0000_0000u64, 100, 2)
+    } else {
+        (0xebda_0000_0000_0000, 20, 4)
+    };
+    for seed in base..base + 4096 {
         let Some(g) = joined(seed, n % 3, 24)? else {
             continue;
         };
-        let mut games = std::array::from_fn::<_, 4, _>(|_| String::new());
-        for i in 0..4 {
-            let slot = (n + i) % 4;
+        let mut games = vec![String::new(); count];
+        for i in 0..count {
+            let slot = (n + i) % count;
             let mode = if slot < 2 { Mode::Fast } else { Mode::Shallow };
             games[slot] = finish(
                 g.clone(),
                 seed ^ 0xad12_b7aa_b201_005e,
                 mode,
                 slot % 2 == 0,
-                20,
+                ms,
             )?;
         }
         println!("match {seed} {}{}", n % 3, games.concat());

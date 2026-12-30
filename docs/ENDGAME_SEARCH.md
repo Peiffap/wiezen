@@ -464,3 +464,30 @@ the fallback. All games count. The solver made 5,167 searches consuming
 55.05 seconds and Rust A 5,052 consuming 84.24 seconds in those matches.
 The solver stops on exhausting the possible layouts. Search counts
 and histories can differ after the first disagreement.
+
+### Longer clock on new deals
+
+Use `m.solver_match(True)` for the separate 100 ms run. Keep the same
+procedure on 384 new deals, with only the first two games per deal,
+alternating order. This asks if the advantage holds with more time.
+The different deals prevent attributing any change in the margin solely
+to the clock.
+
+| Clock | Solver better / tied / worse | Contracts made by solver / Rust A | Mean seat payout (95%) | Excluding deals with an overrun |
+|---|---:|---:|---:|---:|
+| 20 ms | 94 / 228 / 62 | 130 / 120 | +0.174 (+0.049, +0.309) | +0.176 on 378 deals |
+| 100 ms | 70 / 264 / 50 | 108 / 102 | +0.092 (−0.036, +0.225) | +0.091 on 381 deals |
+
+At 100 ms no call missed a decision. One solver and two reference calls
+overran. The solver consumed 234.88 seconds for 5,150 decisions and the
+reference 424.93 seconds for 5,050. Much of the solver's saving comes
+from finishing all layouts in small endings. Its worst result came on
+seed 16995177618812698662. It failed for −10 while Rust A made the
+contract for +2. The mean remained positive after removing any single
+deal (+0.078 to +0.108). Sampling uncertainty is larger than this range.
+
+The 20 ms result supports testing the solver further as a late-game
+partnership player. The longer-clock advantage is uncertain. Neither test
+covers bidding, early play, unfamiliar partner behavior or other contracts.
+Keep the solver offline. An important follow-up is to change only one
+seat, leaving its partner on private search.
