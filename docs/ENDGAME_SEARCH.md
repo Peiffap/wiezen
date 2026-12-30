@@ -1935,3 +1935,36 @@ a current asker. Removing any one deal left the mean loss at least 0.486.
 The next candidate is the selective asker with unchanged replies.
 Check time budgets and play across different partner styles before
 adoption. These bot continuations do not measure human play.
+
+### Is the solver better when playing second to a trick?
+
+The earlier 384-position subgroup suggested +0.146 points at 20 ms.
+Check a fresh set before generalizing. Reuse the release-only
+`ending-clock` extension from the equal-time panel. In an isolated
+directory with one Rayon thread, run `m.solver_match(panel="second")`
+then `m.solver_match(panel="second", longer=True)`. The ordinary wheel
+has no such entry point.
+
+Take the first 864 eligible scripted joined Vraag positions beginning
+at seed 0xebfc000000000000. Cycle through four, five and six tricks left
+and all three partner offsets. Require a second player with at least two
+distinct options after the same legal card grouping. Use the same positions
+and keys at 20 and 100 ms. Alternate who goes first within each
+depth and offset and reverse the order for the longer test. Build the
+two-trick table once per process before play, as in the earlier panel.
+Only four-trick probes use it.
+
+Both methods receive only the acting hand and public observations.
+The current search plays out each possible deal with private players.
+The solver plays optimally on each sampled deal and chooses one action
+across those deals. Execute each distinct recommendation on the original
+layout, then use ordinary eight-sample private play to settle. Include
+ties, missed decisions with the first legal representative and overruns.
+The primary outcome is the solver's mean seat point change at 100 ms.
+Report the 20 ms replication and paired change separately. Use 10,000
+paired deal resamples within depth and partner offset, seed 20261230.
+Report action changes, gains, losses and adverse cases. A lower bound
+below −0.05 points leaves material harm unresolved. A scripted auction
+and one decision cannot by themselves justify changing all reference
+play. A promising result needs natural auctions, other positions and
+checks on the production time budgets.

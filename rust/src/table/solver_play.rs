@@ -350,6 +350,8 @@ pub(in crate::table) fn solver_match(
         (true, false, None) => "long",
         (false, true, None) => "seat",
         (false, false, Some(name @ ("fixed_cards" | "signals" | "roles" | "mixed_roles"))) => name,
+        (false, false, Some("second")) => "second",
+        (true, false, Some("second")) => "second_long",
         (false, false, Some("decisions")) => "decisions",
         (false, false, Some("relead")) => "relead",
         (false, false, Some("natural_short")) => "natural_short",
@@ -376,8 +378,8 @@ fn matches(study: &str) -> Result<(), String> {
         return decisions::parallel(study);
     }
     assert_eq!(rayon::current_num_threads(), 1);
-    if matches!(study, "decisions" | "relead") {
-        return decisions::run(study == "relead");
+    if matches!(study, "decisions" | "relead" | "second" | "second_long") {
+        return decisions::run(study);
     }
     let mut n = 0;
     if matches!(

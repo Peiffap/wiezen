@@ -105,8 +105,13 @@ fn situation(g: &Game, cards: &[Card]) -> &'static str {
     }
 }
 
-pub(super) fn run(relead: bool) -> Result<(), String> {
-    let (base, target) = if relead {
+pub(super) fn run(study: &str) -> Result<(), String> {
+    let relead = study == "relead";
+    let second = matches!(study, "second" | "second_long");
+    let ms = if study == "second_long" { 100 } else { 20 };
+    let (base, target) = if second {
+        (0xebfc_0000_0000_0000u64, 864)
+    } else if relead {
         (0xebe3_0000_0000_0000u64, 768)
     } else {
         (0xebe2_0000_0000_0000u64, 1536)
@@ -115,8 +120,18 @@ pub(super) fn run(relead: bool) -> Result<(), String> {
     for seed in base..base + 32768 {
         // Balance the twelve depth/turn cells and cycle through partners.
         let depth = 4 + n % 3;
-        let turn = if relead { 3 } else { (n / 3) % 4 };
-        let partner = if relead { (n / 3) % 3 } else { (n / 12) % 3 };
+        let turn = if second {
+            1
+        } else if relead {
+            3
+        } else {
+            (n / 3) % 4
+        };
+        let partner = if relead || second {
+            (n / 3) % 3
+        } else {
+            (n / 12) % 3
+        };
         let Some(g) = joined(seed, partner, 4 * depth - turn)? else {
             continue;
         };
@@ -130,16 +145,22 @@ pub(super) fn run(relead: bool) -> Result<(), String> {
         let mut shadow = 0;
         let mut gap = 0;
         for i in 0..2 {
-            let k = (i + n + n / 12) % 2;
+            // Every nine consecutive second-hand choices cover all depths
+            // and partner offsets. Reverse order again on the longer clock.
+            let k = if second {
+                (i + n + usize::from(ms == 100)) % 2
+            } else {
+                (i + n + n / 12) % 2
+            };
             rows[k] = Some(if k == 1 {
-                estimate(&g, key, 20, Mode::Fast)?
+                estimate(&g, key, ms, Mode::Fast)?
             } else if relead {
                 let (r, s, b) = common(&g, key)?;
                 shadow = s;
                 gap = b;
                 r
             } else {
-                private(&g, key, 20)?
+                private(&g, key, ms)?
             });
         }
         let [a, b] = rows.map(Option::unwrap);
