@@ -1,6 +1,10 @@
 //! Offline two-sided trump search. Each cache belongs to one fixed deal.
 //! Inspired by Haglund and Hein's DDS algorithm description.
 use super::*;
+
+#[cfg(test)]
+#[path = "opening_bounds.rs"]
+mod opening;
 use crate::ContractKind;
 use pyo3::prelude::*;
 
@@ -24,6 +28,8 @@ struct Search {
     mode: u8,
     groups: u64,
     skips: u64,
+    #[cfg(test)]
+    trial: opening::Trial,
 }
 fn mask(s: usize) -> u64 {
     8191 << (s * 13)
@@ -50,6 +56,8 @@ impl Search {
             mode: 2,
             groups: 0,
             skips: 0,
+            #[cfg(test)]
+            trial: opening::Trial::default(),
         }
     }
     fn ours(&self, p: u8) -> bool {
@@ -114,6 +122,10 @@ impl Search {
     // Only ranks needed by a proof must keep their relative order.
     // The returned mask includes every rank above each critical winner.
     fn prove(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<(bool, u64), String> {
+        #[cfg(test)]
+        if self.trial.limit == Some(self.nodes) {
+            return Err(opening::STOP.into());
+        }
         self.nodes += 1;
         if self.nodes.is_multiple_of(512) {
             budget::check_time()?;
@@ -163,6 +175,11 @@ impl Search {
             if let Some(mask) = self.cash(h, live, pos.next, goal) {
                 return Ok((ours, mask));
             }
+            #[cfg(test)]
+            if self.trial.cash && self.can_run(h, live, pos.next, goal) {
+                // Be conservative about all dependencies, including discards.
+                return Ok((ours, u64::MAX));
+            }
             // Whichever hand has the highest trump can always win one.
             let trump = live & self.trumps;
             if trump != 0 && (need == 1 || need == left) {
@@ -184,6 +201,12 @@ impl Search {
             Ranks::default().choices(legal, pos.spent)
         };
         self.groups += u64::from((legal.0 ^ choices.0).count_ones());
+        #[cfg(test)]
+        let slot_hint = self
+            .trial
+            .hints
+            .as_ref()
+            .map(|_| opening::slot(pos, legal, need));
         let mut ordered = [(0i16, 0u8); 13];
         let mut n = 0;
         for card in choices.cards() {
@@ -199,6 +222,12 @@ impl Search {
                 next.play(card);
                 let winning = self.ours(next.current_winner()) == ours;
                 i16::from(winning) * 48 - cost
+            };
+            #[cfg(test)]
+            let score = if slot_hint.is_some_and(|k| self.trial.hints.as_ref().unwrap()[k] == i) {
+                score + 512
+            } else {
+                score
             };
             let mut j = n;
             while j > 0 && ordered[j - 1].0 < score {
@@ -234,6 +263,10 @@ impl Search {
             if answer == ours {
                 deps = proof;
                 result = ours;
+                #[cfg(test)]
+                if let Some(k) = slot_hint {
+                    self.trial.hints.as_mut().unwrap()[k] = i;
+                }
                 entry.first = i;
                 break;
             }

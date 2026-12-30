@@ -859,3 +859,46 @@ them in the role comparison. Rust A searches private continuations
 with ordinary grouping. The physical signalling comparison uses Rust A
 on both sides and changes only the physical card at the selected turn.
 The role comparison cannot attribute a score difference to pruning alone.
+
+## Can bridge search shortcuts help price a partnership?
+
+The experiment above gave a solver one seat during **play**. An auction
+asks about a much harder position with all 52 cards left. A bidder has
+two distinct uncertainties. Who would join, pass or overcall on their
+own information? How well could each standing contract play? Use the
+solver for the second question. Giving the bidders perfect information
+about one another made asking too cheap in the open-invitation check.
+
+Two ideas from [ddfast's description of its bridge search](https://github.com/randalburns/ddfast)
+and [DDS](https://privat.bahnhof.se/wb758135/bridge/Alg-dds_x.pdf) to
+try in our own Rust search follow. The experiment keeps the existing
+ordinary contraction, dependency skips and relative-rank cache.
+
+* Remember a card that previously proved a bound. Try it first when
+  legal. Index 4,096 one-byte hints by legal cards, seat, winning seat,
+  trick position and target. A collision can only affect ordering.
+* Count winners across suits when the leader can first draw **all**
+  other trumps with top trumps from hand. Include the partner's trumps
+  in that check. Only count already established winners in that same
+  hand. Return full rank dependencies on this proof for safety.
+
+Test each separately and together against the current solver on the
+same 384 full synthetic hands starting at 0xebec000000000000, rotating
+the joiner's offset for each eligible opening. Use 500,000 nodes per
+arm per deal, including the first question of whether the partnership
+can force eight tricks. Reuse its search to finish the trick count
+where possible. Require identical answers whenever two methods
+finish. Compare paired completion rates with 10,000 whole-deal resamples.
+Count unfinished queries explicitly. The primary metric is how many
+exact trick counts finish, including overtricks and undertricks. This
+checks work, not elapsed time or bidding strength. A faster bound alone
+must not cause hard deals to be dropped from an average.
+
+Use the release test executable built with feature `ending-clock`.
+First run `table::positions::double_dummy` for regression checks,
+including thresholds against uncontracted shorter endings. Then run
+`table::positions::double_dummy::fast::opening::ablation` with
+`--exact --ignored --nocapture --test-threads=1`. Each opening row
+has its seed, then four groups (baseline, hint, winners, both) with
+threshold answer, threshold nodes, final trick count and total nodes.
+An answer of 99 means unknown. No training or human deals are involved.
