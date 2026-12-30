@@ -22,16 +22,19 @@ fn choose_root(g: &Game, key: u64, arm: u8) -> Result<(usize, f64), String> {
     let mut review = baseline::Review::default();
     let mut work = Policy::RustA.work();
     assert!(!work.fixed_outer);
-    if arm == 3 {
-        work.auction.forecast = Some(partnership::price::<false>);
-    }
-    let pick = style(if arm == 3 { 1 } else { arm }, || {
+    work.auction.forecast = match arm {
+        3 => Some(partnership::price::<false>),
+        4 => Some(joined::<false>),
+        _ => None,
+    };
+    let pick = style(if arm >= 3 { 1 } else { arm }, || {
         baseline::select(g, plan, &mut work, Some(&mut review))
     })?;
     assert_eq!(review.actions.len(), g.legal().len());
     assert!(review.actions.iter().all(|r| r.2 == 32));
-    let ask = review.actions.iter().find(|r| r.0 == 53).unwrap().1;
-    Ok((pick, ask))
+    let target = if g.legal().contains(&53) { 53 } else { 54 };
+    let ev = review.actions.iter().find(|r| r.0 == target).unwrap().1;
+    Ok((pick, ev))
 }
 
 fn offer(g: &Game, seed: u64, actual: u8) -> Result<(i32, u8, bool), String> {
@@ -106,6 +109,12 @@ fn trust_is_local_and_reference_is_reproduced() {
     invitation.step(53).unwrap();
     let mut hidden = invitation.clone();
     hidden.hands.swap(a as usize, ((a + 2) % 4) as usize);
+    for arm in 0..5 {
+        assert_eq!(
+            choose_root(&invitation, seed, arm).unwrap(),
+            choose_root(&hidden, seed, arm).unwrap()
+        );
+    }
     for slope in 0..3 {
         let respond = |mut view: Game| {
             style(slope, || step(&mut view, seed)).unwrap();
@@ -118,13 +127,55 @@ fn trust_is_local_and_reference_is_reproduced() {
 #[test]
 #[ignore = "fixed private cross-play on synthetic opening opportunities"]
 fn cross() {
-    for block in (480..864).step_by(12) {
+    panel_rows(480, row);
+}
+
+fn panel_rows(start: usize, f: fn(usize) -> Result<String, String>) {
+    for block in (start..start + 384).step_by(12) {
         let rows: Vec<_> = (block..block + 12)
             .into_par_iter()
-            .map(|i| row(i).unwrap())
+            .map(|i| f(i).unwrap())
             .collect();
         for r in rows {
             println!("{r}");
         }
     }
+}
+
+// One common response to this information set. Source flags select
+// opportunities only at analysis time and never reach the responder.
+fn listen(i: usize) -> Result<String, String> {
+    let (seed, mut g) = prefix(i, 53)?;
+    let asker = g.actor().unwrap();
+    let t = potential(g.auction, asker, g.hands[asker as usize])?;
+    let mut line = format!("listen {i} {seed} {asker} {} {t}", g.bids.len());
+    for arm in 0..3 {
+        let (id, _) = choose_root(&g, seed ^ 0xad40_b315_41cd_81d5, arm)?;
+        line += &format!(" {id}");
+    }
+    g.step(53)?;
+    let mut picks = Vec::new();
+    for arm in 0..5 {
+        picks.push(choose_root(&g, seed ^ 0x16ab_4730_801b_dd83, arm)?);
+    }
+    let mut outcomes = HashMap::new();
+    for action in [52, 54].into_iter().chain(picks.iter().map(|p| p.0)) {
+        if let std::collections::hash_map::Entry::Vacant(e) = outcomes.entry(action) {
+            e.insert(settle(g.clone(), action, seed)?);
+        }
+    }
+    for action in [52, 54] {
+        let (score, kind) = outcomes[&action];
+        line += &format!(" {score} {kind}");
+    }
+    for (id, ev) in picks {
+        line += &format!(" {id} {ev} {}", outcomes[&id].0);
+    }
+    Ok(line)
+}
+
+#[test]
+#[ignore = "first responder against independently selected private asks"]
+fn listeners() {
+    panel_rows(960, listen);
 }

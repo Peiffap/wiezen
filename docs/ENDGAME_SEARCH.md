@@ -1159,3 +1159,47 @@ Use the release test executable with feature `ending-clock` and
 index, seed, seat, prior passes, strength proxy, three triples (points,
 final contract code, ever joined) and four triples (action, predicted
 Vraag points, alternate score or zero for an ask).
+
+### What changed when private responders trusted the ask?
+
+With the same 384 forced invitations, neutral responders joined at
+some point on 83 boards, reference responders on 227 and stronger
+responders on 240. The neutral-to-stronger change in the asker's
+mean points was −1.98 [−2.63, −1.33]. At estimated potential up to
+three, the asker's points moved from −0.57 to −3.30. Above four they
+moved from +2.45 to +1.94. These averages include displacement and
+decline. Compulsory asks include weak hands a selective player would
+usually pass.
+
+The neutral, reference, stronger and open expectations chose Vraag on
+213, 133, 121 and 366 boards. Against reference responders, Open lost
+1.47 points per opportunity relative to A [−2.12, −0.82]. Of the 235
+extra asks, 127 ended partnered. On those 127 deals Open lost 563 total
+versus five lost on A's alternative actions. On case 685 Open forecast
++2.29 for Vraag and lost 14. A passed and gained 20. On 674 Open gained
+21 against stronger responders following displacement while A's Piccolo
+lost 15. Stronger anticipation changed the result vs A by just +0.057
+[−0.208, +0.333] against stronger listeners. Keep A. Test the listener's
+side independently.
+
+### First response to a selective asker
+
+Use fresh opportunities 960 to 1343. Record whether each of the three
+private askers above would ask. Then intervene with a single Vraag
+and test the immediate response with each of the three private styles,
+Open, and Tail. Keep every other legal bid available. Use separate root
+seeds for the two seats. No selection flag, true strength or later play
+is available to the responder. Play out Pass and Meegaan on each deal
+as well as each distinct chosen move. Retain all displaced partnerships.
+Group by which askers issued a natural invitation, keeping overlaps
+paired. The unconditional invitation is a control with no hand selection.
+
+The primary contrast is the stronger-minus-neutral listener score change
+on stronger asks minus that on neutral asks, assigning zero if the
+respective invitation was absent. Average over **all** deals, keeping
+overlap. Report conditional seat points, signed forecast error and joins
+as diagnostics. Resample whole deals within opening position as above.
+Use `table::positions::double_dummy::offer::bid_dd::trust::listeners`
+with the same release test options. Rows give index, seed, seat, prior
+passes, strength, three source choices, Pass and Meegaan (points, final
+code), then five triples (action, forecast for joining, actual points).
