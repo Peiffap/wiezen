@@ -1835,3 +1835,36 @@ uv run --no-sync cargo test --locked --release --manifest-path rust/Cargo.toml \
 This experiment belongs to the auction comparison only. Retire the
 test module and conditional reader after the transfer decision. No
 app, neural training or saved-game path uses these changes.
+
+#### First comparison and frozen replication
+
+The tested revision was `1b43d75`. On 192 fresh hands the joint policy
+asked 13.0% of the time versus 21.0% for the starting pair and 40.6%
+for the reference. Mean estimated personal strength conditional on
+asking was 5.61, 5.24 and 4.06, respectively. These are averages of
+noisy private estimates, not actual tricks won. On the mixed objective
+the joint policy changed potential asker and responder points by −0.056
+and +0.059 versus the start and +0.014 and −0.016 versus independent
+tuning. All four 95% intervals included zero.
+
+Changing just the potential asker against the reference gained 1.159
+points per opportunity (0.398 to 1.984). Changing just the responder
+lost 0.543 (−1.042 to −0.067). The latter joined on 60.3% of the
+reference offers versus 30.8% originally. With the jointly trained
+asker held fixed the same responder switch gave +0.044 (−0.121 to
++0.263). Dropping deal 12406 alone moved that estimate to −0.040.
+The report checker counted the textual row tag twice at first. The
+corrected check verified 70 numeric fields on every held-out row
+without rerunning play.
+
+For a separate replication use the same command with
+`WIEZEN_JOINT_REPLICATE=1`. Freeze the joint asker at (5.5, +0.125,
+0.25), separate asker at (5.5, +0.125, 0.125) and both learned
+responders at (2.5, −0.125, 0.125). The fields are center, shift per
+earlier pass and point weight. The centers hit the grid edges. They
+are not estimates of optimal human thresholds. Keep the same nuisance
+fit on the same historical archive. Skip the grid search. Evaluate
+new indices 16384–17151 only, 192 per opening position. Repeat the
+original contrasts. Also compare responder replacement with each of
+the standard, initial and jointly trained askers fixed across both
+sides. Report results separately from the original 192.

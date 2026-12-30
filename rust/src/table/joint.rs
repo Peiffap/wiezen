@@ -227,10 +227,34 @@ fn joint_policy() -> Result<(), Box<dyn std::error::Error>> {
     // Change all unobserved cards, including the actual asker's hand
     // when the listener is about to respond. Keep policies and keys fixed.
     check_private(&prior);
-    let mut frozen = None;
-    for start_id in [8192, 12288] {
+    // Replication never visits training boards or searches the rule grid.
+    let (mut frozen, panels) = match std::env::var("WIEZEN_JOINT_REPLICATE") {
+        Err(std::env::VarError::NotPresent) => (None, vec![(8192, 192), (12288, 192)]),
+        Ok(flag) if flag == "1" => {
+            let a = Some(Rule {
+                center: 5.5,
+                per_pass: 0.125,
+                price: 0.25,
+            });
+            let b = Some(Rule {
+                center: 5.5,
+                per_pass: 0.125,
+                price: 0.125,
+            });
+            let r = Some(Rule {
+                center: 2.5,
+                per_pass: -0.125,
+                price: 0.125,
+            });
+            let pair = ([a, r], [b, r]);
+            println!("frozen {pair:?}");
+            (Some(pair), vec![(16384, 768)])
+        }
+        _ => return Err("invalid replication flag".into()),
+    };
+    for (start_id, count) in panels {
         let mut cases = Vec::new();
-        for first in (start_id..start_id + 192).step_by(8) {
+        for first in (start_id..start_id + count).step_by(8) {
             let block: Vec<_> = (first..first + 8)
                 .into_par_iter()
                 .map(|i| collect(i, &prior).unwrap())
