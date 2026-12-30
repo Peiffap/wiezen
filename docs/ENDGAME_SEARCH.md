@@ -1429,3 +1429,41 @@ streams. Compare with the recorded eight and 32 draws for everyone.
 Report paired differences among standing joins separately from points
 per offer. These are exploratory mechanism checks. More card draws
 are a search intervention, not a model of human play.
+
+### Which side benefited from more search?
+
+The paired card-play check at `828bbd2` preserved all contract categories
+and join flags. Of 95 standing partnerships declined by the bounded
+listener on voluntary A offers, 49 made the contract at eight draws.
+Changing just one side gave these results. Points are for one member of
+the original partnership, relative to eight draws everywhere.
+
+| Seats using 32 card draws | Made | Change in points, paired 95% interval |
+|---|---:|---:|
+| Asker | 58 | +1.05 [+0.12, +2.00] |
+| First responder | 63 | +1.69 [+0.73, +2.64] |
+| Both partners | 67 | +2.16 [+1.10, +3.21] |
+| Both defenders | 49 | −0.16 [−1.30, +0.94] |
+| Everyone | 64 | +1.32 [+0.30, +2.30] |
+
+With 128 draws for everyone, 58 made it. On deal 2550 the partnership
+went from +4 to −10 at both higher budgets. On 3342 it went from −10
+to −6 to +2. Across all 577 offers the bounded listener's advantage at
+128 fell to +0.18 [−0.22, +0.59] per response. The asker gained +0.34
+[+0.05, +0.65]. More cautious bidding looks especially good when the
+would-be partners play cheaply. This single set of card streams cannot
+establish which player needs extra search most.
+
+### Check the card streams and timing within the deal
+
+Use `trust::play_repeats` on the same input. Keep all 254 switches from
+Meegaan to Pass across the full panel, checking which 228 would have
+stood. Replay those joins with three new card-search streams per deal
+and unchanged auction seeds. Run the six eight/32 configurations above
+(including the baseline) and two more where the partners receive
+32 draws only on tricks 1–6 or only on tricks 7–13. Preserve early
+settlements and include zero changes. Average repeats within deal
+before resampling. The original play streams are excluded. Compare
+pair-only with defender-only, the two individual roles with each
+other, and early with late. These are sensitivity checks on selected
+deals, not fresh population estimates or matched-time comparisons.

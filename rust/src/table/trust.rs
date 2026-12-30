@@ -284,13 +284,24 @@ fn seat_outcome(
     draws: [usize; 4],
     later: u8,
 ) -> Result<[i32; 6], String> {
+    seat_play(g, seed, id, later, 0, |_| draws)
+}
+
+fn seat_play(
+    g: &Game,
+    seed: u64,
+    id: usize,
+    later: u8,
+    salt: u64,
+    work: impl Fn(usize) -> [usize; 4],
+) -> Result<[i32; 6], String> {
     let asker = g.auction.primary.unwrap();
     let (end, kind) = finish(g.clone(), id, seed, |game, key| {
         let seat = (game.actor().unwrap() + 4 - asker) % 4;
-        let cards = if game.phase == Phase::Play {
-            draws[seat as usize]
+        let (key, cards) = if game.phase == Phase::Play {
+            (key ^ salt, work(game.records.len() / 4)[seat as usize])
         } else {
-            draws[0]
+            (key, work(0)[0])
         };
         if game.phase == Phase::Auction
             && game.auction.primary == Some(asker)
@@ -334,16 +345,67 @@ fn paired_seats_recover_reference_and_later_listeners_cannot_change_a_join() {
 #[test]
 #[ignore = "read only the completed synthetic signal_price panel"]
 fn paired_seats() {
-    replay_changed(false);
+    replay_changed(Replay::Pair);
 }
 
 #[test]
 #[ignore = "seat-specific card effort on the same recorded private decisions"]
 fn card_effort() {
-    replay_changed(true);
+    replay_changed(Replay::Seats);
 }
 
-fn replay_changed(by_seat: bool) {
+#[test]
+#[ignore = "independent card streams on switched partnerships"]
+fn play_repeats() {
+    replay_changed(Replay::Repeats);
+}
+
+enum Replay {
+    Pair,
+    Seats,
+    Repeats,
+}
+
+fn repeat_join(g: &Game, seed: u64, line: &mut String) {
+    let low = [8; 4];
+    let pair = [32, 32, 8, 8];
+    // Exactly the same auction. Vary only the card-search stream, with
+    // common random numbers for every budget within a repeat.
+    for salt in [
+        0x2094_b557_8ea8_26da,
+        0x4467_7d2c_bef3_5da3,
+        0x8870_13cd_6fe9_5a86,
+    ] {
+        for (early, late) in [
+            (low, low),
+            (pair, pair),
+            ([8, 8, 32, 32], [8, 8, 32, 32]),
+            ([32, 8, 8, 8], [32, 8, 8, 8]),
+            ([8, 32, 8, 8], [8, 32, 8, 8]),
+            ([32; 4], [32; 4]),
+            (pair, low),
+            (low, pair),
+        ] {
+            let v = seat_play(
+                g,
+                seed,
+                54,
+                1,
+                salt,
+                |trick| if trick < 6 { early } else { late },
+            )
+            .unwrap();
+            if v[4] != 1 {
+                assert_eq!(v[4], 3);
+                return;
+            }
+            assert_eq!(v[0], v[1]);
+            *line += &format!(" {}", v[1]);
+        }
+    }
+}
+
+fn replay_changed(mode: Replay) {
     let txt = std::fs::read_to_string(std::env::var("WIEZEN_SIGNAL_ROWS").unwrap()).unwrap();
     let mut cases = Vec::new();
     for (i, s) in txt
@@ -363,6 +425,10 @@ fn replay_changed(by_seat: bool) {
         }
     }
     assert_eq!(cases.len(), 300);
+    if matches!(mode, Replay::Repeats) {
+        cases.retain(|c| c.4 == [54, 52]);
+        assert_eq!(cases.len(), 254);
+    }
     for chunk in cases.chunks(16) {
         let rows: Vec<_> = chunk
             .par_iter()
@@ -375,7 +441,11 @@ fn replay_changed(by_seat: bool) {
                 g.step(53).unwrap();
                 assert_eq!(g.actor(), Some(((asker + 1) % 4) as u8));
                 let mut line = format!("impact {i} {seed}");
-                if by_seat {
+                if matches!(mode, Replay::Repeats) {
+                    repeat_join(&g, seed, &mut line);
+                    return line;
+                }
+                if matches!(mode, Replay::Seats) {
                     // Same physical root bids. The early partnership is public
                     // before asymmetric play budgets take effect.
                     for id in ids {
