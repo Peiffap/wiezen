@@ -270,3 +270,102 @@ fn signal_price() {
         panel_rows(start, diagnose);
     }
 }
+
+// Replay only disagreements. Equal decisions imply identical settlements
+// in each matched continuation, but their absolute points are unknown.
+fn impact(g: &Game, seed: u64, id: usize, cards: usize, later: u8) -> Result<[i32; 6], String> {
+    let asker = g.auction.primary.unwrap();
+    let (end, kind) = finish(g.clone(), id, seed, |game, key| {
+        if game.phase == Phase::Auction
+            && game.auction.primary == Some(asker)
+            && game.legal().contains(&54)
+        {
+            style(later, || step_at(game, key, cards))
+        } else {
+            step_at(game, key, cards)
+        }
+    })?;
+    let joined = end.bids.iter().any(|b| b.1.action == BidAction::Meegaan);
+    let mut scores = end.scores()?.map(|s| s as i32);
+    assert_eq!(scores.iter().sum::<i32>(), 0);
+    scores.rotate_left(asker as usize);
+    Ok([
+        scores[0],
+        scores[1],
+        scores[2],
+        scores[3],
+        kind.into(),
+        joined.into(),
+    ])
+}
+
+#[test]
+fn paired_seats_recover_reference_and_later_listeners_cannot_change_a_join() {
+    let (seed, mut g) = prefix(360, 53).unwrap();
+    g.step(53).unwrap();
+    for id in [52, 54, 55] {
+        let v = impact(&g, seed, id, 8, 1).unwrap();
+        assert_eq!((v[1], v[4] as u8), settle(g.clone(), id, seed).unwrap());
+        if id == 54 {
+            assert_eq!(v[5], 1);
+            assert_eq!(v, impact(&g, seed, id, 8, 5).unwrap());
+        }
+    }
+}
+
+#[test]
+#[ignore = "read only the completed synthetic signal_price panel"]
+fn paired_seats() {
+    let txt = std::fs::read_to_string(std::env::var("WIEZEN_SIGNAL_ROWS").unwrap()).unwrap();
+    let mut cases = Vec::new();
+    for (i, s) in txt
+        .lines()
+        .filter_map(|line| line.split_once("diagnose ").map(|p| p.1))
+        .enumerate()
+    {
+        let r: Vec<_> = s.split_whitespace().collect();
+        assert_eq!(r.len(), 48);
+        let n = |k: usize| r[k].parse::<usize>().unwrap();
+        let seed = r[1].parse::<u64>().unwrap();
+        assert_eq!(n(0), i + 1920);
+        assert_eq!(n(3), i % 4);
+        assert_eq!(seed / 2048, (0xebed_u64 << 37) + n(0) as u64);
+        if n(23) != n(27) {
+            cases.push((n(0), seed, n(2), n(3), [n(23), n(27)]));
+        }
+    }
+    assert_eq!(cases.len(), 300);
+    for chunk in cases.chunks(16) {
+        let rows: Vec<_> = chunk
+            .par_iter()
+            .map(|&(i, seed, asker, passes, ids)| {
+                let mut g = Game::deal(seed);
+                for _ in 0..passes {
+                    g.step(52).unwrap();
+                }
+                assert_eq!(g.actor(), Some(asker as u8));
+                g.step(53).unwrap();
+                assert_eq!(g.actor(), Some(((asker + 1) % 4) as u8));
+                let mut line = format!("impact {i} {seed}");
+                for id in ids {
+                    assert!(g.legal().contains(&id));
+                    for cards in [8, 32] {
+                        let ordinary = impact(&g, seed, id, cards, 1).unwrap();
+                        let bounded = if id == 52 {
+                            impact(&g, seed, id, cards, 5).unwrap()
+                        } else {
+                            ordinary
+                        };
+                        for v in ordinary.into_iter().chain(bounded) {
+                            line += &format!(" {v}");
+                        }
+                    }
+                }
+                line
+            })
+            .collect();
+        for r in rows {
+            println!("{r}");
+        }
+    }
+}

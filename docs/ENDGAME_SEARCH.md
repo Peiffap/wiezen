@@ -1330,3 +1330,58 @@ The `diagnose` row has index, seed, asker, prefix length, three asker bids,
 six tuples (bid, join estimate, estimated potential, effective samples)
 in budget then listener order, true potential and eight (points, final
 code) pairs in Pass, Meegaan and the six choices' order.
+
+### Where does the gain come from?
+
+All 1,536 matched deals completed at `1c0b994`. On 577 voluntary reference
+offers at 128 draws, bounded vs A changed mean squared potential error
+by **−0.451 [−0.586, −0.316]**. The error concerns the asker's estimated
+strength feature, not actual tricks won.
+
+| Diagnostic on those offers | Reference | Bounded |
+|---|---:|---:|
+| Mean error in estimated potential | +0.634 | +0.094 |
+| Effective samples of 128, mean | 40.1 | 70.6 |
+| Mean error in own points from joining | +1.474 | +0.220 |
+| Root mean squared error in those points | 6.099 | 5.873 |
+| Joins | 166 | 56 |
+| Own points per offer | +0.201 | +0.858 |
+
+The responder gained +0.657 [+0.275, +1.064] points per offer.
+The change at 32 draws was +0.567 [+0.200, +0.954]. Increasing A's
+draws alone reduced mean squared strength error by 0.072 [−0.047,
++0.188]. The smaller 32-draw bounded model already improved the
+strength estimate substantially. With 573 more selective offers,
+bounded gained +0.442 [+0.050, +0.844] at 128 draws. These sources
+overlap. The observed points effects are secondary, synthetic results.
+
+On reference offers, 110 switches from joining to passing gained
+254 total points. A further 118 came from 18 switches between other
+actions. On deal 2226 the listener passed for −6 instead of making
+Misérie for +21. On 2684 it made Misérie for +21 instead of losing
+15 at Piccolo. Of the 110 new passes, 53 ended in a standing
+partnership with another player. Track both original seats.
+
+### Whose points improve?
+
+Post hoc mechanism check on these same frozen synthetic cases. Use
+`trust::paired_seats` with `WIEZEN_SIGNAL_ROWS` set to the raw text
+from the previous test (SHA-256
+`9da37c8a4af6848e14e6ae38639f5218c2bd11fb71c905835c64b06079c408ec`).
+Retain all 1,536 cases. Only the 300 changes in the first listener's
+128-draw choice require replay. Equal choices imply exactly zero paired
+differences under identical future policies and seeds. They supply no
+absolute outcomes in the additional scenarios.
+
+Compare ordinary later invitations against bounded later invitations
+and cross each with eight and 32 card draws. Hold the original deal,
+first two actions and all bidding budgets fixed within each branch.
+Only later voluntary listeners still facing the original invitation
+receive the variant. Reuse identical continuations after a join or
+overcall. Require exact agreement with every original responder
+score and terminal category at ordinary eight-draw play. Track
+all four seat deltas separately. The original two seats can become
+opponents, so their sum is descriptive only. Keep the same whole-deal
+intervals. A loss to the asker alongside a gain to the responder
+would flag a possible mismatch with the partnership goal. These are
+counterfactual continuations on development deals, not a replication.

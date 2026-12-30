@@ -61,12 +61,16 @@ fn joined<const FULL: bool>(
 }
 
 fn step(g: &mut Game, seed: u64) -> Result<(), String> {
+    step_at(g, seed, 8)
+}
+
+fn step_at(g: &mut Game, seed: u64, cards: usize) -> Result<(), String> {
     let legal = g.legal();
     let id = if let [id] = legal.as_slice() {
         *id
     } else {
         let mut plan = Plan::timed(Instant::now(), 1, seed);
-        plan.fixed = if g.bidding() { 16 } else { 8 };
+        plan.fixed = if g.bidding() { 16 } else { cards };
         let action = baseline::select(g, plan, &mut Policy::RustA.work(), None)?;
         Policy::RustA.execute(g, &legal, action, seed)
     };
@@ -118,12 +122,26 @@ fn settle(g: Game, root: usize, seed: u64) -> Result<(i32, u8), String> {
 }
 
 fn play_out(
+    g: Game,
+    root: usize,
+    seed: u64,
+    next: impl FnMut(&mut Game, u64) -> Result<(), String>,
+) -> Result<(i32, u8, bool), String> {
+    let actor = g.actor().unwrap() as usize;
+    let (g, kind) = finish(g, root, seed, next)?;
+    Ok((
+        g.scores()?[actor] as i32,
+        kind,
+        g.bids.iter().any(|b| b.1.action == BidAction::Meegaan),
+    ))
+}
+
+fn finish(
     mut g: Game,
     root: usize,
     seed: u64,
     mut next: impl FnMut(&mut Game, u64) -> Result<(), String>,
-) -> Result<(i32, u8, bool), String> {
-    let actor = g.actor().unwrap() as usize;
+) -> Result<(Game, u8), String> {
     g.step(root)?;
     while g.phase != Phase::Done {
         let slot = match g.phase {
@@ -142,11 +160,7 @@ fn play_out(
         Some(ContractKind::VraagAlone) => 2,
         _ => 3,
     };
-    Ok((
-        g.scores()?[actor] as i32,
-        kind,
-        g.bids.iter().any(|b| b.1.action == BidAction::Meegaan),
-    ))
+    Ok((g, kind))
 }
 
 fn compare(index: usize, target: usize, ms: u64) -> Result<(), String> {
