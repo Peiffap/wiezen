@@ -321,7 +321,7 @@ fn board(base: u64, i: usize, study: &str) -> Result<String, String> {
         }
         return Ok(line);
     }
-    let (n, [low, high], stable) = fixed_solver(&g, key, &cards)?;
+    let (n, [low, high], stable) = fixed_solver(&g, key, &cards, 256)?;
     let ids = [pick, low, high];
     let mut line = header;
     line.push_str(&format!(" {n}"));
@@ -377,7 +377,12 @@ fn ties_and_disagreement_defer_to_private_search() {
     assert!(!consensus(&[0, 2], &[0, 0]));
 }
 
-fn fixed_solver(g: &Game, key: u64, cards: &[Card]) -> Result<(usize, [usize; 2], bool), String> {
+pub(in crate::table) fn fixed_solver(
+    g: &Game,
+    key: u64,
+    cards: &[Card],
+    limit: usize,
+) -> Result<(usize, [usize; 2], bool), String> {
     let pos = g.position();
     let bank = sampler(g)?;
     let mut left = bank.layouts();
@@ -389,7 +394,7 @@ fn fixed_solver(g: &Game, key: u64, cards: &[Card]) -> Result<(usize, [usize; 2]
     let mut ids = [0; 2];
     let mut first = [0i64; 6];
     let mut stable = false;
-    for (id, limit) in ids.iter_mut().zip([32, 256]) {
+    for (id, limit) in ids.iter_mut().zip([32, limit]) {
         while n < limit && left > 0 {
             let h = unique(&bank, &mut rng, &mut swaps, &mut left)?;
             let scores = fast::values(pos, h, cards)?;
@@ -440,7 +445,7 @@ fn roles(seed: u64, i: usize, mixed: bool) -> Result<String, String> {
                 cards.cards().next().unwrap().index() as usize
             } else if Some(table.position().next) == target {
                 let (n, [_, id], _) =
-                    fixed_solver(&table, key, &cards.cards().collect::<Vec<_>>())?;
+                    fixed_solver(&table, key, &cards.cards().collect::<Vec<_>>(), 256)?;
                 calls += 1;
                 samples += n;
                 id

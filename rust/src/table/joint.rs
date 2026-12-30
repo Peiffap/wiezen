@@ -86,12 +86,16 @@ struct Case {
 
 fn collect(i: usize, prior: &BidLikelihood) -> Result<Case, String> {
     let (seed, g) = prefix(i, 53)?;
+    from_prefix(seed, &g, prior)
+}
+
+fn from_prefix(seed: u64, g: &Game, prior: &BidLikelihood) -> Result<Case, String> {
     let a = g.actor().unwrap() as usize;
     let mut offer = g.clone();
     offer.step(53)?;
     let r = offer.actor().unwrap() as usize;
     assert_eq!(r, (a + 1) % 4);
-    let av = view(&g, seed ^ 0xad40_b315_41cd_81d5, 53, prior)?;
+    let av = view(g, seed ^ 0xad40_b315_41cd_81d5, 53, prior)?;
     let rv = view(&offer, seed ^ 0x16ab_4730_801b_dd83, 54, prior)?;
     let play = |state: &Game, id: usize| -> Result<End, String> {
         let (end, kind) = finish(state.clone(), id, seed, step)?;
@@ -116,7 +120,7 @@ fn collect(i: usize, prior: &BidLikelihood) -> Result<Case, String> {
         };
         Ok([x, y])
     };
-    let outside = other(&g, &av, 53)?;
+    let outside = other(g, &av, 53)?;
     let declined = other(&offer, &rv, 54)?;
     let joined = play(&offer, 54)?;
     Ok(Case {
@@ -431,6 +435,120 @@ fn ask_filter() -> Result<(), Box<dyn std::error::Error>> {
             match s {
                 None => println!("equal {row}"),
                 Some(((a, k), (v, h))) => println!("earned {row} {a} {k} {v} {h}"),
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "export the opening pass model from the original synthetic fit"]
+fn export_fit() -> Result<(), Box<dyn std::error::Error>> {
+    let input = std::fs::read_to_string(std::env::var("WIEZEN_RANGE_INPUT")?)?;
+    let prior = choice::conditional_pass(&input, invite)?;
+    check_private(&prior);
+    Ok(())
+}
+
+// Both continuations play from the same public offer. The shortcut changes
+// only the asker's own late card choices in standing partnerships.
+fn with_solver(offer: &Game, reply: usize, seed: u64, asker: usize) -> Result<f64, String> {
+    use crate::table::positions::double_dummy::clock::panel::decisions::fixed_solver;
+    let (end, _) = finish(offer.clone(), reply, seed, |g, key| {
+        if g.phase == Phase::Play
+            && g.records.len() >= 28
+            && g.actor() == Some(asker as u8)
+            && g.position().spec.kind == ContractKind::VraagWithPartner
+        {
+            let cards = baseline::card_choices(g, false).kept;
+            if cards.len() > 1 {
+                let (_, [id, _], stable) =
+                    fixed_solver(g, key, &cards.cards().collect::<Vec<_>>(), 32)?;
+                if stable {
+                    let actual = Policy::RustA.execute(g, &g.legal(), id, key);
+                    return g.step(actual);
+                }
+            }
+        }
+        step(g, key)
+    })?;
+    Ok(end.scores()?[asker].into())
+}
+
+// Fix all partners before opening the test block. Score the exact mixed
+// strategy on each board, including cases with no invitation or no change.
+#[test]
+#[ignore = "extended joint fit followed by disjoint partner and solver checks"]
+fn extended_joint() -> Result<(), Box<dyn std::error::Error>> {
+    let input = std::fs::read_to_string(std::env::var("WIEZEN_RANGE_INPUT")?)?;
+    let prior = choice::conditional_pass(&input, invite)?;
+    check_private(&prior);
+    fast::prepare_endings();
+    let mut train = Vec::new();
+    let mut first_fit = None;
+    for (n, tests) in [(4096, 73728..75776), (32768, 81920..90112)] {
+        for first in (32768 + train.len()..32768 + n).step_by(16) {
+            let block = (first..first + 16)
+                .into_par_iter()
+                .map(|i| collect(i, &prior))
+                .collect::<Result<Vec<_>, _>>()?;
+            for c in block {
+                println!("work {}", 32768 + train.len());
+                train.push(c);
+            }
+        }
+        let (joint, separate) = learn(&train);
+        let early = *first_fit.get_or_insert(joint[0]);
+        println!("fixed {n} {joint:?} {separate:?}");
+        let policies = [None, Some(TRAINED), early, joint[0], separate[0]];
+        let partners = [None, start(2.5), start(3.), start(3.5), joint[1]];
+        for first in tests.step_by(16) {
+            let block = (first..first + 16)
+                .into_par_iter()
+                .map(|i| -> Result<_, String> {
+                    let (seed, mut offer) = prefix(i, 53)?;
+                    let c = from_prefix(seed, &offer, &prior)?;
+                    let a = offer.actor().unwrap() as usize;
+                    offer.step(53)?;
+                    let solve = |id| with_solver(&offer, id, seed, a);
+                    let joined = if c.joined.paired {
+                        solve(54)?
+                    } else {
+                        c.joined.value[0]
+                    };
+                    let mut declined = [0.; 2];
+                    for (j, id) in [c.views[1].alternative, c.views[1].reference]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        declined[j] = if id == 54 || c.declined[j].value[0] == 0. {
+                            c.declined[j].value[0]
+                        } else if j == 1 && id == c.views[1].alternative {
+                            declined[0]
+                        } else if id == 52 {
+                            solve(id)?
+                        } else {
+                            c.declined[j].value[0]
+                        };
+                    }
+                    let mut line = format!("trial {i} {} {}", c.passes, c.views[0].t);
+                    for r in partners {
+                        for q in policies {
+                            let v = c.evaluate([q, r]);
+                            let lift = v[1] * (joined - c.joined.value[0])
+                                + (v[0] - v[1])
+                                    * (declined[usize::from(r.is_none())]
+                                        - c.declined[usize::from(r.is_none())].value[0]);
+                            for x in v.into_iter().chain([lift]) {
+                                line += &format!(" {x}");
+                            }
+                        }
+                    }
+                    Ok(line)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            for (i, line) in block.iter().enumerate() {
+                println!("work {}\n{line}", first + i);
             }
         }
     }

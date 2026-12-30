@@ -2143,3 +2143,38 @@ at least 15% lower observed mean decision time before checking natural
 auctions. Use 10,000 paired resamples within the 36 cells, seed 20270101.
 Record changes, adverse cases and incomplete decisions. Retain the
 reference until validated in representative games.
+
+## Joint bidding and private endgames
+
+On 2,592 scripted partnership decisions with four to six tricks remaining
+(`b7973d7`), spending up to 25 ms checking agreement between two batches
+of 16 layouts brought average latency from 89.77 to 52.63 ms. The two
+batches agreed in 1,091 cases. Across all decisions 204 moves changed,
+53 scored better and 43 worse. Mean seat score changed by −0.0135
+(95% paired interval −0.0490 to +0.0212). A defender void with trump on
+board 17005029242997572972 fell from +8 to −2. The shared computer had
+four high-load readings in 94 checks. This warrants testing in real
+auction continuations. It does not show a strength gain.
+
+The ignored Rust test `joint::extended_joint` expands the original
+192-case fit to 4,096 and then 32,768 independent reached opportunities.
+Each fit is frozen before scoring a separate block of 2,048 and 8,192
+new opportunities respectively. Each block balances zero to three
+preceding passes. No tuning on either test block. Hold the full menu,
+16 auction draws and eight private card draws fixed. Compare the old
+player, previous trained asker, first checkpoint, current joint fit and
+separate fit. Cross each with the old next player, three fixed joining
+styles and the newly fitted responder. Integrate their random choices
+on the same legal branches, including unchanged deals.
+
+Also change only the asker's own late card play in standing partnerships.
+Use the four-trick table and 32 distinct compatible layouts. Both halves
+must strictly agree, otherwise keep private play. Measure the incremental
+seat points on every test deal, including zero effects. This fixed-work
+test cannot establish a wall-clock advantage. The primary comparisons
+are the original trained asker versus the old player, extra training
+versus the original fit, and adding the solver to the longer fit. Average
+equally over the four frozen partner types, resample whole deals by
+position and show each partner separately. Report both players' actual
+points. Fitted responders are exploratory. Use independent matched clocks
+before promoting a new combination.

@@ -3,7 +3,7 @@ use super::*;
 use rand::RngExt;
 
 #[path = "solver_decisions.rs"]
-mod decisions;
+pub(in crate::table) mod decisions;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {

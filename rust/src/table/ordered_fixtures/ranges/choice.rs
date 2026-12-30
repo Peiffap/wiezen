@@ -184,6 +184,15 @@ pub(in crate::table) fn conditional_pass(
     })?;
     assert!(!train.is_empty());
     let model = Model::train(&train, 1, true);
+    if std::env::var_os("WIEZEN_PRINT_PASS_FIT").is_some() {
+        println!(
+            "fit {} {:?} {:?} {:?}",
+            train.len(),
+            model.bias,
+            &model.context[..4],
+            model.slope
+        );
+    }
     Ok(std::sync::Arc::new(move |events, deal| {
         events
             .iter()
