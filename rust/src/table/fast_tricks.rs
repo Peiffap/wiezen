@@ -2,7 +2,6 @@
 //! Inspired by Haglund and Hein's DDS algorithm description.
 use super::*;
 
-#[cfg(test)]
 #[path = "two_tricks.rs"]
 mod endings;
 #[cfg(test)]
@@ -30,6 +29,7 @@ struct Search {
     hits: u64,
     mode: u8,
     groups: u64,
+    endings: Option<&'static endings::Table>,
     skips: u64,
     #[cfg(test)]
     trial: opening::Trial,
@@ -64,6 +64,7 @@ impl Search {
             hits: 0,
             mode: 2,
             groups: 0,
+            endings: None,
             skips: 0,
             #[cfg(test)]
             trial: opening::Trial::default(),
@@ -203,9 +204,8 @@ impl Search {
             }
             // Existing cache hits and quick winners can carry a much
             // narrower rank dependency than the general table bound.
-            #[cfg(test)]
             if pos.left == 8 && pos.spec.partner.is_some() {
-                if let Some(db) = self.trial.endings {
+                if let Some(db) = self.endings {
                     let n = db.total(key, pos, self.team);
                     return Ok((n >= need, endings::dependencies(live)));
                 }
@@ -327,7 +327,28 @@ impl Search {
 // Keep a single table across the root actions on this layout. A partial
 // trick is still in play, including when the candidate completes it.
 pub(super) fn values(pos: Position, h: [Hand; 4], cards: &[Card]) -> Result<[i32; 6], String> {
+    // Only the four-trick solver benchmark showed a reliable gain. Never
+    // build the table inside a decision or alter longer bidding searches.
+    let db = if pos.left.div_ceil(4) == 4 {
+        endings::DB.get()
+    } else {
+        None
+    };
+    values_with(pos, h, cards, db)
+}
+
+pub(super) fn prepare_endings() {
+    endings::DB.get_or_init(endings::Table::build);
+}
+
+fn values_with(
+    pos: Position,
+    h: [Hand; 4],
+    cards: &[Card],
+    db: Option<&'static endings::Table>,
+) -> Result<[i32; 6], String> {
     let mut solver = Search::new(pos);
+    solver.endings = db;
     let mut scores = [0; 6];
     for (v, &c) in scores.iter_mut().zip(cards) {
         let (next, hands) = after(pos, h, c);

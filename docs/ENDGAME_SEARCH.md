@@ -1517,3 +1517,23 @@ and the distinction between hidden cards and uncertain strategy in
 sensitivity checks vary continuation policies externally. [Pluribus](https://noambrown.com/papers/19-Science-Superhuman_Supp.pdf)
 also gives players a choice of continuation inside search, constrained
 by their own information. That stronger operation is still untested here.
+
+### Does the lookup still help when comparing every legal card?
+
+**Sampled double dummy** chooses a single card on the average of exact
+points over possible deals. Precompute the two-trick table once before the
+offline card panels. Share it across the uniform, weighted and corrected
+solvers on four-trick joined Vraag roots only. Preserve the same outer
+sampler, candidate groups, rank proofs and physical plays. Keep the table
+out of bidding and private search. The decision to use it at four tricks
+is provisional. The earlier speed check solved one entire position, while
+the card player evaluates every representative and shares its local cache.
+
+Run the ignored release test `fast::endings::action_cost` with
+`ending-clock`. For each of three through six tricks generate 4,096 new
+synthetic positions with multiple groups, balanced by turn. Use each
+known layout purely to time the two exact algorithms. Require identical
+values for **every** representative. Alternate order by 64-position
+block and report warm throughput ratios with paired block intervals.
+Report setup separately. This cannot measure strength or include the
+cost of generating and weighting a player's possible layouts.

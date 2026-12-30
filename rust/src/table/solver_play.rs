@@ -211,6 +211,7 @@ fn measure(g: &Game, seed: u64, n: usize, ms: u64) -> Result<(), String> {
 
 #[pyfunction]
 pub(in crate::table) fn solver_play() -> PyResult<()> {
+    fast::prepare_endings();
     run().map_err(pyo3::exceptions::PyValueError::new_err)
 }
 fn run() -> Result<(), String> {
@@ -365,6 +366,9 @@ pub(in crate::table) fn solver_match(
             ))
         }
     };
+    if study != "signals" {
+        fast::prepare_endings();
+    }
     matches(study).map_err(pyo3::exceptions::PyValueError::new_err)
 }
 fn matches(study: &str) -> Result<(), String> {

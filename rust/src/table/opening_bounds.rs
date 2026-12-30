@@ -8,7 +8,6 @@ pub(super) struct Trial {
     pub hints: Option<Box<[u8; 4096]>>,
     pub cash: bool,
     pub limit: Option<u64>,
-    pub endings: Option<&'static endings::Table>,
 }
 
 // A hint can move a legal candidate to the front, never change a bound.
@@ -66,7 +65,6 @@ pub(in super::super) fn probe(
         hints: (arm & 1 != 0).then(|| Box::new([99; 4096])),
         cash: arm & 2 != 0,
         limit,
-        endings: None,
     };
     let won: u8 = (0..4)
         .filter(|&p| t.ours(p))

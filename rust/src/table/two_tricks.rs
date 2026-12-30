@@ -11,7 +11,7 @@ pub(super) struct Table {
     shape: [u8; 729],
     totals: Vec<u8>,
 }
-static DB: OnceLock<Table> = OnceLock::new();
+pub(super) static DB: OnceLock<Table> = OnceLock::new();
 
 // Exhaustive legal play, including physical equivalents. No shortcuts
 // inherited from the solver under test.
@@ -52,7 +52,7 @@ fn keep_ranks_above_possible_contests() {
 }
 
 impl Table {
-    fn build() -> Self {
+    pub(super) fn build() -> Self {
         let mut word = vec![u16::MAX; 65536];
         let mut words = Vec::new();
         for (i, id) in word.iter_mut().enumerate() {
@@ -146,6 +146,7 @@ impl Table {
     }
 }
 
+#[cfg(test)]
 fn deals(depth: usize, n: usize) -> Vec<Game> {
     let mut games = Vec::new();
     let base = 0xebf1_0000_0000_0000 + ((depth as u64) << 32);
@@ -166,11 +167,12 @@ fn deals(depth: usize, n: usize) -> Vec<Game> {
     games
 }
 
+#[cfg(test)]
 fn solve(g: &Game, db: Option<&'static Table>) -> (u8, u64) {
     let pos = g.position();
     let mut t = Search::new(pos);
     t.trial.cash = true;
-    t.trial.endings = db;
+    t.endings = db;
     let goal = pos
         .spec
         .target
@@ -240,6 +242,75 @@ fn ablation() {
                 "tablepair {depth} {block} {} {} {} {}",
                 nodes[0], nodes[1], ns[0], ns[1]
             );
+        }
+    }
+}
+
+#[test]
+fn lookup_preserves_all_card_values_on_partial_tricks() {
+    prepare_endings();
+    let mut seen = [0; 4];
+    for mut g in deals(4, 192) {
+        for count in &mut seen {
+            if g.phase != Phase::Play {
+                break;
+            }
+            let p = g.position();
+            let cards: Vec<_> = p.legal(g.hands[p.next as usize]).cards().collect();
+            assert_eq!(
+                values_with(p, g.hands, &cards, None).unwrap(),
+                values(p, g.hands, &cards).unwrap()
+            );
+            *count += 1;
+            g.step(cards[0].index() as usize).unwrap();
+        }
+    }
+    assert!(seen.iter().all(|n| *n > 100));
+}
+
+#[test]
+#[ignore = "paired all-action kernel timings on fresh partial tricks"]
+fn action_cost() {
+    let start = Instant::now();
+    prepare_endings();
+    println!("warm {}", start.elapsed().as_micros());
+    let mut rng = StdRng::seed_from_u64(0xfaa3_0101);
+    for depth in 3..=6 {
+        let mut jobs = Vec::new();
+        for seed in 0xec12_0000_0000_0000u64 + ((depth as u64) << 32).. {
+            let Some(mut g) = opening::opening(seed, jobs.len() % 3).unwrap() else {
+                continue;
+            };
+            let turn = jobs.len() % 4;
+            while g.phase == Phase::Play && g.records.len() < 52 - 4 * depth + turn {
+                g.step(*crate::seeded::pick(&g.legal(), &mut rng).unwrap())
+                    .unwrap();
+            }
+            if g.phase != Phase::Play {
+                continue;
+            }
+            let cards: Vec<_> = baseline::card_choices(&g, false).kept.cards().collect();
+            if cards.len() > 1 {
+                jobs.push((g.position(), g.hands, cards));
+            }
+            if jobs.len() == 4096 {
+                break;
+            }
+        }
+        for (i, chunk) in jobs.as_chunks::<64>().0.iter().enumerate() {
+            let mut result = [Vec::with_capacity(64), Vec::with_capacity(64)];
+            let mut ns = [0; 2];
+            for j in 0..2 {
+                let k = (i + j) % 2;
+                let db = if k == 0 { None } else { DB.get() };
+                let start = Instant::now();
+                for (p, h, cards) in chunk {
+                    result[k].push(values_with(*p, *h, cards, db).unwrap());
+                }
+                ns[k] = start.elapsed().as_nanos();
+            }
+            assert_eq!(result[0], result[1]);
+            println!("actions {depth} {i} {} {}", ns[0], ns[1]);
         }
     }
 }
