@@ -1518,6 +1518,56 @@ sensitivity checks vary continuation policies externally. [Pluribus](https://noa
 also gives players a choice of continuation inside search, constrained
 by their own information. That stronger operation is still untested here.
 
+### What a Vraag meant to the next seat
+
+The frozen profile check at `e1decd3` completed all 1,152 fresh deals.
+On the 375 selective offers the fitted listener had **higher** mean
+squared error than bounded trust. The difference was +0.075 tricks²
+[+0.003, +0.146] for personal strength and +1.269 points² [+0.342, +2.201]
+for joining. It joined 21 times against 45 for bounded trust. Relative
+to bounded trust it gained 0.171 points per offer [−0.065, +0.419] for
+the responder and cost the asker 0.251 [0.028, 0.489]. On 4246 it passed
+instead of bidding Piccolo and missed +15. On 4943 passing instead of
+joining improved its result from −10 to +8. Keep the fitted listener
+experimental.
+
+**Personal potential assumes a partner.** The estimator counts only
+the asker's tricks over 12 hypothetical partnerships, four with each
+other seat. Partners are assigned regardless of willingness to join.
+A player can help the pair take eight by yielding a trick. The personal
+estimate therefore cannot by itself grade the bid.
+
+For a separate descriptive check we retained only voluntary invitations
+by Private rollouts. Earlier passes came from private play. Opportunities
+were balanced by opening position before selection. Each bidder compared
+all legal choices using 32 samples per action. The next seat had 128
+samples. We forced that seat to join on the same board, allowed later
+raises and played out each standing contract with private observations.
+The responder estimate averages the same personal measure over the
+possible asker hands weighted by the responder. No seat saw the other
+players' actual cards during its decision.
+
+| Deals and card samples | Voluntary asks | Personal estimate | Responder estimate | Overcalled | Pair made eight | Where responder would join |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,536 development, 8 | 577 | 4.22 | 4.86 | 86 | 232/491 (47.3%) | 88/142 (62.0%) |
+| 1,152 fresh, 32 | 414 | 4.08 | 4.87 | 65 | 163/349 (46.7%) | 69/106 (65.1%) |
+
+In the fresh set the next player would join on 127 offers, of which
+21 were overcalled. On the 106 standing contracts each partner averaged
+−0.56 points. Making eight pays +2 each and taking seven costs 6.
+Across all 127, joining instead of passing cost the responder 1.72
+points on average [0.51, 2.95] in 10,000 paired resamples within
+position. Keep this comparison separate from the asker's alternatives.
+Among 257 offers where that seat preferred Pass, 42 were overcalled
+after a forced join and the pair made 86 of 215 (40.0%).
+
+The panels use different deals, so differences between rows cannot
+isolate the effect of more card samples. These synthetic checks do
+not estimate human norms. In future comparisons report the pair's
+success, overcalls and both players' points. To judge Vraag itself,
+also play the best legal alternative on the same deal, chosen before
+seeing the outcome, with voluntary responses on both paths.
+
 ### Does the lookup still help when comparing every legal card?
 
 **Sampled double dummy** chooses a single card on the average of exact
