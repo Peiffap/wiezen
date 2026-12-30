@@ -130,3 +130,46 @@ uncertainty. The inputs were previously inspected, so this is a lead for
 fresh validation. We had bot identities here. A real table would need
 a profile learned from observable choices before the current deal.
 There is no new human evidence or game result from this check.
+
+## Can public bids identify the style?
+
+We adapted the distinction between an uncertain strategy and an
+uncertain hand from [Bayes’ Bluff](https://poker.cs.ualberta.ca/publications/UAI05.pdf).
+The [Skat policy inference study](https://arxiv.org/abs/1905.10911)
+motivates using observed choices to infer holdings. This test varies
+the interpretation of Vraag. It uses no strength threshold.
+
+Reuse the four development sources and predictions above. Take only the
+first rotation's opening bid if Vraag was legal (331 openings). Group
+earlier public actions by bot type to construct two anonymous histories
+per source. This simulates a recurring player of each type. It assumes
+the observations have already been linked to the right player. No
+actual human histories were used. At each offer, use only that player's
+last 16 eligible openings strictly before the current board. Reset at
+each 102-board source boundary. Exclude all copies of the current deal.
+
+On the other three sources, estimate pass / Vraag / higher frequencies
+for each bot type with one added observation per category. Start with
+the deal-weighted type frequencies among training offers plus one count
+each. Multiply by the likelihood of the past openings and normalize.
+Use these probabilities to mix the two fitted forecasts above. The
+control uses the same forecasts and prior with no past openings.
+The true bot label routes earlier records and never enters the predictor.
+
+| Mean squared error, lower is better | High cards, 64 layouts | Trumps, 64 layouts | High cards, 128 layouts |
+|---|---:|---:|---:|
+| Prior only | 12.598 | 1.763 | 12.583 |
+| Public opening history | 12.277 | 1.731 | 12.323 |
+| Known style | 12.186 | 1.716 | 12.242 |
+
+At 64 layouts history reduced high-card error by 0.321 (95% interval
+0.103 to 0.532). The change in error by held source was −0.336, +0.156,
+−0.613 and −0.481. The worst change was +8.71 squared points on board
+164, a delayed offer by an ordered bidder holding just six high-card
+points. Relative to simple replay alone the change was −0.268
+(−0.569, +0.033). At 128 layouts the difference from prior alone was
+−0.260 (−0.443, −0.074). Paired resampling as above keeps estimates and
+earlier histories fixed. It misses shared history and training variation.
+Treat this as a reason to test new tables with persistent identities,
+including players outside these two styles. It does not show better
+joining decisions or establish how humans bid.
