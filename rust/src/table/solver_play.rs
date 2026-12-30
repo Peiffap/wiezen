@@ -5,6 +5,8 @@ use rand::RngExt;
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Fast,
+    Bids,
+    History,
     Corrected,
     Shallow,
 }
@@ -16,6 +18,20 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
     let bank = sampler(g)?;
     let pos = g.position();
     let ev = baseline::evidence(g);
+    // Keep every real constraint in the sampler. Only the optional
+    // soft evidence is ablated. Never score the actual hidden layout.
+    let belief = match mode {
+        Mode::History => {
+            baseline::play_belief(g, pos.spec, key, Some(baseline::Inference::Pairwise))?
+        }
+        Mode::Bids => {
+            let mut prefix = g.clone();
+            prefix.records.clear();
+            baseline::play_belief(&prefix, pos.spec, key, Some(baseline::Inference::Pairwise))?
+        }
+        _ => None,
+    };
+    let mut weighted = [0.; 6];
     let cards: Vec<_> = baseline::card_choices(g, false).kept.cards().collect();
     assert!((2..=6).contains(&cards.len()));
     let mut rng = StdRng::seed_from_u64(key);
@@ -27,7 +43,7 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
     let mut checks = 0;
     while left > 0 && clock.available() {
         let check = mode == Mode::Shallow || (mode == Mode::Corrected && n.is_multiple_of(4));
-        let Some((dd, diff)) = clock.run(|| {
+        let Some((dd, diff, weight)) = clock.run(|| {
             let h = unique(&bank, &mut rng, &mut swaps, &mut left)?;
             let dd = if mode == Mode::Shallow {
                 [0; 6]
@@ -44,12 +60,17 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
                 }
             }
             budget::check_time()?;
-            Ok((dd, diff))
+            let weight = belief.as_ref().map(|b| b.weight(&h, pos.next));
+            Ok((dd, diff, weight))
         })?
         else {
             break;
         };
         for j in 0..cards.len() {
+            if let Some(w) = weight {
+                assert!(w.is_finite() && w > 0.);
+                weighted[j] += w * f64::from(dd[j] - dd[0]);
+            }
             base[j] += i64::from(dd[j]);
             residual[j] += i64::from(diff[j]);
         }
@@ -58,9 +79,15 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
     }
     // mean(DD) + mean(private - DD on the checked subset).
     // Compare exact numerators to avoid roundoff in ties.
-    let j = (0..cards.len())
-        .min_by_key(|&j| -(base[j] * checks.max(1) as i64 + residual[j] * n as i64))
-        .unwrap();
+    let j = if belief.is_some() {
+        (0..cards.len())
+            .min_by(|&a, &b| weighted[b].total_cmp(&weighted[a]))
+            .unwrap()
+    } else {
+        (0..cards.len())
+            .min_by_key(|&j| -(base[j] * checks.max(1) as i64 + residual[j] * n as i64))
+            .unwrap()
+    };
     drop(swaps);
     drop(bank);
     Ok(ResultRow {
@@ -309,6 +336,8 @@ pub(in crate::table) fn solver_match(
         (false, false, None) => "match",
         (true, false, None) => "long",
         (false, true, None) => "seat",
+        (false, false, Some("natural")) => "natural",
+        (false, false, Some("mixed")) => "mixed",
         (false, false, Some("partners")) => "partners",
         (false, false, Some("replicate")) => "replicate",
         _ => {
@@ -322,6 +351,9 @@ pub(in crate::table) fn solver_match(
 fn matches(study: &str) -> Result<(), String> {
     assert_eq!(rayon::current_num_threads(), 1);
     let mut n = 0;
+    if matches!(study, "natural" | "mixed") {
+        return natural(study);
+    }
     let (base, ms, count, boards) = match study {
         "partners" => (0xebdc_0000_0000_0000u64, 20, 3, 384),
         "replicate" => (0xebdd_0000_0000_0000, 20, 4, 1536),
@@ -379,4 +411,82 @@ fn one_seat_per_role() {
         assert_eq!(masks[0], 1 << pos.spec.declarer.0);
         assert_eq!(masks[1], 1 << pos.spec.partner.unwrap().0);
     }
+}
+
+// Freeze the entire auction and the first seven tricks before assigning
+// the solver. One line for every board, even with no eligible contract.
+fn natural(study: &str) -> Result<(), String> {
+    let mixed = study == "mixed";
+    let base = if mixed {
+        0xebdf_0000_0000_0000u64
+    } else {
+        0xebde_0000_0000_0000
+    };
+    let mut eligible = 0;
+    for i in 0..512 {
+        let seed = base + i;
+        let mut g = Game::deal(seed);
+        let mut rng = StdRng::seed_from_u64(seed ^ 0x74b9_b2e1_2c03_89df);
+        let mask = if mixed {
+            [3u8, 6, 12, 9, 5, 10][i as usize % 6]
+        } else {
+            0
+        };
+        while matches!(g.phase, Phase::Auction | Phase::Alone) {
+            let seat = g.actor().ok_or("missing bidder")?;
+            let policy = if mask & (1 << seat) == 0 {
+                Policy::RustA
+            } else {
+                Policy::Inference(baseline::Inference::Ordered)
+            };
+            forward(&mut g, &policy, 16, &mut rng)?;
+        }
+        let header = format!("{study} {seed} {mask}");
+        if g.phase != Phase::Play || g.position().spec.kind != crate::ContractKind::VraagWithPartner
+        {
+            println!("{header} other");
+            continue;
+        }
+        while g.phase == Phase::Play && g.records.len() < 28 {
+            forward(&mut g, &Policy::RustA, 4, &mut rng)?;
+        }
+        if g.phase != Phase::Play {
+            println!("{header} settled");
+            continue;
+        }
+        let pos = g.position();
+        let [a, b, ..] = seats(pos);
+        let mut games = std::array::from_fn::<_, 12, _>(|_| String::new());
+        // Rotate both mode and seat order, interleaving variants for each
+        // assigned player. No policy receives the auction style labels.
+        for r in 0..4 {
+            let seat = (r + eligible) % 4;
+            for j in 0..3 {
+                let m = (j + eligible + seat) % 3;
+                let mode = [Mode::Fast, Mode::Bids, Mode::History][m];
+                games[m * 4 + seat] = finish(
+                    g.clone(),
+                    seed ^ 0xad12_b7aa_b201_005e,
+                    mode,
+                    team(pos, seat, true),
+                    20,
+                )?;
+            }
+        }
+        println!("{header} joined {a} {b}{}", games.concat());
+        eligible += 1;
+    }
+    Ok(())
+}
+
+fn forward(g: &mut Game, policy: &Policy, sweeps: usize, rng: &mut StdRng) -> Result<(), String> {
+    let legal = g.legal();
+    if let [only] = legal.as_slice() {
+        return g.step(*only);
+    }
+    let seed = rng.random();
+    let mut plan = Plan::timed(Instant::now(), 1, seed);
+    plan.fixed = sweeps;
+    let chosen = baseline::select(g, plan, &mut policy.work(), None)?;
+    g.step(policy.execute(g, &legal, chosen, seed))
 }

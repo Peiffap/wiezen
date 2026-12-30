@@ -572,3 +572,42 @@ The two solvers declaring together scored −6, exactly what the asker
 alone achieved, even though changing just the partner had scored +2.
 The all-private result was −8. A useful next test is to let private
 players select the partnerships themselves before intervening.
+
+## Do naturally selected partnerships change the result?
+
+Run the release experiment with `m.solver_match(panel="natural")` and
+`m.solver_match(panel="mixed")`. Use 512 consecutive new deals per panel
+starting at 0xebde000000000000 and 0xebdf000000000000 respectively.
+The first uses four Rust A bidders. The second rotates two ordered v2
+bidders through masks 3, 6, 12, 9, 5 and 10. Let the actual Rust policies
+select their bids with 16 fixed sweeps, including any decision to play
+alone. Count every deal. Only proceed on a standing joined Vraag.
+Play seven tricks using Rust A at four fixed sweeps for every seat.
+
+On each remaining deal, run the single-seat method above three times.
+Keep three Rust A players and rotate the solver through the four roles.
+Use 20 ms per decision, including construction and weighting, and
+interleave method order within seat. Compare these solver estimates.
+
+1. Give each feasible layout equal weight.
+2. Apply the existing pairwise likelihood model to public bids.
+3. Include observed card choices in that likelihood as well.
+
+Every method uses the same legal constraints and samples layouts without
+replacement. The soft weights never use the actual hidden layout, the
+other players' style labels or the acting player's own choices as evidence.
+Compare weighted point differences from the first card. Dividing by the
+common positive sum of weights would not change the winner. This is a
+cheap existing approximation. It does not fit a new bidding convention.
+
+Report the uniform solver versus Rust A, then the paired change from
+weighting on the same deals. Use 10,000 whole-deal resamples within
+each panel. Show coverage, ties, flags and the mean counting all other
+deals as zero effect. The different auction panels have different deals
+and different qualifying partnerships. Directly comparing their averages
+does not isolate a bidder's effect. Treat these comparisons as exploratory.
+
+Each row starts with panel, deal seed, ordered bidder mask and status.
+`other` and `settled` require no play comparison. A `joined` row then
+gives absolute asker and partner seats, followed by the four single-seat
+game blocks for each method above in order.
