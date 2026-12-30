@@ -197,17 +197,13 @@ fn auction(
     Ok(action)
 }
 
-pub(super) fn play(
+pub(super) fn play_belief(
     g: &Game,
-    actor: u8,
-    plan: Plan,
-    work: &mut Work,
-    review: Option<&mut Review>,
-) -> Result<usize, String> {
-    let pos = g.position();
-    let mut ev = evidence(g);
-    ev.contract_ranks = work.contract_ranks;
-    let mut belief = work.inference.map(|m| m.prior(plan.seed));
+    spec: crate::ContractSpec,
+    seed: u64,
+    inference: Option<Inference>,
+) -> Result<Option<Belief>, String> {
+    let mut belief = inference.map(|m| m.prior(seed));
     if let Some(b) = &mut belief {
         let declaration = g.declaration.map(|(kind, p, _)| (kind, p, None));
         let mut prefix = AuctionState::new(
@@ -220,11 +216,25 @@ pub(super) fn play(
             b.bid(prefix, seat, bid);
             prefix.advance(seat, bid);
         }
-        if pos.spec.kind == crate::ContractKind::VraagAlone {
-            b.accepted(pos.spec.declarer.0, prefix);
+        if spec.kind == crate::ContractKind::VraagAlone {
+            b.accepted(spec.declarer.0, prefix);
         }
-        b.plays(pos.spec, &g.records);
+        b.plays(spec, &g.records);
     }
+    Ok(belief)
+}
+
+pub(super) fn play(
+    g: &Game,
+    actor: u8,
+    plan: Plan,
+    work: &mut Work,
+    review: Option<&mut Review>,
+) -> Result<usize, String> {
+    let pos = g.position();
+    let mut ev = evidence(g);
+    ev.contract_ranks = work.contract_ranks;
+    let belief = play_belief(g, pos.spec, plan.seed, work.inference)?;
     ev.belief = belief.as_ref();
     let mut known = g.public;
     known[actor as usize] = g.hands[actor as usize];

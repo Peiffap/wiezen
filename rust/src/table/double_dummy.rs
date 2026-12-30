@@ -161,13 +161,13 @@ fn draw(sampler: &DealSampler, seed: u64, i: u64) -> Result<([Hand; 4], u64), St
     Ok((sampler.draw(&mut StdRng::seed_from_u64(a))?, b))
 }
 
-fn compare(g: &Game, seed: u64) -> Result<(), String> {
+fn sampler(g: &Game) -> Result<DealSampler, String> {
     let pos = g.position();
     let actor = pos.next as usize;
     let ev = baseline::evidence(g);
     let mut known = g.public;
     known[actor] = g.hands[actor];
-    let sampler = DealSampler::with_exchange(
+    DealSampler::with_exchange(
         known,
         &g.records,
         g.voids,
@@ -175,7 +175,13 @@ fn compare(g: &Game, seed: u64) -> Result<(), String> {
         ev.opening,
         true,
         g.exchange,
-    )?;
+    )
+}
+
+fn compare(g: &Game, seed: u64) -> Result<(), String> {
+    let pos = g.position();
+    let ev = baseline::evidence(g);
+    let sampler = sampler(g)?;
     let choices = baseline::card_choices(g, false);
     let cards: Vec<_> = choices.kept.cards().collect();
     if cards.len() < 2 {
@@ -241,7 +247,7 @@ fn compare(g: &Game, seed: u64) -> Result<(), String> {
                         &mut StdRng::seed_from_u64(rng),
                         true,
                     )?;
-                    scored[j] = Some(pos.spec.scores(won)?[actor]);
+                    scored[j] = Some(pos.spec.scores(won)?[pos.next as usize]);
                 }
                 values[slot] = scored[j].unwrap();
             }
@@ -275,6 +281,119 @@ fn paired_endings() -> Result<(), String> {
         let left = 16 - (i % 8) as usize;
         if let Some(g) = fixture(seed, left, scenario)? {
             compare(&g, seed ^ 0x1000_0035_7c9f_ee26)?;
+        }
+    }
+    Ok(())
+}
+
+// No policy assumption at all. Bound the payout over every possible reply,
+// including mistakes by the root player. Used only on very short endings.
+fn bounds(pos: Position, hands: [Hand; 4], actor: u8) -> Result<(i32, i32), String> {
+    if pos.settled() {
+        let v = pos.spec.scores(pos.won)?[actor as usize];
+        return Ok((v, v));
+    }
+    let mut low = i32::MAX;
+    let mut high = i32::MIN;
+    for card in pos.legal(hands[pos.next as usize]).cards() {
+        let (next, rest) = after(pos, hands, card);
+        let (l, h) = bounds(next, rest, actor)?;
+        low = low.min(l);
+        high = high.max(h);
+    }
+    Ok((low, high))
+}
+
+fn complete(g: &Game, seed: u64) -> Result<(), String> {
+    let pos = g.position();
+    let choices = baseline::card_choices(g, false);
+    if choices.kept.len() < 2 {
+        return Ok(());
+    }
+    let cards = pos
+        .legal(g.hands[pos.next as usize])
+        .cards()
+        .collect::<Vec<_>>();
+    let sampler = sampler(g)?;
+    let belief =
+        baseline::play_belief(g, pos.spec, seed, Some(baseline::Inference::Pairwise))?.unwrap();
+    let mut solver = Solver::new(pos)?;
+    let mut certain = vec![true; cards.len()];
+    let mut totals = vec![0; cards.len()];
+    let mut weighted = vec![0.; cards.len()];
+    let mut fixed = vec![true; cards.len()];
+    let mut first = vec![None; cards.len()];
+    let mut n = 0;
+    let mut sum = 0.;
+    let mut sum2 = 0.;
+    for deal in sampler.enumerate(1680).ok_or("too many layouts")? {
+        let hands = deal?;
+        n += 1;
+        let w = belief.weight(&hands, pos.next);
+        assert!(w.is_finite() && w > 0.);
+        sum += w;
+        sum2 += w * w;
+        let mut ranges = vec![];
+        for (i, &card) in cards.iter().enumerate() {
+            let (next, rest) = after(pos, hands, card);
+            let v = solver.value(next, rest, i32::MIN, i32::MAX)?;
+            totals[i] += v;
+            weighted[i] += w * f64::from(v);
+            if pos.left <= 8 {
+                let range = bounds(next, rest, pos.next)?;
+                assert!((range.0..=range.1).contains(&v));
+                fixed[i] &= range.0 == range.1 && *first[i].get_or_insert(v) == v;
+                ranges.push(range);
+            }
+        }
+        for (i, &(l, _)) in ranges.iter().enumerate() {
+            certain[i] &= ranges
+                .iter()
+                .enumerate()
+                .all(|(j, &(_, h))| i == j || l >= h);
+        }
+    }
+    let uniform = totals
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, v)| -**v)
+        .unwrap()
+        .0;
+    let tilted = weighted
+        .iter()
+        .position(|v| weighted.iter().all(|other| other - v <= 1e-10 * sum))
+        .unwrap();
+    let proof = pos.left <= 8 && certain.contains(&true);
+    if proof {
+        for (i, &yes) in certain.iter().enumerate() {
+            if yes {
+                assert_eq!(totals[i], totals[uniform]);
+                assert!((weighted[i] - weighted[tilted]).abs() <= 1e-9 * sum);
+            }
+        }
+    }
+    let proven = certain.iter().filter(|&&b| b).count();
+    let invariant = pos.left <= 8 && fixed.iter().all(|&b| b);
+    println!(
+        "all {seed} {:?} {} {n} {} {proof} {proven} {invariant} {uniform} {tilted} {} {} {}",
+        pos.spec.kind,
+        pos.left,
+        sum * sum / sum2,
+        totals[uniform] - totals[tilted],
+        (weighted[tilted] - weighted[uniform]) / sum,
+        solver.nodes
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "complete enumeration and likelihood sensitivity on synthetic endings"]
+fn all_layouts() -> Result<(), String> {
+    for i in 0..2048u64 {
+        let seed = 0xebd1_0000_0000_0000 + i;
+        let left = 12 - (i % 8) as usize;
+        if let Some(g) = fixture(seed, left, "late")? {
+            complete(&g, seed)?;
         }
     }
     Ok(())
