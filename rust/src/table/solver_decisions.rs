@@ -106,10 +106,17 @@ fn situation(g: &Game, cards: &[Card]) -> &'static str {
 }
 
 pub(super) fn run(study: &str) -> Result<(), String> {
+    let shortcut = study == "shortcut";
     let relead = study == "relead";
     let second = matches!(study, "second" | "second_long");
-    let ms = if study == "second_long" { 100 } else { 20 };
-    let (base, target) = if second {
+    let ms = if shortcut || study == "second_long" {
+        100
+    } else {
+        20
+    };
+    let (base, target) = if shortcut {
+        (0xebfe_0000_0000_0000u64, 2592)
+    } else if second {
         (0xebfc_0000_0000_0000u64, 864)
     } else if relead {
         (0xebe3_0000_0000_0000u64, 768)
@@ -153,7 +160,12 @@ pub(super) fn run(study: &str) -> Result<(), String> {
                 (i + n + n / 12) % 2
             };
             rows[k] = Some(if k == 1 {
-                estimate(&g, key, ms, Mode::Fast)?
+                estimate(
+                    &g,
+                    key,
+                    ms,
+                    if shortcut { Mode::Shortcut } else { Mode::Fast },
+                )?
             } else if relead {
                 let (r, s, b) = common(&g, key)?;
                 shadow = s;
@@ -166,6 +178,9 @@ pub(super) fn run(study: &str) -> Result<(), String> {
         let [a, b] = rows.map(Option::unwrap);
         let pick = |r: &ResultRow| r.pick.unwrap_or(cards[0].index() as usize);
         let (control, trial) = if relead { (&b, &a) } else { (&a, &b) };
+        if shortcut {
+            gap = trial.common as i64;
+        }
         if !relead {
             shadow = pick(control);
         }
@@ -347,7 +362,7 @@ fn parallel_boards_match_serial() {
 }
 
 // Both disjoint groups must strictly prefer the pooled winner.
-fn consensus(first: &[i64], total: &[i64]) -> bool {
+pub(super) fn consensus(first: &[i64], total: &[i64]) -> bool {
     let b = best(total);
     (0..total.len())
         .all(|i| i == b || (first[b] > first[i] && total[b] - first[b] > total[i] - first[i]))

@@ -7,6 +7,7 @@ mod decisions;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
+    Shortcut,
     Fast,
     Bids,
     History,
@@ -17,7 +18,7 @@ enum Mode {
 fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String> {
     let start = Instant::now();
     // Keep effort fixed at four on private checks, even on cheap layouts.
-    let clock = Plan::timed(start, ms, key).budget();
+    let clock = Plan::timed(start, if mode == Mode::Shortcut { ms / 4 } else { ms }, key).budget();
     let bank = sampler(g)?;
     let pos = g.position();
     let ev = baseline::evidence(g);
@@ -41,6 +42,7 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
     let mut left = bank.layouts();
     let mut swaps = HashMap::new();
     let mut base = [0i64; 6];
+    let mut first = [0i64; 6];
     let mut residual = [0i64; 6];
     let mut n = 0usize;
     let mut checks = 0;
@@ -79,6 +81,14 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
         }
         n += 1;
         checks += usize::from(check);
+        if mode == Mode::Shortcut {
+            if n == 16 {
+                first = base;
+            }
+            if n == 32 {
+                break;
+            }
+        }
     }
     // mean(DD) + mean(private - DD on the checked subset).
     // Compare exact numerators to avoid roundoff in ties.
@@ -93,10 +103,17 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
     };
     drop(swaps);
     drop(bank);
+    if mode == Mode::Shortcut
+        && (n < 32 || !decisions::consensus(&first[..cards.len()], &base[..cards.len()]))
+    {
+        let mut row = private_from(g, key, ms, start)?;
+        row.common = 0;
+        return Ok(row);
+    }
     Ok(ResultRow {
         pick: (n > 0).then_some(cards[j].index() as usize),
         draws: n,
-        common: checks,
+        common: if mode == Mode::Shortcut { 1 } else { checks },
         micros: start.elapsed().as_micros(),
     })
 }
@@ -354,6 +371,7 @@ pub(in crate::table) fn solver_match(
             false,
             Some(name @ ("consensus" | "fixed_cards" | "signals" | "roles" | "mixed_roles")),
         ) => name,
+        (false, false, Some("shortcut")) => "shortcut",
         (false, false, Some("second")) => "second",
         (true, false, Some("second")) => "second_long",
         (false, false, Some("decisions")) => "decisions",
@@ -385,7 +403,10 @@ fn matches(study: &str) -> Result<(), String> {
         return decisions::parallel(study);
     }
     assert_eq!(rayon::current_num_threads(), 1);
-    if matches!(study, "decisions" | "relead" | "second" | "second_long") {
+    if matches!(
+        study,
+        "decisions" | "relead" | "second" | "second_long" | "shortcut"
+    ) {
         return decisions::run(study);
     }
     let mut n = 0;

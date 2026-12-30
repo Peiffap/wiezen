@@ -2114,3 +2114,32 @@ and count when the larger solver reverses an accepted recommendation.
 A lower bound above −0.05 and at least 25% coverage justify a separate
 equal-clock test. Stop otherwise. This experiment runs the controls
 on every eligible board and cannot measure elapsed savings.
+
+On `8de97fd`, 14,510 decisions were eligible. The shortcut took
+6,211 (42.8%), changed 1,448 moves, gained points on 333 and lost
+points on 248. Average gain was +0.0258 [+0.0108, +0.0409] per
+eligible decision and +0.0152 across all assignments. Using the
+solver throughout gained +0.0321 [+0.0072, +0.0571] with 32
+and +0.0407 [+0.0165, +0.0652] with up to 256 layouts.
+The larger solver reversed 204 accepted choices. On deal
+17004747768020878873 both solver budgets lost three points on
+defense where the private choice earned ten. On 17004747768020874973
+both gained 15 over private play. Both screening gates passed.
+
+### Does the shortcut buy time without sacrificing points?
+
+Use `solver_match(panel="shortcut")` with one thread and the normal
+warm table. Start at 0xebfe000000000000. Use the first 2,592 eligible
+positions on new scripted partnerships, cycling through four to six
+tricks left, every position within a trick, and three partner offsets.
+Use the paired decision protocol above with 100 ms per method and the
+same private continuation. Spend at most the initial 25 ms allowance
+trying to complete the two groups. On ties, disagreement or incomplete
+coverage, use ordinary private search with the original start time.
+Column seven flags acceptance. Keep all misses and late choices.
+
+Require a lower 95% bound above −0.05 points per eligible decision and
+at least 15% lower observed mean decision time before checking natural
+auctions. Use 10,000 paired resamples within the 36 cells, seed 20270101.
+Record changes, adverse cases and incomplete decisions. Retain the
+reference until validated in representative games.
