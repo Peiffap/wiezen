@@ -14,7 +14,9 @@ function optionGroups(e, result) {
     group.chosen = group.actions.includes(e.action);
     group.top = group.actions.includes(result.best);
   }
-  return [...groups.values()];
+  // Rank displayed estimates independently of the played move and search stage.
+  const points = ({ row }) => Number.isFinite(row.ev) ? row.ev : -Infinity;
+  return [...groups.values()].sort((a, b) => points(b) - points(a));
 }
 
 const marks = new Map([
@@ -364,12 +366,11 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const grouped = groups.some((g) => g.actions.length > 1);
     html += `<div class="legend">${grouped ? "Grouped options" : "Estimates"} ${help("estimates", "How to read estimates",
       (grouped ? "Private cards of one suit with no live rank between them share one estimate. Ranks played in completed tricks no longer separate them. " : "") +
-      "Pts is the average payout. Gain is the chance of scoring above zero. Each option has its own sample count. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.")}</div>`;
-    const priority = (g) => g.top ? 0 : g.chosen ? 1 : contender(g.row) ? 2 : 3;
-    if (r.paired != null) groups.sort((a, b) => priority(a) - priority(b));
+      "Options are sorted by average payout (Pts), highest first. Gain is the chance of scoring above zero. Each option has its own sample count. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.")}</div>`;
     const options = groups.map(({ row: o, actions, chosen, top }) => {
       const stage = e.kind === "bid" ? bidStage(o) : o.pruned_early ? "Stopped early" : "";
-      const labels = [chosen && (e.kind === "bid" ? "Chosen" : "Played"), top ? "Top" : contender(o) && "Contender", stage].filter(Boolean).join(" · ");
+      const leader = o.ev === groups[0].row.ev ? "Top" : "Engine choice";
+      const labels = [chosen && (e.kind === "bid" ? "Chosen" : "Played"), top ? leader : contender(o) && "Contender", stage].filter(Boolean).join(" · ");
       const error = !o.exact && o.samples !== 1 && Number.isFinite(o.standard_error)
         ? o.standard_error.toFixed(2)
         : "—";

@@ -411,8 +411,8 @@ test("adaptive replay keeps standalone values, shared comparisons and challenger
   assert.doesNotMatch(aside(), /9\.00 pts/);
   assert.match(aside(), /Still in contention.*Solo/s);
   const rows = aside().split("<tbody>")[1];
-  assert.ok(rows.indexOf("Miserie") < rows.indexOf("Solo") && rows.indexOf("Solo") < rows.indexOf("Pass"));
-  assert.match(rows, /0\.42.*80.*17.*49.*30/s);
+  assert.match(rows, /Vraag.*Solo.*Pass.*Miserie.*Chosen/s);
+  assert.match(rows, /0\.42.*80.*49.*30.*17/s);
   assert.match(aside(), /excludes model bias/);
   data.events[0].coaching = "Unresolved";
   Object.assign(r, { paired: false, unresolved: true, gap: 9 });
@@ -423,6 +423,25 @@ test("adaptive replay keeps standalone values, shared comparisons and challenger
   paint();
   assert.match(aside(), /Unresolved/);
   assert.doesNotMatch(aside(), /Equivalent top choice/);
+});
+
+test("both review views and recorded advice rank points, with missing estimates last", () => {
+  const { root, data, paint, click } = fixture();
+  const turn = data.events[0];
+  const options = [
+    { name: "Piccolo", ev: null }, { name: "Miserie", ev: -3 },
+    { name: "Vraag", ev: 1 }, { name: "Pass", ev: 1 },
+  ];
+  turn.analysis.options = options;
+  turn.fixed.options = options.map(o => o.name === "Pass" ? { ...o, ev: 2 } : o);
+  turn.live = { options, settings: {}, origin: {} };
+  paint();
+  const tables = () => [...root.innerHTML.matchAll(/<tbody>(.*?)<\/tbody>/gs)].map(m => m[1]);
+  assert.match(tables()[0], /Vraag.*Pass.*Miserie.*Chosen.*Piccolo/s);
+  assert.match(tables()[1], /Vraag.*Pass.*Miserie.*Played.*Piccolo/s);
+  click({ mode: "fixed" });
+  assert.match(tables()[0], /Pass.*Vraag.*Miserie.*Chosen.*Piccolo/s);
+  assert.equal(options[0].name, "Piccolo");
 });
 
 test("read-only replay leaves missing trick totals blank and shows stored points", () => {
