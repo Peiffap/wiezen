@@ -230,3 +230,81 @@ fn every_root_matches_plain_minimax() {
     }
     assert!(covered.iter().flatten().all(|&n| n > 0));
 }
+
+// Switch both seats together and repeat from exactly the same public history.
+fn finish(mut g: Game, seed: u64, mode: Mode, declaring: bool, ms: u64) -> Result<String, String> {
+    let d = g.position().spec.declarer.0 as usize;
+    let mut calls = [0; 2];
+    let mut us = [0u128; 2];
+    let mut draws = [0; 2];
+    let mut missed = [0; 2];
+    let mut late = [0; 2];
+    while g.phase == Phase::Play {
+        let pos = g.position();
+        let k = usize::from(side(pos, pos.next) == declaring);
+        let legal = g.legal();
+        let options = baseline::card_choices(&g, false).kept;
+        let (key, alias) = budget::sweep_seeds(seed, g.records.len() as u64);
+        let mut action = options.cards().next().ok_or("no available card")?.index() as usize;
+        if options.len() > 1 {
+            let row = if k == 0 {
+                private(&g, key, ms)?
+            } else {
+                estimate(&g, key, ms, mode)?
+            };
+            calls[k] += 1;
+            us[k] += row.micros;
+            draws[k] += row.draws;
+            late[k] += usize::from(row.micros > u128::from(ms) * 1000);
+            if let Some(id) = row.pick {
+                action = id
+            } else {
+                missed[k] += 1;
+            }
+        }
+        let card = Policy::RustA.execute(&g, &legal, action, alias);
+        g.step(card)?;
+    }
+    let score = g.scores()?[d] as i32;
+    let mut text = format!(" {score}");
+    for k in 0..2 {
+        text.push_str(&format!(
+            " {} {} {} {} {}",
+            calls[k], us[k], draws[k], missed[k], late[k]
+        ));
+    }
+    Ok(text)
+}
+
+#[pyfunction]
+pub(in crate::table) fn solver_match() -> PyResult<()> {
+    matches().map_err(pyo3::exceptions::PyValueError::new_err)
+}
+fn matches() -> Result<(), String> {
+    assert_eq!(rayon::current_num_threads(), 1);
+    let mut n = 0;
+    for seed in 0xebda_0000_0000_0000..0xebda_0000_0000_1000 {
+        let Some(g) = joined(seed, n % 3, 24)? else {
+            continue;
+        };
+        let mut games = std::array::from_fn::<_, 4, _>(|_| String::new());
+        for i in 0..4 {
+            let slot = (n + i) % 4;
+            let mode = if slot < 2 { Mode::Fast } else { Mode::Shallow };
+            games[slot] = finish(
+                g.clone(),
+                seed ^ 0xad12_b7aa_b201_005e,
+                mode,
+                slot % 2 == 0,
+                20,
+            )?;
+        }
+        println!("match {seed} {}{}", n % 3, games.concat());
+        n += 1;
+        if n == 384 {
+            break;
+        }
+    }
+    assert_eq!(n, 384);
+    Ok(())
+}

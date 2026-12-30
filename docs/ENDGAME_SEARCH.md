@@ -415,3 +415,52 @@ gap from Rust A was +0.125 (−0.094 to +0.438), with three better results,
 88 ties and five worse. Its private review difference was −0.003
 (−0.035 to +0.031). No method missed a choice or exceeded its clock.
 More layouts did not establish stronger play.
+
+## Playing the partnership through to settlement
+
+After the single-decision screen, compare fast double dummy and shallow
+private against Rust A. Use `m.solver_match()` in the same release build.
+Take 384 different fresh synthetic deals, each with a scripted join and
+a shared private history through trick seven. Include forced and tied
+continuations. Cycle the three partner offsets evenly. Run four endings
+per deal, rotating execution order. Each candidate takes both declaring
+seats in one game and both defenders in the other, always facing Rust A.
+All seats see only their own cards and the public record. At each turn
+allow 20 ms for a decision between groups and apply the same physical
+card selection rule. Match seeds by play number, even after divergence.
+
+For each candidate subtract the declarer score when Rust A declares
+from the declarer score when the candidate declares. Halve this difference
+to get the candidate's mean seat payout over both sides. A higher number
+is better. Compare candidates on the same deals, resampling whole deals
+within partner offset 10,000 times. Include actual overtricks and failures.
+This tests repeated use by a partnership, including whether the second
+player can execute a plan with private information. It cannot isolate
+an individual seat's skill or establish strength against human bidders.
+
+A `match` row records deal seed and zero-based partner offset, then fast
+declaring, fast defending, shallow declaring and shallow defending. Each
+game records declarer points, then nontrivial decisions, elapsed microseconds,
+draws, missing choices and clock overruns for Rust A and the candidate in
+that order. Draws include repeats for Rust A.
+
+| 20 ms, 384 deals | Mean seat payout (95%) | Better / tied / worse | Contracts made by candidate / Rust A |
+|---|---:|---:|---:|
+| Fast double dummy | +0.174 (+0.049, +0.309) | 94 / 228 / 62 | 130 / 120 |
+| Shallow private | +0.039 (−0.094, +0.174) | 77 / 241 / 66 | 129 / 127 |
+
+The solver's mean was positive at all three partner offsets. Removing
+any one deal leaves +0.159 to +0.187. On its worst deal, seed
+16994896143835988330, the solver's team failed for −6 as declarers
+and then conceded +3 to Rust A on the same contract. Both trials had
+that loss. The difference between the two trials' results against Rust A
+was +0.135 (−0.030 to +0.303). The solver beat the reference here.
+The cheaper private control leaves uncertainty about how much of that gain
+requires double dummy.
+
+Across 1,536 endings there were three over-budget solver calls, twelve
+for the reference and four for shallow private. One shallow call used
+the fallback. All games count. The solver made 5,167 searches consuming
+55.05 seconds and Rust A 5,052 consuming 84.24 seconds in those matches.
+The solver stops on exhausting the possible layouts. Search counts
+and histories can differ after the first disagreement.
