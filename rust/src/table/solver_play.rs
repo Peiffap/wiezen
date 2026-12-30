@@ -2,6 +2,9 @@
 use super::*;
 use rand::RngExt;
 
+#[path = "solver_decisions.rs"]
+mod decisions;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Fast,
@@ -343,6 +346,8 @@ pub(in crate::table) fn solver_match(
         (false, false, None) => "match",
         (true, false, None) => "long",
         (false, true, None) => "seat",
+        (false, false, Some("decisions")) => "decisions",
+        (false, false, Some("relead")) => "relead",
         (false, false, Some("natural_short")) => "natural_short",
         (false, false, Some("mixed_short")) => "mixed_short",
         (true, false, Some("natural")) => "natural_long",
@@ -361,6 +366,9 @@ pub(in crate::table) fn solver_match(
 }
 fn matches(study: &str) -> Result<(), String> {
     assert_eq!(rayon::current_num_threads(), 1);
+    if matches!(study, "decisions" | "relead") {
+        return decisions::run(study == "relead");
+    }
     let mut n = 0;
     if matches!(
         study,

@@ -677,3 +677,57 @@ Report elapsed search time per decision separately. A fivefold change
 in allowance need not produce a fivefold change in actual search time.
 These are previously examined deals, with the control played in a
 different session. An interval around zero does not establish parity.
+
+| Solver 20 ms, Rust A 100 ms | Rust A bidding | Mixed bidding |
+|---|---:|---:|
+| Eligible | 123/512 | 132/512 |
+| Mean solver seat points (95%) | +0.057 (−0.059, +0.179) | +0.133 (−0.015, +0.278) |
+| Better / tied / worse | 27 / 84 / 12 | 27 / 83 / 22 |
+| Change vs 100 ms solver | +0.020 (−0.083, +0.122) | −0.047 (−0.146, +0.038) |
+| Mean ms per searched choice, solver / Rust A | 10.79 / 82.80 | 10.66 / 83.82 |
+
+No missed choices. One solver overrun in the first panel. Mixed seed
+16996866468672962750 again cost four points. Cutting the solver allowance
+changed the score on only 43 of the 255 eligible boards. This suggests a
+useful cost saving but leaves the size and direction of the effect uncertain.
+
+## Which decisions benefit?
+
+The earlier 384-decision check suggested looking at leads. On 99 leads
+the solver gained 0.222 points (−0.051, +0.576). Use fresh scripted
+joined Vraag deals for two separate development comparisons. Run
+`m.solver_match(panel="decisions")` then `panel="relead"` in the
+single-threaded ending-clock build. Each takes at most 32,768 consecutive
+seeds starting at 0xebe2000000000000 and 0xebe3000000000000 respectively.
+Use the first qualifying deal per slot, with at least two distinct
+options. Rotate partner offset and alternate decision order. Never use
+the true layout to choose the move. Keep all misses (first representative)
+and overruns. No exclusions based on outcomes.
+
+* **Card choice** compares the solver to Rust A on 1,536 positions,
+  evenly covering the four places in the trick at four, five and six
+  tricks left. Report leads, following suit, void with a trump available,
+  and void without trumps. These describe the choice available before
+  either policy acts, even if a player opts against trumping.
+* **Next lead** uses 768 different fourth-hand choices with a winning
+  option, equally split across the three depths. If the actor wins,
+  there is no new observation before leading again. For each winning
+  card, sum the results for each possible next lead over the sampled
+  deals, then take the best total. Ordinary double dummy optimizes
+  separately on every deal before summing. Keep losing options unchanged.
+  This borrows the idea of consistency across worlds from
+  [αμ](https://arxiv.org/abs/2101.12639) for just one future decision.
+  It leaves all subsequent double-dummy assumptions in the estimator.
+  Also reconstruct ordinary solver choices from the exact same layouts
+  to distinguish this correction from its sampling cost.
+
+Both methods have 20 ms apiece. The primary metric is the paired change
+in actual actor points after replacing **only this card**. Lock all
+choices, then settle each distinct choice with ordinary private eight-sweep
+Rust A play, including the next lead. This measures the recommendation
+when a player can reconsider on the next turn. It does not test forcing a
+two-card line. Use 10,000 paired deal resamples within depth and turn.
+Subgroups overlap and are exploratory. Each row gives the seed, depth,
+zero-based place, role, situation, option count, total optimism gap,
+then microseconds, layouts or draws and miss flag per method, then
+choice and points for control, trial and same-layout control.
