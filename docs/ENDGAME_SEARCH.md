@@ -203,3 +203,30 @@ timeout), approximate microseconds and approximate leader points. A `bid`
 row has seed, target action ID, prefix length, review effective sample
 count, target and Pass review values, then four groups in table order.
 Each gives choice, draws, microseconds, prediction and fresh review value.
+
+## Faster exact search for joined Vraag
+
+Adapt the ideas in [Haglund and Hein's DDS algorithm description](https://privat.bahnhof.se/wb758135/bridge/Alg-dds_28_x.pdf)
+to the actual Wiezen teams and trump. At a trick boundary first ask if the
+declarers can force eight tricks. Reuse lower and upper bounds to find the
+exact trick count, stepping up after a yes and down after a no. This is
+necessary because Wiezen pays for overtricks and penalizes each undertrick.
+Try the previous cutoff move and likely winners early. Count only provable
+quick winners. Key the cache by leader and relative ownership within each
+suit. A hash collision can lose work but cannot cause a false match.
+
+Run the same extension with `m.fast_tricks()`. On the original 48
+joined openings, the first version answered 27 make-or-break questions
+and finished two complete scores at 250 ms, compared with zero complete
+scores for the original search. A timeout is unknown. The first solver
+was never timed on a threshold-only query.
+
+Before each opening, compare both solvers on the same board at four
+shorter depths. All 192 scores matched. Ratios of total times including
+initialization were 1.05×, 3.13×, 8.04× and 18.41× for three through six
+tricks left. This measures a cold solve per deal at a trick boundary.
+It does not measure a whole auction. The `parity` rows contain board,
+depth, both times (microseconds), both node counts and future team
+tricks. The `fast` rows give board, threshold result, elapsed time,
+full trick count, cumulative time, nodes and table hits. Missing answers
+use 99. Results describe one local run.

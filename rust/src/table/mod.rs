@@ -54,5 +54,10 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         positions::double_dummy::offer::offer_clocks,
         m
     )?)?;
+    #[cfg(feature = "ending-clock")]
+    m.add_function(wrap_pyfunction!(
+        positions::double_dummy::fast::fast_tricks,
+        m
+    )?)?;
     neural::register(m)
 }

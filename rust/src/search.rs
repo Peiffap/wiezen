@@ -21,6 +21,11 @@ pub(super) struct Position {
 }
 
 impl Position {
+    #[cfg(feature = "ending-clock")]
+    pub(super) fn current_winner(self) -> u8 {
+        self.winning.map_or(self.next, |p| p.player.0)
+    }
+
     pub(super) fn new(spec: ContractSpec, won: [u8; 4], trick: &Trick) -> Self {
         let mut pos = Self {
             spec,

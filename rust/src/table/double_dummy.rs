@@ -414,3 +414,7 @@ pub(in crate::table) mod clock;
 #[cfg(feature = "ending-clock")]
 #[path = "offer_clock.rs"]
 pub(in crate::table) mod offer;
+
+#[cfg(feature = "ending-clock")]
+#[path = "fast_tricks.rs"]
+pub(in crate::table) mod fast;
