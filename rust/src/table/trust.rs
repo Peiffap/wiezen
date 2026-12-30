@@ -22,6 +22,18 @@ fn choose_root(g: &Game, key: u64, arm: u8) -> Result<(usize, f64), String> {
 }
 
 fn choose_at(g: &Game, key: u64, arm: u8, draws: usize) -> Result<(usize, f64), String> {
+    let (pick, review) = reviewed(g, key, arm, draws)?;
+    let target = if g.legal().contains(&53) { 53 } else { 54 };
+    let ev = review.actions.iter().find(|r| r.0 == target).unwrap().1;
+    Ok((pick, ev))
+}
+
+fn reviewed(
+    g: &Game,
+    key: u64,
+    arm: u8,
+    draws: usize,
+) -> Result<(usize, baseline::Review), String> {
     let mut plan = Plan::timed(Instant::now(), 1, key);
     plan.review = true;
     plan.fixed = draws;
@@ -38,9 +50,7 @@ fn choose_at(g: &Game, key: u64, arm: u8, draws: usize) -> Result<(usize, f64), 
     })?;
     assert_eq!(review.actions.len(), g.legal().len());
     assert!(review.actions.iter().all(|r| r.2 == draws));
-    let target = if g.legal().contains(&53) { 53 } else { 54 };
-    let ev = review.actions.iter().find(|r| r.0 == target).unwrap().1;
-    Ok((pick, ev))
+    Ok((pick, review))
 }
 
 fn offer(g: &Game, seed: u64, actual: u8) -> Result<(i32, u8, bool), String> {
@@ -552,5 +562,49 @@ fn ask_profile() {
     });
     for start in [3840, 4224, 4608] {
         panel_rows(start, |i| forecast_panel(i, Some(&models[i % 4])));
+    }
+}
+
+// Replay the profile panel. The only intervention by the experimenter
+// is the focal bid. The next player, like all others, can freely overcall.
+fn alternative(i: usize) -> Result<String, String> {
+    let (seed, g) = prefix(i, 53)?;
+    let seat = g.actor().unwrap() as usize;
+    let (pick, review) = reviewed(&g, seed ^ 0xad40_b315_41cd_81d5, 1, 32)?;
+    let mut line = format!("alternative {i} {seed} {seat} {pick}");
+    if pick != 53 {
+        return Ok(line);
+    }
+    let top = &review.actions[..2];
+    assert_eq!(top[0].0, pick);
+    assert_ne!(top[1].0, pick);
+    assert!(top[0].1 >= top[1].1);
+    line += &format!(" {} {} {}", top[1].0, top[0].1, top[1].1);
+    for listener in [1, 5, 0] {
+        for &(id, ..) in top {
+            let (end, kind) = finish(g.clone(), id, seed, |game, key| {
+                if game.phase == Phase::Auction && game.legal().contains(&54) {
+                    style(listener, || step_at(game, key, 32))
+                } else {
+                    step_at(game, key, 32)
+                }
+            })?;
+            let points = end.scores()?;
+            let partner = end.bids.iter().find(|b| b.1.action == BidAction::Meegaan);
+            if kind == 1 {
+                assert!(partner.is_some());
+            }
+            let offset = partner.map_or(0, |b| (4 + usize::from(b.0) - seat) % 4);
+            line += &format!(" {} {kind} {offset}", points[seat]);
+        }
+    }
+    Ok(line)
+}
+
+#[test]
+#[ignore = "paired replay of voluntary Vraag and highest ranked alternative"]
+fn ask_alternative() {
+    for start in [3840, 4224, 4608] {
+        panel_rows(start, alternative);
     }
 }

@@ -1640,3 +1640,42 @@ zero to the difference without replay. Report only differences. Use 10,000
 paired resamples by deal with seed 20261230. A system that helps both sides
 read cards can leak information. This experiment assesses the immediate
 reader, leaving full-table, repeated and human signalling for separate tests.
+
+### Lookup and signalling results
+
+At `fc87edf` the solver gave identical values for every card on 4,096
+layouts per depth, including partial tricks. Warm throughput ratios
+with the two-trick lookup relative to ordinary search were 1.174
+[1.106, 1.245] at three tricks and 1.164 [1.119, 1.211] at four.
+At five and six they were 1.018 [0.985, 1.053] and 0.967 [0.916, 1.004].
+Setup took 333 ms. Keep it available for repeated short searches.
+There is no clear case for always probing deeper.
+
+Of 4,096 assigned signalling deals, 3,391 reached a decision. Reading
+high as even when sent that way cut parity error by 0.01133
+[0.00827, 0.01445]. It changed 0.66% of actions and gained 0.0010
+points [−0.0010, +0.0033]. Both partners and opponents read more
+accurately. On deal index 891 one such lead changed the opponent's
+choice from 18 to 36 and reduced that reader's score from +8 to +6.
+Assuming high means even raised error by 0.01370 [0.01076, 0.01659]
+with random senders and 0.03875 [0.03514, 0.04240] with the reverse
+convention. Keep the convention out of default advice.
+
+### Should the asker have chosen Vraag?
+
+Replay the 1,152 profile opportunities as a development diagnostic.
+Use the same 32-sample full-menu Private rollouts search. Verify all
+opening choices against the profile archive. Only on the 414 voluntary
+asks, compare Vraag with the highest ranked remaining bid from that
+same search. Fix both choices before playing out the deal. Every later
+player acts freely using 16 auction samples or 32 card samples with
+paired streams by public turn. Nobody sees another player's hand.
+
+Primary measure is the difference in the asker's points across all
+414 offers against ordinary private replies, including redeals and
+overcalls. Compare bounded and neutral interpretations at every live
+Meegaan opportunity on both paths as sensitivities. Report actual
+partner offsets and joint success separately. Keep the original deals
+paired in 10,000 resamples within opening position using seed 20261230.
+A single continuation per choice cannot certify an individual bid.
+The conditional comparison also leaves missed invitations unresolved.
