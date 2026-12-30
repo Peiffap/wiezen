@@ -172,6 +172,11 @@ decision-seeded stream for public replies and bot moves. A tie between
 different groups keeps the original ordering. Preserve the actual played
 card in records and never regroup stored estimates retrospectively.
 
+Show Review estimates in descending expected seat points in both views
+and recorded advice. Keep exact ties in saved order and unavailable
+estimates last. Highlight the played option in its ranked position.
+Preserve the engine's recorded choice and keep blind retry menus neutral.
+
 Grade decisions with information available at the time. For a known deal,
 repeat searches with actual holdings to distinguish the effect of the deal
 from a possible decision error. Never use later actions as a prescribed
