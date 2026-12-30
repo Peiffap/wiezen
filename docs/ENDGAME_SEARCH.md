@@ -2024,3 +2024,33 @@ the current player. The primary comparison is trained versus current.
 Use 10,000 paired whole-deal resamples by position with seed 20261230.
 A lower 95% bound below −0.05 leaves material harm open. This short
 screen cannot establish human compatibility or transfer to long clocks.
+
+At revision `8895fe7`, all 128 paired calls completed on time. Current,
+initial and trained asked on 26.6%, 15.3% and 9.1% respectively.
+Trained versus current earned −0.126 [−1.042, +0.861] per opportunity.
+Current Misérie won 21 on case 96 where the challenger mostly passed,
+but lost 21 on case 46 where the challenger mostly played Piccolo for
++15. The previously described decomposition gave +0.062 from changed
+Vraag rates and −0.188 from other choices, where just seven changed
+settlements determined that term. This is too uncertain to adopt.
+
+### Isolate the asker's decision
+
+The next standalone test replaces the above timed driver, reproducible
+at its pin. Run `joint::ask_filter` at 250 ms on indices 22528–23039,
+128 per opening position. Use exactly one ordinary timed search with
+its normal shortlist, collecting the bid prices without switching to
+review mode. Retain the current bid unless it is Vraag. Only then
+estimate personal strength and apply the same two probability curves
+to the actual score margin over the highest ranked alternative.
+The working clock includes this extra computation. No prior fitting,
+asker types, changed responder behaviour or alternative search.
+This measures an isolated component of the learned bidding policy.
+
+Lock both probabilities and choices before scoring. Reuse non-asks as
+exact ties and play out both branches for each ask. Keep incomplete
+choices as passes. Count late decisions and any change in their rate.
+Use all 512 opportunities for trained minus current as primary, initial
+minus current as secondary. Resample as above. Keep −0.05 as the
+practical loss boundary. Check sensitivity to individual deals,
+earlier passes and stronger versus weaker estimates descriptively.
