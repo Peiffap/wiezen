@@ -133,3 +133,73 @@ call exceeded 20 ms. On the fixed eight layouts the ratio of summed Rust
 to solver time was 3.36 at three tricks and 1.41 at four. The bigger
 coverage gains also reflect sampling without replacement and Rust
 spending more time on each private continuation as the clock allows.
+
+## Can seeing all hands help price Vraag?
+
+Run the release command above with `m.offer_clocks()`. The optional integer
+argument skips that many positions if a session is interrupted. There are
+96 fresh synthetic deals without a compulsory declaration. Script 64
+opportunities to ask (16 at each opening position after zero to three
+passes) and 32 responses to an assigned opening Vraag. These histories
+test decisions under specified information. They cannot tell us how
+frequently people would ask, join or overcall.
+
+First, try exact alpha-beta from the opening lead on 48 joined contracts,
+rotating the partner. Solving one deal includes overtricks. Separately,
+test a cheap approximation. On a sampled layout both sides optimize one
+trick at a time with all hands visible. Charge for using trumps and high
+cards, replan each trick, then solve the last three tricks exactly.
+This heuristic has no fitted contribution threshold or claim to optimal
+13-trick play.
+
+Give four methods 250 ms each on one thread, rotating order. All choose
+one action from the whole legal menu across sampled deals. The two
+experiments retain Rust A's original sampling, prior bids, signal and
+private auction. Intervene only on a candidate Vraag, joining or passing
+over a Vraag. Keep the original result whenever a higher bid displaces it.
+
+* **Play only** keeps the simulated partner selection, solo and decline
+  decisions. Replace card play for a surviving Vraag with the approximation.
+* **Open invitation** also reconsiders later joins and solo acceptance.
+  If nobody joins, the asker accepts only a positive solo payoff. Work
+  backwards, comparing each responder's join payoff with that responder's
+  actual alternative after passing. This solves the reduced choice for
+  those estimated payoffs, conditional on no competing bid. It allows
+  simulated players to avoid mistakes a real bidder cannot see.
+
+Use the reference and the existing ordered inference player as controls.
+Lock all four bids before a new 64-layout Rust A review of every legal bid
+without pruning. Compare the review points for the chosen bids, retaining
+agreements. Report descriptive 95% paired bootstrap intervals over 10,000
+resamples by deal within ask and response groups. The reviewer shares the
+reference policy. An independently played match and human choice data
+would be stronger tests.
+
+| Method | Asked / 64 | Joined / 32 | Median auction draws | Mean review gap vs Rust A (95% interval) |
+|---|---:|---:|---:|---:|
+| Rust A | 26 | 7 | 31 | baseline |
+| Play only | 23 | 6 | 33 | −0.031 (−0.186 to +0.125) |
+| Open invitation | 59 | 10 | 33 | −0.671 (−1.213 to −0.210) |
+| Ordered | 42 | 4 | 34 | −0.055 (−0.298 to +0.200) |
+
+The original solver finished 0/48 full deals. The approximation took a
+median 34.5 microseconds on the same deals. All 384 timed decisions
+completed. CPU speed limits interrupted the run after 32 then 95 complete
+decisions. Resume at the unfinished position, excluding the partial output.
+The second segment allowed CPU speed limits down to 90% after the first
+stopped at 97%. Treat throughput as a local observation.
+
+Of the 33 extra asks under open invitations, 20 graded below Pass. Across
+all 64 ask opportunities the gap was −0.519 (−0.923 to −0.165).
+The largest single loss in the full panel, 15.57 points, was a switch
+from Pass to Piccolo over an offer. Different sample counts can affect
+other bids. Knowing the layout lets responders decline bad partnerships
+and the asker escape a bad solo. This can understate risk against real
+players. Keep the reference. Revisit private bidding with faster card
+play separately from any claim about human behavior.
+
+A `full` row has nodes, elapsed microseconds, exact leader points (99 for
+timeout), approximate microseconds and approximate leader points. A `bid`
+row has seed, target action ID, prefix length, review effective sample
+count, target and Pass review values, then four groups in table order.
+Each gives choice, draws, microseconds, prediction and fresh review value.

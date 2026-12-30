@@ -553,6 +553,8 @@ pub(crate) type BidLikelihood =
 pub(crate) struct AuctionWork {
     #[cfg(all(test, feature = "rl"))]
     pub likelihood: Option<BidLikelihood>,
+    #[cfg(feature = "ending-clock")]
+    pub forecast: Option<crate::table::Forecast>,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
     pub adaptive: bool,
@@ -946,6 +948,13 @@ pub(super) fn evaluate(
                             };
                             t.vraag[usize::from(confirmation.is_some())][branch] += 1;
                         });
+                    }
+                    #[cfg(feature = "ending-clock")]
+                    if let Some(forecast) = work.forecast {
+                        if let Some((value, held)) = forecast(state, roots[i], *deal, spec)? {
+                            rows.push((i, value, held));
+                            continue;
+                        }
                     }
                     if let Some(spec) = spec {
                         let won = if let Some((_, won)) = outcomes

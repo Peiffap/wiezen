@@ -410,3 +410,7 @@ fn all_layouts() -> Result<(), String> {
 #[cfg(feature = "ending-clock")]
 #[path = "ending_clock.rs"]
 pub(in crate::table) mod clock;
+
+#[cfg(feature = "ending-clock")]
+#[path = "offer_clock.rs"]
+pub(in crate::table) mod offer;

@@ -17,6 +17,8 @@ pub(crate) mod ordered_probe;
 mod player;
 mod positions;
 mod practice;
+#[cfg(feature = "ending-clock")]
+pub(crate) use positions::double_dummy::offer::Forecast;
 mod tournament;
 
 use pyo3::prelude::*;
@@ -45,6 +47,11 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "ending-clock")]
     m.add_function(wrap_pyfunction!(
         positions::double_dummy::clock::ending_clocks,
+        m
+    )?)?;
+    #[cfg(feature = "ending-clock")]
+    m.add_function(wrap_pyfunction!(
+        positions::double_dummy::offer::offer_clocks,
         m
     )?)?;
     neural::register(m)
