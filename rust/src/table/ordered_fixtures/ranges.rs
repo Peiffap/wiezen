@@ -5,7 +5,7 @@ use crate::{auction, table::ledger::Ledger, AuctionState, Bid, PlayerId, Rank};
 use rand::{rngs::StdRng, SeedableRng};
 use std::{collections::BTreeSet, env, fs, io::Write};
 
-mod choice;
+pub(in crate::table) mod choice;
 mod transfer;
 
 const DRAWS: usize = 64;

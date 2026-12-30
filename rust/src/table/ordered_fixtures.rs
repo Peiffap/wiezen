@@ -11,7 +11,7 @@ use crate::{budget, Card, DealSampler, Hand};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 use std::{env, fs, io::Write};
 
-mod ranges;
+pub(in crate::table) mod ranges;
 mod support;
 
 fn seat(id: Option<u8>) -> String {

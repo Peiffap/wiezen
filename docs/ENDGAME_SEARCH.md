@@ -1764,3 +1764,74 @@ same choice probabilities on independent voluntary bids including passes.
 Test both the asker's expectation of responses and the prospective
 partner's decision using joint wins and seat points against fixed players.
 Keep the simple removal control, all nonjoins and displaced contracts.
+
+### Joint invitation search
+
+[Joint Policy Search, section 5](https://arxiv.org/pdf/2008.06495#page=5)
+changes several information sets together and recomputes how often later
+decisions are reached. Here the possible partners can also end up as
+opponents, so the common-payoff guarantees for pure cooperation do not
+apply. This is a restricted two-decision adaptation. Fit one policy
+pair across many deals. No individual deal gets its own fitted policy.
+
+* Use one position with Vraag legal on each synthetic deal, balanced by
+  zero, one, two or three earlier voluntary passes from the ordinary
+  player. The next seat is assigned before seeing either action. Compute
+  the action prices from each actor's own hand and public observations,
+  including the first reply even when the opener would prefer something
+  else. A hidden redraw must leave both private decisions unchanged.
+* The archived menu fit is used only to estimate Pass versus overcalling
+  conditional on not asking. Drop Vraag from both the labels and menus,
+  and exclude all response positions. For a hypothetical prior actor
+  with private partnered potential t, the initial probability q of
+  asking is sigmoid((t − 5) / 0.6). An observed pass gets probability
+  (1 − q) times its conditional probability. Multiply across previous
+  actions by other seats. The ordinary extra signal is disabled in this
+  search, including simulated replies. Keep this starting belief fixed
+  over this first policy update.
+* Each actor compares the target bid with the best other legal action.
+  The probability of choosing the target is sigmoid((t − center −
+  per_pass × earlier_passes) / 0.6 + price × point_gap). The initial
+  centers are 5 for Vraag and 3 for Meegaan. These are private estimates
+  with a hypothetical partner. The game pays for the actual combined
+  tricks. Try center shifts −0.5, 0, +0.5, per-pass shifts −0.125, 0,
+  +0.125 and price weights 0.125, 0.25, 0.5. Start at the middle values.
+  All scale choices are exploratory. No observed ask or join is a target
+  label for these two policies.
+* Cache full native continuations for declining to ask, asking and
+  joining, and asking with a different reply. Retain the reference's
+  alternative if it differs. With ask probability a and conditional
+  join probability r, integrate the three branches with weights
+  1 − a, ar and a(1 − r). Subsequent actors have ordinary full choice,
+  including further joins, raises, reopening and refusal. Fixed effort
+  is 16 auction samples and 8 card samples with common streams by turn.
+  Count displaced partnerships in points. A first-pair win requires
+  that pair's contract to stand and succeed.
+* Score each role equally across two settings. Half its value comes
+  from the joint profile and half from playing with a fixed counterpart
+  drawn equally from the initial center and ±0.5. Search all 729 pairs.
+  Maximize the sum subject to neither role losing on this training
+  objective versus the starting pair. Compare with tuning each role
+  separately against an unchanged counterpart, then pairing the two.
+* Train on prefix indices 8192–8383. Freeze before testing 12288–12479.
+  The primary contrasts are the held-out objective per role against
+  the start and independent tuning. Also switch one seat at a time
+  against the unchanged reference, which is absent from the objective.
+  Report 10,000 paired whole-deal resamples within opening position,
+  seed 20261230. Count non-asks, non-joins and displaced contracts.
+  Keep all comparisons exploratory. The fixed styles are hypotheses,
+  and a proxy cannot establish human compatibility.
+
+Use the same 408-board archive as the auction reader, SHA-256
+`497d1f82d1ad90699396d6dd68bcd41b921e074db4d46c186a9e64e3ff733910`.
+Run the following with its path in WIEZEN_RANGE_INPUT.
+
+```sh
+uv run --no-sync cargo test --locked --release --manifest-path rust/Cargo.toml \
+  --features ending-clock table::positions::double_dummy::offer::bid_dd::joint::joint_policy \
+  -- --exact --ignored --nocapture --test-threads=1
+```
+
+This experiment belongs to the auction comparison only. Retire the
+test module and conditional reader after the transfer decision. No
+app, neural training or saved-game path uses these changes.

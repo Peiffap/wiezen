@@ -164,3 +164,45 @@ fn choice_likelihood() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(budget::last_tree_visits(), 0);
     Ok(())
 }
+
+// Only the competition between Pass and higher bids is fitted here.
+// Remove Vraag from both the labels and the denominator. The caller
+// supplies the invitation probability from a separate convention.
+#[cfg(feature = "ending-clock")]
+pub(in crate::table) fn conditional_pass(
+    input: &str,
+    invite: fn(f64) -> f64,
+) -> Result<auction::BidLikelihood, Box<dyn std::error::Error>> {
+    let mut train = vec![];
+    replay(input, None, |g, _, id| {
+        if id != 53 && g.legal().contains(&53) {
+            let mut menu = Menu::new(g.auction, &g.hands, id);
+            menu.rows.retain(|r| r.id != 53);
+            menu.seen = menu.rows.iter().position(|r| r.id == id).unwrap();
+            train.push((0, menu));
+        }
+    })?;
+    assert!(!train.is_empty());
+    let model = Model::train(&train, 1, true);
+    Ok(std::sync::Arc::new(move |events, deal| {
+        events
+            .iter()
+            .map(|&(prefix, p, b)| {
+                assert_ne!(p, 0);
+                assert_eq!(prefix.next_bidder(), Some(p));
+                let t = auction::convention::potential(prefix, p, deal[p as usize]).unwrap();
+                let q = invite(t);
+                match bid_id(b) {
+                    53 => q,
+                    52 => {
+                        let mut m = Menu::new(prefix, deal, 52);
+                        m.rows.retain(|r| r.id != 53);
+                        let pass = m.rows.iter().position(|r| r.id == 52).unwrap();
+                        (1. - q) * m.distribution(&model)[pass]
+                    }
+                    _ => unreachable!("outside first response"),
+                }
+            })
+            .product()
+    }))
+}

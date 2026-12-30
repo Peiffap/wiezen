@@ -8,6 +8,8 @@ thread_local! {
     static WORK:Cell<[u64;3]>=const{Cell::new([0;3])};
 }
 
+#[path = "joint.rs"]
+mod joint;
 #[path = "partnership.rs"]
 mod partnership;
 #[path = "trust.rs"]
