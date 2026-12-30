@@ -1968,3 +1968,29 @@ below −0.05 points leaves material harm unresolved. A scripted auction
 and one decision cannot by themselves justify changing all reference
 play. A promising result needs natural auctions, other positions and
 checks on the production time budgets.
+
+#### Second-hand result
+
+On `579c2e1`, both methods chose a card on all 864 positions at both
+clocks. The solver saw many more layouts. Its earlier apparent gain
+did not replicate clearly.
+
+| ms | Median samples, current / solver | Different cards | Better / worse settlement for solver | Mean points gained (95%) |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 | 20 / 463 | 311 | 51 / 48 | +0.038 (−0.046, +0.127) |
+| 100 | 95 / 1732 | 282 | 37 / 39 | +0.025 (−0.054, +0.108) |
+
+The paired change was −0.013 (−0.100, +0.074). At 100 ms neither
+method ran late. At 20 ms both ran late once on the same board.
+External load crossed the starting guard in 1/9 and 3/36 readings
+during the runs. Interpret counts as shared-machine measurements.
+On seed 17004466293044150773 the partner was void with trumps
+available. At 100 ms the solver lost six where private play won four.
+On 17004466293044150452 a defender gained ten following suit.
+
+Comparing across clocks after the fact, the 20 ms solver gained
+0.017 (−0.065, +0.101) versus 100 ms private play. Increasing solver
+time changed only 32 choices and 14 settlements, seven gains and
+seven losses. The practical loss boundary remains inside the primary
+interval. Keep private play and test whether cheap solver estimates
+can screen out easy cases without losing the close decisions.
