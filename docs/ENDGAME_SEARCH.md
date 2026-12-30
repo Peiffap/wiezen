@@ -1900,3 +1900,38 @@ The selection from the first output (SHA-256 `957e0df9aefe450659863db1505fc4ff9f
 was [2, 0] on opening and [1, 0] after passes. Both use the current
 first response. Freeze these before reading replication payoffs.
 This follow-up was proposed during collection and is exploratory.
+
+#### Replication on 768 new opportunities
+
+On revision `944b0c5` (output SHA-256
+`21ab671130b0e6f43cad06cd6b1eb82b940c0b5f9901ccfb55dc6c6c182ab7a3`),
+joint training versus separate tuning changed the two role scores by
++0.011 [−0.004, +0.028] and +0.003 [−0.007, +0.012]. Neither comparison
+distinguished the methods. The evidence concerns the bids they chose.
+
+| One change against the current players | Mean seat points gained per opportunity | 95% paired interval |
+| --- | ---: | ---: |
+| Jointly trained asker | +0.438 | +0.045 to +0.843 |
+| Initial asker | +0.417 | +0.043 to +0.805 |
+| Opening and later fallback from `d8fbbf3` | +0.434 | +0.057 to +0.825 |
+| Jointly trained responder | −0.525 | −0.837 to −0.200 |
+
+The trained asker asked on 12.1% of opportunities with mean estimated
+strength 5.47 versus 40.5% and 4.05 for the current player. In an
+exploratory breakdown, reducing Vraag on current asks contributed
++0.304, introducing it elsewhere +0.036 and changing other bids +0.098.
+To reproduce, hold the responder fixed. Recover the slope of seat
+points against ask probability from the initial and trained asker
+records per deal. They share the same alternative. Multiply the slope
+by the probability change from the reference, separately on current
+asks and non-asks. The remainder is the alternative change. Reconstructed
+endpoints were integral and asking matched existing scores on current asks.
+
+With current askers the new responder joined 62.2% versus 25.4% of
+invitations. Standing first pairs made 56.5% versus 71.0%. The same
+responder replacement earned +0.010 [−0.092, +0.110] with trained
+askers. Deal 16391 cost that responder 29.97 expected points with
+a current asker. Removing any one deal left the mean loss at least 0.486.
+The next candidate is the selective asker with unchanged replies.
+Check time budgets and play across different partner styles before
+adoption. These bot continuations do not measure human play.
