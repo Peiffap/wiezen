@@ -301,7 +301,12 @@ fn private_inputs_and_confirmation_match_after_redraw() {
             let mut run = |g: &Game| {
                 let mut w = player.policy.work();
                 let (call, visits) = cost.decide(&player, g, &g.legal(), 810, &mut w).unwrap();
-                assert_eq!((call.draws, call.confirmations), (8, 1));
+                let expected = if mode == 0 && g.legal().contains(&53) {
+                    (9, 0)
+                } else {
+                    (8, 1)
+                };
+                assert_eq!((call.draws, call.confirmations), expected);
                 (call, visits, w.estimate, w.positive, w.auction.full)
             };
             assert_eq!(run(&game), run(&other));
@@ -381,7 +386,14 @@ fn profiles_use_the_actual_screen_confirmation_and_play_widths() {
         for mode in [0, 9] {
             let player = Player::timed(Policy::duel(mode, None).unwrap(), (0, 0));
             for (game, expected) in [
-                (&opening, (bids / 2, bids / 2)),
+                (
+                    &opening,
+                    if mode == 0 {
+                        (bids, 0)
+                    } else {
+                        (bids / 2, bids / 2)
+                    },
+                ),
                 (&alone, (bids, 0)),
                 (&play, (cards, 0)),
             ] {

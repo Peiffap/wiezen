@@ -1090,3 +1090,17 @@ def test_assist_projects_bidder_and_ordered_menu_once(monkeypatch, auction_proje
     assert views[0]["menu"] == [(i, *choice) for i, choice in enumerate(choices, 52)]
     assert app.selectbox[0].options == list(dict.fromkeys(a for a, _ in choices))
     assert auction_projections == [1]
+
+
+def test_recommendation_is_separate_from_points_order(monkeypatch):
+    messages = []
+    monkeypatch.setattr(live_advice.st, "caption", messages.append)
+    best = {"expected_score": 2}
+    second = {"expected_score": 1}
+    rows = [best, second]
+    assert live_advice.suggested_bid(rows) is best
+    assert not messages
+    second["vraag_probability"] = 0.0
+    assert live_advice.suggested_bid(rows) is second
+    assert len(messages) == 1
+    assert rows == [best, second]

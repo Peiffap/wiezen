@@ -785,6 +785,7 @@ def _options(rows):
                 positive_probability=positive,
                 representative=row.get("representative"),
                 **strategy.review_comparison(row, rows[0]),
+                vraag_probability=row.get("vraag_probability"),
                 confirmation_samples=row.get("confirmation_samples"),
                 evaluated_samples=row.get("evaluated_samples"),
                 effective_samples=row.get("effective_samples"),

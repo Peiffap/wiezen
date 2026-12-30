@@ -6,6 +6,7 @@ use crate::table::aware;
 pub(crate) mod convention;
 #[cfg(all(test, feature = "rl"))]
 mod nested_pass;
+mod opening;
 
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
@@ -547,6 +548,7 @@ pub(super) fn evidence_weight(
 /// Counters cover accepted sweeps only.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
+    pub joint_ask: bool,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
     pub adaptive: bool,
@@ -790,6 +792,7 @@ pub(super) struct Redeal {
 }
 
 pub(super) struct BidResult {
+    pub vraag_probability: Option<f64>,
     pub bid: Bid,
     pub stats: OnlineStats,
     pub played: OnlineStats,
@@ -830,7 +833,10 @@ pub(super) fn evaluate(
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
     let mut active: Vec<usize> = (0..roots.len()).collect();
-    let adaptive = work.adaptive && !alone && !plan.review;
+    // The fitted policy compares Vraag with the best of the full menu on
+    // common draws. A shortlist would sometimes omit one side of that gap.
+    let opening = work.joint_ask && !alone && roots.iter().any(|b| b.action == BidAction::Vraag);
+    let adaptive = work.adaptive && !alone && !plan.review && !opening;
     #[cfg(feature = "rl")]
     let tracing = work.trace.is_some() && !alone;
     #[cfg(not(feature = "rl"))]
@@ -848,6 +854,7 @@ pub(super) fn evaluate(
     let mut confirmation = None;
     while budget.available() {
         if !alone
+            && !opening
             && !plan.review
             && confirmation.is_none()
             && stats[active[0]].n >= 8
@@ -887,9 +894,15 @@ pub(super) fn evaluate(
                 // Identical terminal contracts share the full trajectory,
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
-                let weight = match belief {
-                    Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
-                    None => evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?,
+                let weight = if opening {
+                    opening::weight(history, deal)?
+                } else {
+                    match belief {
+                        Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
+                        None => {
+                            evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?
+                        }
+                    }
                 };
                 let weight = if listen {
                     weight * convention::signal(0, state, deal)?
@@ -907,8 +920,9 @@ pub(super) fn evaluate(
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
-                        reply.expect_signal =
-                            work.convention.anticipate && roots[i].action == BidAction::Vraag;
+                        reply.expect_signal = !opening
+                            && work.convention.anticipate
+                            && roots[i].action == BidAction::Vraag;
                         reply.bounded = work.bounded;
                         reply.belief = continuation.cloned();
                         #[cfg(all(test, feature = "rl"))]
@@ -1088,6 +1102,7 @@ pub(super) fn evaluate(
             continue;
         }
         output.push(BidResult {
+            vraag_probability: None,
             bid: *root,
             index: i,
             gap: decision::Gap::default(),

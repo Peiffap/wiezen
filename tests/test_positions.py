@@ -286,7 +286,7 @@ def test_archived_deals_and_fixed_draws(
     assert view[-1] == fingerprint
     assert native.position_case(seed, scenario) == view
     result = native.position_search(
-        seed, prefix, fingerprint, "rust_a", 15000, (43 << 56) + i, 16
+        seed, prefix, fingerprint, "signal_only", 15000, (43 << 56) + i, 16
     )
     assert (result["choice"], result["value"], result["visits"]) == (
         choice,
@@ -364,9 +364,12 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
         result.pop("elapsed_ms")
         return result
 
+    joint = run("rust_a")
+    assert joint["full"] == 96 * len(legal)
+    assert all(r["screen_n"] == 96 and not r["confirm_n"] for r in joint["bid_trace"])
     profile = native.SearchProfile()
-    trial = run("rust_a", profile)
-    plain = run("rust_a")
+    trial = run("signal_only", profile)
+    plain = run("signal_only")
     assert {k: trial[k] for k in plain} == plain
     labels, frames = profile.read()
     assert len(labels) == len(legal) == 27
@@ -393,7 +396,7 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
                 assert row["confirm_n"] == trial["confirmations"]
     assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
-    assert native.AUCTION_POLICY == "vraag_signal_v1"
+    assert native.AUCTION_POLICY == "selective_vraag_v1"
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)
@@ -434,7 +437,7 @@ def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
 @compiled
 def test_final_leader_uses_each_common_prefix_and_focus_cannot_win_by_recheck():
     view = native.position_view(0, [])
-    args = 0, [], view[-1], "rust_a", 1, 20261228, 96
+    args = 0, [], view[-1], "signal_only", 1, 20261228, 96
     ordinary = native.position_search(*args, comparisons=True, trace_bids=True)
     assert ordinary["allocation"] == "paired"
     focus = next(r["action"] for r in ordinary["bid_trace"] if r["reason"] == "rank")
@@ -540,7 +543,10 @@ def test_ordered_allocation_and_opening_vraag_difference(prefix):
         row.pop("elapsed_ms")
         return row
 
-    for policy, control in [("ordered", "rust_a"), ("ordered_review", "review")]:
+    for policy, control in [
+        ("ordered", "signal_only"),
+        ("ordered_review", "signal_only_review"),
+    ]:
         result = run(policy)
         assert result.pop("policy") == native.ORDERED_AUCTION == "ordered_outer_v2"
         assert [r[0] for r in result["actions"]] == legal

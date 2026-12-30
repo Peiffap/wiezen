@@ -12,10 +12,21 @@ if those are their hands? We can change either answer independently.
 | **Auction-weighted rollouts** (formerly Ordered bids v2, `ordered_outer_v2`) | Rates each possible deal by replaying the other players' earlier auction choices from their own seats. Uses those weights in both bidding and card play. An experimental Review option on supported builds. |
 | **Network-guided search** | A trained network suggests moves and estimates points during a search. Play shows this option when a compatible checkpoint is available. |
 
-In Private rollouts a Vraag raises the weight of hands likely to contribute
-more tricks. The asker anticipates that response, including after passes.
-The partner can still pass, join or overcall. There is no required 5/3 split.
-A review with all the actual hands supplied is a separate hindsight view.
+### How the trained asker chooses
+
+While Vraag is available, **Private rollouts** compares it with the best
+alternative on the same sampled deals. The bidder estimates how many tricks
+its own hand could contribute with a partner. A stronger hand or a larger
+points advantage makes an invitation more likely. Each earlier pass changes
+the odds of the hidden hands and slightly raises the bar for asking. The
+bidder can invite even when another option has a small lead in raw points.
+There is no required 5/3 split.
+
+After a Vraag, the existing responder still gives more weight to stronger
+possible hands for the asker. It can pass, join or overcall. The choice of
+card is unchanged. Review sorts the options by estimated points. The
+player's private recommendation can differ from the top row. A review
+with all the actual hands supplied is a separate hindsight view.
 
 ## Experimental choices
 

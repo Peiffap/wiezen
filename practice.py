@@ -354,7 +354,7 @@ def hints(view):
         if card:
             live_advice.show_cards(rows, practice=True)
             return
-        top = rows[0]
+        top = live_advice.suggested_bid(rows)
         st.success(
             f"Suggested move · **{practice_coach.display(top['name'])}** · {top['ev']:+.2f} expected points · {top['positive']:.1%} chance of gaining points"
         )
@@ -366,7 +366,7 @@ def hints(view):
                         "Your points": f"{r['ev']:+.2f}",
                         "Gain points": f"{r['positive']:.1%}",
                         "Samples": r["samples"],
-                        **live_advice.precision(r, top),
+                        **live_advice.precision(r, rows[0]),
                         "Search draws": live_advice.bid_stage(r),
                     }
                     for r in rows

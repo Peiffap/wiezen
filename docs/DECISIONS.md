@@ -1,5 +1,23 @@
 # Decisions
 
+## Reference bidder for invitations
+
+Use the jointly trained asker with the existing responder in Private
+rollouts. On 768 unseen, position-balanced opportunities against simulated
+players, changing the asker gained 0.438 seat points per opportunity
+(95% paired interval +0.045 to +0.843). It asked 12.1% of the time versus
+40.5%, with estimated contribution 5.47 versus 4.05 tricks. Switching
+only the responder lost 0.525 points per opportunity. These are fixed-work
+results with one seat changed. Human partners and tables where every
+bidder changes remain open tests. The initial convention gained 0.417,
+so the advantage of further tuning is still uncertain.
+
+An alternative that could only veto a top-ranked Vraag gained 0.032
+(−0.204 to +0.266) on 512 different timed opportunities. Use the full
+trained choice between Vraag and the strongest alternative. Preserve raw
+search scores and show which bid the policy recommends. Keep the endgame
+solver experimental until combined comparisons support a change.
+
 ## Player names
 
 Use a descriptive name in Play, Assist, Review and new comparisons. Give each
