@@ -261,7 +261,7 @@ impl Search {
     fn count(&mut self, pos: Position, h: [Hand; 4], goal: u8, can: bool) -> Result<u8, String> {
         let mut n = goal;
         if can {
-            while n < pos.left / 4 && self.wins(pos, h, n + 1)? {
+            while n < pos.left.div_ceil(4) && self.wins(pos, h, n + 1)? {
                 n += 1;
             }
         } else {
@@ -273,6 +273,30 @@ impl Search {
         Ok(n)
     }
 }
+// Keep a single table across the root actions on this layout. A partial
+// trick is still in play, including when the candidate completes it.
+pub(super) fn values(pos: Position, h: [Hand; 4], cards: &[Card]) -> Result<[i32; 6], String> {
+    let mut solver = Search::new(pos);
+    let mut scores = [0; 6];
+    for (v, &c) in scores.iter_mut().zip(cards) {
+        let (next, hands) = after(pos, h, c);
+        let won: u8 = (0..4)
+            .filter(|&p| solver.ours(p))
+            .map(|p| next.won[p as usize])
+            .sum();
+        let goal = 8u8.saturating_sub(won).clamp(1, next.left.div_ceil(4));
+        let can = solver.wins(next, hands, goal)?;
+        let tricks = solver.count(next, hands, goal, can)?;
+        let points = crate::contract_utility_value(pos.spec.kind, 8, won + tricks, 0)?;
+        *v = if solver.ours(pos.next) {
+            points
+        } else {
+            -points
+        };
+    }
+    Ok(scores)
+}
+
 fn check(mut g: Game, n: usize) -> Result<(), String> {
     let mut rng = StdRng::seed_from_u64(0xfaf030 + n as u64);
     while g.records.len() < 28 {

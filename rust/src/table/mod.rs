@@ -64,5 +64,10 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         positions::double_dummy::clock::private_bounds,
         m
     )?)?;
+    #[cfg(feature = "ending-clock")]
+    m.add_function(wrap_pyfunction!(
+        positions::double_dummy::clock::panel::solver_play,
+        m
+    )?)?;
     neural::register(m)
 }

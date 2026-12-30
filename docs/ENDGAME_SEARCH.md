@@ -355,3 +355,63 @@ reference and trial microseconds, both draw counts, both action IDs,
 uniform lower bound on gain for a changed proven choice (zero placeholder
 otherwise), and the sum of 128 private review differences. A missing
 choice is 99 with a dash for the review. No live policy changed.
+
+## Does faster double dummy improve joined Vraag play?
+
+Use `m.solver_play()` in the same one-thread release build. Script a
+Vraag and a join, rotating the partner, then play private replies to a
+decision with at least two distinct options. Keep 128 fresh deals per
+depth (four, five and six tricks left), including partial tricks and both
+sides of the partnership. At 20 ms compare four ways to choose one card.
+Recheck the first 32 at each depth at 100 ms. Rotate execution order.
+
+* **Rust A** keeps its usual private search and adaptive effort.
+* **Fast double dummy** solves every candidate to its exact seat payout
+  on the same layout. Use the fast trick search above, including the
+  current trick in the target. Reuse its table across candidate cards
+  on one layout only.
+* **Corrected** starts with this solver. On the first layout and every
+  fourth thereafter, also play out each candidate with private replies.
+  Add the average private minus solver difference on those layouts to
+  the solver mean across the whole sample. The correction targets the
+  private rollout policy. A clock-dependent sample size and a noisy
+  correction can still distort the comparison.
+* **Shallow private** spends the entire clock on the same inexpensive
+  private replies with effort four. This checks how much of any gain
+  comes from coverage alone.
+
+The three trials sample the same random permutation of legal layouts,
+without replacement. Only count layouts completed for all choices.
+When none completes use the first legal representative and flag the
+miss. All decisions use only the actor's hand and public observations.
+
+Lock the four choices before revealing the actual synthetic deal to the
+harness. Play each distinct choice to settlement with a fresh eight-sweep
+Rust A search at every subsequent nonforced turn, the usual physical
+card selection and paired random streams. A second check compares the
+moves on 128 new private continuations. It shares assumptions with the
+private players. Report actual actor points first, including ties, with
+10,000 paired whole-deal resamples within depth. These are exploratory
+intervals. The longer-clock subset is a repeat, not independent evidence.
+
+A `play` row contains seed, milliseconds, cards left, declaring side flag,
+layout count, Rust A distinct layouts at the shortest nonzero and longest
+draw counts. Each of the four methods above then gives elapsed microseconds,
+draws, shortest count (or private checks for the trials), chosen action
+(99 for a miss), actual actor points and summed private review difference
+from Rust A.
+
+| 20 ms, 384 deals | Median layouts at 4 / 5 / 6 tricks | Changed | Better / tied / worse | Seat points vs Rust A (95%) | Private check (95%) |
+|---|---:|---:|---:|---:|---:|
+| Rust A | 36 / 19.5 / 14 | — | — | — | — |
+| Fast double dummy | 859.5 / 496.5 / 213.5 | 141 | 22 / 344 / 18 | +0.076 (−0.068, +0.224) | +0.035 (+0.013, +0.058) |
+| Corrected | 473.5 / 254 / 129 | 156 | 20 / 344 / 20 | +0.005 (−0.156, +0.169) | +0.006 (−0.020, +0.030) |
+| Shallow private | 228 / 131 / 80.5 | 149 | 22 / 344 / 18 | +0.029 (−0.122, +0.177) | +0.037 (+0.016, +0.058) |
+
+The solver lost 10 on seed 16994333193882591287 and gained as much as
+12 on another deal. Compared directly with shallow private it gained
+0.047 points (−0.068 to +0.169). At 100 ms on 96 repeated deals its
+gap from Rust A was +0.125 (−0.094 to +0.438), with three better results,
+88 ties and five worse. Its private review difference was −0.003
+(−0.035 to +0.031). No method missed a choice or exceeded its clock.
+More layouts did not establish stronger play.

@@ -45,6 +45,23 @@ fn private_from(g: &Game, seed: u64, ms: u64, start: Instant) -> Result<ResultRo
     })
 }
 
+fn unique(
+    bank: &DealSampler,
+    rng: &mut StdRng,
+    swaps: &mut HashMap<u128, u128>,
+    left: &mut u128,
+) -> Result<[Hand; 4], String> {
+    // Lazy Fisher-Yates. Every prefix is sampled without replacement.
+    let i = crate::seeded::ticket128(rng, *left);
+    let idx = swaps.remove(&i).unwrap_or(i);
+    *left -= 1;
+    if i != *left {
+        let last = swaps.remove(left).unwrap_or(*left);
+        swaps.insert(i, last);
+    }
+    bank.indexed(idx, rng)
+}
+
 fn perfect(g: &Game, seed: u64, ms: u64) -> Result<ResultRow, String> {
     let start = Instant::now();
     let mut plan = Plan::timed(start, ms.max(1), seed);
@@ -69,15 +86,7 @@ fn perfect(g: &Game, seed: u64, ms: u64) -> Result<ResultRow, String> {
                 // Same draws with replacement as Rust for fixed-cost comparisons.
                 draw(&bank, seed, count as u64)?.0
             } else {
-                // Lazy Fisher-Yates: no repeated layouts, no biased partial prefix.
-                let i = crate::seeded::ticket128(&mut rng, left);
-                let idx = swaps.remove(&i).unwrap_or(i);
-                left -= 1;
-                if i != left {
-                    let last = swaps.remove(&left).unwrap_or(left);
-                    swaps.insert(i, last);
-                }
-                bank.indexed(idx, &mut rng)?
+                unique(&bank, &mut rng, &mut swaps, &mut left)?
             };
             let mut delta = [0i32; 13];
             for (slot, &card) in delta.iter_mut().zip(&cards) {
@@ -424,3 +433,6 @@ fn no_certificate_on_partial_enumeration() {
     }
     assert!(verified >= 20);
 }
+
+#[path = "solver_play.rs"]
+pub(in crate::table) mod panel;
