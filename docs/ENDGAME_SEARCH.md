@@ -1258,3 +1258,39 @@ an artificial sender whose decision depends only on private potential.
 It includes a deliberately favorable model match. The real hand feature
 is used only in evaluation, never supplied to a listener. Neither these
 scenarios nor the voluntary bot asks represent observed human play.
+
+### Bounded signal results
+
+The fixed-work run at `14db4ad` completed all 384 deals. Each listener
+made one choice per opportunity. All three groups below overlap.
+Positive forecast errors mean the listener overestimated its own points
+from joining, averaged over all offers including those it declined.
+
+| Source | Offers | Joins A → bounded | Mean error A → bounded | Responder points vs A, 95% interval |
+|---|---:|---:|---:|---:|
+| Neutral | 211 | 67 → 29 | +3.28 → +2.14 | +0.53 [−0.26, +1.28] |
+| Reference | 155 | 52 → 21 | +2.00 → +0.75 | +0.34 [−0.54, +1.22] |
+| Stronger | 134 | 43 → 17 | +1.16 → −0.13 | +0.03 [−0.74, +0.82] |
+
+Against the reference asker, the bounded listener gained 99 points
+on 32 dropped joins. One added join tied. Seven other switches cost
+46 points. For example, on deal 1651, A's Misérie earned 21 while
+passing lost 10. On 1798, passing earned six while A's Piccolo lost 15.
+Against the stronger source the 27 dropped joins gained just 19 points.
+Giving no extra weight to strength led to only six joins on 134 stronger
+asks and underpredicted joining by 2.07 points.
+
+An exploratory check compared forecasts with the same forced-join
+settlement on every offer. Root mean squared error fell from 6.56 to
+6.06 on reference offers and from 6.29 to 5.99 on stronger offers.
+The respective changes in mean squared error were −6.24 [−9.64, −2.92]
+and −3.66 [−7.16, −0.33]. These are correlated diagnostics. Each
+outcome includes one continuation and any displacement.
+
+For artificial senders with slopes 0, 1.5 and 3, the points gaps were
++0.98 [+0.39, +1.59], +0.35 [−0.40, +1.10] and +0.24 [−0.58, +1.07].
+The clear advantage on indiscriminate invitations would exaggerate the
+case for a cautious policy at a selective table. Keep A. Next separate
+how much the listener learns about the asker's hand from how well it
+prices a partnership once the hand distribution is given. Validate the
+selection model on withheld players before inferring human performance.
