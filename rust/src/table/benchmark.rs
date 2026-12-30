@@ -34,7 +34,7 @@ pub(super) fn position_search<'py>(
         ));
     }
     let legal = g.legal();
-    let review = matches!(engine, "review" | "ordered_review");
+    let review = matches!(engine, "review" | "ordered_review" | "signal_only_review");
     let details_requested = ((review && legal.len() > 1) || comparisons || focus.is_some())
         && g.phase != Phase::Exchange;
     let focus = focus
@@ -49,7 +49,7 @@ pub(super) fn position_search<'py>(
     let stratified = matches!(engine, "stratified" | "stratified_ranks");
     let policy = match engine {
         "ordered_review" => Policy::named("ordered").map_err(PyValueError::new_err)?,
-        "review" | "bounded_replies" => Policy::RustA,
+        "review" | "bounded_replies" | "signal_only" | "signal_only_review" => Policy::RustA,
         "stratified" => Policy::FixedShortlist,
         "stratified_ranks" => Policy::ContractRanks,
         name => Policy::named(name).map_err(PyValueError::new_err)?,
@@ -58,6 +58,7 @@ pub(super) fn position_search<'py>(
         return Err(PyValueError::new_err("unsupported clock or fixed work"));
     }
     let mut counters = policy.work();
+    counters.auction.joint_ask &= !matches!(engine, "signal_only" | "signal_only_review");
     counters.auction.bounded = engine == "bounded_replies";
     if trace_bids {
         counters.auction.trace = Some(Vec::new());
@@ -178,7 +179,7 @@ pub(super) fn position_search<'py>(
         if comparisons || focus.is_some() {
             out.set_item(
                 "allocation",
-                if review {
+                if review || (counters.auction.joint_ask && g.bidding() && legal.contains(&53)) {
                     "exhaustive"
                 } else if counters.auction.adaptive {
                     "paired"

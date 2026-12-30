@@ -325,21 +325,34 @@ of unseen cards a distinct index. It spreads samples across this index
 space and keeps the auction evidence weights unchanged. Private searches
 inside each sampled deal and the live assistant use the ordinary sampler.
 
-Rust A now records `AUCTION_POLICY="vraag_signal_v1"`. When pricing a
-legal Vraag in any seat, its forecast lets simulated responders favour
-stronger possible hands for the asker. In a real response, the same
-signal multiplies the usual bid evidence while Meegaan is legal.
-For both roles, keep earlier passes by other players in that evidence.
-Reprice each pass against the legal menu at that turn. A player can pass
-on asking but still have enough strength to join. Each
-extra estimated trick doubles relative weight. The feature uses 12 private
-trials per proposed asker hand, four per potential partner, inside the
-existing search budget. The asker and responders still price the full menu.
-In hindsight, skip likelihood weighting of the known outer deal and retain
-private response forecasts. The independent ordered and uniform controls
-keep their own beliefs. See [opening Vraag](POKER_LESSONS.md#opening-vraag-under-different-table-assumptions).
+Private rollouts records `AUCTION_POLICY="selective_vraag_v1"`. When
+Vraag is legal, use the full menu on shared draws. Weight each earlier
+pass by the probability of declining to ask times the conditional
+probability of passing over all higher bids. The latter is a frozen
+conditional logit from 1,130 synthetic choices. See `auction/opening.rs`.
+The historical population model uses a sigmoid centred at five tricks,
+with width 0.6. Simulated replies in this comparison use ordinary private
+prices as in training. Let T be the mean personal trick count over twelve
+private trials, four per potential partner. Let D be the estimated points
+for Vraag minus the best alternative. The invitation probability is
+`sigmoid((T − 5.5 − 0.125 × earlier passes) / 0.6 + 0.25 × D)`.
+A separate seeded draw chooses between the two actions. The selected
+row carries `vraag_probability`. Keep grades and ordering based on the
+original point estimates. Archive the model separately from raw search.
 
-As in `paired_screen_v2`, Rust A screens bids
+The frozen policy and pass model can be reproduced on the experimental
+branch at `e434f00` via `joint::joint_policy` and `joint::export_fit`
+with `WIEZEN_PRINT_PASS_FIT=1` and the original synthetic auction input
+(SHA-256 `497d1f82d1ad90699396d6dd68bcd41b921e074db4d46c186a9e64e3ff733910`).
+The position benchmark's `signal_only` control keeps the former bidder.
+
+After another player asks, retain `vraag_signal_v1` response pricing.
+Each extra estimated trick doubles the relative likelihood of a proposed
+asker hand, alongside other bid evidence. Actual-deal review omits
+likelihood weighting. The ordered and uniform controls retain their own
+beliefs. See [opening Vraag](POKER_LESSONS.md#opening-vraag-under-different-table-assumptions).
+
+Outside the opening menu, Private rollouts screens bids
 on paired points, always retaining Pass. After half the bidding budget
 and at least eight completed comparisons, recheck Pass and up to three
 surviving alternatives on fresh common draws with deeper replies.

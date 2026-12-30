@@ -62,6 +62,7 @@ impl Policy {
             },
             uniform: matches!(self, Self::Uniform),
             auction: crate::auction::AuctionWork {
+                joint_ask: matches!(self, Self::RustA),
                 convention: match self {
                     Self::RustA | Self::FixedShortlist | Self::ContractRanks => {
                         crate::auction::convention::Profile::REFERENCE
@@ -197,5 +198,82 @@ fn rust_a_uses_the_same_auction_policy_by_name_and_duel_mode() {
         "follow_count",
     ] {
         assert!(!Policy::named(name).unwrap().work().auction.adaptive);
+    }
+}
+
+#[test]
+fn joint_ask_depends_only_on_the_acting_hand_and_public_prefix() {
+    use super::{baseline::Capture, game::bid_id, positions};
+    use crate::budget::Plan;
+    use rand::{rngs::StdRng, SeedableRng};
+    let mut rng = StdRng::seed_from_u64(824);
+
+    for prefix in [vec![], vec![52], vec![52, 52], vec![52, 52, 52], vec![53]] {
+        let game = positions::replay(0, &prefix).unwrap();
+        let other = game.sample(&mut rng).unwrap();
+        assert_ne!(game.hands, other.hands);
+        let run = |g: &Game, key| {
+            let mut work = Policy::RustA.work();
+            work.capture = Capture::Requested;
+            let mut plan = Plan::timed(Instant::now(), 1, key);
+            plan.fixed = 8;
+            let id = baseline::select(g, plan, &mut work, None).unwrap();
+            let Capture::Bids(_, rows) = work.capture else {
+                panic!()
+            };
+            let picked = rows.iter().find(|r| bid_id(r.bid) == id).unwrap();
+            assert_eq!(work.estimate, Some(picked.stats.mean()));
+            let eligible = g.legal().contains(&53);
+            assert_eq!(picked.vraag_probability.is_some(), eligible);
+            assert_eq!(
+                rows.iter()
+                    .filter(|r| r.vraag_probability.is_some())
+                    .count(),
+                usize::from(eligible)
+            );
+            (
+                id,
+                picked.vraag_probability,
+                rows.iter()
+                    .map(|r| (bid_id(r.bid), r.stats.mean()))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let row = run(&game, 137);
+        assert_eq!(row, run(&other, 137));
+        if let Some(q) = row.1 {
+            assert!(q > 0. && q < 1.);
+            assert_eq!(row.2.len(), game.legal().len());
+        }
+    }
+}
+
+#[test]
+fn joint_ask_matches_four_frozen_opening_positions() {
+    use super::{baseline::Capture, positions};
+    use crate::budget::Plan;
+    // First four held-out opportunities in the original joint benchmark.
+    // In particular, Solo without trump has its own coefficient.
+    for (passes, (skip, expected)) in [
+        (0, 0.8470703264531181),
+        (1, 0.07278344010183611),
+        (0, 0.27866645134727097),
+        (7, 0.08078289425390109),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let seed = 0xebed_0000_0000_0000 + (16384 + passes as u64) * 2048 + skip;
+        let g = positions::replay(seed, &vec![52; passes]).unwrap();
+        let mut work = Policy::RustA.work();
+        work.capture = Capture::Requested;
+        let mut plan = Plan::timed(Instant::now(), 1, seed ^ 0xad40_b315_41cd_81d5);
+        plan.fixed = 16;
+        baseline::select(&g, plan, &mut work, None).unwrap();
+        let Capture::Bids(_, rows) = work.capture else {
+            panic!()
+        };
+        let q = rows.iter().find_map(|r| r.vraag_probability).unwrap();
+        assert!((q - expected).abs() < 1e-12, "{passes}: {q} vs {expected}");
     }
 }

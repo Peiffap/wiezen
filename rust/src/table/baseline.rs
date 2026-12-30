@@ -134,6 +134,7 @@ fn auction(
             known[rotate(p) as usize] = g.hands[p as usize];
         }
         history.clear();
+        work.auction.joint_ask = false;
     }
     let alone = g.phase == Phase::Alone;
     if alone {
@@ -143,7 +144,7 @@ fn auction(
             b.accepted(0, state);
         }
     }
-    let results = auction::evaluate(
+    let mut results = auction::evaluate(
         state,
         known,
         declaration,
@@ -152,7 +153,12 @@ fn auction(
         plan,
         &mut work.auction,
     )?;
-    let best = results.first().ok_or("missing bid")?;
+    let index = if work.auction.joint_ask && !alone && !plan.review && plan.focus.is_none() {
+        auction::convention::select(state, known[0], g.bids.len(), plan.seed, &mut results)?
+    } else {
+        0
+    };
+    let best = results.get(index).ok_or("missing bid")?;
     let points = best.stats.mean();
     let positive = best.stats.wins_w / best.stats.sum_w;
     let decline = best.redeal.is_some_and(|r| r.first);

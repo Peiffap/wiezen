@@ -207,6 +207,7 @@ fn measure(
     let mut config = ordered::Config::candidate(stream, false);
     config.outer.worlds = worlds;
     let mut work = super::player::Policy::RustA.work();
+    work.auction.joint_ask = false; // Frozen inference experiment.
     if worlds > 0 {
         work.inference = Some(baseline::Inference::Probe(config));
     }

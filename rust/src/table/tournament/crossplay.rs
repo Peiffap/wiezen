@@ -47,6 +47,7 @@ fn play(
         [&reference; 4],
         Some(&mut trace),
         |player, g, legal, key, work| {
+            work.auction.joint_ask = false;
             work.auction.convention = profile(g, legal, anticipate, listen);
             let target = if g.phase == Phase::Auction && g.bids.is_empty() && legal.contains(&ASK) {
                 Some(ASK)
@@ -158,8 +159,15 @@ fn opening_table() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// Preserve the signal-only reference used to calibrate this frozen panel.
+fn signal_only() -> crate::table::baseline::Work {
+    let mut work = Policy::RustA.work();
+    work.auction.joint_ask = false;
+    work
+}
+
 fn estimate(g: &Game, anticipate: bool, listen: bool) -> (usize, u64, Vec<(usize, u64)>) {
-    let mut w = Policy::RustA.work();
+    let mut w = signal_only();
     w.auction.convention = profile(g, &g.legal(), anticipate, listen);
     estimate_work(g, w)
 }
@@ -198,7 +206,7 @@ fn private_and_separate() {
         let changed = estimate(&g, opening, !opening);
         assert_eq!(ordinary, estimate(&g, !opening, opening));
         assert_eq!(changed, estimate(&hidden, true, true));
-        assert_eq!(changed, estimate_work(&hidden, Policy::RustA.work()));
+        assert_eq!(changed, estimate_work(&hidden, signal_only()));
         assert!(changed.1 > ordinary.1 || changed.2 != ordinary.2);
         if opening {
             g.step(ASK).unwrap();
@@ -207,10 +215,7 @@ fn private_and_separate() {
     g.step(JOIN).unwrap();
     let off = profile(&g, &g.legal(), true, true);
     assert!(!off.listen && !off.anticipate);
-    assert_eq!(
-        estimate_work(&g, Policy::RustA.work()),
-        estimate(&g, false, false)
-    );
+    assert_eq!(estimate_work(&g, signal_only()), estimate(&g, false, false));
 }
 
 #[test]
@@ -219,22 +224,19 @@ fn reference_listens_through_passes_only_on_private_proposals() {
     g.step(ASK).unwrap();
     for _ in 0..3 {
         assert!(g.legal().contains(&JOIN));
-        let current = estimate_work(&g, Policy::RustA.work());
+        let current = estimate_work(&g, signal_only());
         assert_eq!(current, estimate(&g, true, true));
         assert_ne!(current, estimate(&g, false, false));
-        let mut fixed = Policy::RustA.work();
+        let mut fixed = signal_only();
         fixed.fixed_outer = true;
-        let mut control = Policy::RustA.work();
+        let mut control = signal_only();
         control.fixed_outer = true;
         control.auction.convention = Profile::default();
         assert_eq!(estimate_work(&g, fixed), estimate_work(&g, control));
         g.step(52).unwrap();
     }
     assert_eq!(g.phase, Phase::Alone);
-    assert_eq!(
-        estimate_work(&g, Policy::RustA.work()),
-        estimate(&g, false, false)
-    );
+    assert_eq!(estimate_work(&g, signal_only()), estimate(&g, false, false));
 }
 
 #[test]
@@ -246,7 +248,7 @@ fn reference_uses_both_the_pass_evidence_and_the_later_invitation() {
         assert!(before.legal().contains(&ASK));
         // The archived experiment changes first-seat offers only.
         let old = estimate(&before, true, true);
-        let reference = estimate_work(&before, Policy::RustA.work());
+        let reference = estimate_work(&before, signal_only());
         assert!(reference.1 > old.1);
 
         // Replay the very same Vraag outcomes without the earlier Pass weights.
@@ -254,7 +256,7 @@ fn reference_uses_both_the_pass_evidence_and_the_later_invitation() {
         let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 1234);
         plan.fixed = 32;
         plan.review = true;
-        let mut work = Policy::RustA.work();
+        let mut work = signal_only();
         let mut review = crate::table::baseline::Review::default();
         let (_, trace) = crate::ordered::collect(4, || {
             crate::table::baseline::select(&before, plan, &mut work, Some(&mut review)).unwrap()
@@ -282,14 +284,14 @@ fn reference_uses_both_the_pass_evidence_and_the_later_invitation() {
         for _ in 0..3 {
             assert!(after.legal().contains(&JOIN));
             let ordinary = estimate(&after, true, true);
-            let current = estimate_work(&after, Policy::RustA.work());
+            let current = estimate_work(&after, signal_only());
             assert!(current.1 > ordinary.1);
             assert_ne!(current.2, ordinary.2);
             after.step(52).unwrap();
         }
         assert_eq!(after.phase, Phase::Alone);
         assert_eq!(
-            estimate_work(&after, Policy::RustA.work()),
+            estimate_work(&after, signal_only()),
             estimate(&after, false, false)
         );
     }

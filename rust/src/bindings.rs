@@ -502,6 +502,7 @@ fn bids(
     }
     state.ranks.strict = contract_ranks;
     let mut history = Vec::new();
+    let bid_count = bids.len();
     for (seat, action, joins, trump) in bids {
         let prefix = state;
         let bid = state
@@ -533,9 +534,10 @@ fn bids(
                 .ok_or_else(|| PyValueError::new_err("illegal focus bid"))?
         });
     }
+    let joint_ask = !fixed && !alone && !contract_ranks && adaptive_auction && belief.is_none();
     let results = py
         .detach(|| {
-            auction::evaluate(
+            let mut rows = auction::evaluate(
                 state,
                 known,
                 declaration,
@@ -543,6 +545,7 @@ fn bids(
                 alone,
                 plan,
                 &mut auction::AuctionWork {
+                    joint_ask,
                     convention: if belief.is_none() {
                         auction::convention::Profile::REFERENCE
                     } else {
@@ -552,7 +555,11 @@ fn bids(
                     belief,
                     ..Default::default()
                 },
-            )
+            )?;
+            if joint_ask && !plan.review && focus.is_none() {
+                auction::convention::select(state, hand, bid_count, plan.seed, &mut rows)?;
+            }
+            Ok::<_, String>(rows)
         })
         .map_err(PyValueError::new_err)?;
 
@@ -605,6 +612,9 @@ pub(super) fn bid_rows(
                 (played.n > 0).then_some(played.mean()),
             )?;
             row.set_item("contract_samples", played.n)?;
+            if let Some(keep) = r.vraag_probability {
+                row.set_item("vraag_probability", keep)?;
+            }
             row.set_item("initial_score", r.initial)?;
             row.set_item("initial_samples", r.initial_count)?;
             row.set_item("confirmed", r.finalist)?;
