@@ -20,3 +20,4 @@ codegen-units = 1
 
 [features]
 rl = []
+ending-clock = ["rl"]

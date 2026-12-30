@@ -85,3 +85,51 @@ remaining cards), uniform and weighted menu indices, uniform score sum
 forgone, weighted mean advantage and solver nodes. The proof fields are
 whether a card passed, how many passed, and whether every card had a
 constant payout. No solver or new likelihood is enabled in the app.
+
+## Do extra layouts buy better moves on the clock?
+
+The optional `ending-clock` feature runs an offline Rust comparison in a
+release extension. The ordinary app does not compile it. To reproduce, build
+with `uvx maturin==1.17.2 build --release --locked --features ending-clock -m rust/Cargo.toml -i .venv/bin/python`,
+install that wheel in a separate environment and run outside the checkout
+with `RAYON_NUM_THREADS=1 python -c 'from wiezen_core import _wiezen_core as m; m.ending_clocks()'`.
+
+Use fresh scripted deals with at least two distinct choices, one position
+per deal. Alternate order within each clock. For each number of remaining
+tricks, use 128 positions at 20 ms and the first 64 again at 250 ms. Both
+use the usual deadline reserve. A completed solver sample covers all root
+choices. Sample uniformly without replacement, stop on exhaustion and
+discard partial comparisons. Rust A retains its usual draw schedule and
+pruning. Count its distinct layouts off the clock by replaying the sample
+keys up to the shortest nonzero candidate count and up to the last draw.
+The fixed eight-draw control uses identical layouts with replacement.
+
+Each `clock` row records search key, clock in ms (0 for fixed), remaining
+cards, contract, solver-first flag, layout count, both elapsed times in
+microseconds, reference draws, distinct layouts at the longest then shortest
+sample counts, complete solver draws, both actions (99 if missing) and
+solver minus reference points summed over 128 fresh private continuations.
+Use zero for agreements and leave unscored pairs missing. Resample whole
+positions within each depth 10,000 times, separately per clock. As above,
+the private reviewer favors its own assumptions.
+
+One local single-worker run switched from battery to AC. These are medians
+at 250 ms, with 64 decisions per row. The last column counts positions
+where the solver completed every possible layout.
+
+| Tricks left | Rust distinct, shortest / longest | Solver distinct | Solver ms | All layouts |
+|---|---:|---:|---:|---:|
+| 3 | 40 / 50 | 50 | 0.27 | 64 |
+| 4 | 211 / 306.5 | 1,050 | 21.50 | 49 |
+| 5 | 181 / 259.5 | 1,020 | 235.01 | 8 |
+| 6 | 124 / 144 | 69 | 235.01 | 0 |
+
+All 256 completed. The 72 disagreements gave 24 gains, 42 losses and
+six ties. Including agreements the difference was −0.055 seat points
+(95% interval −0.095 to −0.020). The biggest loss was 2.34 on Piccolo
+with 17 cards left. At 20 ms the solver missed 14 of 128 six-trick cases.
+The other 498 decisions averaged −0.024 (−0.052 to +0.002). One private
+call exceeded 20 ms. On the fixed eight layouts the ratio of summed Rust
+to solver time was 3.36 at three tricks and 1.41 at four. The bigger
+coverage gains also reflect sampling without replacement and Rust
+spending more time on each private continuation as the clock allows.

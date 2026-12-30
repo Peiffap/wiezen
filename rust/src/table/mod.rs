@@ -42,5 +42,10 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tournament::four_clock_match, m)?)?;
     m.add("RL_DUEL_TRACE_VERSION", 2)?;
     m.add_function(wrap_pyfunction!(tournament::rl_duel, m)?)?;
+    #[cfg(feature = "ending-clock")]
+    m.add_function(wrap_pyfunction!(
+        positions::double_dummy::clock::ending_clocks,
+        m
+    )?)?;
     neural::register(m)
 }

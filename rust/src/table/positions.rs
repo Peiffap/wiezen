@@ -519,6 +519,6 @@ fn collect_choices() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ending-clock"))]
 #[path = "double_dummy.rs"]
-mod double_dummy;
+pub(super) mod double_dummy;

@@ -50,6 +50,10 @@ impl Solver {
         mut hi: i32,
     ) -> Result<i32, String> {
         self.nodes += 1;
+        #[cfg(feature = "ending-clock")]
+        if self.nodes.is_multiple_of(256) {
+            budget::check_time()?;
+        }
         if pos.settled() {
             return Ok(pos.spec.scores(pos.won)?[self.actor as usize]);
         }
@@ -91,6 +95,7 @@ impl Solver {
 }
 
 // Exhaust every physical action through the last trick, including settled tails.
+#[cfg(test)]
 fn exhaustive(pos: Position, hands: [Hand; 4], actor: u8) -> i32 {
     if pos.left == 0 {
         return pos.spec.scores(pos.won).unwrap()[actor as usize];
@@ -178,6 +183,7 @@ fn sampler(g: &Game) -> Result<DealSampler, String> {
     )
 }
 
+#[cfg(test)]
 fn compare(g: &Game, seed: u64) -> Result<(), String> {
     let pos = g.position();
     let ev = baseline::evidence(g);
@@ -288,6 +294,7 @@ fn paired_endings() -> Result<(), String> {
 
 // No policy assumption at all. Bound the payout over every possible reply,
 // including mistakes by the root player. Used only on very short endings.
+#[cfg(test)]
 fn bounds(pos: Position, hands: [Hand; 4], actor: u8) -> Result<(i32, i32), String> {
     if pos.settled() {
         let v = pos.spec.scores(pos.won)?[actor as usize];
@@ -304,6 +311,7 @@ fn bounds(pos: Position, hands: [Hand; 4], actor: u8) -> Result<(i32, i32), Stri
     Ok((low, high))
 }
 
+#[cfg(test)]
 fn complete(g: &Game, seed: u64) -> Result<(), String> {
     let pos = g.position();
     let choices = baseline::card_choices(g, false);
@@ -398,3 +406,7 @@ fn all_layouts() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(feature = "ending-clock")]
+#[path = "ending_clock.rs"]
+pub(in crate::table) mod clock;
