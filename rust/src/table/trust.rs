@@ -1,0 +1,130 @@
+//! Cross anticipated willingness to trust a Vraag with actual private
+//! responses. The actor never receives the table's assigned type.
+use super::*;
+use crate::auction::convention::{
+    learned::{self, Model},
+    potential,
+};
+use rayon::prelude::*;
+
+fn style<T>(slope: u8, f: impl FnOnce() -> T) -> T {
+    if slope == 1 {
+        f()
+    } else {
+        learned::with(&Model::slope(f64::from(slope)), 1., f)
+    }
+}
+
+fn choose_root(g: &Game, key: u64, arm: u8) -> Result<(usize, f64), String> {
+    let mut plan = Plan::timed(Instant::now(), 1, key);
+    plan.review = true;
+    plan.fixed = 32;
+    let mut review = baseline::Review::default();
+    let mut work = Policy::RustA.work();
+    assert!(!work.fixed_outer);
+    if arm == 3 {
+        work.auction.forecast = Some(partnership::price::<false>);
+    }
+    let pick = style(if arm == 3 { 1 } else { arm }, || {
+        baseline::select(g, plan, &mut work, Some(&mut review))
+    })?;
+    assert_eq!(review.actions.len(), g.legal().len());
+    assert!(review.actions.iter().all(|r| r.2 == 32));
+    let ask = review.actions.iter().find(|r| r.0 == 53).unwrap().1;
+    Ok((pick, ask))
+}
+
+fn offer(g: &Game, seed: u64, actual: u8) -> Result<(i32, u8, bool), String> {
+    let asker = g.actor().unwrap();
+    play_out(g.clone(), 53, seed, |game, key| {
+        if game.phase == Phase::Auction
+            && game.auction.primary == Some(asker)
+            && game.legal().contains(&54)
+        {
+            style(actual, || step(game, key))
+        } else {
+            step(game, key)
+        }
+    })
+}
+
+fn row(i: usize) -> Result<String, String> {
+    let (seed, g) = prefix(i, 53)?;
+    let a = g.actor().unwrap();
+    let t = potential(g.auction, a, g.hands[a as usize])?;
+    let key = seed ^ 0xad40_b315_41cd_81d5;
+    let mut picks = Vec::new();
+    for arm in 0..4 {
+        picks.push(choose_root(&g, key, arm)?);
+    }
+    // Intervene on every board to measure missed opportunities, even
+    // when all four policies leave the invitation unopened.
+    let mut line = format!("trust {i} {seed} {a} {} {t}", g.bids.len());
+    for slope in 0..3 {
+        let (points, kind, joined) = offer(&g, seed, slope)?;
+        line += &format!(" {points} {kind} {}", u8::from(joined));
+    }
+    let mut other = HashMap::new();
+    for (id, ev) in picks {
+        let v = if id == 53 {
+            0
+        } else {
+            if let std::collections::hash_map::Entry::Vacant(e) = other.entry(id) {
+                e.insert(settle(g.clone(), id, seed)?.0);
+            }
+            other[&id]
+        };
+        line += &format!(" {id} {ev} {v}");
+    }
+    Ok(line)
+}
+
+#[test]
+fn trust_is_local_and_reference_is_reproduced() {
+    let (seed, g) = prefix(360, 53).unwrap();
+    let mut alt = g.clone();
+    let a = g.actor().unwrap();
+    alt.hands
+        .swap(((a + 1) % 4) as usize, ((a + 2) % 4) as usize);
+    let mut reference = None;
+    for arm in 0..4 {
+        let pick = choose_root(&g, seed, arm).unwrap();
+        assert_eq!(pick, choose_root(&alt, seed, arm).unwrap());
+        if arm == 1 {
+            reference = Some(pick)
+        }
+    }
+    assert_eq!(
+        reference.unwrap(),
+        learned::with(&Model::slope(1.), 1., || choose_root(&g, seed, 1)).unwrap()
+    );
+    assert_eq!(
+        offer(&g, seed, 1).unwrap(),
+        play_out(g.clone(), 53, seed, step).unwrap()
+    );
+    let mut invitation = g;
+    invitation.step(53).unwrap();
+    let mut hidden = invitation.clone();
+    hidden.hands.swap(a as usize, ((a + 2) % 4) as usize);
+    for slope in 0..3 {
+        let respond = |mut view: Game| {
+            style(slope, || step(&mut view, seed)).unwrap();
+            view.bids
+        };
+        assert_eq!(respond(invitation.clone()), respond(hidden.clone()));
+    }
+}
+
+#[test]
+#[ignore = "fixed private cross-play on synthetic opening opportunities"]
+fn cross() {
+    for block in (480..864).step_by(12) {
+        let rows: Vec<_> = (block..block + 12)
+            .into_par_iter()
+            .map(|i| row(i).unwrap())
+            .collect();
+        for r in rows {
+            println!("{r}");
+        }
+    }
+}

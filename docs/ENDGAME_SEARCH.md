@@ -1126,3 +1126,36 @@ at four tricks, 0.981 [0.953, 1.010] at six and 0.981 [0.957, 1.006]
 at seven. All 3,072 results still matched. Building the table took 307 ms,
 excluded from these ratios. Keep the table offline. The four-trick gain
 does not extend reliably to the six-trick bidding fallback.
+
+## Who volunteers when the asker expects trust?
+
+Cross the asker's expectation with the other players' actual response.
+On 384 fresh synthetic opportunities (Vraag prefix indices 480 through
+863, 96 per position) compare four choices on the same actor-local
+32-sweep all-action review. The first three expect each extra trick
+of estimated personal contribution to multiply relative hand weight by
+1, 2 (reference), or 4. All retain evidence from the existing auction.
+The fourth uses the open partnership calculation. These are sensitivity
+controls. No multiplier is calibrated to people.
+
+After locking all four actions, play a Vraag on **every** board with
+each of the three private response styles independently. Apply the
+style only while joining this particular invitation is legal. Play
+every distinct non-ask choice normally. Keep the same deal and phase
+streams. No player receives another's type or hand. Subsequent choices
+use private Rust A at 16 bidding and eight card sweeps. Record joins
+before displacement as well as standing partnerships. Score the
+chosen actions on all 384 boards and compare the estimated Vraag
+value with its intervention outcome. The main diagnostic is how actual
+trust changes volunteering and the asker's realized points on a fixed
+invitation. Show changes for estimated contribution up to three, over
+three through four and above four, without applying these descriptive
+bins to bids. Pair by original deal, resampling within opening position
+10,000 times. These are fixed-work comparisons, not clock benchmarks.
+
+Use the release test executable with feature `ending-clock` and
+`table::positions::double_dummy::offer::bid_dd::trust::cross` with
+`--exact --ignored --nocapture --test-threads=1`. Each trust row gives
+index, seed, seat, prior passes, strength proxy, three triples (points,
+final contract code, ever joined) and four triples (action, predicted
+Vraag points, alternate score or zero for an ask).

@@ -10,6 +10,8 @@ thread_local! {
 
 #[path = "partnership.rs"]
 mod partnership;
+#[path = "trust.rs"]
+mod trust;
 
 fn tail(mut pos: Position, mut hands: [Hand; 4]) -> Result<u8, String> {
     while pos.left > 24 {
@@ -110,7 +112,17 @@ fn prefix(index: usize, target: usize) -> Result<(u64, Game), String> {
     Err(format!("no reachable prefix {index} {target}"))
 }
 
-fn settle(mut g: Game, root: usize, seed: u64) -> Result<(i32, u8), String> {
+fn settle(g: Game, root: usize, seed: u64) -> Result<(i32, u8), String> {
+    let (points, kind, _) = play_out(g, root, seed, step)?;
+    Ok((points, kind))
+}
+
+fn play_out(
+    mut g: Game,
+    root: usize,
+    seed: u64,
+    mut next: impl FnMut(&mut Game, u64) -> Result<(), String>,
+) -> Result<(i32, u8, bool), String> {
     let actor = g.actor().unwrap() as usize;
     g.step(root)?;
     while g.phase != Phase::Done {
@@ -122,7 +134,7 @@ fn settle(mut g: Game, root: usize, seed: u64) -> Result<(i32, u8), String> {
             Phase::Done => unreachable!(),
         };
         let key = seed.rotate_left(29) ^ 0xcf79_917d_1050_0000 ^ slot as u64;
-        step(&mut g, key)?;
+        next(&mut g, key)?;
     }
     let kind = match g.spec.map(|s| s.kind) {
         None => 0,
@@ -130,7 +142,11 @@ fn settle(mut g: Game, root: usize, seed: u64) -> Result<(i32, u8), String> {
         Some(ContractKind::VraagAlone) => 2,
         _ => 3,
     };
-    Ok((g.scores()?[actor] as i32, kind))
+    Ok((
+        g.scores()?[actor] as i32,
+        kind,
+        g.bids.iter().any(|b| b.1.action == BidAction::Meegaan),
+    ))
 }
 
 fn compare(index: usize, target: usize, ms: u64) -> Result<(), String> {

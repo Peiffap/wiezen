@@ -10,6 +10,16 @@ pub(crate) struct Model {
 }
 
 impl Model {
+    // Sensitivity control only. Keep the prior fixed at one when using
+    // this curve. No updates from observations and no trick threshold.
+    #[cfg(feature = "ending-clock")]
+    pub(crate) fn slope(beta: f64) -> Self {
+        Self {
+            rates: [0.5; 2],
+            ratio: std::array::from_fn(|i| (beta * (i as f64 / 12. - 13. / 4.)).exp2()),
+        }
+    }
+
     pub(crate) fn fit(rows: &[(f64, [bool; 2])]) -> Self {
         assert!(!rows.is_empty());
         let rates = [0, 1].map(|i| {
