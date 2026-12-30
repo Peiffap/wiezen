@@ -281,7 +281,13 @@ fn team(pos: Position, slot: usize, single: bool) -> u8 {
     }
 }
 
-fn finish(mut g: Game, seed: u64, mode: Mode, players: u8, ms: u64) -> Result<String, String> {
+fn finish(
+    mut g: Game,
+    seed: u64,
+    mode: Mode,
+    players: u8,
+    clocks: [u64; 2],
+) -> Result<String, String> {
     let d = g.position().spec.declarer.0 as usize;
     let mut calls = [0; 2];
     let mut us = [0u128; 2];
@@ -296,6 +302,7 @@ fn finish(mut g: Game, seed: u64, mode: Mode, players: u8, ms: u64) -> Result<St
         let (key, alias) = budget::sweep_seeds(seed, g.records.len() as u64);
         let mut action = options.cards().next().ok_or("no available card")?.index() as usize;
         if options.len() > 1 {
+            let ms = clocks[k];
             let row = if k == 0 {
                 private(&g, key, ms)?
             } else {
@@ -336,6 +343,8 @@ pub(in crate::table) fn solver_match(
         (false, false, None) => "match",
         (true, false, None) => "long",
         (false, true, None) => "seat",
+        (false, false, Some("natural_short")) => "natural_short",
+        (false, false, Some("mixed_short")) => "mixed_short",
         (true, false, Some("natural")) => "natural_long",
         (true, false, Some("mixed")) => "mixed_long",
         (false, false, Some("natural")) => "natural",
@@ -353,7 +362,10 @@ pub(in crate::table) fn solver_match(
 fn matches(study: &str) -> Result<(), String> {
     assert_eq!(rayon::current_num_threads(), 1);
     let mut n = 0;
-    if matches!(study, "natural" | "mixed" | "natural_long" | "mixed_long") {
+    if matches!(
+        study,
+        "natural" | "mixed" | "natural_long" | "mixed_long" | "natural_short" | "mixed_short"
+    ) {
         return natural(study);
     }
     let (base, ms, count, boards) = match study {
@@ -385,7 +397,13 @@ fn matches(study: &str) -> Result<(), String> {
             } else {
                 team(g.position(), slot, single)
             };
-            games[slot] = finish(g.clone(), seed ^ 0xad12_b7aa_b201_005e, mode, players, ms)?;
+            games[slot] = finish(
+                g.clone(),
+                seed ^ 0xad12_b7aa_b201_005e,
+                mode,
+                players,
+                [ms; 2],
+            )?;
         }
         let tag = if study == "long" { "match" } else { study };
         println!("{tag} {seed} {}{}", n % 3, games.concat());
@@ -419,7 +437,10 @@ fn one_seat_per_role() {
 // the solver. One line for every board, even with no eligible contract.
 fn natural(study: &str) -> Result<(), String> {
     let mixed = study.starts_with("mixed");
-    let variants: &[(Mode, u64)] = if study.ends_with("_long") {
+    let short = study.ends_with("_short");
+    let variants: &[(Mode, u64)] = if short {
+        &[(Mode::Fast, 20)]
+    } else if study.ends_with("_long") {
         &[(Mode::Fast, 20), (Mode::Fast, 100)]
     } else {
         &[(Mode::Fast, 20), (Mode::Bids, 20), (Mode::History, 20)]
@@ -427,8 +448,8 @@ fn natural(study: &str) -> Result<(), String> {
     let base = match study {
         "natural" => 0xebde_0000_0000_0000u64,
         "mixed" => 0xebdf_0000_0000_0000,
-        "natural_long" => 0xebe0_0000_0000_0000,
-        "mixed_long" => 0xebe1_0000_0000_0000,
+        "natural_long" | "natural_short" => 0xebe0_0000_0000_0000,
+        "mixed_long" | "mixed_short" => 0xebe1_0000_0000_0000,
         _ => unreachable!(),
     };
     let mut eligible = 0;
@@ -478,7 +499,7 @@ fn natural(study: &str) -> Result<(), String> {
                     seed ^ 0xad12_b7aa_b201_005e,
                     mode,
                     team(pos, seat, true),
-                    ms,
+                    if short { [100, ms] } else { [ms; 2] },
                 )?;
             }
         }

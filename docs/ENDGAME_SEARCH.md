@@ -642,3 +642,38 @@ is uniform solver seat points against Rust A at 100 ms. Also estimate
 the change in that advantage from 20 ms using the paired board results.
 Keep the auction populations separate. The width of each interval
 matters when interpreting a change of sign.
+
+| Mean solver seat points (95%) | Rust A bidding | Mixed bidding |
+|---|---:|---:|
+| Eligible deals | 123/512 | 132/512 |
+| 100 ms | +0.037 (−0.089, +0.165) | +0.180 (+0.032, +0.337) |
+| 20 ms | +0.075 (−0.089, +0.232) | +0.017 (−0.140, +0.165) |
+| Paired change at 100 ms | −0.039 (−0.218, +0.155) | +0.163 (−0.044, +0.388) |
+
+The solver finished ahead on 27 deals and behind on 16 at 100 ms
+after Rust A bidding. The mixed counts were 29 and 18. Including all
+other auctions as ties gave +0.009 and +0.046 points per deal respectively.
+No 100 ms call missed a decision. Removing the two mixed boards with
+overruns gave +0.185. At 20 ms Rust A missed five calls in the first
+panel. Removing all clock flags from the paired comparison left changes
+of −0.040 and +0.167. On mixed seed 16996866468672962750, the solver
+tied at 20 ms and lost four points on average at 100 ms. Its side failed
+for −6 in both declaring roles and conceded +2 in both defensive roles.
+Neither panel establishes that longer clocks change the solver advantage.
+
+### Can one seat use a smaller budget?
+
+The matched test gave all players more time together. To isolate the
+cost of shortening just the solver clock, use the same release command
+with `m.solver_match(panel="natural_short")` and `panel="mixed_short"`.
+Replay the same auctions and seven-trick prefixes. Keep Rust A at 100 ms
+on all three seats and allow the solver 20 ms. Play one game per solver
+role. Match every board ID, bidding mask, eligibility and role assignment
+to the archived matched-clock records. Reuse their 100 ms outcomes as
+the paired control. Report the short solver's mean seat points and the
+paired change from the original 100 ms solver on the same deals, including
+all flags and ties. Bootstrap complete deals within panel as before.
+Report elapsed search time per decision separately. A fivefold change
+in allowance need not produce a fivefold change in actual search time.
+These are previously examined deals, with the control played in a
+different session. An interval around zero does not establish parity.
