@@ -29,7 +29,24 @@ struct View {
     reference: usize,
 }
 
-fn view(g: &Game, key: u64, target: usize, prior: &BidLikelihood) -> Result<View, String> {
+const TRAINED: Rule = Rule {
+    center: 5.5,
+    per_pass: 0.125,
+    price: 0.25,
+};
+
+impl Rule {
+    fn rate(self, t: f64, gap: f64, passes: usize) -> f64 {
+        sigmoid((t - self.center - self.per_pass * passes as f64) / 0.6 + self.price * gap)
+    }
+}
+
+fn price(
+    g: &Game,
+    mut plan: Plan<'_>,
+    target: usize,
+    prior: &BidLikelihood,
+) -> Result<(f64, f64, usize, u64), String> {
     let seat = g.actor().unwrap();
     let t = potential(g.auction, seat, g.hands[seat as usize])?;
     let mut work = Policy::RustA.work();
@@ -37,20 +54,28 @@ fn view(g: &Game, key: u64, target: usize, prior: &BidLikelihood) -> Result<View
     work.auction.likelihood = Some(prior.clone());
     // Avoid reintroducing the live exponential tilt in simulated responses.
     work.auction.convention = Default::default();
-    let mut plan = Plan::timed(Instant::now(), 1, key);
     plan.review = true;
-    plan.fixed = 16;
     let mut review = baseline::Review::default();
     baseline::select(g, plan, &mut work, Some(&mut review))?;
     assert_eq!(review.actions.len(), g.legal().len());
-    assert!(review.actions.iter().all(|r| r.2 == 16));
+    let alt_count = review.actions[0].2;
+    assert!(alt_count > 0 && (plan.fixed == 0 || alt_count == plan.fixed));
+    assert!(review.actions.iter().all(|r| r.2 == alt_count));
     let alt = review.actions.iter().find(|r| r.0 != target).unwrap();
     let gap = review.actions.iter().find(|r| r.0 == target).unwrap().1 - alt.1;
+    Ok((t, gap, alt.0, alt_count as u64))
+}
+
+fn view(g: &Game, key: u64, target: usize, prior: &BidLikelihood) -> Result<View, String> {
+    let mut plan = Plan::timed(Instant::now(), 1, key);
+    plan.review = true;
+    plan.fixed = 16;
+    let (t, gap, alternative, _) = price(g, plan, target, prior)?;
     let reference = baseline::select(g, plan, &mut Policy::RustA.work(), None)?;
     Ok(View {
         t,
         gap,
-        alternative: alt.0,
+        alternative,
         reference,
     })
 }
@@ -132,7 +157,7 @@ impl Case {
         let v = &self.views[role];
         rule.map_or_else(
             || f64::from(v.reference == 53 + role),
-            |p| sigmoid((v.t - p.center - p.per_pass * self.passes as f64) / 0.6 + p.price * v.gap),
+            |p| p.rate(v.t, v.gap, self.passes),
         )
     }
 
@@ -231,11 +256,7 @@ fn joint_policy() -> Result<(), Box<dyn std::error::Error>> {
     let (mut frozen, panels) = match std::env::var("WIEZEN_JOINT_REPLICATE") {
         Err(std::env::VarError::NotPresent) => (None, vec![(8192, 192), (12288, 192)]),
         Ok(flag) if flag == "1" => {
-            let a = Some(Rule {
-                center: 5.5,
-                per_pass: 0.125,
-                price: 0.25,
-            });
+            let a = Some(TRAINED);
             let b = Some(Rule {
                 center: 5.5,
                 per_pass: 0.125,
@@ -355,4 +376,85 @@ fn view_is_private_and_reach_is_joint() {
     c.views[1].t = 3.;
     assert_eq!(c.evaluate(INITIAL), [0.5, 0.25, 0.25, 0.25, 2.5, 2.5]);
     assert_eq!(candidates(3.).len(), 27);
+}
+
+// Charge the hand feature, all competing bids and the choice probability
+// inside one clock. Integrate both outcomes afterwards, never pick by score.
+#[test]
+#[ignore = "timed first invitation with ordinary private responders"]
+fn selective_clock() -> Result<(), Box<dyn std::error::Error>> {
+    let input = std::fs::read_to_string(std::env::var("WIEZEN_RANGE_INPUT")?)?;
+    let prior = choice::conditional_pass(&input, invite)?;
+    let rows = (20480..20608usize)
+        .into_par_iter()
+        .map(|i| prefix(i, 53))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut locked = Vec::new();
+    for (i, (seed, g)) in rows.into_iter().enumerate() {
+        let mut us = [0; 2];
+        let mut draws = [0; 2];
+        let key = seed ^ 0xad40_b315_41cd_81d5;
+        let mut reference = 52;
+        let mut alternate = 52;
+        let mut t = 0.;
+        let mut q = [0.; 2];
+        for j in 0..2 {
+            if let Some(path) = std::env::var_os("WIEZEN_BID_COOL") {
+                while std::path::Path::new(&path).try_exists()? {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+            }
+            let k = (i / 4 + j) % 2;
+            let now = Instant::now();
+            let plan = Plan::timed(now, 250, key);
+            let result = if k == 0 {
+                let mut work = Policy::RustA.work();
+                baseline::select(&g, plan, &mut work, None).map(|id| {
+                    reference = id;
+                    draws[0] = work.auction.draws + work.auction.confirmations;
+                })
+            } else {
+                price(&g, plan, 53, &prior).map(|(strength, gap, alt, n)| {
+                    q = [TRAINED, INITIAL[0].unwrap()].map(|p| p.rate(strength, gap, g.bids.len()));
+                    t = strength;
+                    alternate = alt;
+                    draws[1] = n;
+                })
+            };
+            us[k] = now.elapsed().as_micros();
+            if let Err(e) = result {
+                if e != "bid budget expired before a complete comparison" {
+                    return Err(e.into());
+                }
+            } else {
+                assert!(draws[k] > 0);
+            }
+        }
+        println!(
+            "locked {i} {seed} {reference} {alternate} {t} {} {} {} {} {} {}",
+            q[0], q[1], us[0], us[1], draws[0], draws[1]
+        );
+        locked.push((g, seed, reference, alternate));
+    }
+    for (b, group) in locked.chunks(8).enumerate() {
+        let scored = group
+            .par_iter()
+            .map(|(g, seed, a, b)| {
+                let mut memo = HashMap::new();
+                let mut s = String::new();
+                for id in [*a, *b, 53] {
+                    if let std::collections::hash_map::Entry::Vacant(slot) = memo.entry(id) {
+                        slot.insert(settle(g.clone(), id, *seed)?);
+                    }
+                    let (score, kind) = memo[&id];
+                    s += &format!(" {score} {kind}");
+                }
+                Ok::<_, String>(s)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for (i, s) in scored.iter().enumerate() {
+            println!("earned {}{s}", 8 * b + i);
+        }
+    }
+    Ok(())
 }

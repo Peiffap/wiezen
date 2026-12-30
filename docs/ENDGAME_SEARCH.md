@@ -1994,3 +1994,33 @@ time changed only 32 choices and 14 settlements, seven gains and
 seven losses. The practical loss boundary remains inside the primary
 interval. Keep private play and test whether cheap solver estimates
 can screen out easy cases without losing the close decisions.
+
+Exploratory cross-play on the same 768 opportunities held the next
+bidder fixed. Switching the current asker to the trained one gained
++0.582 [+0.212, +0.958] with the initial responder, +0.762 [+0.384,
++1.147] with the trained responder, and +0.438 [+0.045, +0.843] with
+current replies. The trained and initial askers were within 0.04
+points of each other under each style. The three comparisons reuse
+deals and are not independent replications.
+
+### Does selective asking survive a clock?
+
+Run `joint::selective_clock` in the same isolated release test binary
+as `joint_policy`, using the same offline training input. Use 128 new
+opportunities, indices 20480–20607. Each of the four opening positions
+gets 32 trials. Prepare ordinary private prefixes and lock all choices
+before scoring. Run the two methods sequentially at 250 ms each,
+alternating order within opening position. Time hand estimation,
+reading prior passes, full menu search and the invitation probabilities
+together. The pre-trained prior is loaded once. The reference keeps its
+usual shortlisting. The challenger estimates every alternative because
+the trained rule needs a common comparison with Vraag. The initial
+rule uses that same search. Fall back to Pass on incomplete decisions.
+
+Play out each different branch once with the same private continuations
+as before. Integrate the choice probabilities for both frozen rules.
+Report all deals, errors, late calls and mean seat points relative to
+the current player. The primary comparison is trained versus current.
+Use 10,000 paired whole-deal resamples by position with seed 20261230.
+A lower 95% bound below −0.05 leaves material harm open. This short
+screen cannot establish human compatibility or transfer to long clocks.
