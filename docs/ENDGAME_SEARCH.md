@@ -1203,3 +1203,32 @@ Use `table::positions::double_dummy::offer::bid_dd::trust::listeners`
 with the same release test options. Rows give index, seed, seat, prior
 passes, strength, three source choices, Pass and Meegaan (points, final
 code), then five triples (action, forecast for joining, actual points).
+
+### Results on 384 first responses
+
+On the invitations made voluntarily by each synthetic bidder, the
+following are the first responder's points relative to Rust A per offer.
+Brackets are paired 95% resampling intervals. Sources overlap.
+
+| Asker | Offers | A joins | More trusting joins | More trusting vs A | Open vs A | Tail vs A |
+|---|---:|---:|---:|---:|---:|---:|
+| Neutral | 215 | 61 | 110 | −1.89 [−3.17, −0.73] | −1.27 | −0.47 |
+| Reference | 144 | 43 | 71 | −1.69 [−3.25, −0.33] | −1.08 | −0.26 |
+| Stronger | 126 | 37 | 66 | −1.42 [−2.72, −0.21] | −0.97 | −0.23 |
+
+The all-deal interaction was +0.995 [+0.401, +1.633]. Why positive
+when the trusting responder lost points? On 118 invitations made only
+by the neutral source, extra trust lost 383 total points against the
+neutral listener. On the 29 made only by the stronger source it lost
+one. The other 237 deals cancel. Selectivity mostly removed opportunities
+to be hurt. This is different from winning more on the remaining offers.
+
+On reference asks the more trusting listener overpredicted the value of
+joining by 2.76 points on average, against 0.90 for A. Of 244 points lost
+relative to A, 54 came from 30 extra joins, 79 from two dropped joins
+and 111 from 11 changes between other actions. On deal 1122 the stronger
+listener bid Misérie for −21 while passing scored +10. On 1330 it passed
+for +6 while A's Piccolo lost 20. Both cases had two prior passes.
+Keep the entire menu in future comparisons. These are synthetic decisions
+from the fixed-work experiment at `590f1f2`. Human calibration is still
+open under [the separate validation design](HUMAN_VRAAG_VALIDATION.md).
