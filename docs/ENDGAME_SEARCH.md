@@ -1537,3 +1537,56 @@ values for **every** representative. Alternate order by 64-position
 block and report warm throughput ratios with paired block intervals.
 Report setup separately. This cannot measure strength or include the
 cost of generating and weighting a player's possible layouts.
+
+## Reading a voluntary rank without splitting the search
+
+In the earlier high vs low comparison, a partner followed with a different
+physical card in 552/2,220 leads, 124/706 follows, 39/283 plays when void
+with trump available and 82/555 discards. Denominators require the partner
+to have a turn left. In 569 cases only the partner remained, removing the
+possibility of an intervening reply. In 89 of these the partner changed
+cards, including 42 changes of suit. An opponent still had a turn in 4,728
+of all 7,099 cases. The archive records partner responses only. This is
+sensitivity to a physical play, not evidence that anyone read a convention.
+
+[Bridge defenders signal count](https://intobridge.com/blog/lias-carding-explained/)
+even with dummy visible. [Policy based inference in Skat](https://ieee-cog.org/2019/papers/paper_123.pdf)
+suggests evaluating the observed choice under each hypothetical hand.
+Test a narrow, deliberately imperfect version. The convention concerns the
+number of cards of the suit held **immediately before** this play.
+
+* **Random rank** chooses uniformly within the selected group.
+* **High on even** plays the highest member on even length and lowest on
+  odd length with probability 3/4. Otherwise it chooses uniformly.
+* **High on odd** reverses the preference with the same noise.
+
+In the ignored Rust test `decisions::rank_signal::rank_reading`, assign
+4,096 scripted joined Vraag deals from 0xec13000000000000. Rotate partner
+offset, four to six tricks remaining and first through third play of the
+trick. The next seat can be a partner or opponent. A fourth card would
+end the trick and change who leads. Record skipped deals. Keep singletons,
+forced decisions and ties. Choose the group once with 32 private draws.
+Average over **all** its physical members with the three probabilities
+above. Keep the existing public-winner exceptions.
+
+The next player sees one physical card. On up to 128 distinct possible
+layouts from that seat, add the card back to the sender's hypothetical
+hand and reconstruct the legal group as it was before play. Compare
+sampled double dummy with rank ignored, high on even and high on odd.
+Multiply each layout's weight by the assumed probability of that rank
+divided by its chance under uniform choice within the reconstructed group.
+A singleton has ratio one. The receiver never learns the actual group,
+sender type or hand. This isolates an adjustment relative to random
+carding. It omits the probability of choosing the group itself, so treat
+calibration as an empirical question.
+
+The primary comparison is the change in mean squared error for the
+probability of even length when the sender and listener both use high on
+even, relative to ignoring rank. Retain all reached cases. Also report
+reversed and random senders, partner versus opponent and contexts, choice
+changes and paired receiver points. Settle different choices with the same
+fresh private eight-draw continuation streams. Identical choices contribute
+zero to the difference without replay. Report only differences. Use 10,000
+paired resamples by deal with seed 20261230. A system that helps both sides
+read cards can leak information. This experiment assesses the immediate
+reader, leaving full-table, repeated and human signalling for separate tests.

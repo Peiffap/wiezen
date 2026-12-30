@@ -400,3 +400,7 @@ fn role_control_uses_real_auction() {
     }
     panic!("expected at least one joined Vraag")
 }
+
+#[cfg(test)]
+#[path = "rank_signal.rs"]
+mod rank_signal;
