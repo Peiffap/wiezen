@@ -550,3 +550,25 @@ interval as the first one-seat test. The primary result uses these new
 deals alone. Retain all misses, overruns and ties. No tuning on this set.
 Both panels use the same fields as the earlier seat rows with a leading
 panel name and one work block pair per game.
+
+| 20 ms comparison | Deals | Mean seat points (95%) | Better / tied / worse |
+|---|---:|---:|---:|
+| Both solver seats, original boards | 384 | +0.112 (−0.016, +0.241) | 78 / 252 / 54 |
+| Extra effect beyond two individual switches | 384 | +0.008 (−0.109, +0.128) | 56 / 267 / 61 |
+| Single solver seat, fresh boards | 1,536 | +0.161 (+0.120, +0.202) | 424 / 863 / 249 |
+
+The fresh result stayed positive at every partner offset. Omitting any
+one board left +0.157 to +0.164. Removing all 27 boards with clock
+flags left +0.162. The solver missed 4 and overran 22 of 20,707 calls.
+Rust A missed 10 and overran 42 of 60,770. The worst board for the
+solver was 16995740568766120543. The declaring side scored −6 with
+either solver declarer and +3 or +2 against a solver defender. The
+−4.25 average loss counts in full.
+
+A private partner was enough to see an advantage in the last six
+tricks on these scripted partnerships. The separate interaction estimate
+is imprecise. On seed 16995459093789409393 the extra effect was −5.
+The two solvers declaring together scored −6, exactly what the asker
+alone achieved, even though changing just the partner had scored +2.
+The all-private result was −8. A useful next test is to let private
+players select the partnerships themselves before intervening.
