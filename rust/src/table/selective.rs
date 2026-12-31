@@ -400,4 +400,4 @@ fn forecasting_weights_cannot_see_other_hands() {
 mod compare;
 mod solver;
 
-mod signals;
+pub(crate) mod signals;

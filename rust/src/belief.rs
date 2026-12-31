@@ -19,6 +19,8 @@ impl LikelihoodScale {
 
 #[derive(Clone, Debug)]
 pub(super) struct Belief {
+    #[cfg(all(test, feature = "rl"))]
+    pub reader: Option<std::sync::Arc<crate::table::Reader>>,
     scores: [[i16; 52]; 4],
     pub follows: Option<FollowCounts>,
     pub ordered: Option<ordered::Model>,
@@ -64,6 +66,8 @@ impl FollowCounts {
 impl Default for Belief {
     fn default() -> Self {
         Self {
+            #[cfg(all(test, feature = "rl"))]
+            reader: None,
             scores: [[0; 52]; 4],
             follows: None,
             ordered: None,
@@ -116,6 +120,12 @@ impl Belief {
                 },
                 root,
             );
+        }
+        #[cfg(all(test, feature = "rl"))]
+        if root {
+            if let Some(reader) = &self.reader {
+                return Ok(reader.weight(hands, observer));
+            }
         }
         Ok(self.weight(hands, observer))
     }

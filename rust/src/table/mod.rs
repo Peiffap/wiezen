@@ -49,3 +49,5 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 #[cfg(test)]
 mod selective;
+#[cfg(test)]
+pub(crate) use selective::signals::Reader;

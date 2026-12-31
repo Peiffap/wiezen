@@ -24,6 +24,7 @@ fn context(g: &Game, card: Card) -> usize {
 
 // Store no hidden hands in a public frame. Reconstruct the acting hand
 // from the receiver's proposed remaining cards plus observed plays.
+#[derive(Clone)]
 struct Frame {
     g: Game,
     shown: Card,
@@ -285,3 +286,65 @@ fn legal_choices_only_and_no_hidden_cards() {
     }
 }
 mod messages;
+
+pub(crate) struct Reader {
+    auction: Belief,
+    frames: Vec<Frame>,
+    weights: Weights,
+}
+impl std::fmt::Debug for Reader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reader")
+            .field("plays", &self.frames.len())
+            .finish_non_exhaustive()
+    }
+}
+impl Reader {
+    pub(crate) fn weight(&self, h: &[Hand; 4], obs: u8) -> f64 {
+        self.auction.weight(h, obs) * likelihood(&self.frames, h, obs, &self.weights)
+    }
+}
+
+pub(super) struct Context {
+    frames: Vec<Frame>,
+    weights: Weights,
+}
+impl Context {
+    pub(super) fn fit() -> Result<Self, Box<dyn std::error::Error>> {
+        let text = std::fs::read_to_string(std::env::var("SELECTIVE_DEALS")?)?;
+        Ok(Self {
+            frames: vec![],
+            weights: train(&text)?,
+        })
+    }
+    pub(super) fn len(&self) -> usize {
+        self.frames.len()
+    }
+    pub(super) fn clear(&mut self) {
+        self.frames.clear();
+    }
+    pub(super) fn observe(&mut self, g: &Game, id: usize) {
+        if g.phase == Phase::Play {
+            self.frames.push(Frame::new(g, Card::from_index(id as u8)));
+        }
+    }
+    pub(super) fn prior(&self, g: &Game, model: &Model) -> Belief {
+        assert_eq!(self.frames.len(), g.records.len());
+        // Retain the cheaper rank model for simulated actors. Only the
+        // actual chooser reconstructs hypothetical menus from public play.
+        let mut b = model.posterior(g, true);
+        b.reader = Some(std::sync::Arc::new(Reader {
+            auction: model.posterior(g, false),
+            frames: self.frames.clone(),
+            weights: self.weights,
+        }));
+        b
+    }
+    #[cfg(test)]
+    pub(super) fn empty() -> Self {
+        Self {
+            frames: vec![],
+            weights: [[0.; 10]; 12],
+        }
+    }
+}

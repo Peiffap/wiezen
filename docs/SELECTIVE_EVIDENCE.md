@@ -60,9 +60,8 @@ Run table::selective::compare::clocks on one quiet worker. Pass
 SELECTIVE_DEALS and a new SELECTIVE_CHOICES file. After checking all
 up to 336 rows against the replayed panel, run table::selective::compare::judge with the same inputs.
 The judge uses the shared paired private evaluation on a new sample and
-reports the new fit's weighted and unweighted points. The uniform result
-is particularly important because the weighted judge shares the candidates'
-model. Show each method's paired gains against the deployed player and
+reports weighted and unweighted points. The judge uses the simpler rank and auction prior. The uniform result
+is important because the judge and challengers share the auction fit. Show each method's paired gains against the deployed player and
 the direct solver minus weighted private difference, including ties,
 failures to solve, sample counts and uncertainty by deal. No switch from
 one favourable depth cell or on the strength of a sampling speedup alone.
@@ -130,3 +129,18 @@ The paired difference was +0.00028 ± 0.00141. Assuming the signal when
 the actual player chose randomly increased the partner's error by
 0.00752 ± 0.00104. Keep random execution and test the learned reader
 separately. No point gain follows from these prediction results alone.
+
+
+### Matched one-second comparison
+
+Before starting any clocks we selected the learned legal choice model
+above for both challengers. This is exploratory since the choice used
+ownership forecasts on the same evaluation panel. Both methods build
+weights inside the decision budget. Only the public action history and
+fixed coefficients are prepared ahead. A public frame has no private
+hands. Reconstruct the menu using the proposed holding of each past
+actor, omitting the observer. The private challenger retains the
+inexpensive rank approximation during its own hypothetical replies.
+The solver plays the sampled layout with all hands visible internally.
+Actual unseen hands are unavailable to both players. No ten-second cases
+are scheduled, and no experimental mode is added to the app.

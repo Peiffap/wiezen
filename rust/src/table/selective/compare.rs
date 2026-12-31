@@ -33,10 +33,15 @@ struct Pick {
     us: u128,
 }
 
-fn private(g: &Game, model: Option<&Model>, key: u64, ms: u64) -> Result<Pick, String> {
+fn private(
+    g: &Game,
+    model: Option<(&Model, &signals::Context)>,
+    key: u64,
+    ms: u64,
+) -> Result<Pick, String> {
     let start = Instant::now();
     let plan = Plan::timed(start, ms, key);
-    let prior = model.map(|m| m.posterior(g, true));
+    let prior = model.map(|(m, c)| c.prior(g, m));
     let mut e = baseline::evidence(g);
     e.belief = prior.as_ref();
     let cards = baseline::card_choices(g, false);
@@ -62,12 +67,23 @@ fn private(g: &Game, model: Option<&Model>, key: u64, ms: u64) -> Result<Pick, S
     Ok(pick)
 }
 
-fn exact(g: &Game, model: &Model, key: u64, ms: u64) -> Result<Pick, String> {
+fn exact(
+    g: &Game,
+    model: &Model,
+    context: &signals::Context,
+    key: u64,
+    ms: u64,
+) -> Result<Pick, String> {
     let start = Instant::now();
-    let backup = private(g, Some(model), key ^ 0x841d_27cc_e344_0000, 50.min(ms / 20))?;
+    let backup = private(
+        g,
+        Some((model, context)),
+        key ^ 0x841d_27cc_e344_0000,
+        50.min(ms / 20),
+    )?;
     let clock = Plan::timed(start, ms, key).budget();
     let p = g.position();
-    let b = model.posterior(g, true);
+    let b = context.prior(g, model);
     let bank = sampler(g)?;
     let cards: Vec<_> = baseline::card_choices(g, false).kept.cards().collect();
     let mut solver = solver::Search::new(p);
@@ -86,7 +102,7 @@ fn exact(g: &Game, model: &Model, key: u64, ms: u64) -> Result<Pick, String> {
                 swaps.insert(i, last);
             }
             let h = bank.indexed(idx, &mut rng)?;
-            let w = b.weight(&h, p.next);
+            let w = b.proposal_weight(&h, p.next, true, &g.played, g.exchange)?;
             let scores = solver.values(p, h, &cards)?;
             budget::check_time()?;
             Ok((w, scores))
@@ -164,7 +180,26 @@ fn clocks() -> Result<(), Box<dyn std::error::Error>> {
     let mut file = std::io::BufWriter::new(std::fs::File::create_new(std::env::var(
         "SELECTIVE_CHOICES",
     )?)?);
+    let mut context = signals::Context::fit()?;
+    let mut current = None;
     for (n, k, g) in cases {
+        if current != Some(n) {
+            context.clear();
+            current = Some(n);
+        }
+        // Incremental public record as in a table. No actual private cards
+        // enter the history or the reader. Both are given the same frames.
+        let mut replay = Game::deal(BASE + 2048 + n as u64);
+        for &id in &paths[n] {
+            if replay.records.len() == g.records.len() {
+                break;
+            }
+            if replay.records.len() >= context.len() {
+                context.observe(&replay, id);
+            }
+            replay.step(id)?;
+        }
+        assert_eq!(replay.records, g.records);
         let d = 13 - g.records.len() / 4;
         let key = 0xed7a_0000_0000_0000 + 16 * n as u64 + d as u64;
         let ms = 1000;
@@ -172,8 +207,8 @@ fn clocks() -> Result<(), Box<dyn std::error::Error>> {
         for j in ORDERS[(k + d) % 6] {
             out[j] = match j {
                 0 => private(&g, None, key, ms)?,
-                1 => private(&g, Some(&model), key, ms)?,
-                _ => exact(&g, &model, key, ms)?,
+                1 => private(&g, Some((&model, &context)), key, ms)?,
+                _ => exact(&g, &model, &context, key, ms)?,
             };
         }
         write!(file, "{n} {d} {ms} {}", positions::fingerprint(&g))?;
@@ -242,16 +277,19 @@ fn same_view_same_posterior_and_exact_winner() {
     let mut g = (0..100)
         .find_map(|seed| positions::replay(seed, &[53, 54, 52, 52]).ok())
         .unwrap();
+    let mut context = signals::Context::empty();
     while g.records.len() < 44 {
-        g.step(g.legal()[0]).unwrap();
+        let id = g.legal()[0];
+        context.observe(&g, id);
+        g.step(id).unwrap();
     }
     let mut rng = StdRng::seed_from_u64(151);
     let other = g.sample(&mut rng).unwrap();
     let model = Model {
         rates: std::array::from_fn(|_| std::array::from_fn(|i| i as f64 / 100.)),
     };
-    let x = exact(&g, &model, 123, 1000).unwrap();
-    let y = exact(&other, &model, 123, 1000).unwrap();
+    let x = exact(&g, &model, &context, 123, 1000).unwrap();
+    let y = exact(&other, &model, &context, 123, 1000).unwrap();
     assert_eq!(x.draws as u128, sampler(&g).unwrap().layouts());
     assert_eq!((x.draws, x.id, x.effective), (y.draws, y.id, y.effective));
     assert!(!x.fallback);
