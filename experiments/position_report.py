@@ -98,7 +98,8 @@ def method(engine, build):
         engine, ("Recorded player", "This run has no saved search description.")
     )
     policy = build.get("rust_a_auction")
-    signal = policy in ("vraag_signal_v1", "selective_vraag_v1")
+    selective = policy in ("selective_vraag_v1", "selective_vraag_v2")
+    signal = policy == "vraag_signal_v1" or selective
     if engine == "rust_a" and (policy == "paired_screen_v2" or signal):
         description = (
             "Full rollouts estimate the acting seat's final points. "
@@ -111,13 +112,18 @@ def method(engine, build):
             " Vraag suggests a stronger hand even after passes. The asker expects"
             " responders to take that signal into account."
         )
-    if policy == "selective_vraag_v1" and engine == "rust_a":
+    if selective and engine == "rust_a":
         description = (
             "While Vraag is legal, the trained asker compares it with the best "
             "alternative on shared deals using hand strength, earlier passes and "
             "the points gap. Later bids use paired screening and private replies. "
             "Card play uses private rollouts."
         )
+        if policy == "selective_vraag_v2":
+            description += (
+                " The longer fit gives the points gap twice its earlier weight."
+                " Passes inform the sampled hands without a separate penalty."
+            )
     if build.get("rank_grouping") in (
         "completed_tricks_v1",
         "winning_signals_v2",

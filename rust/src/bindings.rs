@@ -502,7 +502,6 @@ fn bids(
     }
     state.ranks.strict = contract_ranks;
     let mut history = Vec::new();
-    let bid_count = bids.len();
     for (seat, action, joins, trump) in bids {
         let prefix = state;
         let bid = state
@@ -557,7 +556,7 @@ fn bids(
                 },
             )?;
             if joint_ask && !plan.review && focus.is_none() {
-                auction::convention::select(state, hand, bid_count, plan.seed, &mut rows)?;
+                auction::convention::select(state, hand, plan.seed, &mut rows)?;
             }
             Ok::<_, String>(rows)
         })

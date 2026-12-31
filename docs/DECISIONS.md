@@ -9,8 +9,18 @@ unweighted comparison visible. This changes offline evaluation only.
 
 ## Reference bidder for invitations
 
-Use the jointly trained asker with the existing responder in Private
-rollouts. On 768 unseen, position-balanced opportunities against simulated
+Use the longer-trained asker (`selective_vraag_v2`) with the existing
+responder and private card play. On 16,384 fresh deals against the previous
+reference, changing one seat gained 0.01197 points per randomly assigned
+seat per deal (paired 95% interval +0.00949 to +0.01444). This includes
+unreached seats, overcalls and redeals. The next seat lost 0.00985 points
+on average. The [fixed-work study](https://github.com/Peiffap/wiezen/blob/8537e1c/docs/ASK_TRANSFER.md)
+used 32 bid sweeps and eight card sweeps. Longer clocks, all seats switching
+together and human partners remain separate questions. Preserve the old
+policy at `fe13311`. Keep review rankings based on estimated points.
+
+The first promotion compared the jointly trained asker with the earlier
+opportunistic player. On 768 unseen, position-balanced opportunities against simulated
 players, changing the asker gained 0.438 seat points per opportunity
 (95% paired interval +0.045 to +0.843). It asked 12.1% of the time versus
 40.5%, with estimated contribution 5.47 versus 4.05 tricks. Switching

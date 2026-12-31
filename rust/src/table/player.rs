@@ -252,23 +252,25 @@ fn joint_ask_depends_only_on_the_acting_hand_and_public_prefix() {
 fn joint_ask_matches_four_frozen_opening_positions() {
     use super::{baseline::Capture, positions};
     use crate::budget::Plan;
-    // First four held-out opportunities in the original joint benchmark.
-    // In particular, Solo without trump has its own coefficient.
-    for (passes, (skip, expected)) in [
-        (0, 0.8470703264531181),
-        (1, 0.07278344010183611),
-        (0, 0.27866645134727097),
-        (7, 0.08078289425390109),
+    use rand::RngExt;
+    // The first complete four-pass-position fixture from the held-out
+    // reference table at 8537e1c. Each prefix is replayed independently.
+    let seed = 0xebf2_0000_0000_0001;
+    let mut keys = super::table_rng(seed);
+    for (passes, expected) in [
+        0.0008455707572701773,
+        0.8360262883423719,
+        0.05753121484862466,
+        0.009337812029267055,
     ]
     .into_iter()
     .enumerate()
     {
-        let seed = 0xebed_0000_0000_0000 + (16384 + passes as u64) * 2048 + skip;
         let g = positions::replay(seed, &vec![52; passes]).unwrap();
         let mut work = Policy::RustA.work();
         work.capture = Capture::Requested;
-        let mut plan = Plan::timed(Instant::now(), 1, seed ^ 0xad40_b315_41cd_81d5);
-        plan.fixed = 16;
+        let mut plan = Plan::timed(Instant::now(), 1, keys.random());
+        plan.fixed = 32;
         baseline::select(&g, plan, &mut work, None).unwrap();
         let Capture::Bids(_, rows) = work.capture else {
             panic!()
