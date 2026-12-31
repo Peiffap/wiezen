@@ -5,7 +5,7 @@ from collections import Counter
 from html import escape
 
 from experiments.duplicate_wire import completed, validate
-from experiments.ordered_study.files import stamp
+from experiments.records import stamp
 from experiments.visit_cap import Ledger
 
 

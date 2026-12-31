@@ -1,5 +1,9 @@
 # Does auction evidence help the opening leader?
 
+> **Archived experiment.** Run the historical Python commands below in a separate
+> worktree at [dd74364](https://github.com/Peiffap/wiezen/tree/dd74364300041bbde4e4c45fc378e99e5093fc2b93cb64401e5088032adfb521).
+> Keep the original engine and data revisions specified for each run.
+
 Use only synthetic Rust teacher records from the [ordered validation study](ORDERED_AUCTION_VALIDATION.md).
 Keep the original sample of first voluntary plays intact. A first choice with
 a card already on the table is a different decision from the opening lead.

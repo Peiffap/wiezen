@@ -1,6 +1,6 @@
 """Freeze disjoint cohorts and verify recorded public steps from the Rust teacher."""
 
-from experiments.ordered_measure import check
+from experiments.records import check
 
 PURE = ("A", "V2", "G0", "G1", "G2")
 LAYOUTS = {arm: (arm,) * 4 for arm in PURE}

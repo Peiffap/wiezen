@@ -5,7 +5,7 @@ from statistics import correlation, fmean, variance
 
 import numpy as np
 
-from experiments.ordered_measure import check
+from experiments.records import check
 from rl.rotations import ORDERS
 
 FRACTION = 1 / 4

@@ -10,7 +10,7 @@ from test_duplicate_pilot import DEALS, SUCCESS, export, receipts
 
 from experiments import duplicate_pilot as p
 from experiments import duplicate_serial as s
-from experiments.ordered_study.files import lines
+from experiments.records import lines
 from rl.measurement import digest
 
 

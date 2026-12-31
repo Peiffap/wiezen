@@ -16,9 +16,8 @@ from experiments import duplicate_pilot as pilot
 from experiments import duplicate_wire as wire
 from experiments.duplicate_progress import Progress
 from experiments.fixed_build import capture
-from experiments.ordered_measure import check
-from experiments.ordered_study.files import lines, put, read, revision
 from experiments.quiet_pair import health, quiet
+from experiments.records import check, lines, put, read, revision
 from experiments.visit_cap import Ledger, uint
 from rl.measurement import digest
 

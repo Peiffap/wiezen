@@ -1,5 +1,9 @@
 # Does ordered bidding evidence help?
 
+> **Archived experiment.** Run the historical Python commands below in a separate
+> worktree at [dd74364](https://github.com/Peiffap/wiezen/tree/dd74364300041bbde4e4c45fc378e99e5093fc2b93cb64401e5088032adfb521).
+> Keep the original engine and data revisions specified for each run.
+
 This is a synthetic **development study** following the
 [validation protocol](ORDERED_AUCTION_VALIDATION.md). The overnight
 budget covers diagnostics. It cannot certify calibration, strength,

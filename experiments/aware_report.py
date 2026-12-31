@@ -6,7 +6,7 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from experiments.ordered_measure import check, estimate
+from experiments.records import check, estimate
 from rl.measurement import digest
 
 ARMS = ("A", "V2", "G0", "G1", "G2", "V16", "G16")

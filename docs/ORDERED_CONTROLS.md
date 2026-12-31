@@ -1,5 +1,9 @@
 # Does an earlier bid still matter after an overcall?
 
+> **Archived experiment.** Run the historical Python commands below in a separate
+> worktree at [dd74364](https://github.com/Peiffap/wiezen/tree/dd74364300041bbde4e4c45fc378e99e5093fc2b93cb64401e5088032adfb521).
+> Keep the original engine and data revisions specified for each run.
+
 This is a fixed synthetic audit alongside the [ordinary, matched
 observer study](ORDERED_MECHANISM.md). Scripted bidding makes the
 response measurable. It does not supply ground truth for a bidding

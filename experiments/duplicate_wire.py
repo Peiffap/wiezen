@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 
 from experiments.duel_report import trace_rows
-from experiments.ordered_measure import check
+from experiments.records import check
 from experiments.visit_cap import HEX, MAX, Ledger, uint
 from rl.duel import net
 from rl.measurement import valid_scores

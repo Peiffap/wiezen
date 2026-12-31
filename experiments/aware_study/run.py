@@ -9,8 +9,7 @@ from pathlib import Path
 
 from experiments.aware_report import sources
 from experiments.aware_review import CAP, price
-from experiments.ordered_measure import check
-from experiments.ordered_study.files import lines, put, revision, stamp
+from experiments.records import check, lines, put, revision, stamp
 from rl.measurement import digest
 
 from .panel import (

@@ -11,8 +11,8 @@ from typing import Iterable
 from experiments import duplicate_wire as wire
 from experiments.duplicate_precision import pilot
 from experiments.duplicate_progress import Progress
-from experiments.ordered_measure import check
 from experiments.quiet_pair import quiet
+from experiments.records import check
 from experiments.visit_cap import Ledger, uint
 from rl.rotations import rotations
 

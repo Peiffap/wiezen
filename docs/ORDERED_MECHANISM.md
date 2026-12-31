@@ -1,5 +1,9 @@
 # Does ordered bidding evidence help when public bids carry information?
 
+> **Archived experiment.** Run the historical Python commands below in a separate
+> worktree at [dd74364](https://github.com/Peiffap/wiezen/tree/dd74364300041bbde4e4c45fc378e99e5093fc2b93cb64401e5088032adfb521).
+> Keep the original engine and data revisions specified for each run.
+
 Freeze this design before testing. Use only synthetic development deals.
 The primary comparison is Rust A versus `ordered_outer_v2` at four
 likelihood worlds, width two, outer only. Keep the 5% mixture, scale two,
