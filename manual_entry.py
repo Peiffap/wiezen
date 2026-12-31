@@ -6,6 +6,8 @@ import rules
 import strategy
 from table_ui import table_component
 
+HAND_PHASES = ("expose", "redeal_hands")
+
 entry = table_component("wiezen_entry", "entry", "entry")
 
 
@@ -79,7 +81,7 @@ def choices(state, seat, other, refuse, selected):
         return
     for card in strategy.DECK:
         try:
-            if state.phase == "expose":
+            if state.phase in HAND_PHASES:
                 rules.validate_open_hands(
                     state.your_hand,
                     state.dealer,
@@ -98,7 +100,7 @@ def choices(state, seat, other, refuse, selected):
 
 def picker(field, seat, title, *, seats=(), refuse=False):
     state = st.session_state
-    limit = 13 if state.phase in ("hand", "expose") else 1
+    limit = 13 if state.phase in ("hand", *HAND_PHASES) else 1
     deal, phase = state.manual_key, state.phase
     token = f"{deal}-{state.play_revision}-{phase}-{seat}-{len(state.refused)}"
     other = {p: _draft(f"expose_{p}") for p in seats if p != seat}
@@ -107,7 +109,9 @@ def picker(field, seat, title, *, seats=(), refuse=False):
         known[p] = cards
     selected = _draft(field)
     locked = (
-        state.turned_card if state.phase == "expose" and seat == state.dealer else None
+        state.turned_card
+        if state.phase in HAND_PHASES and seat == state.dealer
+        else None
     )
 
     if locked and locked not in selected:
@@ -137,7 +141,7 @@ def picker(field, seat, title, *, seats=(), refuse=False):
         except (ValueError, TypeError):
             return
         state.entry_revision = revision
-        if phase == "expose":
+        if phase in HAND_PHASES:
             # Validate the full new selection, including clicks batched in the browser.
             try:
                 rules.validate_open_hands(
@@ -170,4 +174,53 @@ def picker(field, seat, title, *, seats=(), refuse=False):
             locked=locked,
             revision=state.entry_revision,
         ),
+    )
+
+
+def hand_fields(seats, pname):
+    state = st.session_state
+    exposed = state.phase == "expose"
+    title = "Exposed hand" if exposed else "Hand"
+    kind = "exposed " if exposed else ""
+    if state.dealer in seats:
+        state.setdefault(f"expose_{state.dealer}", state.turned_card)
+    seat = (
+        st.radio(
+            "Assign cards to",
+            seats,
+            format_func=pname,
+            horizontal=True,
+            key="draft_expose_seat",
+        )
+        if len(seats) > 1
+        else seats[0]
+    )
+    picker(f"expose_{seat}", seat, f"{title} · {pname(seat)}", seats=seats)
+    return {
+        seat: st.text_input(
+            f"{pname(seat)}'s 13 {kind}cards",
+            key=f"expose_{seat}",
+            placeholder="H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA",
+        )
+        for seat in seats
+    }
+
+
+def redeal_hands(entries):
+    """Complete a settled deal for the archive only. No new public facts."""
+    state = st.session_state
+    hands = {
+        seat: parse_cards(raw) if raw.strip() else [] for seat, raw in entries.items()
+    }
+    rules.validate_open_hands(
+        state.your_hand,
+        state.dealer,
+        state.turned_card,
+        hands,
+        state.declaration,
+        partial=True,
+    )
+    complete = {seat: cards for seat, cards in hands.items() if len(cards) == 13}
+    return strategy.review_remaining(
+        dict(hand=state.your_hand, played_records=[], open_hands=complete)
     )

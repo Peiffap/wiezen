@@ -1,5 +1,14 @@
 # Decisions
 
+## Review the auction after a redeal
+
+When everyone passes or an unjoined asker declines, Assist can record
+the other hands before rotating the dealer. Two more complete hands
+identify the fourth. Review can then analyse every bidder from their
+own perspective and separately show the actual deal. The revealed
+cards stay out of public bidding history. Skipping entry keeps the
+usual redeal. Neither path changes scores or the game number.
+
 ## Compare card choices from the acting player's view
 
 Use [paired expected seat points](EVALUATION.md#default-score-for-card-decisions)
