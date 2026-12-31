@@ -2209,3 +2209,32 @@ deployed bidder with private play. Also isolate each component, show
 next-seat deltas and adverse hands, and use the same paired intervals as
 above. Do not select by whether a join, branch change or score change
 happened. This comparison concerns one seat changing in synthetic play.
+
+### Equal-time result and independent replication
+
+On 1,024 unseen opportunities, longer training and the solver together
+changed the asker's score by −0.0005 points per opportunity (paired 95%
+interval −0.0267 to +0.0245). The longer fit alone gained 0.0107
+(−0.0130 to +0.0336). Adding the solver cost 0.0112 (−0.0254 to
++0.0002). These are ordinary intervals. All three still include zero
+after adjusting for the three comparisons. The next seat gained 0.0021
+(−0.0343 to +0.0397) with both changes.
+
+The bidder gained a little on average against each simulated style,
+while the solver lost a little against each. On deal 99,191 after three
+passes, the bidder gained 0.53 but the solver lost 4.42. Removing the
+two largest solver losses shrank its mean cost to 0.0038. Keep every
+deal in the primary result. The solver accepted 1,706 of 4,460 calls.
+Mean time per eligible card fell from 84.5 to 50.9 ms across the
+branches reached. External load exceeded the quiet thresholds in 78 of
+287 samples, so this is a descriptive cost comparison. One bid and one
+card in each arm ran late. Excluding affected deals left the combined
+estimate at −0.0005.
+
+Keep the reference unchanged. Repeat the same three comparisons with
+`joint::clock_match::replicate_clocks` on 4,096 fresh opportunities
+starting at 106,496. Use the same frozen fits, partners, time limits,
+order balance and paired analysis with 20,000 position-stratified
+resamples (seed 202612312). Report these separately from the original
+1,024. Score only the complete panel. Four times the data should roughly
+halve the interval widths if the variability stays similar.

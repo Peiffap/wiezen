@@ -151,11 +151,21 @@ fn paired(
 #[test]
 #[ignore = "equal-clock final comparison on unseen deals"]
 fn frozen_clocks() -> Result<(), Box<dyn std::error::Error>> {
+    compare_clocks(START, N)
+}
+
+#[test]
+#[ignore = "independent replication over four times as many new deals"]
+fn replicate_clocks() -> Result<(), Box<dyn std::error::Error>> {
+    compare_clocks(106_496, 4_096)
+}
+
+fn compare_clocks(start: usize, n: usize) -> Result<(), Box<dyn std::error::Error>> {
     let input = std::fs::read_to_string(std::env::var("WIEZEN_RANGE_INPUT")?)?;
     let prior = choice::conditional_pass(&input, invite)?;
     check_private(&prior);
     fast::prepare_endings();
-    for i in START..START + N {
+    for i in start..start + n {
         let (seed, g) = prefix(i, 53)?;
         let mut offer = g.clone();
         offer.step(53)?;
