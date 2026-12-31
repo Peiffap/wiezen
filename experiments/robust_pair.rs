@@ -5,12 +5,14 @@ use std::{env, fmt, fs};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Rule {
     Reference,
+    Context([f64; 6]),
     Soft(f64, f64, f64), // centre, price coefficient, share of new rule
 }
 use Rule::*;
 impl fmt::Display for Rule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Context(c) => write!(f, "context {c:.4?}"),
             Reference => write!(f, "deployed"),
             Soft(t, p, w) => write!(f, "centre {t}, points coefficient {p}, mix {w}"),
         }
@@ -22,11 +24,33 @@ struct View {
     strength: f64,
     gap: f64,
     reference: f64,
+    before: usize,
+    reply: usize,
+    raise: bool,
 }
 impl View {
+    // Counts come from the public prefix. The alternative and price use
+    // this seat's search only. The six weights are shared across positions.
+    fn features(self) -> [f64; 6] {
+        let centre = if self.reply == 0 { 5. } else { 3. };
+        [
+            1.,
+            ((self.strength - centre) / 2.).clamp(-1., 1.),
+            (self.gap / 6.).clamp(-1., 1.),
+            self.before as f64 / 1.5 - 1.,
+            self.reply.saturating_sub(1) as f64 / 2.,
+            f64::from(self.raise),
+        ]
+    }
+    fn adjusted(self, c: [f64; 6]) -> f64 {
+        let delta: f64 = self.features().iter().zip(c).map(|(x, b)| x * b).sum();
+        let base = if self.reply == 0 { 5. } else { 3. };
+        1. / (1. + ((base - self.strength) / 0.6 - 0.25 * self.gap - delta).exp())
+    }
     fn rate(self, r: Rule) -> f64 {
         match r {
             Reference => self.reference,
+            Context(c) => (self.reference + self.adjusted(c)) / 2.,
             Soft(t, p, w) => {
                 self.reference * (1. - w)
                     + w / (1. + ((t - self.strength) / 0.6 - p * self.gap).exp())
@@ -75,6 +99,9 @@ fn read(path: &str, start: usize, count: usize) -> Vec<Deal> {
                 strength: v[0],
                 gap: v[1],
                 reference: v[2],
+                before: k % 4,
+                reply: j,
+                raise: v[3] != 52.,
             };
             let outcome = end(&v[4..]);
             if j == 0 {
@@ -140,16 +167,29 @@ fn population(test: bool) -> Vec<Pair> {
 // No max over outcomes, and no choice depends on another seat's hand.
 impl Deal {
     fn gains(&self, pair: Pair, table: Pair) -> [f64; 2] {
+        self.margins(pair, table, |_, _| {})
+    }
+    fn margins(&self, pair: Pair, table: Pair, mut on_choice: impl FnMut(View, f64)) -> [f64; 2] {
+        // Probability that a particular responder gets the option, before
+        // changing just that seat. Even a player never reached counts.
+        let mut reach = [0.; 3];
+        let mut mass = self.ask.rate(table[0]) / 3.;
+        for (i, (v, _)) in self.replies.iter().enumerate() {
+            reach[i] = mass;
+            mass *= 1. - v.rate(table[1]);
+        }
         let mut next = self.unjoined.points;
         let mut change = 0.;
         for (i, (view, end)) in self.replies.iter().enumerate().rev() {
             let q = view.rate(table[1]);
+            on_choice(*view, reach[i] * (end.points[i + 1] - next[i + 1]));
             let delta = view.rate(pair[1]) - view.reference;
             change = (1. - q) * change + delta * (end.points[i + 1] - next[i + 1]);
             for (p, s) in next.iter_mut().zip(end.points) {
                 *p += q * (s - *p);
             }
         }
+        on_choice(self.ask, next[0] - self.other.points[0]);
         [
             (self.ask.rate(pair[0]) - self.ask.reference) * (next[0] - self.other.points[0]),
             self.ask.rate(table[0]) * change / 3.,
@@ -306,6 +346,41 @@ fn report(test: &[Deal], pair: Pair) {
         println!("{name} · ask {:.1}% · ever join given ask {:.1}% · stand given join {:.1}% · made given stand {:.1}% · expected personal tricks {:.2}/{:.2}",100.*q,100.*j/q,100.*s/j,100.*w/s,a/q,b/j);
     }
 }
+// Simultaneous unilateral updates against a frozen partner distribution.
+// One half of the opponent mass stays external at every iteration.
+fn gradient(train: &[Deal], c: [[f64; 6]; 2], tables: &[Pair]) -> [[f64; 6]; 2] {
+    let pair = c.map(Context);
+    let mut grad = [[0.; 6]; 2];
+    for d in train {
+        for &table in tables {
+            d.margins(pair, table, |view, advantage| {
+                let j = usize::from(view.reply != 0);
+                let prob = view.adjusted(c[j]);
+                let slope = 0.5 * prob * (1. - prob) * advantage;
+                for (g, x) in grad[j].iter_mut().zip(view.features()) {
+                    *g += slope * x;
+                }
+            });
+        }
+    }
+    grad.map(|r| r.map(|g| g / (tables.len() * train.len()) as f64))
+}
+
+fn contextual(train: &[Deal]) -> Pair {
+    let external = population(false);
+    let mut c = [[0.; 6]; 2];
+    for _ in 0..16 {
+        let a = gradient(train, c, &external);
+        let b = gradient(train, c, &[c.map(Context)]);
+        for j in 0..2 {
+            for i in 0..6 {
+                c[j][i] = (0.9 * c[j][i] + (a[j][i] + b[j][i]) * 0.5).clamp(-0.75, 0.75);
+            }
+        }
+    }
+    c.map(Context)
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
     let (start, n) = match args[1].as_str() {
@@ -314,7 +389,11 @@ fn main() {
         _ => panic!("unknown split"),
     };
     let train = read(&args[2], start, n);
-    let pair = learn(&train);
+    let pair = if args.get(4).map(String::as_str) == Some("context") {
+        contextual(&train)
+    } else {
+        learn(&train)
+    };
     println!("Fit on {n} · Vraag {} · Meegaan {}", pair[0], pair[1]);
     let test = read(&args[3], start + n, n);
     println!(
@@ -342,12 +421,15 @@ mod tests {
             strength: 3.,
             gap: 0.,
             reference: 0.,
+            reply: 1,
+            ..Default::default()
         };
         Deal {
             ask: View {
                 strength: 5.,
                 gap: 0.,
                 reference: 0.5,
+                ..Default::default()
             },
             other: Outcome::default(),
             replies: vec![(v, joined(1)), (v, joined(2)), (v, joined(3))],
@@ -376,6 +458,30 @@ mod tests {
         assert_eq!(d.counts(p)[..4], [0.5, 0.25, 0.25, 0.]);
         assert_eq!(d.gains(p, p)[1], -0.25);
         assert_eq!(learn(&[d])[1], Reference);
+    }
+    #[test]
+    fn derivatives_include_reach_and_later_join() {
+        let mut d = fixture();
+        for (i, (view, _)) in d.replies.iter_mut().enumerate() {
+            view.reply = i + 1;
+            view.before = 2;
+            view.gap = i as f64;
+            view.strength += 0.1;
+        }
+        d.replies[2].0.raise = true;
+        let c = [[0.13; 6]; 2];
+        let table = c.map(Context);
+        let g = gradient(std::slice::from_ref(&d), c, &[table]);
+        for role in 0..2 {
+            for i in 0..6 {
+                let payoff = |step: f64| {
+                    let mut z = c;
+                    z[role][i] += step;
+                    d.gains(z.map(Context), table)[role]
+                };
+                assert!(((payoff(1e-5) - payoff(-1e-5)) / 2e-5 - g[role][i]).abs() < 1e-8);
+            }
+        }
     }
     #[test]
     fn evaluation_styles_are_distinct() {

@@ -77,3 +77,39 @@ point estimate, reference probability and the alternative ID. Outcomes
 are four scores clockwise from the asker and a standing partnership bit.
 The first row of the held-out file is row zero in diagnostics. Retire
 the generator and reader together after the decision.
+
+## Adjusting to the previous passes
+
+The initial grid fit on 512 opportunities moved towards more asks and
+fewer joins. It failed to improve either role reliably on the next 512.
+Use those as development data for this alternative. Append `context` to
+the reader invocation. Without the flag the original fit is unchanged.
+
+At every step keep half the deployed choice probability. Start the
+remaining half at the soft five and three estimates with a quarter of
+the point margin in the log odds. Change the log odds by a learned
+linear correction. In order, the terms are an intercept, centred
+personal tricks divided by two, signed point margin divided by six
+(both clipped to ±1), number of passes before Vraag divided by 1.5
+minus one, passes since Vraag divided by two and an indicator that
+the best alternative would raise. An asker uses zero for passes since
+Vraag. The public counts follow from the opening position assigned
+before play and the actual reply index. An alternative comes from the
+seat's private search before any future actions or outcomes.
+
+On the same training trees compute the signed advantage of asking over
+the best other bid and joining over the continuation after the best
+other bid. Multiply each responder's advantage by the probability of
+reaching their offer and divide by three. Take the derivative of each
+role's own gain, holding all other seats fixed at the start of the step.
+Use half the external training population and half the latest pair.
+Update both roles together 16 times from zero, adding the average
+gradient to 90% of the previous coefficients and clipping each to
+±0.75. This regularises the change without fixing a minimum trick count.
+Check the derivatives against finite differences on an entire tree.
+
+Fit once on the separate 4,096 training rows and evaluate on the same
+4,096 fresh test rows as the original grid. These are paired challengers
+on one sample. Treat this second analysis as exploratory. Keep the
+original primary comparison intact. Check adverse styles and both
+roles before any further trial at interactive budgets.
