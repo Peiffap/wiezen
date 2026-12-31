@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{collections::HashMap, time::Instant};
 
-fn sampler(g: &Game) -> Result<DealSampler, String> {
+pub(super) fn sampler(g: &Game) -> Result<DealSampler, String> {
     let actor = g.position().next as usize;
     let mut known = g.public;
     known[actor] = g.hands[actor];

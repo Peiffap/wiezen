@@ -17,7 +17,7 @@ const EXTRA: usize = 256;
 
 // Same root alias draw and a common key per subsequent physical turn, even
 // if a forced reply on one path would otherwise shift the stream.
-fn finish(mut g: Game, action: usize, seed: u64) -> Result<(i32, u64), String> {
+pub(super) fn finish(mut g: Game, action: usize, seed: u64) -> Result<(i32, u64), String> {
     let actor = g.position().next as usize;
     let mut rng = StdRng::seed_from_u64(seed);
     let mut work = Policy::RustA.work();

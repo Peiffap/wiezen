@@ -196,3 +196,50 @@ ace-location loss by +0.0014 ± 0.0051 for the partner and −0.0062 ±
 the same king plays. These exploratory results do not support adopting
 a compulsory low-card signal. Learning when a player chooses to risk
 a winner rather than duck is a separate question.
+
+### Stress test for reading the previous plays
+
+Run `table::selective::signals::transfer::styles` on the same saved
+synthetic paths. Pick one decision per test deal, the first with two
+distinct options after at least `12 + index % 24` plays. Replay the
+prefix with its original physical ranks and with everyone consistently
+showing either the lowest or the highest member of the chosen group.
+Carry the swapped ranks forward. Check the actor, voids and trick counts
+after every step. This changes rank habits, not the underlying choice of
+suit or the decision to overtake.
+
+Compare ownership forecasts with 128 identical samples per perspective.
+Also price actual decisions with 16 fixed private sweeps. The two
+challengers have identical simulated replies. One uses bids alone at
+the root, the other also reconstructs earlier legal choices. Include
+the deployed control. Only after all choices have been recorded for
+that view, finish each distinct option using paired eight-sweep private
+continuations on the original simulated deal. Equal decisions count as
+zero. Report settlement changes by deal and keep forecast calibration
+separate. These hands have appeared in earlier diagnostics. They can
+identify regressions but cannot independently justify deployment.
+
+Of 2,048 simulated test deals, 1,344 reached an eligible decision. The
+three rows below reuse the same deals. Each difference compares reading
+past legal choices with using the auction alone at the current decision.
+Lower ownership loss and higher acting-seat points are better. Intervals
+are approximate paired 95% intervals by deal.
+
+| Earlier rank choices | Ownership loss change | Changed moves | Points per deal |
+|---|---:|---:|---:|
+| Original | −0.0104 [−0.0118, −0.0090] | 219 | −0.086 [−0.298, +0.127] |
+| Lowest equivalent | −0.0081 [−0.0094, −0.0068] | 181 | +0.083 [−0.098, +0.263] |
+| Highest equivalent | −0.0114 [−0.0128, −0.0100] | 222 | +0.060 [−0.144, +0.263] |
+
+On original histories, ownership loss fell from 0.6129 to 0.6025. The
+effective sample size fell from 114.7 to 82.5 out of 128. Of the 219
+changed moves, 52 earned more, 48 earned less and 119 settled equally.
+One open Misérie (test index 1551) cost 84 points relative to reading
+only the bids. Omitting that deal gives −0.023 points per deal. The
+difference against deployed play was −0.039 [−0.360, +0.283].
+
+Keep the reader experimental. A single realised continuation can be
+lucky. Test the changed moves on additional compatible hands with
+common continuations and retain all equal actions in the denominator.
+The rank variants test robustness to what others show. They do not
+establish which card a human partner would understand.
