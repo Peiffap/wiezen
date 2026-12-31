@@ -332,3 +332,5 @@ fn one_short_includes_the_last_call() {
     assert!(partial.len() < full.len() && full.starts_with(&partial));
     assert_eq!(short.used, exact);
 }
+
+mod robust;
