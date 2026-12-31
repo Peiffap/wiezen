@@ -14,6 +14,11 @@ ACES = frozenset(getattr(codec, "ACES", ()))
 HEARTS = tuple(getattr(codec, "HEARTS", ()))
 
 
+def card_name(card):
+    symbols = {"H": "♥", "C": "♣", "D": "♦", "S": "♠"}
+    return f"{card[1:]}{symbols[card[0]]}"
+
+
 def _seats(*values):
     if any(type(s) is not int or s not in range(4) for s in values):
         raise ValueError("Seat must be an integer from 0 to 3")

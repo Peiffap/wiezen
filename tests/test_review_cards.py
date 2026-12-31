@@ -37,7 +37,7 @@ def test_card_progress_tracks_requested_scope_and_manual_original(queue, monkeyp
         total=3,
         status="running",
     )
-    assert cards["second"]["total"] == 11 and cards["second"]["all_seats"]
+    assert cards["second"]["total"] == 12 and cards["second"]["all_seats"]
     assert cards["second"]["status"] == "queued"
     review._worker(path)
     review.request_position(path, "first", 1, 2)
@@ -68,7 +68,7 @@ def test_card_progress_tracks_requested_scope_and_manual_original(queue, monkeyp
     cards = review.cards(path)
     assert cards["first"]["scope"] == "all" and cards["first"]["done"] == 2
     assert cards["first"]["status"] == "error: timeout"
-    assert cards["second"]["done"] == cards["second"]["total"] == 11
+    assert cards["second"]["done"] == cards["second"]["total"] == 12
 
 
 def test_personal_progress_excludes_extra_positions(queue):

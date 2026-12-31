@@ -551,7 +551,7 @@ def possible_cards(state, actor):
     return validate_manual_card(state, actor, rules.MENU)
 
 
-def manual_table(state, actor, *, bids=None, cards=()):
+def manual_table(state, actor, *, bids=None, cards=(), standing=None):
     """Reuse the bot table. Accept clicks only from this exact manual position."""
     bidding = bids is not None
     alone = state.phase == "ask_alone"
@@ -567,6 +567,9 @@ def manual_table(state, actor, *, bids=None, cards=()):
     token = f"{state.manual_key}-{state.phase}-{len(state.bids)}-{len(state.played)}-{state.play_revision}"
     view = dict(
         manual=True,
+        standing=[state.bids[i]["seat"] for i in standing]
+        if standing is not None
+        else None,
         session_id=state.assist_board.session_id,
         token=token,
         number=state.game_no,

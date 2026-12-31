@@ -87,6 +87,16 @@ in that world. Before the opening lead, expose all open declarers or complete
 the dealer's optional closed Miserie exchange. Store refusals and swaps to
 reconstruct the information available to players.
 
+Cross out a bid when another bid displaces it. A match or a join keeps
+the standing calls visible. Replay applies the change at the overcall.
+
+Review the closed Miserie dealer’s choice and each optional reply using
+the bid clock. Preserve the dealer’s original hand until a swap succeeds.
+Each refusal establishes ownership for subsequent choices and play.
+A compulsory swap has no alternative. For the forecast a co-declarer
+refuses by default and the dealer then keeps, matching tournament play.
+A recorded retry, withdrawal or voluntary acceptance gets its own comparison.
+
 ## Manual entry and storage
 
 Keep UI and player names in Python. Use one SQLite store for both tables.

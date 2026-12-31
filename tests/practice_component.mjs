@@ -356,3 +356,20 @@ test("show actual tricks only for early settlement and separate exact goals", ()
   assert.doesNotMatch(exact, /overtrick|together/);
   assert.doesNotMatch(fixture({ ...done, contract:"Redeal", side:[],scores:[0,0,0,0] }).html, /contract-result/);
 });
+
+test("only displaced bids are crossed out on either live table", () => {
+  for (const manual of [true,false]) {
+    const { html } = fixture({manual, bids:[[1,"Vraag"],[2,"Pass"],[3,"Piccolo"],[0,"Piccolo"]],standing:[3,0]});
+    assert.match(html, /<s title="Superseded bid"[^>]*>Vraag<\/s>/);
+    assert.doesNotMatch(html, /aria-label="(?:Pass|Piccolo) · superseded"/);
+    const joined = fixture({manual,bids:[[1,"Vraag"],[2,"Meegaan"]],standing:[1,2]});
+    assert.doesNotMatch(joined.html, /Superseded bid/);
+  }
+});
+
+test("show both public destinations and refused ownership", () => {
+  const {html} = fixture({phase:"Play",refused:[["D4",1]],exchange:["C3",2],contract:"Miserie"});
+  assert.match(html,/Left refused and kept/);
+  assert.match(html,/Right received/);
+  assert.match(html,/Across received/);
+});

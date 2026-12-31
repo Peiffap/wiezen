@@ -149,24 +149,36 @@ export default function ({ parentElement, data, setTriggerValue }) {
   const go = (i, label, title, css = "") =>
     `<button data-to="${i}" class="${css}" title="${esc(title)}" aria-label="${esc(title)}" ${i === state.i ? 'aria-current="step"' : ""} ${i < 0 || i > last ? "disabled" : ""}>${label}</button>`;
 
+  // Rust groups joins and matched declarations into the same round.
+  // Stop before the replay cursor, including the current bid only after reveal.
+  function displaced(event, end) {
+    if (!event || event.action === "Pass" || !(event.round || event.kind === "declare")) return false;
+    const latest = events.slice(0, end).findLast(t => t.round && t.action !== "Pass");
+    return !!latest && latest.round !== event.round;
+  }
+
   function table(e, i, top, retry) {
     const playing = e.kind === "card" || e.kind === "end";
     const hands = playing ? data.hands.slice() : biddingHands;
     const trick = new Map(),
-      calls = new Map();
+      calls = new Map(), superseded = new Set();
     for (let j = 0; j < (retry ? i : i + 1); j++) {
       const t = events[j];
       if (t.kind === "card") {
         if (j < i) hands[t.seat] = hands[t.seat].filter((c) => c !== t.action);
         if (t.label === e.label) trick.set(t.seat, t.action);
-      } else if (t.seat != null) calls.set(t.seat, t.action);
+      } else if (t.seat != null) {
+        calls.set(t.seat, t.action);
+        if (displaced(t, retry ? i : i + 1)) superseded.add(t.seat);
+        else superseded.delete(t.seat);
+      }
     }
     // On the fourth play e.won already contains the result of this trick.
     const before = events[i - 1]?.won ?? Array(4).fill(data.read_only ? null : 0);
     let html = felt(data, {
       actor: e.seat,
       current: e.seat,
-      calls,
+      calls, superseded,
       trick: [...trick],
       won: playing ? retry ? before : e.won : null,
       scores: e.kind === "end" ? scores : null,
@@ -178,6 +190,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
           ? null
           : "Trick · " + trickWinner(data, e.winner),
     });
+    if (playing) html += exchangeHistory(data);
     if (e.kind === "end") return html;
     const actor = e.context ? e.seat : 0;
     if (!hands) return html + "<p>Original hand unavailable for this turn.</p>";
@@ -285,7 +298,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const field = state.fixed ? "fixed" : "analysis";
     const deeper = p.deeper?.[field];
     const request = (label, seconds, engine, attribute = "") =>
-      `<p>Just this ${e.kind === "bid" ? "bid" : "card"} · ${attribute ? viewName(field) : views}${engine} · up to <b>${seconds}s${attribute ? "" : " per view"}</b></p>
+      `<p>Just this ${e.kind} · ${attribute ? viewName(field) : views}${engine} · up to <b>${seconds}s${attribute ? "" : " per view"}</b></p>
        <button data-position="${i}" ${attribute} data-token="${data.token}" ${root.request ? "disabled" : ""}>${waiting ? "Requesting…" : label}</button>`;
     let html = saved + retry;
     if (deeper) {
@@ -305,8 +318,13 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     let html = `<small>${esc(e.label)} · ${esc(names[e.seat])}</small><h2>${move(e.action)}</h2>`;
     html += state.fixed ? sourceLine("Hindsight", e.fixed_origin) : sourceLine("Review", e.analysis_origin);
+    if (e.kind === "exchange") {
+      html += `<p>${esc(names[data.dealer])} is the dealer. Turned card · ${move(data.turned)}.</p>`;
+      if (e.forced) html += "<p>Compulsory swap. Only another Miserie declarer can refuse.</p>";
+      else if (e.context) html += "<p>Options use the acting seat’s expected points. The search assumes co-declarers refuse and the dealer keeps after a refusal. A new request is reviewed separately.</p>";
+    }
     if (!e.context) {
-      html += `<p>${e.kind === "exchange" ? "Exchanges change card ownership. They are not graded." : e.kind === "declare" ? "This declaration precedes the bidding." : "This archive does not contain the cards needed to review this seat."}</p>`;
+      html += `<p>${e.kind === "exchange" ? (e.forced ? "Both destinations are now public." : "This recording has no estimate for that exchange.") : e.kind === "declare" ? "This declaration precedes the bidding." : "This archive does not contain the cards needed to review this seat."}</p>`;
       const j = own.find((j) => j > i);
       return (
         html +
@@ -370,7 +388,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     const options = groups.map(({ row: o, actions, chosen, top }) => {
       const stage = e.kind === "bid" ? bidStage(o) : o.pruned_early ? "Stopped early" : "";
       const leader = o.ev === groups[0].row.ev ? "Top" : "Engine choice";
-      const labels = [chosen && (e.kind === "bid" ? "Chosen" : "Played"), top ? leader : contender(o) && "Contender", stage].filter(Boolean).join(" · ");
+      const labels = [chosen && (e.kind === "card" ? "Played" : "Chosen"), top ? leader : contender(o) && "Contender", stage].filter(Boolean).join(" · ");
       const error = !o.exact && o.samples !== 1 && Number.isFinite(o.standard_error)
         ? o.standard_error.toFixed(2)
         : "—";
@@ -419,7 +437,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
             const mark = !state.fixed && moveMark(e, data.pending);
             return go(
               first + k,
-              `<small>${esc(name)}</small> ${move(e.action)}${mark ? `<span aria-hidden="true" class="${mark[0] === "!" ? "warning" : "mark"}">${mark[0]}</span>` : ""}`,
+              `<small>${esc(name)}</small> ${bidText(e.action, first + k <= state.i && displaced(e, state.i+1))}${mark ? `<span aria-hidden="true" class="${mark[0] === "!" ? "warning" : "mark"}">${mark[0]}</span>` : ""}`,
               e.label + " · " + name + " " + e.action + (mark ? " · " + mark[1] : ""),
               e.seat === 0 && e.context ? "mine" : "",
             );
@@ -449,7 +467,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       `<button data-id="${id}">${move(name)}</button>`).join("")}</div>` : "";
     const log = rounds.filter(r => r.first < i).map(r =>
       `<div class="prior"><small>${esc(r.label)}</small>${r.moves.slice(0, i - r.first).map(t =>
-        `<span>${esc(names[t.seat])} ${move(t.action)}</span>`).join("")}</div>`).join("");
+        `<span>${esc(names[t.seat])} ${bidText(t.action, displaced(t, i))}</span>`).join("")}</div>`).join("");
     const prompt = menu.length ? bids ? "Choose a bid" : "Choose a card" : "No saved alternatives in this version";
     const html = `<header><div><h1>${modeTag(data.source === "manual", data.session_id, data.game_no)}
       ${bids ? "Bidding" : esc(data.contract)}</h1>${dealInfo(data, bids, opening)}</div>

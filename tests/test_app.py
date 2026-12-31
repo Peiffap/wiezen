@@ -1104,3 +1104,28 @@ def test_recommendation_is_separate_from_points_order(monkeypatch):
     assert live_advice.suggested_bid(rows) is second
     assert len(messages) == 1
     assert rows == [best, second]
+
+
+def test_other_players_exchange_and_refusal(monkeypatch):
+    monkeypatch.setattr(strategy, "recommend", lambda *a, **kw: [])
+    app = ordinary_auction()
+    app.session_state["dealer"] = 3
+    app.session_state["turned_card"] = "S2"
+    app.run()
+    for action in ("Pass", "Miserie", "Pass", "Miserie", "Pass"):
+        bid(app, action)
+    assert app.session_state["phase"] == "exchange"
+    app.selectbox[0].set_value(1).run()
+    app.text_input[0].input("C4")
+    app.checkbox[0].check()
+    click(app, "Record request")
+    app.selectbox[0].set_value(2).run()
+    app.text_input[0].input("D5")
+    click(app, "Record request")
+    state = app.session_state
+    assert state["refused"] == [("C4", 1)]
+    assert state["exchange"] == ("S2", "D5", 2)
+    assert set(state["your_hand"]) == set(rules.HEARTS)
+    for card, owner in [("C4", 1), ("S2", 2), ("D5", 3)]:
+        for actor in (1, 2, 3):
+            assert (card in practice.possible_cards(state, actor)) == (owner == actor)

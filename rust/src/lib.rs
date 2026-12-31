@@ -13,6 +13,7 @@ mod budget;
 mod card_api;
 mod decision;
 mod evidence;
+mod exchange_review;
 mod likelihoods;
 mod manual;
 mod ordered;
@@ -579,7 +580,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ORDERED_AUCTION", ordered::ID)?;
     m.add("PAIRED_REVIEW", 1)?;
     m.add("EXTENDED_REVIEW", true)?;
-    m.add("API_VERSION", 16)?;
+    m.add("API_VERSION", 17)?;
     m.add("RANK_GROUPING", "winning_signals_v2")?;
     m.add("AUCTION_POLICY", AUCTION_POLICY)?;
     #[cfg(feature = "rl")]
@@ -591,6 +592,7 @@ fn _wiezen_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bindings::contract_utility_fast, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::evaluate, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::grade_review, m)?)?;
+    m.add_function(wrap_pyfunction!(bindings::review_exchange, m)?)?;
     m.add_function(wrap_pyfunction!(bindings::score_game_fast, m)?)?;
     Ok(())
 }

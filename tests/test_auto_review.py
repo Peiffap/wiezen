@@ -1051,3 +1051,34 @@ def test_piccolo_settled_cards_beside_a_sampled_choice(declarers):
         assert high["paired_se"] == pytest.approx(
             (1 - 1 / low["samples"]) ** -0.5 * low["standard_error"]
         )
+
+
+def test_exchange_requests_use_only_previous_replies_and_keep_card_slots():
+    game = exchanged()
+    game.update(side=[3, 1], refused=[("C4", 1)])
+    game["bids"][5] = (1, "Miserie", None)
+    index = review.DecisionIndex(game)
+    assert index.cards == review.DecisionIndex(exchanged()).cards
+    dealer = [t for t in review.decisions(game, 3) if t.label == "Exchange"]
+    assert [t.chosen for t in dealer] == ["Request 4♣", "Request 2♥"]
+    assert dealer[0].inputs["refused"] == []
+    assert dealer[1].inputs["refused"] == [("C4", 2)]
+    assert all(t.inputs["pending"] is None and "S2" in t.inputs["hand"] for t in dealer)
+    reply = list(review.decisions(game, 1))[-1]
+    assert reply.chosen == "Refuse 4♣" and reply.inputs["pending"] == "C4"
+    assert reply.inputs["refused"] == []
+    assert not any(t.label == "Exchange" for t in review.decisions(game, 0))
+    assert set(index.exchanges) == {0, 1, 2}
+    for turn, count in [(dealer[0], 40), (dealer[1], 40), (reply, 2)]:
+        rows = review._evaluate(turn, 7, 0.5)
+        names = [r["action"] for r in rows]
+        assert len(rows) == count and turn.chosen in names
+        assert len({r["samples"] for r in rows}) == 1 and rows[0]["samples"] > 0
+        assert [r["expected_score"] for r in rows] == sorted(
+            (r["expected_score"] for r in rows), reverse=True
+        )
+        if turn is dealer[1]:
+            assert "Withdraw" in names and "Request 4♣" not in names
+        review._grade(turn, rows)
+    fixed = review._fixed_turn(game, dealer[1])
+    assert len(review._evaluate(fixed, 11, 0.5)) == 40

@@ -12,13 +12,9 @@ import streamlit as st
 import practice_review
 import strategy
 from rl.player_names import LABELS
+from rules import card_name as card_name
 
 SUIT_NAMES = {"H": "Hearts", "C": "Clubs", "D": "Diamonds", "S": "Spades"}
-
-
-def card_name(card):
-    symbols = {"H": "♥", "C": "♣", "D": "♦", "S": "♠"}
-    return f"{card[1:]}{symbols[card[0]]}"
 
 
 def bid_name(row):
