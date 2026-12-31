@@ -639,3 +639,7 @@ pub(in crate::table) fn partner_card(
 #[cfg(test)]
 #[path = "full_budget.rs"]
 mod full_budget;
+
+#[cfg(test)]
+#[path = "auction_solver.rs"]
+mod auction_solver;

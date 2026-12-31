@@ -1,0 +1,9 @@
+# Does knowing the auction improve double dummy play?
+
+This is a card decision experiment on natural joined Vraag auctions. Freeze the first 4,096 auction records from the all-contract card study. Discard its card choices and outcomes before generating the new prefixes. Use the first 96 nonforced positions per trick on tricks 1, 3, 5, 7 and 9 with the same four-sweep private policy reaching each decision.
+
+Compare private rollouts and exact double dummy on sampled layouts. Cross each with uniform legal sampling and ordered likelihood weights from the bidding and passes of others. The solver sees the sampled layout. The sampler sees the acting hand and public observations. Charge weighting and a 50 ms fallback to the solver clock. Keep all timeouts and report fallback counts, effective samples and elapsed time. The solver uses the compact cache at five tricks remaining, following the separate speed check. Use balanced order and one second per method, plus ten seconds for the first 24 positions at each depth.
+
+Lock the choices before evaluating them on the original deal. Take eight paired private continuations at eight sweeps per move and reuse identical actions. A unanimous choice contributes zero difference. Report mean seat point differences and paired deal intervals separately by depth and clock. Matchpoints, signed log differences and leave-one-deal-out ranges show sensitivity to rare large swings. Count each deal once per comparison. These exploratory comparisons cannot establish human win rates.
+
+The ignored Rust tests under ending-clock are auction_solver::clocks and auction_solver::settlement. WIEZEN_NATURAL supplies the ordered natural records. WIEZEN_CHOICES supplies the complete frozen clock output to settlement. Keep both outside Git. Retire this test module after reporting.

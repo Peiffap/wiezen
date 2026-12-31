@@ -368,12 +368,12 @@ fn values_with(
     action_values(pos, h, cards, db, false)
 }
 
-pub(super) fn clock_values(
+pub(super) fn clock_values<const N: usize>(
     pos: Position,
     h: [Hand; 4],
     cards: &[Card],
     compact: bool,
-) -> Result<[i32; 7], String> {
+) -> Result<[i32; N], String> {
     let db = root_table(pos);
     action_values(pos, h, cards, db, compact)
 }
