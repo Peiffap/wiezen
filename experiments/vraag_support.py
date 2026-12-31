@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from experiments.ordered_measure import check
+from experiments.records import check
 from experiments.visit_cap import HEX, MAX, Ledger, uint
 
 TEST = "table::ordered_fixtures::support::vraag_support"

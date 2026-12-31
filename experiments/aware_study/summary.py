@@ -5,8 +5,7 @@ import json
 from pathlib import Path
 
 from experiments import aware_report, aware_review
-from experiments.ordered_measure import check, estimate
-from experiments.ordered_study.files import put, read
+from experiments.records import check, estimate, put, read
 
 from .panel import LAYOUTS, PURE, N
 from .run import STAGES, legal_menu, verify

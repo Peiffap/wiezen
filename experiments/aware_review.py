@@ -7,8 +7,7 @@ from pathlib import Path
 from statistics import mean
 
 from experiments.aware_report import ARMS, aggregate, parse, sources
-from experiments.ordered_measure import check
-from experiments.ordered_study.files import lines, put, revision, stamp
+from experiments.records import check, lines, put, revision, stamp
 from rl.measurement import digest
 
 CAP = 1_500_000_000

@@ -2,7 +2,7 @@
 
 import re
 
-from experiments.ordered_measure import check
+from experiments.records import check
 
 HEX = re.compile("[0-9a-f]{16}")
 MAX = 2**64 - 1

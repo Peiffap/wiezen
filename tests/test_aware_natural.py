@@ -2,7 +2,7 @@ import pytest
 
 from experiments.aware_study.panel import LAYOUTS, panel, requests, teacher, trajectory
 from experiments.aware_study.run import verify
-from experiments.ordered_study.files import put
+from experiments.records import put
 from rl.measurement import digest
 
 
