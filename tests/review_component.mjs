@@ -895,3 +895,20 @@ test("cross out an old round only when its replacement is visible", () => {
   click({to:0});
   assert.doesNotMatch(root.innerHTML,/Superseded bid/);
 });
+
+test("replay invalidates a pass only when a new bidding round is revealed", () => {
+  const bid = {kind: "bid", round: "Bidding 1", context: "Auction"};
+  const { root, click } = fixture({events: [
+    {...bid, label: "Bid 1", seat: 0, action: "Vraag"},
+    {...bid, label: "Bid 2", seat: 1, action: "Pass"},
+    {...bid, label: "Bid 3", seat: 2, action: "Meegaan"},
+    {...bid, label: "Bid 4", seat: 3, action: "Piccolo", round: "Bidding 2"},
+    {kind: "end", seat: null, action: "Piccolo", label: "Result", won: [0,0,0,0]},
+  ]});
+  click({to: 2});
+  assert.doesNotMatch(root.innerHTML, /Pass · superseded/);
+  click({to: 3});
+  assert.match(root.innerHTML, /Pass · superseded/);
+  click({to: 1});
+  assert.doesNotMatch(root.innerHTML, /Pass · superseded/);
+});
