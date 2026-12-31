@@ -1135,6 +1135,38 @@ def test_assist_projects_bidder_and_ordered_menu_once(monkeypatch, auction_proje
     assert auction_projections == [1]
 
 
+def test_assist_bid_draw_changes_by_deal_and_turn_but_survives_refresh(monkeypatch):
+    seeds = []
+    monkeypatch.setattr(
+        live_advice, "_advise", lambda *a, **kw: seeds.append(kw["seed"])
+    )
+    state = SimpleNamespace(
+        manual_key="manual-1",
+        phase="auction",
+        bids=[],
+        bid_seconds=30,
+        auto_bids=False,
+        your_hand=rules.HEARTS,
+        dealer=3,
+        turned_card="C2",
+        bid_order=[0, 1, 2, 3],
+        base_contract=None,
+        troel_leader=None,
+    )
+    live_advice.auction_adviser(state)
+    state.bid_seconds = 60
+    live_advice.auction_adviser(state)
+    state.manual_key = "manual-2"
+    live_advice.auction_adviser(state)
+    state.bids = [dict(seat=0, action="Vraag")] + [
+        dict(seat=p, action="Pass") for p in (1, 2, 3)
+    ]
+    state.phase = "ask_alone"
+    live_advice.auction_adviser(state)
+    assert seeds[0] == seeds[1] and len(set(seeds)) == 3
+    assert all(0 <= seed < 2**64 for seed in seeds)
+
+
 def test_recommendation_is_separate_from_points_order(monkeypatch):
     messages = []
     monkeypatch.setattr(live_advice.st, "caption", messages.append)
@@ -1145,7 +1177,7 @@ def test_recommendation_is_separate_from_points_order(monkeypatch):
     assert not messages
     second["vraag_probability"] = 0.0
     assert live_advice.suggested_bid(rows) is second
-    assert len(messages) == 1
+    assert len(messages) == 1 and "Vraag 0%" in messages[0]
     del second["vraag_probability"]
     second["meegaan_probability"] = 0.6
     assert live_advice.suggested_bid(rows) is second
