@@ -46,3 +46,6 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tournament::rl_duel, m)?)?;
     neural::register(m)
 }
+
+#[cfg(test)]
+mod selective;

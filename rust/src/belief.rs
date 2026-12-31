@@ -325,3 +325,13 @@ mod tests {
         assert!(b.scores[1][13..26].iter().any(|&v| v != 0));
     }
 }
+
+#[cfg(all(test, feature = "rl"))]
+impl Belief {
+    pub(crate) fn from_scores(scores: [[i16; 52]; 4]) -> Self {
+        Self {
+            scores,
+            ..Self::default()
+        }
+    }
+}
