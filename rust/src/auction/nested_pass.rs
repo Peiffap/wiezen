@@ -282,3 +282,101 @@ fn full_menu_reopens_a_displaced_asker() {
     assert_eq!(end.bid.action, BidAction::SoloSlim);
     assert!(replies.bidders[3].is_some() && replies.bidders[0].is_some());
 }
+
+fn hand(cards: &str) -> Hand {
+    let mut h = Hand::default();
+    for card in cards.split_whitespace() {
+        h.insert(Card::parse(card).unwrap()).unwrap();
+    }
+    assert_eq!(h.len(), 13);
+    h
+}
+
+fn check_last_reply(prefix: AuctionState, hands: [Hand; 4], reply: BidAction, defender: f64) {
+    assert_eq!(hands.iter().fold(0, |mask, h| mask | h.0).count_ones(), 52);
+    assert!(hands[prefix.dealer as usize].contains(prefix.turned));
+    let world = World {
+        hands,
+        weight: 1.,
+        seeds: [1, 2, 3, 4],
+    };
+    let mut actor = Bidder::from_worlds(2, vec![world.clone()]);
+    let width = 3;
+    // Pin the original opt-out stream independently of the full-menu replies.
+    let (solo, _, tickets) = ordered::meter::measured(|| {
+        let mut asker = Bidder::sample(0, hands[0], prefix, None, world.seeds[0], width).unwrap();
+        asker.standing_value(prefix).unwrap()
+    });
+    assert!(accepts_alone(solo));
+    let (old, work, original) = ordered::meter::measured(|| {
+        actor
+            .vraag_value(prefix, width, Invitations::Stop, false)
+            .unwrap()
+    });
+    assert_eq!((original, work[11]), (tickets, width as u64));
+    assert_eq!(old, Trials::default().points(2, prefix, hands).unwrap());
+
+    // Price the actual last reply separately. Require the same defender
+    // value, nested work and tickets from the single-call replay.
+    let control = ordered::meter::measured(|| {
+        let mut next = prefix;
+        next.replay(2, "Pass", None, None).unwrap();
+        assert_eq!(next.next_bidder(), Some(3));
+        let mut replies = Replies::seeded(None, world.seeds);
+        let (end, stands) = remaining_bids(&hands, next, &mut replies).unwrap();
+        assert!(stands);
+        assert_eq!(end.next_bidder(), None);
+        assert_eq!(end.primary, Some(0));
+        if reply == BidAction::Meegaan {
+            assert_eq!(end.bid.action, BidAction::Meegaan);
+            assert_eq!(end.standing, [true, false, false, true]);
+            actor.standing_value(end).unwrap()
+        } else {
+            assert_eq!(end.bid.action, BidAction::Vraag);
+            assert_eq!(end.standing, [true, false, false, false]);
+            let price = actor
+                .vraag_value(prefix, width, Invitations::Stop, false)
+                .unwrap();
+            assert_eq!(price, old);
+            price
+        }
+    });
+    assert_eq!(control.0, defender);
+    let replay = ordered::meter::measured(|| {
+        actor
+            .vraag_value(prefix, width, Invitations::AfterPass, false)
+            .unwrap()
+    });
+    assert_eq!(replay, control);
+}
+
+#[test]
+fn last_responder_joins_and_two_defends_against_the_sweep() {
+    // The opening leader and partner own every heart and spade.
+    // The last responder can see seven top trumps in their own hand.
+    let hands = [
+        hand("H7 H8 H9 H10 HJ HQ HK HA S3 S4 S5 S6 S7"),
+        suit(Suit::Clubs),
+        suit(Suit::Diamonds),
+        hand("H2 H3 H4 H5 H6 S2 S8 S9 S10 SJ SQ SK SA"),
+    ];
+    check_last_reply(invitation(), hands, BidAction::Meegaan, -14.);
+}
+
+#[test]
+fn last_responder_passes_and_two_defends_against_the_solo() {
+    let mut prefix = AuctionState::new(PlayerId(0), Card::parse("S2").unwrap(), &[], None).unwrap();
+    for seat in 1..4 {
+        prefix.replay(seat, "Pass", None, None).unwrap();
+    }
+    prefix.replay(0, "Vraag", None, None).unwrap();
+    prefix.replay(1, "Pass", None, None).unwrap();
+    // The dealer holds all trumps and cannot lose a trick.
+    let hands = [
+        suit(Suit::Spades),
+        hand("H2 H3 H4 H9 H10 HJ HQ HK D2 D3 D4 D5 D9"),
+        hand("C2 C3 C4 C5 C6 C10 CJ CQ CK D10 DJ DQ DA"),
+        hand("H5 H6 H7 H8 HA C7 C8 C9 CA D6 D7 D8 DK"),
+    ];
+    check_last_reply(prefix, hands, BidAction::Pass, -20.);
+}
