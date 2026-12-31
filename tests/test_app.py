@@ -261,6 +261,49 @@ def test_unjoined_vraag_and_all_pass(decision):
     assert not app.session_state["bids"]
 
 
+@pytest.mark.parametrize("declined", [False, True])
+def test_assist_redeal_bidding_review(declined):
+    app = ordinary_auction()
+    key = app.session_state["manual_key"]
+    for action in ("Vraag" if declined else "Pass", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    click(
+        app,
+        "Decline and enter hands for review"
+        if declined
+        else "Enter hands for bidding review",
+    )
+    assert app.session_state["phase"] == "redeal_hands"
+    assert not practice_review.status(practice_review.HISTORY)
+    hands = [HEARTS.replace("H", suit) for suit in "HCDS"]
+    app.text_input(key="expose_1").input(hands[1]).run()
+    app.text_input(key="expose_2").input(hands[1]).run()
+    assert (
+        app.error
+        and next(b for b in app.button if b.label == "Save hands and redeal").disabled
+    )
+    app.text_input(key="expose_2").input(hands[2]).run()
+    assert not app.error
+    click(app, "Save hands and redeal")
+    assert app.session_state["dealer"] == 1
+    assert app.session_state["game_no"] == 1
+    assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
+    game = practice_review.selected(practice_review.HISTORY, key)["game"]
+    assert game["scores"] == [0] * 4 and not game["records"] and not game.get("open")
+    assert list(practice_review.automatic_seats(game)) == list(range(4))
+    for seat in range(4):
+        turns = list(practice_review.decisions(game, seat))
+        assert len(turns) == 1 + (declined and seat == 1)
+        for turn in turns:
+            assert set(turn.inputs["hand"]) == set(hands[seat].split())
+            assert "fixed_hands" not in turn.inputs
+            assert (
+                len(practice_review._fixed_turn(game, turn).inputs["fixed_hands"]) == 4
+            )
+    click(app, "Review last deal")
+    assert not app.error
+
+
 # The two full deals rerun app.py for every card. All output is explicit, so
 # skip Streamlit's rewrite of bare expressions during these long sequences.
 @patch_config_options({"runner.magicEnabled": False})

@@ -28,7 +28,7 @@ def seat_order(start):
     return [(start + i) % 4 for i in range(4)]
 
 
-def start_new_deal(*, rotate=False, scored=False):
+def start_new_deal(*, rotate=False, scored=False, remaining=None):
     live_advice.discard(state)
     if rotate:
         if not archive_review(
@@ -44,6 +44,7 @@ def start_new_deal(*, rotate=False, scored=False):
                 if state.base_contract
                 else None,
                 contract="Redeal",
+                remaining=remaining,
                 side=[],
                 scores=[0] * 4,
                 trump=None,
@@ -276,7 +277,13 @@ def assist():
             state.dealer = state.get("draft_dealer", state.dealer)
             state.phase = "players"
             st.rerun()
-        if state.phase not in ("players", "hand", "resolve", "ask_alone") and st.button(
+        if state.phase not in (
+            "players",
+            "hand",
+            "resolve",
+            "ask_alone",
+            "redeal_hands",
+        ) and st.button(
             "Abandon game & redeal",
             help="No score is applied. The same dealer deals again.",
         ):
@@ -512,6 +519,11 @@ def assist():
             state.confirmed_alone = True
             state.phase = "resolve"
             st.rerun()
+        if st.button("Decline and enter hands for review"):
+            live_advice.log_bid(state)
+            live_advice.discard(state)
+            state.phase = "redeal_hands"
+            st.rerun()
         if decline or clicked == "Pass & redeal":
             live_advice.log_bid(state)
             start_new_deal(rotate=True)
@@ -535,6 +547,10 @@ def assist():
             if st.button("Redeal with the next dealer", type="primary"):
                 start_new_deal(rotate=True)
                 st.rerun()
+            if st.button("Enter hands for bidding review"):
+                live_advice.discard(state)
+                state.phase = "redeal_hands"
+                st.rerun()
         elif result["contract"] in ("Troel", "Troela") and state.troel_partner is None:
             state.phase = "troel_partner"
             st.rerun()
@@ -544,6 +560,37 @@ def assist():
         else:
             state.resolved = result
             start_contract(result)
+            st.rerun()
+
+    if state.phase == "redeal_hands":
+        st.subheader("Redeal · Bidding review")
+        st.write(
+            f"No points scored. {pname(next_seat(state.dealer))} deals next. "
+            "Enter any two other hands to fill in the last one. "
+            "After saving, choose Review last deal to see all four players’ bids."
+        )
+        st.write("**Your hand**  " + " ".join(map(card_name, state.your_hand)))
+        entries = manual_entry.hand_fields([1, 2, 3], pname)
+        remaining = None
+        try:
+            remaining = manual_entry.redeal_hands(entries)
+        except ValueError as exc:
+            st.error(str(exc))
+        if remaining:
+            for seat in entries:
+                st.write(
+                    f"**{pname(seat)}**  " + " ".join(map(card_name, remaining[seat]))
+                )
+        if (
+            st.button(
+                "Save hands and redeal", type="primary", disabled=remaining is None
+            )
+            and remaining
+        ):
+            start_new_deal(rotate=True, remaining=remaining)
+            st.rerun()
+        if st.button("Skip hand entry and redeal"):
+            start_new_deal(rotate=True)
             st.rerun()
 
     if state.phase == "exchange":
@@ -561,31 +608,7 @@ def assist():
                 + " ".join(map(card_name, state.your_hand))
             )
         seats = [seat for seat in declarers if seat]
-        if state.dealer in seats:
-            state.setdefault(f"expose_{state.dealer}", state.turned_card)
-        seat = (
-            st.radio(
-                "Assign cards to",
-                seats,
-                format_func=pname,
-                horizontal=True,
-                key="draft_expose_seat",
-            )
-            if len(seats) > 1
-            else seats[0]
-        )
-        manual_entry.picker(
-            f"expose_{seat}", seat, f"Exposed hand · {pname(seat)}", seats=seats
-        )
-        entries = {
-            seat: st.text_input(
-                f"{pname(seat)}'s 13 exposed cards",
-                key=f"expose_{seat}",
-                placeholder="H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA",
-            )
-            for seat in declarers
-            if seat != 0
-        }
+        entries = manual_entry.hand_fields(seats, pname)
         if st.button("Record exposed hands", type="primary"):
             try:
                 exposed = {
