@@ -1103,6 +1103,10 @@ def test_recommendation_is_separate_from_points_order(monkeypatch):
     second["vraag_probability"] = 0.0
     assert live_advice.suggested_bid(rows) is second
     assert len(messages) == 1
+    del second["vraag_probability"]
+    second["meegaan_probability"] = 0.6
+    assert live_advice.suggested_bid(rows) is second
+    assert "Meegaan" in messages[-1] and "60%" in messages[-1]
     assert rows == [best, second]
 
 

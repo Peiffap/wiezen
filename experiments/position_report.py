@@ -98,7 +98,11 @@ def method(engine, build):
         engine, ("Recorded player", "This run has no saved search description.")
     )
     policy = build.get("rust_a_auction")
-    selective = policy in ("selective_vraag_v1", "selective_vraag_v2")
+    selective = policy in (
+        "selective_vraag_v1",
+        "selective_vraag_v2",
+        "selective_vraag_v2_meegaan_v1",
+    )
     signal = policy == "vraag_signal_v1" or selective
     if engine == "rust_a" and (policy == "paired_screen_v2" or signal):
         description = (
@@ -119,7 +123,12 @@ def method(engine, build):
             "the points gap. Later bids use paired screening and private replies. "
             "Card play uses private rollouts."
         )
-        if policy == "selective_vraag_v2":
+        if policy == "selective_vraag_v2_meegaan_v1":
+            description += (
+                " The trained joiner weighs its hand strength and the estimated"
+                " points gap between Meegaan and the best alternative."
+            )
+        if policy in ("selective_vraag_v2", "selective_vraag_v2_meegaan_v1"):
             description += (
                 " The longer fit gives the points gap twice its earlier weight."
                 " Passes inform the sampled hands without a separate penalty."

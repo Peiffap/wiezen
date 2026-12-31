@@ -86,7 +86,7 @@ def require_native():
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
     if (
-        getattr(_rust_core, "AUCTION_POLICY", None) != "selective_vraag_v2"
+        getattr(_rust_core, "AUCTION_POLICY", None) != "selective_vraag_v2_meegaan_v1"
         or getattr(_rust_core, "RANK_GROUPING", None) != "winning_signals_v2"
         or getattr(_rust_core, "PAIRED_REVIEW", None) != 1
     ):
