@@ -211,7 +211,7 @@ fn clocks() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(rayon::current_num_threads(), 1);
     let groups = panel()?;
     println!("ready");
-    for n in 0..N {
+    for (n, _) in groups[0].iter().enumerate() {
         for offset in 0..5 {
             let j = (offset + n) % 5;
             let (i, g) = &groups[j][n];
