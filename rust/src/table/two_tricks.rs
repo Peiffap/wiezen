@@ -271,13 +271,29 @@ fn lookup_preserves_all_card_values_on_partial_tricks() {
 #[test]
 #[ignore = "paired all-action kernel timings on fresh partial tricks"]
 fn action_cost() {
+    compare_actions(false);
+}
+
+#[test]
+#[ignore = "compare exact card values and elapsed time on the same deals"]
+fn cache_cost() {
+    compare_actions(true);
+}
+
+#[cfg(test)]
+fn compare_actions(cache: bool) {
     let start = Instant::now();
     prepare_endings();
     println!("warm {}", start.elapsed().as_micros());
     let mut rng = StdRng::seed_from_u64(0xfaa3_0101);
-    for depth in 3..=6 {
+    let base = if cache {
+        0xec16_0000_0000_0000u64
+    } else {
+        0xec12_0000_0000_0000u64
+    };
+    for depth in 3..=if cache { 7 } else { 6 } {
         let mut jobs = Vec::new();
-        for seed in 0xec12_0000_0000_0000u64 + ((depth as u64) << 32).. {
+        for seed in base + ((depth as u64) << 32).. {
             let Some(mut g) = opening::opening(seed, jobs.len() % 3).unwrap() else {
                 continue;
             };
@@ -305,12 +321,26 @@ fn action_cost() {
                 let db = if k == 0 { None } else { DB.get() };
                 let start = Instant::now();
                 for (p, h, cards) in chunk {
-                    result[k].push(values_with(*p, *h, cards, db).unwrap());
+                    let table = if cache { root_table(*p) } else { db };
+                    result[k]
+                        .push(action_values::<7>(*p, *h, cards, table, cache && k == 1).unwrap());
                 }
                 ns[k] = start.elapsed().as_nanos();
             }
             assert_eq!(result[0], result[1]);
             println!("actions {depth} {i} {} {}", ns[0], ns[1]);
         }
+    }
+}
+
+#[test]
+fn tagged_cache_handles_collisions_and_empty_suits() {
+    let g = deals(4, 1).pop().unwrap();
+    let mut direct = Search::new(g.position());
+    let mut tagged = Search::allocate(g.position(), 17, true);
+    for i in (0..8192u64).chain((0..8192).rev()) {
+        let live = i | (i << 13) | (i << 26) | (i << 39);
+        let hands = std::array::from_fn(|s| Hand(live & (0x0001_1111_1111_1111_u64 << s)));
+        assert_eq!(direct.key(live, hands, 0), tagged.key(live, hands, 0));
     }
 }

@@ -21,7 +21,7 @@ struct Entry {
 }
 struct Search {
     table: Vec<Entry>,
-    // At most 8192 rank subsets per suit, computed lazily on this deal.
+    // Either one word per subset or 64 tagged slots per suit, local to this layout.
     relative: Vec<u32>,
     trumps: u64,
     team: u8,
@@ -42,6 +42,9 @@ impl Search {
         Self::sized(pos, 17)
     }
     fn sized(pos: Position, bits: usize) -> Self {
+        Self::allocate(pos, bits, false)
+    }
+    fn allocate(pos: Position, bits: usize, compact: bool) -> Self {
         assert!(matches!(
             pos.spec.kind,
             ContractKind::VraagWithPartner | ContractKind::VraagAlone
@@ -57,7 +60,7 @@ impl Search {
                     bits
                 }
             ],
-            relative: vec![0; 4 * 8192],
+            relative: vec![0; if compact { 4 * 64 * 2 } else { 4 * 8192 }],
             trumps: mask(pos.spec.trump.unwrap() as usize),
             team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
             nodes: 0,
@@ -80,8 +83,19 @@ impl Search {
         let mut k = [u64::from(p) << 60, 0];
         for s in 0..4 {
             let mut cards = live & mask(s);
-            let slot = s * 8192 + (cards >> (s * 13)) as usize;
-            let mut rel = self.relative[slot];
+            let bits = (cards >> (s * 13)) as usize;
+            let (slot, mut rel) = if self.relative.len() == 4 * 8192 {
+                let i = s * 8192 + bits;
+                (i, self.relative[i])
+            } else {
+                // A collision evicts an entry. Always verify all 13 bits.
+                // Empty masks are valid, so offset the tag by one.
+                let i = 2 * (s * 64 + ((bits ^ (bits >> 6) ^ (bits >> 12)) & 63));
+                let tag = bits as u32 + 1;
+                let hit = self.relative[i] == tag;
+                self.relative[i] = tag;
+                (i + 1, if hit { self.relative[i + 1] } else { 0 })
+            };
             if rel == 0 {
                 rel = 1;
                 while cards != 0 {
@@ -329,27 +343,52 @@ impl Search {
 pub(super) fn values(pos: Position, h: [Hand; 4], cards: &[Card]) -> Result<[i32; 6], String> {
     // Only the four-trick solver benchmark showed a reliable gain. Never
     // build the table inside a decision or alter longer bidding searches.
-    let db = if pos.left.div_ceil(4) == 4 {
-        endings::DB.get()
-    } else {
-        None
-    };
-    values_with(pos, h, cards, db)
+    action_values(pos, h, cards, root_table(pos), false)
 }
 
 pub(super) fn prepare_endings() {
     endings::DB.get_or_init(endings::Table::build);
 }
 
+fn root_table(pos: Position) -> Option<&'static endings::Table> {
+    if pos.left.div_ceil(4) == 4 {
+        endings::DB.get()
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
 fn values_with(
     pos: Position,
     h: [Hand; 4],
     cards: &[Card],
     db: Option<&'static endings::Table>,
 ) -> Result<[i32; 6], String> {
-    let mut solver = Search::new(pos);
+    action_values(pos, h, cards, db, false)
+}
+
+pub(super) fn clock_values(
+    pos: Position,
+    h: [Hand; 4],
+    cards: &[Card],
+    compact: bool,
+) -> Result<[i32; 7], String> {
+    let db = root_table(pos);
+    action_values(pos, h, cards, db, compact)
+}
+
+fn action_values<const N: usize>(
+    pos: Position,
+    h: [Hand; 4],
+    cards: &[Card],
+    db: Option<&'static endings::Table>,
+    compact: bool,
+) -> Result<[i32; N], String> {
+    assert!(cards.len() <= N);
+    let mut solver = Search::allocate(pos, 17, compact);
     solver.endings = db;
-    let mut scores = [0; 6];
+    let mut scores = [0; N];
     for (v, &c) in scores.iter_mut().zip(cards) {
         let (next, hands) = after(pos, h, c);
         let won: u8 = (0..4)

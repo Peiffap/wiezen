@@ -16,6 +16,16 @@ enum Mode {
 }
 
 fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String> {
+    estimate_with_cache(g, key, ms, mode, None)
+}
+
+fn estimate_with_cache(
+    g: &Game,
+    key: u64,
+    ms: u64,
+    mode: Mode,
+    compact: Option<bool>,
+) -> Result<ResultRow, String> {
     let start = Instant::now();
     // Keep effort fixed at four on private checks, even on cheap layouts.
     let clock = Plan::timed(start, if mode == Mode::Shortcut { ms / 4 } else { ms }, key).budget();
@@ -35,29 +45,39 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
         }
         _ => None,
     };
-    let mut weighted = [0.; 6];
+    let mut weighted = [0.; 7];
     let cards: Vec<_> = baseline::card_choices(g, false).kept.cards().collect();
-    assert!((2..=6).contains(&cards.len()));
+    assert!((2..=7).contains(&cards.len()));
     let mut rng = StdRng::seed_from_u64(key);
     let mut left = bank.layouts();
     let mut swaps = HashMap::new();
-    let mut base = [0i64; 6];
-    let mut first = [0i64; 6];
-    let mut residual = [0i64; 6];
+    let mut base = [0i64; 7];
+    let mut first = [0i64; 7];
+    let mut residual = [0i64; 7];
     let mut n = 0usize;
     let mut checks = 0;
-    while left > 0 && clock.available() {
-        let check = mode == Mode::Shallow || (mode == Mode::Corrected && n.is_multiple_of(4));
+    let mut extra = 0;
+    // Once every layout is solved the exact DD mean is known. Only the
+    // new timed hybrid spends the balance on independent private rollouts.
+    let extend = compact.is_some() && mode == Mode::Corrected;
+    while (left > 0 || extend) && clock.available() {
+        let covered = left == 0;
+        let check =
+            covered || mode == Mode::Shallow || (mode == Mode::Corrected && n.is_multiple_of(4));
         let Some((dd, diff, weight)) = clock.run(|| {
-            let h = unique(&bank, &mut rng, &mut swaps, &mut left)?;
-            let dd = if mode == Mode::Shallow {
-                [0; 6]
+            let h = if covered {
+                bank.draw(&mut rng)?
             } else {
-                fast::values(pos, h, &cards)?
+                unique(&bank, &mut rng, &mut swaps, &mut left)?
             };
-            let mut diff = [0; 6];
+            let dd = if covered || mode == Mode::Shallow {
+                [0; 7]
+            } else {
+                fast::clock_values(pos, h, &cards, compact.unwrap_or(false))?
+            };
+            let mut diff = [0; 7];
             if check {
-                let (_, seed) = budget::sweep_seeds(key, n as u64);
+                let (_, seed) = budget::sweep_seeds(key, (n + extra) as u64);
                 for (j, &card) in cards.iter().enumerate() {
                     let won =
                         ev.play(pos, h, Some(card), &mut StdRng::seed_from_u64(seed), true)?;
@@ -78,6 +98,12 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
             }
             base[j] += i64::from(dd[j]);
             residual[j] += i64::from(diff[j]);
+        }
+        // Each extra observation adds its private score, with no second
+        // copy of the complete DD mean in the shared numerator below.
+        if covered {
+            extra += 1;
+            continue;
         }
         n += 1;
         checks += usize::from(check);
@@ -113,7 +139,11 @@ fn estimate(g: &Game, key: u64, ms: u64, mode: Mode) -> Result<ResultRow, String
     Ok(ResultRow {
         pick: (n > 0).then_some(cards[j].index() as usize),
         draws: n,
-        common: if mode == Mode::Shortcut { 1 } else { checks },
+        common: if mode == Mode::Shortcut {
+            1
+        } else {
+            checks + extra
+        },
         micros: start.elapsed().as_micros(),
     })
 }
@@ -547,6 +577,15 @@ fn forward(g: &mut Game, policy: &Policy, sweeps: usize, rng: &mut StdRng) -> Re
 }
 
 fn prefix(seed: u64, i: usize, mixed: bool) -> Result<(Game, u8, &'static str), String> {
+    prefix_until(seed, i, mixed, 28)
+}
+
+fn prefix_until(
+    seed: u64,
+    i: usize,
+    mixed: bool,
+    played: usize,
+) -> Result<(Game, u8, &'static str), String> {
     let mut g = Game::deal(seed);
     let mut rng = StdRng::seed_from_u64(seed ^ 0x74b9_b2e1_2c03_89df);
     let mask = if mixed {
@@ -567,7 +606,7 @@ fn prefix(seed: u64, i: usize, mixed: bool) -> Result<(Game, u8, &'static str), 
     if g.phase != Phase::Play || g.position().spec.kind != crate::ContractKind::VraagWithPartner {
         return Ok((g, mask, "other"));
     }
-    while g.phase == Phase::Play && g.records.len() < 28 {
+    while g.phase == Phase::Play && g.records.len() < played {
         forward(&mut g, &Policy::RustA, 4, &mut rng)?;
     }
     let status = if g.phase == Phase::Play {
@@ -596,3 +635,7 @@ pub(in crate::table) fn partner_card(
         shortcut && row.common == 1,
     ))
 }
+
+#[cfg(test)]
+#[path = "full_budget.rs"]
+mod full_budget;

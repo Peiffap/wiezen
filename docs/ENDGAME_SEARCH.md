@@ -2238,3 +2238,74 @@ order balance and paired analysis with 20,000 position-stratified
 resamples (seed 202612312). Report these separately from the original
 1,024. Score only the complete panel. Four times the data should roughly
 halve the interval widths if the variability stays similar.
+
+## Full clocks and the effect of luck on a card decision
+
+Compare three ways of choosing **one move** on joined Vraag. Keep the
+decision private. Only the evaluator can inspect the original synthetic
+deal after the choices are locked.
+
+- **Private search** uses the ordinary full-rollout player on this
+  research branch. The branch predates later live bidding work.
+- **Double dummy** samples legal layouts without replacement and solves
+  each for all retained moves with both sides seeing all cards. Use the
+  full decision budget until every layout is covered. This gives a
+  perfect-information value for each sample. It cannot certify optimal
+  play with hidden cards.
+- **Hybrid** adds an estimate of the difference between private rollout
+  and perfect play on every fourth sample starting with the first. After
+  exhaustive coverage, spend remaining time on fresh private rollouts.
+  Combine the corrected estimate and these extra samples in proportion
+  to their private check counts.
+
+Use release tests with the ending-clock feature. Run the following
+ignored functions individually with --exact --ignored --nocapture
+--test-threads=1 under table::positions::double_dummy. Give the two
+timed stages one Rayon thread on an otherwise quiet host. Keep the
+normal budget safety margin and reject interrupted panels.
+
+1. Run clock::panel::full_budget::positions over 4,096 fresh synthetic
+   deals starting at 0xec17000000000000. Use unforced auctions with
+   16 sweeps and four-sweep card play. Keep case and done records in
+   order including every ineligible deal. For three to seven tricks
+   remaining take the first 192 positions per depth, rounded down to
+   complete blocks of six, minimum 24. One qualifying turn per deal
+   per depth, starting at an assigned seat offset. Recheck each replay.
+2. Run fast::endings::cache_cost on 4,096 separate scripted layouts per
+   depth. Compare the 128 KiB rank cache to a 2 KiB cache checking
+   every rank mask on collisions. Require equal scores. Alternate order
+   over 64 blocks of 64. Use 20,000 paired resamples of 32 adjacent
+   block pairs in depth order (NumPy default_rng seed 202612314).
+   Set a depth's bit in WIEZEN_CACHE (five bits, shortest first) only
+   if the 99% lower interval endpoint for original time divided by
+   compact time exceeds one. Both use a warm ending table at four tricks.
+   Keep the original throughout if over 5% of load samples exceed 25%
+   for one external process or 60% total.
+3. Set WIEZEN_CASES to the filtered record file. Run
+   clock::panel::full_budget::clocks at 100 and 1,000 ms on every
+   position and 10,000 ms on the first 24 per depth. Balance all six
+   method orders. Include late calls, agreements and failures to choose
+   (use first retained card). Report draws, distinct layouts, private
+   checks, time and full coverage. Apply the same load rule to qualify
+   timing evidence.
+4. Lock the complete comparison output as WIEZEN_LOCKED. Run
+   clock::panel::full_budget::rescore. Match on deal, depth and clock.
+   The primary measure is the acting seat's change in IWWA points
+   against private search on the original deal with common eight-sweep
+   private continuation play. Show win, tie and loss counts, plus the
+   mean when dropping each single deal in turn. As in bridge matchpoints,
+   award a win one and a tie half for a separate frequency comparison.
+   Never change the game payout.
+
+Repeat disputed choices with eight fresh continuation seeds on that
+deal. Then separately average over up to 32 distinct compatible layouts
+with common continuation seeds. These draws respect hard information
+but omit soft bidding and card signals. They may include the original
+layout. This tests sensitivity to hidden cards under that assumption.
+A shared move has exactly zero difference in all three analyses.
+
+Average **once per original decision**, including agreements. Use
+10,000 paired deal resamples per depth and clock (seed 202612315, clocks
+then depths ascending) for descriptive 95% intervals. No independent
+replicates from repeated play on the same board. Record worst swings.
+Validate a proposed switch on fresh auctions before any change to play.
