@@ -234,6 +234,52 @@ fn duplicate_keys() -> Result<()> {
     keys(&input, &mut out)
 }
 
+// Historical traces can omit forced steps or even the entire legal menu.
+// Reserve the whole paid prefix once per deal, without constructing a Game.
+fn prefixes(input: &str, out: &mut impl Write) -> Result<usize> {
+    let mut previous = None;
+    let mut rows = 0;
+    for line in input.lines() {
+        let seed = line.parse::<u64>()?;
+        if seed.to_string() != line || previous.is_some_and(|p| p >= seed) {
+            return Err("expected strictly increasing decimal deal seeds".into());
+        }
+        previous = Some(seed);
+        let mut next = paid_keys(seed);
+        out.write_all(&seed.to_le_bytes())?;
+        out.write_all(&table_root(seed).to_le_bytes())?;
+        for _ in 0..SLOTS {
+            out.write_all(&next().to_le_bytes())?;
+        }
+        rows += 1;
+    }
+    if rows == 0 {
+        return Err("empty tournament seed list".into());
+    }
+    out.flush()?;
+    Ok(rows)
+}
+
+#[test]
+#[ignore = "raw tournament stream audit only, see experiments/legacy_paid/README.md"]
+fn historical_keys() -> Result<()> {
+    let input = fs::read_to_string(env::var("WIEZEN_HISTORY_SEEDS")?)?;
+    let file = fs::File::create_new(env::var("WIEZEN_HISTORY_KEYS")?)?;
+    let rows = prefixes(&input, &mut io::BufWriter::new(&file))?;
+    let bytes = file.metadata()?.len();
+    assert_eq!(bytes, (rows * (2 + SLOTS) * 8) as u64);
+    println!("exported {rows} {bytes}");
+    Ok(())
+}
+
+#[test]
+fn reject_ambiguous_tournament_inputs() {
+    for input in ["", "01", "+1", "1\n1", "2\n0", "0\n\n1", FIRST] {
+        assert!(prefixes(input, &mut io::sink()).is_err());
+    }
+    assert!(prefixes("0", &mut &mut [0_u8; 8][..]).is_err());
+}
+
 #[test]
 #[ignore = "explicit synthetic duplicates only, see docs/FIXED_DUPLICATE_WIRE.md"]
 fn fixed_duplicate() -> Result<()> {
@@ -297,6 +343,12 @@ fn check_keys(input: &str, trace: &str) {
     }
     assert!(records.next().is_none());
     assert_eq!(reserved.len(), 2 + 128 * 226);
+    let mut raw = Vec::new();
+    assert_eq!(prefixes("0\n", &mut raw).unwrap(), 1);
+    assert_eq!(raw.len(), 130 * 8);
+    for (bytes, word) in raw.chunks_exact(8).zip([0, root].iter().chain(&paid)) {
+        assert_eq!(bytes, word.to_le_bytes());
+    }
     // Recorded keys from the original #237 board-zero smoke.
     assert_eq!(
         paid[..2],
