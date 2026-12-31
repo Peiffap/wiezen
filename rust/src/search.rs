@@ -60,6 +60,26 @@ impl Position {
         Ok(())
     }
 
+    #[cfg(all(test, feature = "rl"))]
+    pub(super) fn current_winner(self) -> u8 {
+        self.winning.map_or(self.next, |p| p.player.0)
+    }
+
+    #[cfg(all(test, feature = "rl"))]
+    pub(super) fn contest(self, last: Card, winner: u8, spent: u64) -> u64 {
+        let card = if winner == self.next {
+            last
+        } else {
+            self.winning.unwrap().card
+        };
+        let suit = 8191u64 << (card.suit as u8 * 13);
+        if ((spent ^ self.spent) & suit).count_ones() > 1 {
+            suit & (u64::MAX << card.index())
+        } else {
+            0
+        }
+    }
+
     pub(super) fn legal(self, hand: Hand) -> Hand {
         if let Some(suit) = self.lead {
             return hand.following(suit);

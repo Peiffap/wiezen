@@ -32,3 +32,39 @@ path. Rows start with the index and contain only synthetic action IDs.
 Forecasts print held-out index, contract family, target, cards played,
 hidden count, then three triples in the order above. These predictions
 alone cannot establish strength. Test decisions by paired replay separately.
+
+## Joined Vraag decisions by remaining tricks
+
+Use the same held-out natural joined games for all arms. Take the first
+48 distinct deals (or all when fewer are eligible) with two or more retained moves at 13, 11, 9, 7, 5,
+4 and 3 tricks left. Include the opening lead, then rotate the offset
+within each trick. Run one second on every case and ten on the first
+12 at each depth. Balance the six orders of the three players. The
+deployed player is the control. Both candidates get exactly the same fit
+from the same selective table. They calculate their weights from the
+public prefix and the actor's view. The private search keeps future seats
+private. The solver draws without replacement and plays perfectly inside
+each sample. When it cannot finish even one layout, use a short weighted
+private choice charged inside the same clock. A fallback is not a solve.
+
+The test-only solver retains the rank contraction, partition proofs, quick
+tricks, move ordering, relative hand keys and two-trick lookup from
+`ce6e648`. Only the four-trick entry depth activates the lookup. To save
+allocation and reuse proofs it now retains the bound table for one decision.
+Trump, teams and contract are fixed. Clear the hand-dependent rank encodings
+on every new layout. Match the complete relative position and leader.
+On a hit with different physical cards, prohibit any pruning derived from
+the previous layout's physical winner masks. See [Haglund and Hein](https://privat.bahnhof.se/wb758135/bridge/Alg-dds_x.pdf)
+for bridge techniques. No bridge engine or foreign rules are used.
+
+Run table::selective::compare::clocks on one quiet worker. Pass
+SELECTIVE_DEALS and a new SELECTIVE_CHOICES file. After checking all
+up to 420 rows against the replayed panel, run table::selective::compare::judge with the same inputs.
+The judge uses the shared paired private evaluation on a new sample and
+reports the new fit's weighted and unweighted points. The uniform result
+is particularly important because the weighted judge shares the candidates'
+model. Show each method's paired gains against the deployed player and
+the direct solver minus weighted private difference, including ties,
+failures to solve, sample counts and uncertainty by deal. No switch from
+one favourable depth cell or on the strength of a sampling speedup alone.
+These experiments stay out of the app until a decision is documented.

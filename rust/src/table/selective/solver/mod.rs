@@ -1,0 +1,400 @@
+//! Joined Vraag, one search cache per public decision. Adapted from
+//! ce6e648 fast_tricks, retaining rank contraction and partition proofs.
+use crate::{
+    budget,
+    search::{Position, Ranks},
+    Card, ContractKind, Hand,
+};
+mod endings;
+fn side(pos: Position, seat: u8) -> bool {
+    pos.spec.declarer.0 == seat || pos.spec.partner.is_some_and(|p| p.0 == seat)
+}
+
+fn after(mut pos: Position, mut hands: [Hand; 4], card: Card) -> (Position, [Hand; 4]) {
+    assert!(hands[pos.next as usize].remove(card));
+    pos.play(card);
+    (pos, hands)
+}
+
+#[derive(Clone, Copy, Default)]
+struct Entry {
+    key: [u64; 2],
+    low: u8,
+    high: u8,
+    first: u8,
+    live: u64,
+    deps: u64,
+}
+pub(super) struct Search {
+    table: Vec<Entry>,
+    // Either one word per subset or 64 tagged slots per suit, local to this layout.
+    relative: Vec<u32>,
+    trumps: u64,
+    team: u8,
+    nodes: u64,
+    hits: u64,
+    endings: Option<&'static endings::Table>,
+}
+fn mask(s: usize) -> u64 {
+    8191 << (s * 13)
+}
+impl Search {
+    fn allocate(pos: Position, bits: usize, compact: bool) -> Self {
+        assert!(matches!(
+            pos.spec.kind,
+            ContractKind::VraagWithPartner | ContractKind::VraagAlone
+        ));
+        Self {
+            table: vec![
+                Entry::default();
+                1 << if pos.left <= 16 {
+                    8
+                } else if pos.left <= 24 {
+                    12
+                } else {
+                    bits
+                }
+            ],
+            relative: vec![0; if compact { 4 * 64 * 2 } else { 4 * 8192 }],
+            trumps: mask(pos.spec.trump.unwrap() as usize),
+            team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
+            nodes: 0,
+            hits: 0,
+            endings: None,
+        }
+    }
+    fn ours(&self, p: u8) -> bool {
+        self.team & (1 << p) != 0
+    }
+
+    // Two bits per remaining owner and a sentinel for suit length. Holes
+    // left by played cards have no bearing on the future ordering.
+    fn key(&mut self, live: u64, h: [Hand; 4], p: u8) -> [u64; 2] {
+        let mut k = [u64::from(p) << 60, 0];
+        for s in 0..4 {
+            let mut cards = live & mask(s);
+            let bits = (cards >> (s * 13)) as usize;
+            let (slot, mut rel) = if self.relative.len() == 4 * 8192 {
+                let i = s * 8192 + bits;
+                (i, self.relative[i])
+            } else {
+                // A collision evicts an entry. Always verify all 13 bits.
+                // Empty masks are valid, so offset the tag by one.
+                let i = 2 * (s * 64 + ((bits ^ (bits >> 6) ^ (bits >> 12)) & 63));
+                let tag = bits as u32 + 1;
+                let hit = self.relative[i] == tag;
+                self.relative[i] = tag;
+                (i + 1, if hit { self.relative[i + 1] } else { 0 })
+            };
+            if rel == 0 {
+                rel = 1;
+                while cards != 0 {
+                    let bit = cards.isolate_lowest_one();
+                    cards ^= bit;
+                    let owner = if h[0].0 & bit != 0 {
+                        0
+                    } else if h[1].0 & bit != 0 {
+                        1
+                    } else if h[2].0 & bit != 0 {
+                        2
+                    } else {
+                        3
+                    };
+                    rel = (rel << 2) | owner;
+                }
+                self.relative[slot] = rel;
+            }
+            k[s / 2] |= u64::from(rel) << ((s % 2) * 28);
+        }
+        k
+    }
+    // A leader can cash consecutive top cards of a single suit. Stop
+    // before ANY other hand could ruff, even the leader's partner.
+    fn cash(&self, h: [Hand; 4], live: u64, p: u8, goal: u8) -> Option<u64> {
+        for s in 0..4 {
+            let suit = mask(s);
+            let lead = h[p as usize].0 & suit;
+            let other = (live & suit) & !lead;
+            let top = lead & !((1u64 << (64 - other.leading_zeros())) - 1);
+            if top.count_ones() < u32::from(goal) {
+                continue;
+            }
+            if suit == self.trumps
+                || h.iter()
+                    .all(|x| x.0 & self.trumps == 0 || (x.0 & suit).count_ones() >= u32::from(goal))
+            {
+                return Some(suit & (u64::MAX << top.trailing_zeros()));
+            }
+        }
+        None
+    }
+
+    fn wins(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<bool, String> {
+        Ok(self.prove(pos, h, need)?.0)
+    }
+
+    // Only ranks needed by a proof must keep their relative order.
+    // The returned mask includes every rank above each critical winner.
+    fn prove(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<(bool, u64), String> {
+        self.nodes += 1;
+        if self.nodes.is_multiple_of(512) {
+            budget::check_time()?;
+        }
+        if need == 0 {
+            return Ok((true, 0));
+        }
+        let left = pos.left.div_ceil(4);
+        if need > left {
+            return Ok((false, 0));
+        }
+        let ours = self.ours(pos.next);
+        let boundary = pos.left.is_multiple_of(4);
+        let live = ((1u64 << 52) - 1) & !pos.spent;
+        let mut slot = 0;
+        let mut entry = Entry::default();
+        if boundary {
+            let key = self.key(live, h, pos.next);
+            let mix =
+                key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
+            slot = (mix >> (64 - self.table.len().trailing_zeros())) as usize;
+            entry = self.table[slot];
+            if entry.key == key {
+                self.hits += 1;
+                // A relative-order hit on different physical ranks proves
+                // the value, but its original dependency bits are unsafe.
+                if entry.live != live {
+                    entry.deps = u64::MAX;
+                }
+                if entry.low >= need {
+                    return Ok((true, entry.deps));
+                }
+                if entry.high < need {
+                    return Ok((false, entry.deps));
+                }
+            } else {
+                entry = Entry {
+                    key,
+                    low: 0,
+                    high: left,
+                    first: 99,
+                    live,
+                    deps: 0,
+                };
+            }
+            let goal = if ours { need } else { left + 1 - need };
+            if let Some(mask) = self.cash(h, live, pos.next, goal) {
+                return Ok((ours, mask));
+            }
+            // Whichever hand has the highest trump can always win one.
+            let trump = live & self.trumps;
+            if trump != 0 && (need == 1 || need == left) {
+                let top = 1u64 << (63 - trump.leading_zeros());
+                let winner = (0..4).find(|&p| h[p].0 & top != 0).unwrap();
+                if self.ours(winner as u8) && need == 1 {
+                    return Ok((true, self.trumps & (u64::MAX << top.trailing_zeros())));
+                }
+                if !self.ours(winner as u8) && need == left {
+                    return Ok((false, self.trumps & (u64::MAX << top.trailing_zeros())));
+                }
+            }
+            // Existing cache hits and quick winners can carry a much
+            // narrower rank dependency than the general table bound.
+            if pos.left == 8 && pos.spec.partner.is_some() {
+                if let Some(db) = self.endings {
+                    let n = db.total(key, pos, self.team);
+                    return Ok((n >= need, endings::dependencies(live)));
+                }
+            }
+        }
+        let hand = h[pos.next as usize];
+        let legal = pos.legal(hand);
+        let choices = Ranks::default().choices(legal, pos.spent);
+        let mut ordered = [(0i16, 0u8); 13];
+        let mut n = 0;
+        for card in choices.cards() {
+            let i = card.index();
+            let rank = (i % 13) as i16;
+            let cost = rank + if self.trumps & (1 << i) != 0 { 14 } else { 0 };
+            let score = if boundary {
+                let suit = mask(card.suit as usize);
+                let top = ((live & suit) >> (i + 1)) == 0;
+                i16::from(entry.first == i) * 256 + i16::from(top) * 64 + rank
+            } else {
+                let mut next = pos;
+                next.play(card);
+                let winning = self.ours(next.current_winner()) == ours;
+                i16::from(winning) * 48 - cost
+            };
+            let mut j = n;
+            while j > 0 && ordered[j - 1].0 < score {
+                ordered[j] = ordered[j - 1];
+                j -= 1;
+            }
+            ordered[j] = (score, i);
+            n += 1;
+        }
+        let mut result = !ours;
+        let mut deps = 0;
+        let mut skip = 0u64;
+        for &(_, i) in &ordered[..n] {
+            if skip & (1 << i) != 0 {
+                continue;
+            }
+            let (next, hands) = after(pos, h, Card::from_index(i));
+            let got = next.left.is_multiple_of(4) && self.ours(next.next);
+            let (answer, mut proof) = self.prove(next, hands, need - u8::from(got))?;
+            if next.left.is_multiple_of(4) {
+                proof |= pos.contest(Card::from_index(i), next.next, next.spent);
+            }
+            let suit = mask((i / 13) as usize);
+            let above = suit & (u64::MAX << i);
+            // The chosen card is the bottom of its run. A higher member
+            // used later in the proof pins the whole contracted run.
+            let outside = live & above & !hand.0;
+            let run = above & hand.0 & (outside.isolate_lowest_one().wrapping_sub(1));
+            if proof & run != 0 {
+                proof |= above;
+            }
+            if answer == ours {
+                deps = proof;
+                result = ours;
+                entry.first = i;
+                break;
+            }
+            // Swapping this low card with another below every contested
+            // winner leaves every trick winner in this proof unchanged.
+            if proof & (1 << i) == 0 {
+                skip |= suit & !proof;
+            }
+            deps |= proof;
+        }
+        if boundary {
+            if result {
+                entry.low = entry.low.max(need)
+            } else {
+                entry.high = entry.high.min(need - 1)
+            }
+            entry.deps |= deps;
+            self.table[slot] = entry;
+        }
+        Ok((result, deps))
+    }
+}
+
+impl Search {
+    fn count(&mut self, pos: Position, h: [Hand; 4], goal: u8, can: bool) -> Result<u8, String> {
+        let mut n = goal;
+        if can {
+            while n < pos.left.div_ceil(4) && self.wins(pos, h, n + 1)? {
+                n += 1;
+            }
+        } else {
+            n -= 1;
+            while n > 0 && !self.wins(pos, h, n)? {
+                n -= 1;
+            }
+        }
+        Ok(n)
+    }
+}
+
+pub(super) fn prepare() {
+    endings::DB.get_or_init(endings::Table::build);
+}
+impl Search {
+    pub(super) fn new(p: Position) -> Self {
+        assert_eq!(p.spec.kind, ContractKind::VraagWithPartner);
+        let mut s = Self::allocate(p, 17, p.left <= 20);
+        if p.left.div_ceil(4) == 4 {
+            s.endings = endings::DB.get();
+        }
+        s
+    }
+    // A cached result is a bound on remaining tricks keyed by complete
+    // relative owners and leader. Trump/team never change within a decision.
+    // The rank encoding scratchpad, unlike the table, depends on the draw.
+    pub(super) fn values(
+        &mut self,
+        p: Position,
+        h: [Hand; 4],
+        cards: &[Card],
+    ) -> Result<[i32; 13], String> {
+        self.relative.fill(0);
+        let mut out = [0; 13];
+        for (i, &c) in cards.iter().enumerate() {
+            let (q, hands) = after(p, h, c);
+            let won: u8 = (0..4)
+                .filter(|&j| self.ours(j))
+                .map(|j| q.won[j as usize])
+                .sum();
+            let goal = 8u8.saturating_sub(won).clamp(1, q.left.div_ceil(4));
+            let can = self.wins(q, hands, goal)?;
+            let n = self.count(q, hands, goal, can)?;
+            let value = crate::contract_utility_value(p.spec.kind, 8, n + won, 0)?;
+            out[i] = if self.ours(p.next) { value } else { -value };
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::positions::replay;
+    use rand::{rngs::StdRng, SeedableRng};
+
+    // No contraction, table, rank masks, cutoffs or reuse.
+    fn brute(p: Position, h: [Hand; 4], actor: u8) -> i32 {
+        if p.left == 0 {
+            return p.spec.scores(p.won).unwrap()[actor as usize];
+        }
+        let vals = p.legal(h[p.next as usize]).cards().map(|c| {
+            let (q, x) = after(p, h, c);
+            brute(q, x, actor)
+        });
+        if side(p, p.next) == side(p, actor) {
+            vals.max().unwrap()
+        } else {
+            vals.min().unwrap()
+        }
+    }
+
+    #[test]
+    fn repeated_layouts_and_partial_tricks() {
+        prepare();
+        let mut rng = StdRng::seed_from_u64(72);
+        for seed in 0..10 {
+            let Ok(mut g) = replay(seed, &[53, 54, 52, 52]) else {
+                continue;
+            };
+            while g.records.len() < 36 {
+                g.step(g.legal()[0]).unwrap();
+            }
+            for i in 0..12 {
+                let p = g.position();
+                let mut s = Search::new(p);
+                let mut choices = vec![];
+                let bank = g.private_draws().unwrap();
+                for _ in 0..8 {
+                    let h = bank.draw(&mut rng).unwrap();
+                    let cards: Vec<_> = p.legal(h[p.next as usize]).cards().collect();
+                    let values = s.values(p, h, &cards).unwrap();
+                    let mut fresh = Search::new(p);
+                    fresh.endings = None;
+                    assert_eq!(values, fresh.values(p, h, &cards).unwrap());
+                    if i >= 4 {
+                        for (&c, &v) in cards.iter().zip(values.iter()) {
+                            let (q, x) = after(p, h, c);
+                            assert_eq!(v, brute(q, x, p.next));
+                        }
+                    }
+                    choices.push((h, cards, values));
+                }
+                for (h, cards, values) in choices.into_iter().rev() {
+                    assert_eq!(s.values(p, h, &cards).unwrap(), values);
+                }
+                g.step(g.legal()[0]).unwrap();
+            }
+        }
+    }
+}

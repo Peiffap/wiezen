@@ -573,6 +573,16 @@ impl DealSampler {
         Ok(())
     }
 
+    #[cfg(all(test, feature = "rl"))]
+    pub(super) fn layouts(&self) -> u128 {
+        self.total
+    }
+
+    #[cfg(all(test, feature = "rl"))]
+    pub(super) fn indexed(&self, ticket: u128, rng: &mut StdRng) -> Result<[Hand; 4], String> {
+        self.assign(ticket, true, rng)
+    }
+
     pub(super) fn draw(&self, rng: &mut StdRng) -> Result<[Hand; 4], String> {
         let draw = seeded::ticket128(rng, self.total);
         self.assign(draw, false, rng)

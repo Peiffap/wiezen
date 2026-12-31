@@ -387,3 +387,6 @@ fn forecasting_weights_cannot_see_other_hands() {
     assert_eq!(w(&g, true), w(&other, true));
     assert_ne!(w(&g, true), w(&g, false));
 }
+
+mod compare;
+mod solver;

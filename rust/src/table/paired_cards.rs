@@ -98,6 +98,36 @@ fn evaluate(g: &Game, actions: &[usize], seed: u64) -> Result<Sample, String> {
     {
         return Err("expected two or more legal card choices".into());
     }
+    // The existing pairwise model uses other seats' bids and plays. It is
+    // independent of both uniform and ordered-auction search rankings.
+    let mut belief = Belief::default();
+    baseline::observe_play(g, g.position().spec, &mut belief)?;
+    evaluate_with(g, actions, seed, &belief)
+}
+
+pub(super) fn matched(
+    g: &Game,
+    actions: &[usize; 3],
+    seed: u64,
+    belief: &Belief,
+) -> Result<String, String> {
+    if g.phase != Phase::Play || actions.iter().any(|a| !g.legal().contains(a)) {
+        return Err("illegal card".into());
+    }
+    let s = evaluate_with(g, actions, seed, belief)?;
+    let mut row = format!("{} {}", s.draws, s.effective());
+    for (weighted, uniform) in s.estimates() {
+        row += &format!(" {weighted} {uniform}");
+    }
+    Ok(row)
+}
+
+fn evaluate_with(
+    g: &Game,
+    actions: &[usize],
+    seed: u64,
+    belief: &Belief,
+) -> Result<Sample, String> {
     let empty = || Sample {
         gaps: (1..actions.len()).map(|_| Gap::default()).collect(),
         ..Default::default()
@@ -107,10 +137,6 @@ fn evaluate(g: &Game, actions: &[usize], seed: u64) -> Result<Sample, String> {
     }
     let observer = g.position().next;
     let sampler = g.private_draws()?;
-    // The existing pairwise model uses other seats' bids and plays. It is
-    // independent of both uniform and ordered-auction search rankings.
-    let mut belief = Belief::default();
-    baseline::observe_play(g, g.position().spec, &mut belief)?;
     let batch = |start: usize, n: usize| -> Result<Sample, String> {
         let mut sample = empty();
         let mut seen = HashSet::with_capacity(n);
