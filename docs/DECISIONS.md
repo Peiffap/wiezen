@@ -7,9 +7,27 @@ for new card-decision benchmarks. A move can be reasonable even if the
 particular hidden deal punishes it. Keep actual game results and the
 unweighted comparison visible. This changes offline evaluation only.
 
-## Reference bidder for invitations
+## Reference for invitations and replies
 
-Use the longer-trained asker (`selective_vraag_v2`) with the existing
+Keep the longer-trained Vraag policy and private card play. Use the
+Meegaan rule from the 4,096-opportunity joint fit for the actual
+responder. Preserve the previous reference at `d2d096f`. The fitted
+asker was not promoted. Preserve expected-point grading, with the
+trained choice shown separately in new player-view reviews.
+
+On 4,096 held-out openings, changing one responder gained 0.02279 points
+per potential responder across 16 simulated styles (paired 97.5% interval
++0.00553 to +0.04004). Most of the gain came after three passes. With
+all responders switched, 74.6% of invitations found partners versus
+50.2%, and 76.6% of partnerships that stood made the contract versus
+73.5%. These are different sets of partnerships. On 96 fresh late
+invitations at one second per response, the change in points was
+−0.016 (95% interval −0.352 to +0.320). The change prioritises the
+larger screen and partnership behaviour. Human transfer remains untested.
+
+### Previous asker decision
+
+The longer-trained asker (`selective_vraag_v2`) retained the previous
 responder and private card play. On 16,384 fresh deals against the previous
 reference, changing one seat gained 0.01197 points per randomly assigned
 seat per deal (paired 95% interval +0.00949 to +0.01444). This includes

@@ -555,7 +555,8 @@ fn bids(
                     ..Default::default()
                 },
             )?;
-            if joint_ask && !plan.review && focus.is_none() {
+            // Player-view reviews keep the sampled recommendation separate from EV.
+            if joint_ask {
                 auction::convention::select(state, hand, plan.seed, &mut rows)?;
             }
             Ok::<_, String>(rows)
@@ -613,6 +614,9 @@ pub(super) fn bid_rows(
             row.set_item("contract_samples", played.n)?;
             if let Some(keep) = r.vraag_probability {
                 row.set_item("vraag_probability", keep)?;
+            }
+            if let Some(join) = r.meegaan_probability {
+                row.set_item("meegaan_probability", join)?;
             }
             row.set_item("initial_score", r.initial)?;
             row.set_item("initial_samples", r.initial_count)?;

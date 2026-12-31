@@ -793,6 +793,7 @@ pub(super) struct Redeal {
 
 pub(super) struct BidResult {
     pub vraag_probability: Option<f64>,
+    pub meegaan_probability: Option<f64>,
     pub bid: Bid,
     pub stats: OnlineStats,
     pub played: OnlineStats,
@@ -1103,6 +1104,7 @@ pub(super) fn evaluate(
         }
         output.push(BidResult {
             vraag_probability: None,
+            meegaan_probability: None,
             bid: *root,
             index: i,
             gap: decision::Gap::default(),

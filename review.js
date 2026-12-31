@@ -357,6 +357,14 @@ export default function ({ parentElement, data, setTriggerValue }) {
       return html + "<p>No estimate saved for this turn in this view.</p>";
     }
 
+    const policy = !state.fixed && e.kind === "bid" && r.options?.find(
+      o => Number.isFinite(o.meegaan_probability) || Number.isFinite(o.vraag_probability)
+    );
+    if (policy) {
+      const joining = Number.isFinite(policy.meegaan_probability);
+      const rate = joining ? policy.meegaan_probability : policy.vraag_probability;
+      html += `<p><b>Trained bidder · ${move(policy.name)}</b><br><small>${joining ? "Meegaan" : "Vraag"} selection probability ${pct(rate)}. This review samples one choice. Grades use expected points.</small></p>`;
+    }
     const chosen = picked(e);
     const gain = (o) => r.initial ? "" : `<small>${pct(o?.positive)} chance of gaining points</small>`;
     const groupLabel = (actions) => actions.map((name) =>
@@ -367,7 +375,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     } else {
       if (r.initial)
         html += "<p><b>Initial comparison</b> · The chosen bid missed the shortlist. Both point estimates below use the original samples.</p>";
-      html += `<div class="compare"><div>${e.seat === 0 ? "Your choice" : "Chosen move"}<b>${move(e.action)}</b>${pts(r.actual)} pts expected${gain(chosen)}</div><div>Engine choice<b>${groupLabel(top?.actions ?? [r.best])}</b>${pts(r.preferred)} pts expected${gain(top?.row)}</div></div>`;
+      html += `<div class="compare"><div>${e.seat === 0 ? "Your choice" : "Chosen move"}<b>${move(e.action)}</b>${pts(r.actual)} pts expected${gain(chosen)}</div><div>${policy ? "Points benchmark" : "Engine choice"}<b>${groupLabel(top?.actions ?? [r.best])}</b>${pts(r.preferred)} pts expected${gain(top?.row)}</div></div>`;
       const note = state.fixed ? "" : e.note;
       html += `<p><b>${comparison(r, r.gap)}</b>${note ? " · " + esc(note) : ""}</p>`;
       if (!r.initial && !r.unresolved && r.paired !== false && chosen?.positive > top?.row.positive && r.gap > 0)
@@ -387,7 +395,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       "Options are sorted by average payout (Pts), highest first. Gain is the chance of scoring above zero. Each option has its own sample count. Paired gaps use shared deals only. SE measures sampling error in points and excludes model bias. A dash means unavailable.")}</div>`;
     const options = groups.map(({ row: o, actions, chosen, top }) => {
       const stage = e.kind === "bid" ? bidStage(o) : o.pruned_early ? "Stopped early" : "";
-      const leader = o.ev === groups[0].row.ev ? "Top" : "Engine choice";
+      const leader = o.ev === groups[0].row.ev ? "Top" : policy ? "Points benchmark" : "Engine choice";
       const labels = [chosen && (e.kind === "card" ? "Played" : "Chosen"), top ? leader : contender(o) && "Contender", stage].filter(Boolean).join(" · ");
       const error = !o.exact && o.samples !== 1 && Number.isFinite(o.standard_error)
         ? o.standard_error.toFixed(2)

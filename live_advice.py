@@ -303,11 +303,22 @@ def estimate_help(area=st, *, bids=False):
 def suggested_bid(rows):
     """The native recommendation may differ from the highest raw estimate."""
     choice = next(
-        (row for row in rows if row.get("vraag_probability") is not None), None
+        (
+            row
+            for row in rows
+            if row.get("vraag_probability") is not None
+            or row.get("meegaan_probability") is not None
+        ),
+        None,
     )
     if choice is None:
         return rows[0]
-    if choice is not rows[0]:
+    if choice.get("meegaan_probability") is not None:
+        st.caption(
+            f"Meegaan · {choice['meegaan_probability']:.0%} selection probability. "
+            "The joiner weighs your hand strength and the points gap to the best alternative."
+        )
+    elif choice is not rows[0]:
         st.caption(
             "The trained bidder weighs invitation strength, earlier passes and the "
             "points gap. Its choice here differs from the highest raw estimate."
