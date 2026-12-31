@@ -77,3 +77,47 @@ point estimate, reference probability and the alternative ID. Outcomes
 are four scores clockwise from the asker and a standing partnership bit.
 The first row of the held-out file is row zero in diagnostics. Retire
 the generator and reader together after the decision.
+
+## Does the fitted reply transfer after three passes?
+
+The 4,096 held-out openings gave +0.02279 points per potential responder
+[+0.00553, +0.04004]. The subsequent split was exploratory. After three
+passes it gave +0.08967, elsewhere +0.00049. Counting each opening position
+equally gives late opportunities more weight than they typically have.
+
+For a separate check, keep the current selective bidder and use the first
+naturally chosen Pass, Pass, Pass, Vraag in each of 96 new blocks numbered
+65536 through 65631. Keep 16 fixed sweeps for these preceding actions.
+Run the ignored tests `late_invitations` and then `late_replies` in the
+same fresh working directory. Use one Rayon thread in the second test.
+It reads `invitations` and writes `late.rows` in order. Each row has the
+same format as the ordinary response tree without the opening quote and
+its alternative. Both reply policies share each one-second search menu.
+A separate cheap strength estimate is computed outside that menu clock.
+All subsequent settlements still use 16 bidding and four card sweeps.
+
+Condition on the actual invitation. Compare the frozen fitted joiner
+(centre 2.5, gap coefficient 0.125, full mix) to the current choice.
+Average the unilateral change for each of the three potential respondents
+including zero if unreached. Integrate over the four evaluation response
+styles. The asker is fixed, so the four sender profiles no longer apply.
+Use a paired normal 95% interval by deal. Check the worst style, deployed
+counterparts and sensitivity to removing the best deal. Keep this separate
+from the abandoned repeat at 32768 and never use its partial outcomes.
+
+The 96 invitations produced 257 reply menus. Changing a single responder
+gave **−0.016 points** per assigned seat across the four styles (approximate
+95% interval −0.352 to +0.320). The four separate means ranged from
+−0.039 to −0.002. With the other seats using the deployed replies, the
+change was +0.049 (−0.245 to +0.342). Keep the current reply policy.
+
+With *all* responses changed, the estimated join rate moved from 82.3%
+to 82.0%. Of joined partnerships, 17.7% vs 15.8% were displaced. Of
+those that stood, 75.4% vs 81.8% made eight tricks. This last comparison
+selects different contracts and misses costly passes. For example, on
+opportunity 65557 each of the three possible joiners would have won
+three points, while declining all three times left the asker to win
+alone and each defender to pay seven. Reducing the chance of joining
+was expensive for every seat in that example. The simulations provide
+one paired continuation per branch. No speed or human-play conclusion
+follows from these rates.

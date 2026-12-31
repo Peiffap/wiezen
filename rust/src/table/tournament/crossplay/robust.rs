@@ -52,12 +52,35 @@ fn finish(mut g: Game, seed: u64, asker: usize, visits: &mut u64) -> Result<Stri
 
 // The probability and gap come from the same unmodified live menu. No
 // simulator, winner or settlement is available to the policy fitting features.
-fn price(g: &Game, key: u64, target: usize, visits: &mut u64) -> Result<(usize, String), String> {
+fn price(
+    g: &Game,
+    key: u64,
+    target: usize,
+    visits: &mut u64,
+    timed: bool,
+) -> Result<(usize, String), String> {
     let seat = g.actor().unwrap();
     let mut work = Policy::RustA.work();
     work.capture = Capture::Requested;
     budget::reset_visits();
-    let chosen = fixed(g, key, BIDS, &mut work)?;
+    let chosen = if timed {
+        assert_eq!(target, JOIN);
+        let start = std::time::Instant::now();
+        let choice = crate::table::baseline::select(
+            g,
+            budget::Plan::timed(start, 1000, key),
+            &mut work,
+            None,
+        )?;
+        eprintln!(
+            "clock {key} {} {}",
+            start.elapsed().as_micros(),
+            budget::last_tree_visits()
+        );
+        choice
+    } else {
+        fixed(g, key, BIDS, &mut work)?
+    };
     let Capture::Bids(_, rows) = work.capture else {
         return Err("missing bids".into());
     };
@@ -98,34 +121,15 @@ fn collect(i: usize) -> Result<String, String> {
         }
         let asker = g.actor().unwrap() as usize;
         let key = seed.rotate_left(33) ^ 0x7f31_2ca5_cbb2_0000;
-        let (other, opening) = price(&g, key, ASK, &mut visits)?;
+        let (other, opening) = price(&g, key, ASK, &mut visits, false)?;
         let mut outside = g.clone();
         outside.step(other)?;
-        let mut row = format!(
+        let row = format!(
             "{i} {seed} {opening} {}",
             finish(outside, seed, asker, &mut visits)?
         );
         g.step(ASK)?;
-        let mut replies = 0;
-        while g.phase == Phase::Auction && g.legal().contains(&JOIN) {
-            replies += 1;
-            assert!(replies <= 3);
-            assert_eq!(g.actor().unwrap() as usize, (asker + replies) % 4);
-            let (alt, view) = price(&g, key ^ replies as u64, JOIN, &mut visits)?;
-            let mut joined = g.clone();
-            joined.step(JOIN)?;
-            row += &format!(" {view} {}", finish(joined, seed, asker, &mut visits)?);
-            g.step(alt)?;
-            if alt != PASS {
-                break;
-            }
-        }
-        assert!(replies > 0);
-        return Ok(format!(
-            "{row} {} {}",
-            finish(g, seed, asker, &mut visits)?,
-            visits
-        ));
+        return replies(g, seed, row, visits, false);
     }
     Err(format!("no eligible actor for index {i}"))
 }
@@ -168,10 +172,101 @@ fn quote_ignores_opponents_cards() {
         let mut a = 0;
         let mut b = 0;
         assert_eq!(
-            price(&g, 42, target, &mut a).unwrap(),
-            price(&h, 42, target, &mut b).unwrap()
+            price(&g, 42, target, &mut a, false).unwrap(),
+            price(&h, 42, target, &mut b, false).unwrap()
         );
         assert_eq!(a, b);
         assert!(a > 0);
     }
+}
+
+fn replies(
+    mut g: Game,
+    seed: u64,
+    mut row: String,
+    mut visits: u64,
+    timed: bool,
+) -> Result<String, String> {
+    let asker = g.auction.primary.unwrap() as usize;
+    let key = seed.rotate_left(33) ^ 0x7f31_2ca5_cbb2_0000;
+    let mut replies = 0;
+    while g.phase == Phase::Auction && g.legal().contains(&JOIN) {
+        replies += 1;
+        assert!(replies <= 3);
+        assert_eq!(g.actor().unwrap() as usize, (asker + replies) % 4);
+        let (alt, view) = price(&g, key ^ replies as u64, JOIN, &mut visits, timed)?;
+        let mut joined = g.clone();
+        joined.step(JOIN)?;
+        row += &format!(" {view} {}", finish(joined, seed, asker, &mut visits)?);
+        g.step(alt)?;
+        if alt != PASS {
+            break;
+        }
+    }
+    assert!(replies > 0);
+    Ok(format!(
+        "{row} {} {}",
+        finish(g, seed, asker, &mut visits)?,
+        visits
+    ))
+}
+
+// Only naturally chosen fourth-position invitations. Use the fixed reference
+// for all actions before the reply, including the three actual passes.
+fn invitation(i: usize) -> Result<(u64, u64), String> {
+    let mut visits = 0;
+    for offset in 0..2048 {
+        let seed = BASE + 2048 * i as u64 + offset;
+        let mut g = Game::deal(seed);
+        for _ in 0..4 {
+            if g.phase != Phase::Auction || !g.legal().contains(&ASK) {
+                break;
+            }
+            act(&mut g, seed, &mut visits)?;
+        }
+        if g.bids.len() == 4 && g.phase == Phase::Auction && g.legal().contains(&JOIN) {
+            assert!(g.bids.iter().take(3).all(|(_, b)| bid_id(*b) == PASS));
+            assert_eq!(bid_id(g.bids[3].1), ASK);
+            return Ok((seed, visits));
+        }
+    }
+    Err(format!("no natural late invitation {i}"))
+}
+const LATE: std::ops::Range<usize> = 65536..65632;
+#[test]
+#[ignore = "prepare fresh opportunities before starting clocks"]
+fn late_invitations() -> Result<(), Box<dyn std::error::Error>> {
+    let mut out = std::io::BufWriter::new(std::fs::File::create_new("invitations")?);
+    for first in LATE.step_by(4) {
+        for v in (first..first + 4)
+            .into_par_iter()
+            .map(invitation)
+            .collect::<Result<Vec<_>, _>>()?
+        {
+            writeln!(out, "{} {}", v.0, v.1)?;
+        }
+        out.flush()?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "one shared one-second menu per reached responder"]
+fn late_replies() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(rayon::current_num_threads(), 1);
+    let text = std::fs::read_to_string("invitations")?;
+    assert_eq!(text.lines().count(), LATE.len());
+    let mut out = std::io::BufWriter::new(std::fs::File::create_new("late.rows")?);
+    for (i, line) in LATE.zip(text.lines()) {
+        let seed = line.split_whitespace().next().unwrap().parse::<u64>()?;
+        assert_eq!((seed - BASE) / 2048, i as u64);
+        let mut g = Game::deal(seed);
+        for id in [PASS, PASS, PASS, ASK] {
+            g.step(id)?;
+        }
+        let row = replies(g, seed, format!("{i} {seed}"), 0, true)?;
+        writeln!(out, "{row}")?;
+        out.flush()?;
+    }
+    Ok(())
 }
