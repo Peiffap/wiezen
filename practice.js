@@ -42,9 +42,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
       if (!calls.has(p)) calls.set(p, kind);
     }
     const superseded = new Set();
-    if (g.standing && (bidding || g.phase === "Alone")) {
-      for (const [seat, name] of calls) {
-        if (name !== "Pass" && !g.standing.includes(seat) && (last || name !== g.declaration?.[0])) superseded.add(seat);
+    if (g.standing?.length && (bidding || g.phase === "Alone")) {
+      // The first current bidder opens the round. Joins and matches keep its passes.
+      const latest = new Map(g.bids.map(([seat], i) => [seat, i]));
+      const start = Math.min(...g.standing.map(seat => latest.get(seat)));
+      for (const seat of calls.keys()) {
+        if ((latest.get(seat) ?? -1) < start) superseded.add(seat);
       }
     }
     let label = "Opening bid",

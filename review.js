@@ -152,7 +152,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
   // Rust groups joins and matched declarations into the same round.
   // Stop before the replay cursor, including the current bid only after reveal.
   function displaced(event, end) {
-    if (!event || event.action === "Pass" || !(event.round || event.kind === "declare")) return false;
+    if (!event || !(event.round || event.kind === "declare")) return false;
     const latest = events.slice(0, end).findLast(t => t.round && t.action !== "Pass");
     return !!latest && latest.round !== event.round;
   }

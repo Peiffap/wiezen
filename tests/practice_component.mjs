@@ -361,9 +361,28 @@ test("only displaced bids are crossed out on either live table", () => {
   for (const manual of [true,false]) {
     const { html } = fixture({manual, bids:[[1,"Vraag"],[2,"Pass"],[3,"Piccolo"],[0,"Piccolo"]],standing:[3,0]});
     assert.match(html, /<s title="Superseded bid"[^>]*>Vraag<\/s>/);
-    assert.doesNotMatch(html, /aria-label="(?:Pass|Piccolo) · superseded"/);
+    assert.match(html, /aria-label="Pass · superseded"/);
+    assert.doesNotMatch(html, /aria-label="Piccolo · superseded"/);
     const joined = fixture({manual,bids:[[1,"Vraag"],[2,"Meegaan"]],standing:[1,2]});
     assert.doesNotMatch(joined.html, /Superseded bid/);
+  }
+});
+
+test("passes expire at the start of the standing group, even after re-entry", () => {
+  for (const manual of [true, false]) {
+    const table = (bids, standing) => fixture({ manual, bids, standing }).html;
+    const pass = /aria-label="Pass · superseded"/g;
+    const bids = [[0, "Pass"], [1, "Vraag"], [2, "Pass"], [3, "Meegaan"]];
+    assert.doesNotMatch(table(bids.slice(0, 1), []), pass);
+    assert.equal(table(bids.slice(0, 2), [1]).match(pass).length, 1);
+    assert.equal(table(bids, [1, 3]).match(pass).length, 1);
+    // Seat 0 now raises. Its opening pass is no longer on the table.
+    bids.push([0, "Piccolo"]);
+    const raised = table(bids, [0]);
+    assert.equal(raised.match(pass).length, 1);
+    assert.match(raised, /Vraag · superseded/);
+    assert.match(raised, /Meegaan · superseded/);
+    assert.doesNotMatch(table([[0, "Piccolo"], [1, "Pass"], [2, "Piccolo"]], [0, 2]), pass);
   }
 });
 
