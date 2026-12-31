@@ -1,5 +1,19 @@
 # Decisions
 
+## Undo and redo within a live deal
+
+Assist steps through confirmed inputs, including declarations, auction
+rounds, the decision to play alone, exchanges, open hands and cards.
+Undoing the final bid reopens the auction even after it started play.
+Use Undo and Redo on the table or the left and right arrow keys.
+A different move discards the old future. Invalid inputs leave it intact.
+
+In Play, undo returns to the last human turn. Redo restores the same bot
+responses and advice without running another search. Rust retains the
+hidden cards and random stream. The player can remember information seen
+before undoing, so this is a practice tool. Settlement ends this history.
+Neither table rewrites an archived deal or reverses a session reset.
+
 ## Review the auction after a redeal
 
 When everyone passes or an unjoined asker declines, Assist can record

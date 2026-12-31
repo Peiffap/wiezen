@@ -1,7 +1,10 @@
 """Visual manual entry and the matching typed card codes."""
 
+from copy import deepcopy
+
 import streamlit as st
 
+import live_advice
 import rules
 import strategy
 from table_ui import table_component
@@ -22,11 +25,72 @@ def _draft(key):
         return []  # Leave incomplete typed input alone until the next edit.
 
 
+# Only reversible deal inputs and their derived facts. Never snapshot workers,
+# browser tokens, persisted standings, or the hidden bot table. Card moves
+# use native replay until they reach this boundary.
+_FIELDS = """
+phase dealer your_hand bid_order turned_card declarations base_contract
+troel_leader troel_partner bids auction_log confirmed_alone resolved
+declarer miserie_players partner contract target opening_trump opening_leader
+declaration payout_fixed lead play_actor trump open_hands refused exchange
+pre_exchange_hand dealer_withdrew redo_cards redo_advice previous_turned
+""".split()
+
+
+def _snapshot(state):
+    return deepcopy({k: state[k] for k in _FIELDS if k in state})
+
+
+def remember(label):
+    state = st.session_state
+    state.past_steps.append((label, _snapshot(state)))
+    state.future_steps.clear()
+
+
+def _restore(back, deal, revision):
+    state = st.session_state
+    if (state.manual_key, state.play_revision) != (deal, revision) or state.played:
+        return
+    src, dst = state.past_steps, state.future_steps
+    if not back:
+        src, dst = dst, src
+    if not src:
+        return
+    label, values = src.pop()
+    dst.append((label, _snapshot(state)))
+    live_advice.discard(state)
+    for k in _FIELDS:
+        if k not in values:
+            state.pop(k, None)
+    if values["phase"] == "hand":
+        state.draft_hand = " ".join(state.your_hand)
+        state.draft_dealer = values["dealer"]
+    elif values["phase"] == "trump":
+        state.draft_turned = state.turned_card or ""
+    state.update(values)
+    state.play_revision += 1
+
+
+def step_button(column, back):
+    state = st.session_state
+    steps = state.past_steps if back else state.future_steps
+    if steps:
+        verb = "Undo" if back else "Redo"
+        column.button(
+            f"{verb} · {steps[-1][0]}",
+            key=f"{verb.lower()}_step",
+            shortcut="ArrowLeft" if back else "ArrowRight",
+            on_click=_restore,
+            args=(back, state.manual_key, state.play_revision),
+        )
+
+
 def edit_setup(phase):
     """Keep the original selections, but revalidate declarations before bidding."""
     state = st.session_state
     if state.bids or state.phase not in ("trump", "troel", "auction"):
         return
+    remember("Edit hand" if phase == "hand" else "Edit turned card")
     if phase == "hand":
         state.draft_hand = " ".join(state.your_hand)
         state.draft_dealer = state.dealer
