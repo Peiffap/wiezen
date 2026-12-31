@@ -76,6 +76,9 @@ loads frozen weights into the Rust search and needs no PyTorch installation.
 Choose a legal bid and, when needed, a suit. During play, click a legal card.
 Cards follow hearts, clubs, diamonds and spades from two through ace.
 Cards you cannot play stay in place, dimmed and unavailable.
+**Undo my move** (←) takes back your last bid, exchange decision or card
+and any replies since then. **Redo my move** (→) restores the same replies.
+Playing a new move clears redo. Once the hand ends, the result is saved.
 The table shows open hands and the last trick. **Next deal** keeps practice
 totals by seat and rotates the dealer.
 
@@ -290,11 +293,12 @@ and leaves your deal in place.
    still rule out a play later. Each simulated player searches from
    their own information. The search uses observed outcomes to guide later
    choices in the tree. Even high probabilities are estimates.
-4. **Check and save.** Use **Undo** (←) to return to the previous turn, even
-   across a trick boundary or after the last card. **Redo** (→) restores
-   the play. Click the table outside the card field to use the shortcuts.
-   Entering a different card clears the redo list. While correcting, request
-   fresh advice explicitly. Review the pending result and apply the score
+4. **Check and save.** Use **Undo** (←) and **Redo** (→) for the hand,
+   turned card, declarations, bids, exchanges, open hands and cards.
+   You can go back into the auction from the first lead or take back the
+   last card before scoring. Click outside text fields to use the shortcuts.
+   A new choice clears redo. Confirming a redeal or applying a score ends
+   the deal's history. Review the pending result and apply the score
    to finish. The sidebar tracks cumulative points. The dealer rotates left
    after scoring, an all-pass auction or a declined Vraag.
 5. **Review a confirmed game.** Select **Review last deal** or open the

@@ -376,8 +376,22 @@ def hints(view):
             live_advice.estimate_help(bids=True)
 
 
+def _restore_turn(match, version, back):
+    table = match["table"]
+    if back:
+        table.undo(version)
+        match.setdefault("redo_hints", []).append(match["turn_hints"].pop())
+    else:
+        table.redo(version)
+        match["turn_hints"].append(match["redo_hints"].pop())
+    st.session_state.pop("practice_advice", None)
+    st.rerun()
+
+
 def render(native):
-    if not hasattr(native, "PracticeTable"):
+    if not hasattr(native, "PracticeTable") or not hasattr(
+        native.PracticeTable, "undo"
+    ):
         st.error("Rebuild the extension and restart Streamlit to enable practice.")
         return
     match = setup(native)
@@ -397,7 +411,7 @@ def render(native):
                         view,
                         game_no=match["number"],
                         remaining=table.completed_hands(),
-                        at_play=match.get("at_play", []),
+                        at_play=[h for h in match.get("turn_hints", []) if h],
                         players=match.get("names", SEATS),
                     ),
                     st.session_state.play_board,
@@ -419,6 +433,22 @@ def render(native):
             st.session_state.pop("practice_advice", None)
             st.rerun()
         return
+    if "scores" not in view and (table.can_undo() or table.can_redo()):
+        left, right = st.columns(2)
+        if table.can_undo() and left.button(
+            "Undo my move",
+            key=f"undo_{token}",
+            shortcut="ArrowLeft",
+            help="Return to your last decision, including before any bot replies.",
+        ):
+            _restore_turn(match, version, True)
+        if table.can_redo() and right.button(
+            "Redo my move",
+            key=f"redo_{token}",
+            shortcut="ArrowRight",
+            help="Restore your move and the same bot replies.",
+        ):
+            _restore_turn(match, version, False)
     view.update(
         token=token,
         number=match["number"],
@@ -451,8 +481,10 @@ def render(native):
             else:
                 table.act(version, int(move["action"]))
                 hint = st.session_state.get("practice_advice")
-                if hint and hint[0][0] == token:
-                    match.setdefault("at_play", []).append(hint[1])
+                match.setdefault("turn_hints", []).append(
+                    hint[1] if hint and hint[0][0] == token else None
+                )
+                match.pop("redo_hints", None)
                 match["started"] = True
             st.session_state.pop("practice_advice", None)
             st.rerun()
@@ -521,8 +553,10 @@ def undo_play():
         return
     state.redo_cards.append(state.played_records[-1])
     state.played.pop()
+    previous = None
     if state.decision_log and state.decision_log[-1]["play_index"] == len(records):
-        state.decision_log.pop()
+        previous = state.decision_log.pop()
+    state.redo_advice.append(previous)
     state.update(played_records=records, **position)
     state.play_revision += 1
 

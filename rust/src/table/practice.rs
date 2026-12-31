@@ -22,10 +22,24 @@ pub(super) struct PracticeTable {
     game: Game,
     bots: Vec<Player>,
     rng: StdRng,
+    seed: u64,
+    draws: usize,
     pending: Option<Card>,
     version: u64,
     pool: rayon::ThreadPool,
     decisions: Vec<BotDecision>,
+    undo: Vec<Turn>,
+    redo: Vec<(Turn, Vec<BotDecision>)>,
+}
+
+// A turn starts immediately before a human choice. Keep the hidden layout
+// and random stream entirely on the native side. Move large bot reports
+// between timelines instead of cloning accumulated searches on each action.
+struct Turn {
+    game: Game,
+    draws: usize,
+    pending: Option<Card>,
+    reports: usize,
 }
 
 /// Never contains a hand, a seed, a search tree or a hidden proposal.
@@ -114,6 +128,27 @@ fn cards(h: Hand) -> Vec<String> {
 }
 
 impl PracticeTable {
+    fn checkpoint(&self) -> Turn {
+        Turn {
+            game: self.game.clone(),
+            draws: self.draws,
+            pending: self.pending,
+            reports: self.decisions.len(),
+        }
+    }
+
+    fn restore(&mut self, turn: Turn) {
+        self.game = turn.game;
+        self.rng = super::table_rng(self.seed);
+        self.draws = turn.draws;
+        for _ in 0..self.draws {
+            self.rng.random::<u64>();
+        }
+        self.pending = turn.pending;
+        // Never restore a browser version, even on an identical position.
+        self.version += 1;
+    }
+
     fn actor(&self) -> Option<u8> {
         if self.pending.is_some() {
             Some(0)
@@ -247,10 +282,14 @@ impl PracticeTable {
             game: Game::deal_at(seed, Some(dealer)),
             bots,
             rng: super::table_rng(seed),
+            seed,
+            draws: 0,
             pending: None,
             version: 0,
             pool,
             decisions: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
         })
     }
 
@@ -355,7 +394,42 @@ impl PracticeTable {
         if self.version != version || !self.menu().iter().any(|a| a.0 == action) {
             return Err(PyValueError::new_err("Illegal or stale action"));
         }
-        self.apply(action).map_err(PyValueError::new_err)
+        let prior = self.checkpoint();
+        self.apply(action).map_err(PyValueError::new_err)?;
+        self.undo.push(prior);
+        self.redo.clear();
+        Ok(())
+    }
+
+    fn can_undo(&self) -> bool {
+        self.game.phase != Phase::Done && !self.undo.is_empty()
+    }
+
+    fn can_redo(&self) -> bool {
+        self.actor() == Some(0) && !self.redo.is_empty()
+    }
+
+    fn undo(&mut self, version: u64) -> PyResult<()> {
+        if self.version != version || !self.can_undo() {
+            return Err(PyValueError::new_err("No current move to undo"));
+        }
+        let prior = self.undo.pop().unwrap();
+        let now = self.checkpoint();
+        let suffix = self.decisions.split_off(prior.reports);
+        self.redo.push((now, suffix));
+        self.restore(prior);
+        Ok(())
+    }
+
+    fn redo(&mut self, version: u64) -> PyResult<()> {
+        if self.version != version || !self.can_redo() {
+            return Err(PyValueError::new_err("No current move to redo"));
+        }
+        let (next, suffix) = self.redo.pop().unwrap();
+        self.undo.push(self.checkpoint());
+        self.decisions.extend(suffix);
+        self.restore(next);
+        Ok(())
     }
 
     fn advance(&mut self, py: Python<'_>, version: u64) -> PyResult<()> {
@@ -374,6 +448,7 @@ impl PracticeTable {
         } else {
             self.game.bids.len()
         };
+        self.draws += 1;
         let seed = self.rng.random();
         let mut work = bot.policy.work();
         work.capture = Capture::Requested;
@@ -415,8 +490,11 @@ impl PracticeTable {
                 "Finish this hand before dealing again",
             ));
         }
+        self.draws += 1;
         self.game = Game::deal_at(self.rng.random(), Some((self.game.auction.dealer + 1) % 4));
         self.decisions.clear();
+        self.undo.clear();
+        self.redo.clear();
         self.version += 1;
         Ok(())
     }
