@@ -8,6 +8,7 @@ use crate::{
 };
 use std::io::Write;
 
+mod long_clock;
 mod partners;
 
 const ASK: usize = 53;
