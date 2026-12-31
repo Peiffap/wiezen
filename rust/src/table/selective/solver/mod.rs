@@ -129,6 +129,17 @@ impl Search {
         None
     }
 
+    fn winners(&self, pos: Position, ours: bool) -> u64 {
+        match pos.current_winner() {
+            None => 0,
+            Some(w) if self.ours(w.player.0) == ours => u64::MAX,
+            Some(w) => {
+                let suit = mask(w.card.suit as usize);
+                (suit & (!1u64 << w.card.index())) | (self.trumps & !suit)
+            }
+        }
+    }
+
     fn wins(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<bool, String> {
         Ok(self.prove(pos, h, need)?.0)
     }
@@ -153,6 +164,25 @@ impl Search {
         let mut slot = 0;
         let mut entry = Entry::default();
         if boundary {
+            if left == 1 {
+                // All four plays are forced. Only the winning suit can
+                // depend on relative ranks, even when someone must ruff.
+                let trump = live & self.trumps;
+                let suit = if trump == 0 {
+                    mask(h[pos.next as usize].0.trailing_zeros() as usize / 13)
+                } else {
+                    self.trumps
+                };
+                let contest = live & suit;
+                let top = contest.isolate_highest_one();
+                let winner = h.iter().position(|hand| hand.0 & top != 0).unwrap();
+                let deps = if contest == top {
+                    0
+                } else {
+                    suit & top.wrapping_neg()
+                };
+                return Ok((self.ours(winner as u8), deps));
+            }
             let key = self.key(live, h, pos.next);
             let mix =
                 key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
@@ -209,6 +239,9 @@ impl Search {
         let hand = h[pos.next as usize];
         let legal = pos.legal(hand);
         let choices = Ranks::default().choices(legal, pos.spent);
+        // Order every reply using the same current winner. No need to
+        // advance and discard a full Position for every legal card.
+        let winning = self.winners(pos, ours);
         let mut ordered = [(0i16, 0u8); 13];
         let mut n = 0;
         for card in choices.cards() {
@@ -220,10 +253,7 @@ impl Search {
                 let top = ((live & suit) >> (i + 1)) == 0;
                 i16::from(entry.first == i) * 256 + i16::from(top) * 64 + rank
             } else {
-                let mut next = pos;
-                next.play(card);
-                let winning = self.ours(next.current_winner()) == ours;
-                i16::from(winning) * 48 - cost
+                i16::from(winning & (1u64 << i) != 0) * 48 - cost
             };
             let mut j = n;
             while j > 0 && ordered[j - 1].0 < score {
@@ -242,7 +272,12 @@ impl Search {
             }
             let (next, hands) = after(pos, h, Card::from_index(i));
             let got = next.left.is_multiple_of(4) && self.ours(next.next);
-            let (answer, mut proof) = self.prove(next, hands, need - u8::from(got))?;
+            let remaining = need - u8::from(got);
+            let (answer, mut proof) = if remaining == 0 || remaining > next.left.div_ceil(4) {
+                (remaining == 0, 0)
+            } else {
+                self.prove(next, hands, remaining)?
+            };
             if next.left.is_multiple_of(4) {
                 proof |= pos.contest(Card::from_index(i), next.next, next.spent);
             }
@@ -378,6 +413,15 @@ mod tests {
                 for _ in 0..8 {
                     let h = bank.draw(&mut rng).unwrap();
                     let cards: Vec<_> = p.legal(h[p.next as usize]).cards().collect();
+                    if !p.left.is_multiple_of(4) {
+                        let ours = s.ours(p.next);
+                        let wins = s.winners(p, ours);
+                        for &card in &cards {
+                            let (q, _) = after(p, h, card);
+                            let winner = q.current_winner().map_or(q.next, |w| w.player.0);
+                            assert_eq!(wins & (1u64 << card.index()) != 0, s.ours(winner) == ours);
+                        }
+                    }
                     let values = s.values(p, h, &cards).unwrap();
                     let mut fresh = Search::new(p);
                     fresh.endings = None;

@@ -61,8 +61,8 @@ impl Position {
     }
 
     #[cfg(all(test, feature = "rl"))]
-    pub(super) fn current_winner(self) -> u8 {
-        self.winning.map_or(self.next, |p| p.player.0)
+    pub(super) fn current_winner(self) -> Option<PlayedCard> {
+        self.winning
     }
 
     #[cfg(all(test, feature = "rl"))]

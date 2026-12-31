@@ -243,3 +243,27 @@ lucky. Test the changed moves on additional compatible hands with
 common continuations and retain all equal actions in the denominator.
 The rank variants test robustness to what others show. They do not
 establish which card a human partner would understand.
+
+### Double-dummy proof cost on joined Vraag
+
+The updated search settles a forced last trick directly, skips calls with
+an already decided target and uses the running winner to order replies.
+Both versions use rank contraction, partition proofs and the same small
+endgame table. This changes neither the cards sampled nor their weights.
+
+Against the solver at `0e3520d`, two synthetic panels matched every
+root move score (112,130 and 111,931 comparisons). Each used 24 positions
+at each of 4, 5, 7, 9 and 11 tricks left, including partial tricks. For
+each depth, sample 1,024, 512, 64, 6 and 1 legal layouts per position
+respectively. Reuse a search cache across the layouts of one position.
+Run old, new, new, old and reverse that order on alternating positions.
+Include cache allocation and prepare the endgame table before timing.
+
+The first panel used 4.8% fewer recursive calls. On the second panel,
+the old and new solvers used 31.19 and 26.80 seconds of thread CPU time
+in aggregate (14.1% less). This total depends heavily on the deepest
+positions. All 24 positions per depth used less CPU time at 5, 7, 9 and
+11 tricks, versus 16 of 24 at four tricks. Background load exceeded
+the elapsed-time limit on the first run and its repeat. The CPU
+diagnostic does not establish a wall-clock gain or more samples in a
+live decision. Existing one-second decisions predate this change.
