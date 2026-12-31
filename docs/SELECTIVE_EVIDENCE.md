@@ -67,3 +67,66 @@ the direct solver minus weighted private difference, including ties,
 failures to solve, sample counts and uncertainty by deal. No switch from
 one favourable depth cell or on the strength of a sampling speedup alone.
 These experiments stay out of the app until a decision is documented.
+
+## Reading legal choices
+
+Use the same 2,048 training games and 2,048 evaluation games above. The
+ignored Rust test `table::selective::signals::signals` learns how often
+a legal rank group is selected from the groups actually available. A
+conditional logit model distinguishes leads, follows and off-suit plays,
+declaring and defending sides, and individual and other objectives. The
+features describe rank, trump, live top cards, length, extremes, winning
+the trick, the cheapest winner, overtaking one's side and grouped ranks.
+Within the chosen group the training player selects a rank uniformly.
+A single legal card has probability one.
+
+At each public prefix reconstruct the earlier choices backwards. For each
+other player start with their proposed hand, put back only cards already
+seen and rebuild the legal alternatives at that turn. Use the square root
+of the product of observed choice probabilities with the auction prior.
+Never condition on the true menu, a future card or the observer's own
+choices. Score previous and new methods on exactly the same sampled
+hands. Separate the effects of choosing uniformly among legal cards,
+choosing uniformly among groups, and learning preferences among groups.
+Require the earlier forecast columns to reproduce exactly. This is a
+prediction diagnostic on simulated play at the training search budget.
+
+## Sending a signal
+
+Run `table::selective::signals::messages::messages` on those paths. At
+each nonterminal grouped choice in a joined Vraag replay every physical
+rank within the chosen group. Compare ordinary random execution with a
+hypothetical sender favouring the highest member on three or more cards
+in the suit before playing and the lowest otherwise. Use that preference
+80% of the time and random choice the rest. No historical signal or
+agreement is presumed. Restore ordinary play for the next comparison.
+
+Each of the three other seats draws 128 compatible layouts from its own
+view immediately after the play. A reader can agree with, ignore or
+reverse the convention for this card. Include samples where the sender
+had only one option. Average the squared error for predicting three or
+more cards over all ranks with the sender's probabilities. Average
+within each original deal before summarising. Keep the two opponents
+together. Test a mistaken reader facing a random sender too. These
+effects are conditional on opportunities to communicate. Learning
+something about length is different from earning points for the team.
+
+### Development results, 31 December
+
+On 1,452 held-out deals with hidden cards, the mean ownership loss was
+0.61005 after the auction alone, 0.60755 with uniformly chosen legal
+cards, 0.60372 with uniformly chosen groups and 0.60052 with learned
+choices. The learned preferences contributed −0.00320 ± 0.00055 beyond
+grouping. Effective samples fell from 112.6 for the earlier simple rank
+model to 90.8 of 128. In the 236 joined Vraag games the new model beat
+simple ranks by 0.00919 ± 0.00202. Half-widths are approximate 95%
+paired intervals across deals. The improvement includes learning how
+a bot groups cards. Human transfer is unknown.
+
+On 3,282 grouped plays in those 236 games, matching the simulated
+length signal instead of ignoring it reduced length loss by
+0.01523 ± 0.00130 for the partner and 0.01551 ± 0.00106 per opponent.
+The paired difference was +0.00028 ± 0.00141. Assuming the signal when
+the actual player chose randomly increased the partner's error by
+0.00752 ± 0.00104. Keep random execution and test the learned reader
+separately. No point gain follows from these prediction results alone.

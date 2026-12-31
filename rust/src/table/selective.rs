@@ -243,22 +243,31 @@ fn traces() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn evaluate(g: &Game, model: &Model, seed: u64) -> Result<String, String> {
-    let s = g.spec.unwrap();
-    let bank = g.private_draws()?;
-    let obs = g.actor().unwrap();
     let beliefs = [
         Belief::default(),
         model.posterior(g, false),
         model.posterior(g, true),
     ];
+    forecast(g, seed, |h, obs| {
+        beliefs.each_ref().map(|b| b.weight(h, obs))
+    })
+}
+
+fn forecast(
+    g: &Game,
+    seed: u64,
+    mut weights: impl FnMut(&[crate::Hand; 4], u8) -> [f64; 3],
+) -> Result<String, String> {
+    let s = g.spec.unwrap();
+    let bank = g.private_draws()?;
+    let obs = g.actor().unwrap();
     let mut mass = [0.; 3];
     let mut sq = [0.; 3];
     let mut sums = [[[0.; 52]; 4]; 3];
     let mut rng = StdRng::seed_from_u64(seed);
     for _ in 0..128 {
         let h = bank.draw(&mut rng)?;
-        for (k, b) in beliefs.iter().enumerate() {
-            let w = b.weight(&h, obs);
+        for (k, w) in weights(&h, obs).into_iter().enumerate() {
             assert!(w.is_finite() && w > 0.);
             mass[k] += w;
             sq[k] += w * w;
@@ -390,3 +399,5 @@ fn forecasting_weights_cannot_see_other_hands() {
 
 mod compare;
 mod solver;
+
+mod signals;
