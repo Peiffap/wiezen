@@ -20,15 +20,14 @@ impl Profile {
 // Apply only to the actual bidder's first opportunity, after pricing.
 // The frozen joint policy chooses between Vraag and the best alternative. The
 // order and paired comparisons still describe the raw search estimates.
-fn ask_probability(tricks: f64, passes: usize, margin: f64) -> f64 {
-    let log_odds = (tricks - 5.5 - 0.125 * passes as f64) / 0.6 + 0.25 * margin;
+fn ask_probability(tricks: f64, margin: f64) -> f64 {
+    let log_odds = (tricks - 5.5) / 0.6 + 0.5 * margin;
     1. / (1. + (-log_odds).exp())
 }
 
 pub(crate) fn select(
     state: AuctionState,
     hand: Hand,
-    passes: usize,
     seed: u64,
     rows: &mut [BidResult],
 ) -> Result<usize, String> {
@@ -40,11 +39,7 @@ pub(crate) fn select(
     };
     let other = usize::from(ask == 0);
     let tricks = potential(state, 0, hand)?;
-    let probability = ask_probability(
-        tricks,
-        passes,
-        rows[ask].stats.mean() - rows[other].stats.mean(),
-    );
+    let probability = ask_probability(tricks, rows[ask].stats.mean() - rows[other].stats.mean());
     // Separate stream for the bidder's choice, independent of hidden deals.
     let mut coin = StdRng::seed_from_u64(seed ^ 0xb61c_5fd2_429e_a307);
     let index = if coin.random::<f64>() < probability {
@@ -57,13 +52,12 @@ pub(crate) fn select(
 }
 
 #[test]
-fn selective_asking_uses_a_soft_margin_after_passes() {
-    assert_eq!(ask_probability(5.5, 0, 0.), 0.5);
-    assert_eq!(ask_probability(5.875, 3, 0.), 0.5);
-    assert!(ask_probability(5., 0, 0.) > 0.);
-    assert!(ask_probability(6., 0, 0.) < 1.);
-    assert!(ask_probability(5., 2, 1.) < ask_probability(5., 0, 1.));
-    assert!(ask_probability(5., 2, 4.) > ask_probability(5., 2, 1.));
+fn invitation_tracks_both_strength_and_the_points_gap() {
+    assert_eq!(ask_probability(5.5, 0.), 0.5);
+    assert!((ask_probability(5.5, 2.) - 0.7310585786300049).abs() < 1e-14);
+    assert!((ask_probability(4.9, 2.) - 0.5).abs() < 1e-14);
+    assert!(ask_probability(5., 0.) > 0.);
+    assert!(ask_probability(6., 0.) < 1.);
 }
 
 // An inexpensive private hand feature, not a forecast of the actual partner.

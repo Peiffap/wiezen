@@ -569,7 +569,7 @@ mod tests {
     }
 }
 
-const AUCTION_POLICY: &str = "selective_vraag_v1";
+const AUCTION_POLICY: &str = "selective_vraag_v2";
 
 // Register the CPU-bound kernels. Rayon parallelizes independent deals.
 #[pymodule]

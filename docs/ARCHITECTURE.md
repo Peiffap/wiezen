@@ -325,7 +325,7 @@ of unseen cards a distinct index. It spreads samples across this index
 space and keeps the auction evidence weights unchanged. Private searches
 inside each sampled deal and the live assistant use the ordinary sampler.
 
-Private rollouts records `AUCTION_POLICY="selective_vraag_v1"`. When
+Private rollouts records `AUCTION_POLICY="selective_vraag_v2"`. When
 Vraag is legal, use the full menu on shared draws. Weight each earlier
 pass by the probability of declining to ask times the conditional
 probability of passing over all higher bids. The latter is a frozen
@@ -335,13 +335,15 @@ with width 0.6. Simulated replies in this comparison use ordinary private
 prices as in training. Let T be the mean personal trick count over twelve
 private trials, four per potential partner. Let D be the estimated points
 for Vraag minus the best alternative. The invitation probability is
-`sigmoid((T − 5.5 − 0.125 × earlier passes) / 0.6 + 0.25 × D)`.
+`sigmoid((T − 5.5) / 0.6 + 0.5 × D)`. Earlier passes affect the sampled
+deals used to estimate D. There is no additional penalty per pass.
 A separate seeded draw chooses between the two actions. The selected
 row carries `vraag_probability`. Keep grades and ordering based on the
 original point estimates. Archive the model separately from raw search.
 
-The frozen policy and pass model can be reproduced on the experimental
-branch at `e434f00` via `joint::joint_policy` and `joint::export_fit`
+The 32,768-opportunity fit was evaluated as the candidate at `8537e1c`
+in `table::tournament::crossplay::transfer`. Reproduce the original fit and
+pass model at `e434f00` via `joint::joint_policy` and `joint::export_fit`
 with `WIEZEN_PRINT_PASS_FIT=1` and the original synthetic auction input
 (SHA-256 `497d1f82d1ad90699396d6dd68bcd41b921e074db4d46c186a9e64e3ff733910`).
 The position benchmark's `signal_only` control keeps the former bidder.

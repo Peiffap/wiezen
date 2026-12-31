@@ -154,7 +154,7 @@ fn auction(
         &mut work.auction,
     )?;
     let index = if work.auction.joint_ask && !alone && !plan.review && plan.focus.is_none() {
-        auction::convention::select(state, known[0], g.bids.len(), plan.seed, &mut results)?
+        auction::convention::select(state, known[0], plan.seed, &mut results)?
     } else {
         0
     };
