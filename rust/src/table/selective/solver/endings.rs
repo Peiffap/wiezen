@@ -1,32 +1,53 @@
-//! Two tricks, four seats, a fixed trump and two teams. The value is a
-//! trick count for the side on lead, independent of the score so far.
+//! Two full tricks, sorted side suits and relative ranks. Each row packs
+//! all 16 binary choices of the first trick. The second trick is forced.
 use super::*;
 use crate::{ContractSpec, Suit, Trick};
 use std::sync::OnceLock;
 
 const WORDS: usize = 2520; // 8! / (2!)^4
-const SHAPES: usize = 41; // trump length and three sorted side lengths
+const SHAPES: usize = 41 + 15; // trump distinguished, or all four suits sorted
 pub(super) struct Table {
     word: Vec<u16>,
-    shape: [u8; 729],
-    totals: Vec<u8>,
+    shape: [[u8; 729]; 2],
+    totals: Vec<u16>,
+    winners: Vec<[u8; 81]>,
 }
 pub(super) static DB: OnceLock<Table> = OnceLock::new();
 
-// Exhaustive legal play, including physical equivalents. No shortcuts
-// inherited from the solver under test.
-fn enumerate(p: Position, h: [Hand; 4]) -> u8 {
-    if p.left == 0 {
-        return p.won[0] + p.won[p.spec.partner.unwrap().0 as usize];
+// A nibble gives the two winners, clockwise from the first leader.
+// Duplicate the only child if following suit forces a play. This preserves
+// the four levels of the decision tree regardless of the suit led.
+fn pack(p: Position, h: [Hand; 4]) -> u64 {
+    if p.left == 4 {
+        let first = p.next;
+        let mut q = p;
+        for _ in 0..4 {
+            q.play(h[q.next as usize].cards().next().unwrap());
+        }
+        return u64::from(first | (q.next << 2));
     }
-    let max = side(p, p.next);
-    let mut value = if max { 0 } else { 2 };
-    for c in p.legal(h[p.next as usize]).cards() {
-        let (q, r) = after(p, h, c);
-        let x = enumerate(q, r);
-        value = if max { value.max(x) } else { value.min(x) };
+    let mut children = p.legal(h[p.next as usize]).cards().map(|c| {
+        let (q, x) = after(p, h, c);
+        pack(q, x)
+    });
+    let a = children.next().unwrap();
+    let b = children.next().unwrap_or(a);
+    a | (b << (4 << (p.left - 5)))
+}
+
+// Store all three possible partnerships with the leader and all four
+// lone declarers. Each needs two bits for the future trick count.
+fn count(tree: u64, team: u8, seat: u8) -> u16 {
+    if seat == 4 {
+        return u16::from((team >> (tree & 3)) & 1) + u16::from((team >> ((tree >> 2) & 3)) & 1);
     }
-    value
+    let a = count(tree, team, seat + 1);
+    let b = count(tree >> (32 >> seat), team, seat + 1);
+    if team & (1 << seat) != 0 {
+        a.max(b)
+    } else {
+        a.min(b)
+    }
 }
 
 // Every contested winner needs a lower live rank in the same suit.
@@ -66,60 +87,69 @@ impl Table {
             }
         }
         assert_eq!(words.len(), WORDS);
-        let mut shape = [u8::MAX; 729];
-        let mut totals = Vec::with_capacity(SHAPES * WORDS * 3);
-        let starts = [1, 2, 3].map(|partner| {
-            let s = ContractSpec::from_bid(
+        let mut shape = [[u8::MAX; 729]; 2];
+        let mut totals = Vec::with_capacity(SHAPES * WORDS);
+        let mut winners = Vec::with_capacity(15 * WORDS);
+        let order = std::array::from_fn::<_, 81, _>(independent::order);
+        for (nt, by_len) in shape.iter_mut().enumerate() {
+            let spec = ContractSpec::from_bid(
                 0,
-                Some(partner),
-                (ContractKind::VraagWithPartner, 8),
-                Some(Suit::Hearts),
+                None,
+                (ContractKind::Solo, 13),
+                (nt == 0).then_some(Suit::Hearts),
                 0,
             )
             .unwrap();
-            let mut won = [0; 4];
-            won[if partner == 1 { 2 } else { 1 }] = 11;
-            Position::new(s, won, &Trick::default())
-        });
-        for a in 0..=8 {
-            for b in a..=8 {
-                for c in b..=8 {
-                    if a + b + c > 8 {
-                        break;
-                    }
-                    shape[81 * a + 9 * b + c] = (totals.len() / (3 * WORDS)) as u8;
-                    let len = [8 - a - b - c, a, b, c];
-                    for &w in &words {
-                        let mut h = [Hand(0); 4];
-                        let mut code = w;
-                        for s in (0..4).rev() {
-                            for i in (0..len[s]).rev() {
-                                h[code & 3].0 |= 1 << (13 * s + i);
-                                code >>= 2;
-                            }
+            let start = Position::new(spec, [11, 0, 0, 0], &Trick::default());
+            for a in 0..=8 {
+                for b in a..=8 {
+                    for c in b..=8 {
+                        if a + b + c > 8 {
+                            break;
                         }
-                        for mut pos in starts {
+                        if nt == 1 && 8 - a - b - c > a {
+                            continue;
+                        }
+                        by_len[81 * a + 9 * b + c] = (totals.len() / WORDS) as u8;
+                        let len = [8 - a - b - c, a, b, c];
+                        for &w in &words {
+                            let mut h = [Hand(0); 4];
+                            let mut code = w;
+                            for s in (0..4).rev() {
+                                for i in (0..len[s]).rev() {
+                                    h[code & 3].0 |= 1 << (13 * s + i);
+                                    code >>= 2;
+                                }
+                            }
+                            let mut pos = start;
                             pos.spent = ((1 << 52) - 1) ^ h.iter().fold(0, |m, h| m | h.0);
-                            totals.push(enumerate(pos, h));
+                            let tree = pack(pos, h);
+                            if nt == 1 {
+                                winners.push(std::array::from_fn(|j| {
+                                    independent::select(tree, &order[j], 0) as u8
+                                }));
+                            }
+                            let mut row = 0;
+                            for (i, t) in [3, 5, 9, 1, 2, 4, 8].into_iter().enumerate() {
+                                row |= count(tree, t, 0) << (2 * i);
+                            }
+                            totals.push(row);
                         }
                     }
                 }
             }
         }
-        assert_eq!(totals.len(), SHAPES * WORDS * 3);
+        assert_eq!(totals.len(), SHAPES * WORDS);
         Self {
             word,
             shape,
             totals,
+            winners,
         }
     }
 
-    pub(super) fn total(&self, k: [u64; 2], p: Position, team: u8) -> u8 {
-        // Reuse the solver's relative ranks. Each suit has a high sentinel
-        // followed by two bits per owner. The leader sits above the suits.
-        let mut suits = [k[0], k[0] >> 28, k[1], k[1] >> 28].map(|x| (x & 0x0fff_ffff) as u32);
-        suits.swap(0, p.spec.trump.unwrap() as usize);
-        suits[1..].sort_unstable();
+    fn index(&self, k: [u64; 2], p: Position) -> usize {
+        let suits = canonical(k, p);
         let mut code = suits[0];
         let mut shape = 0;
         for &s in &suits[1..] {
@@ -132,16 +162,40 @@ impl Table {
         if p.next & 1 != 0 {
             word ^= (word & 0x5555) << 1;
         }
+        self.shape[usize::from(p.spec.trump.is_none())][shape] as usize * WORDS
+            + self.word[word as usize] as usize
+    }
+
+    pub(super) fn winners(&self, k: [u64; 2], p: Position, code: usize) -> u8 {
+        self.winners[self.index(k, p) - 41 * WORDS][code]
+    }
+
+    pub(super) fn total(&self, k: [u64; 2], p: Position, team: u8) -> u8 {
+        let row = self.totals[self.index(k, p)];
+        if p.spec.partner.is_none() {
+            let slot = 3 + ((p.spec.declarer.0 + 4 - p.next) & 3);
+            return ((row >> (2 * slot)) & 3) as u8;
+        }
         let on_lead = team & (1 << p.next) != 0;
         let allies = if on_lead { team } else { 15 ^ team };
         let other = (allies ^ (1 << p.next)).trailing_zeros();
-        let partner = (other + 3 - u32::from(p.next)) & 3;
-        let i = self.shape[shape] as usize * WORDS + self.word[word as usize] as usize;
-        let tricks = self.totals[3 * i + partner as usize];
+        let slot = (other + 3 - u32::from(p.next)) & 3;
+        let n = ((row >> (2 * slot)) & 3) as u8;
         if on_lead {
-            tricks
+            n
         } else {
-            2 - tricks
+            2 - n
         }
     }
+}
+
+pub(super) fn canonical(k: [u64; 2], p: Position) -> [u32; 4] {
+    let mut suits = [k[0], k[0] >> 28, k[1], k[1] >> 28].map(|x| (x & 0x0fff_ffff) as u32);
+    if let Some(t) = p.spec.trump {
+        suits.swap(0, t as usize);
+        suits[1..].sort_unstable();
+    } else {
+        suits.sort_unstable();
+    }
+    suits
 }

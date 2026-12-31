@@ -1,5 +1,14 @@
 # Decisions
 
+## Keep private continuations for live cards
+
+The [six-trick hybrid](SELECTIVE_EVIDENCE.md#private-play-to-six-tricks-lookup-at-two)
+uses a two-trick lookup inside the offline solver. It reduced solver
+work with identical payouts. The hybrid averaged 0.130 fewer expected
+seat points than deployment on 72 synthetic decisions, with a paired
+95% interval from −0.289 to +0.029. Keep the table in the experimental
+solver and retain private play for advice, bots and review.
+
 ## Compare card choices from the acting player's view
 
 Use [paired expected seat points](EVALUATION.md#default-score-for-card-decisions)

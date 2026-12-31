@@ -355,13 +355,29 @@ impl Evidence<'_> {
 
     /// Only the selected card crosses from private trials to the fixed deal.
     pub(super) fn play(
+        self,
+        pos: Position,
+        hands: [Hand; 4],
+        first: Option<Card>,
+        rng: &mut StdRng,
+        scores_only: bool,
+    ) -> Result<[u8; 4], String> {
+        Ok(self
+            .play_to::<0>(pos, hands, first, rng, scores_only)?
+            .0
+            .won)
+    }
+
+    /// Keep a trajectory's outer layout fixed. A nonzero limit hands the
+    /// remaining position to an offline continuation at a trick boundary.
+    pub(super) fn play_to<const LIMIT: u8>(
         mut self,
         mut pos: Position,
         mut hands: [Hand; 4],
         first: Option<Card>,
         rng: &mut StdRng,
         scores_only: bool,
-    ) -> Result<[u8; 4], String> {
+    ) -> Result<(Position, [Hand; 4]), String> {
         let mut tree = Tree::new(self.ranks());
         let mut spare = SplitBuffer::default();
         // Each candidate owns its simulated history. Never update the
@@ -369,15 +385,14 @@ impl Evidence<'_> {
         let mut online = self.belief.filter(|b| b.follows.is_some()).cloned();
         let mut forced = first;
         let mut first_reply = true;
-        while pos.left > 0 {
+        while pos.left > LIMIT {
             check_time()?;
             if forced.is_none() && pos.settled_on_turn(first_reply) {
-                return Ok(if scores_only {
-                    pos.won
-                } else {
+                if !scores_only {
                     tree.reset();
-                    tree.trial(pos, hands, None, false)?
-                });
+                    pos.won = tree.trial(pos, hands, None, false)?;
+                }
+                break;
             }
             let hand = &mut hands[pos.next as usize];
             let card = match forced.take() {
@@ -406,7 +421,7 @@ impl Evidence<'_> {
             self.record(pos, card);
             pos.play(card);
         }
-        Ok(pos.won)
+        Ok((pos, hands))
     }
 }
 

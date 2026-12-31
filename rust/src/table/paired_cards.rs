@@ -128,6 +128,27 @@ fn evaluate_with(
     seed: u64,
     belief: &Belief,
 ) -> Result<Sample, String> {
+    compare_actions(g, actions, seed, belief, None)
+}
+
+pub(super) fn screen(
+    g: &Game,
+    actions: &[usize; 3],
+    seed: u64,
+    belief: &Belief,
+) -> Result<[(f64, f64); 2], String> {
+    let s = compare_actions(g, actions, seed, belief, Some(32))?;
+    let mut scores = s.estimates();
+    Ok([scores.next().unwrap(), scores.next().unwrap()])
+}
+
+fn compare_actions(
+    g: &Game,
+    actions: &[usize],
+    seed: u64,
+    belief: &Belief,
+    fixed: Option<usize>,
+) -> Result<Sample, String> {
     let empty = || Sample {
         gaps: (1..actions.len()).map(|_| Gap::default()).collect(),
         ..Default::default()
@@ -166,6 +187,9 @@ fn evaluate_with(
         sample.distinct = seen.len();
         Ok(sample)
     };
+    if let Some(n) = fixed {
+        return batch(0, n);
+    }
     let pilot = batch(0, PILOT)?;
     let more = pilot.effective() < PILOT as f64 / 2.
         || pilot

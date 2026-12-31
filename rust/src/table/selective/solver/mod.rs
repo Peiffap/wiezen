@@ -1,4 +1,4 @@
-//! Joined Vraag, one search cache per public decision. Adapted from
+//! Perfect-information continuations, one search cache per public decision. Adapted from
 //! ce6e648 fast_tricks, retaining rank contraction and partition proofs.
 use crate::{
     budget,
@@ -6,6 +6,13 @@ use crate::{
     Card, ContractKind, Hand,
 };
 mod endings;
+mod independent;
+fn table_slot(key: [u64; 2], n: usize) -> usize {
+    let mix = key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
+    (mix >> (64 - n.trailing_zeros())) as usize
+}
+
+#[cfg(test)]
 fn side(pos: Position, seat: u8) -> bool {
     pos.spec.declarer.0 == seat || pos.spec.partner.is_some_and(|p| p.0 == seat)
 }
@@ -33,6 +40,10 @@ pub(super) struct Search {
     team: u8,
     nodes: u64,
     hits: u64,
+    lookups: u64,
+    sorted_to: u8,
+    single: bool,
+    exact: Vec<independent::Outcome>,
     endings: Option<&'static endings::Table>,
 }
 fn mask(s: usize) -> u64 {
@@ -40,23 +51,23 @@ fn mask(s: usize) -> u64 {
 }
 impl Search {
     fn allocate(pos: Position, bits: usize, compact: bool) -> Self {
-        assert!(matches!(
-            pos.spec.kind,
-            ContractKind::VraagWithPartner | ContractKind::VraagAlone
-        ));
+        let independent = pos.spec.kind.independent();
+        let size = 1
+            << if pos.left <= 16 {
+                8
+            } else if pos.left <= 24 {
+                12
+            } else {
+                bits
+            };
         Self {
-            table: vec![
-                Entry::default();
-                1 << if pos.left <= 16 {
-                    8
-                } else if pos.left <= 24 {
-                    12
-                } else {
-                    bits
-                }
-            ],
+            table: vec![Entry::default(); if independent { 0 } else { size }],
+            exact: vec![independent::Outcome::default(); if independent { size } else { 0 }],
+            single: pos.spec.independent.iter().filter(|&&b| b).count() == 1,
+            lookups: 0,
+            sorted_to: 0,
             relative: vec![0; if compact { 4 * 64 * 2 } else { 4 * 8192 }],
-            trumps: mask(pos.spec.trump.unwrap() as usize),
+            trumps: pos.spec.trump.map_or(0, |t| mask(t as usize)),
             team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
             nodes: 0,
             hits: 0,
@@ -108,6 +119,16 @@ impl Search {
         }
         k
     }
+    // Sort only complete tricks. Keep trump distinct and retain every
+    // suit's full relative owner sequence, including equal-length suits.
+    fn sorted(&self, k: [u64; 2], p: Position) -> [u64; 2] {
+        if p.left > self.sorted_to * 4 || p.left <= 8 {
+            return k;
+        }
+        let [a, b, c, d] = endings::canonical(k, p).map(u64::from);
+        [a | (b << 28) | (u64::from(p.next) << 60), c | (d << 28)]
+    }
+
     // A leader can cash consecutive top cards of a single suit. Stop
     // before ANY other hand could ruff, even the leader's partner.
     fn cash(&self, h: [Hand; 4], live: u64, p: u8, goal: u8) -> Option<u64> {
@@ -183,16 +204,15 @@ impl Search {
                 };
                 return Ok((self.ours(winner as u8), deps));
             }
-            let key = self.key(live, h, pos.next);
-            let mix =
-                key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
-            slot = (mix >> (64 - self.table.len().trailing_zeros())) as usize;
+            let raw = self.key(live, h, pos.next);
+            let key = self.sorted(raw, pos);
+            slot = table_slot(key, self.table.len());
             entry = self.table[slot];
             if entry.key == key {
                 self.hits += 1;
                 // A relative-order hit on different physical ranks proves
                 // the value, but its original dependency bits are unsafe.
-                if entry.live != live {
+                if entry.live != live || (pos.left > 8 && pos.left <= 4 * self.sorted_to) {
                     entry.deps = u64::MAX;
                 }
                 if entry.low >= need {
@@ -229,8 +249,9 @@ impl Search {
             }
             // Existing cache hits and quick winners can carry a much
             // narrower rank dependency than the general table bound.
-            if pos.left == 8 && pos.spec.partner.is_some() {
+            if pos.left == 8 {
                 if let Some(db) = self.endings {
+                    self.lookups += 1;
                     let n = db.total(key, pos, self.team);
                     return Ok((n >= need, endings::dependencies(live)));
                 }
@@ -338,9 +359,13 @@ pub(super) fn prepare() {
 }
 impl Search {
     pub(super) fn new(p: Position) -> Self {
-        assert_eq!(p.spec.kind, ContractKind::VraagWithPartner);
-        let mut s = Self::allocate(p, 17, p.left <= 20);
-        if p.left.div_ceil(4) == 4 {
+        Self::configured(p, if p.left.div_ceil(4) == 4 { 2 } else { 0 })
+    }
+    pub(super) fn configured(p: Position, depth: u8) -> Self {
+        let mut s = Self::allocate(p, if depth == 2 { 12 } else { 17 }, p.left <= 20);
+        assert!(matches!(depth, 0 | 2 | 3));
+        s.sorted_to = depth;
+        if depth >= 2 {
             s.endings = endings::DB.get();
         }
         s
@@ -358,17 +383,51 @@ impl Search {
         let mut out = [0; 13];
         for (i, &c) in cards.iter().enumerate() {
             let (q, hands) = after(p, h, c);
-            let won: u8 = (0..4)
-                .filter(|&j| self.ours(j))
-                .map(|j| q.won[j as usize])
-                .sum();
-            let goal = 8u8.saturating_sub(won).clamp(1, q.left.div_ceil(4));
-            let can = self.wins(q, hands, goal)?;
-            let n = self.count(q, hands, goal, can)?;
-            let value = crate::contract_utility_value(p.spec.kind, 8, n + won, 0)?;
-            out[i] = if self.ours(p.next) { value } else { -value };
+            out[i] = self.solve(q, hands)?[p.next as usize];
         }
         Ok(out)
+    }
+
+    pub(super) fn continuation(&mut self, p: Position, h: [Hand; 4]) -> Result<[i32; 4], String> {
+        self.relative.fill(0);
+        self.solve(p, h)
+    }
+    fn solve(&mut self, q: Position, hands: [Hand; 4]) -> Result<[i32; 4], String> {
+        if q.settled() {
+            return q.spec.scores(q.won);
+        }
+        if q.spec.kind.independent() {
+            return self.independent(q, hands);
+        }
+        let won: u8 = (0..4)
+            .filter(|&j| self.ours(j))
+            .map(|j| q.won[j as usize])
+            .sum();
+        let goal = q
+            .spec
+            .target
+            .saturating_sub(won)
+            .clamp(1, q.left.div_ceil(4));
+        let can = self.wins(q, hands, goal)?;
+        let n = if matches!(
+            q.spec.kind,
+            ContractKind::Solo | ContractKind::SoloSlim | ContractKind::Abondance
+        ) {
+            if can {
+                goal
+            } else {
+                goal - 1
+            }
+        } else {
+            self.count(q, hands, goal, can)?
+        };
+        // For a monotone contract only the combined count matters.
+        // Allocate any remaining defensive tricks to one opponent.
+        let mut total = q.won;
+        total[q.spec.declarer.0 as usize] += n;
+        let defender = (!self.team).trailing_zeros() as usize;
+        total[defender] += q.left.div_ceil(4) - n;
+        q.spec.scores(total)
     }
 }
 
@@ -442,3 +501,5 @@ mod tests {
         }
     }
 }
+
+mod verify;

@@ -267,3 +267,125 @@ positions. All 24 positions per depth used less CPU time at 5, 7, 9 and
 the elapsed-time limit on the first run and its repeat. The CPU
 diagnostic does not establish a wall-clock gain or more samples in a
 live decision. Existing one-second decisions predate this change.
+
+## Private play to six tricks, lookup at two
+
+This offline Rust player keeps one compatible layout fixed per sample.
+It scores each legal card group on that same layout. Before the last six
+tricks, each simulated player chooses from their own hand and public
+history. At 24 cards left, double dummy takes over for the rest of that
+sample. A move already inside the final six tricks goes directly to the
+solver. The root player averages the scores across layouts, weighted by
+the fitted auction and play evidence. Only the solver sees all four
+sampled hands. No player receives the real hidden hands.
+
+### How large a table?
+
+Precompute the last two full tricks once. Rotate the leader, remove rank
+gaps and sort interchangeable suits, keeping trump distinct. The 56 suit
+shapes and 2,520 owner sequences give 141,120 slots. Store trick totals
+for each possible team and lone player. For Piccolo and both Miséries,
+store the two winners by live declarer objectives. Each actor maximises
+their own total settlement, breaking ties by the other seats' payouts
+in clockwise order. This is one convention for resolving indifference.
+
+The arrays use about 3.32 MiB. Construction took 384 ms on this run,
+outside the decision clocks. With the same indexing, three tricks would
+need 136 × 369,600 = 50,265,600 slots before storing outcome variants.
+Instead we tested sorting equivalent suits on demand at three tricks.
+
+- Exhaustive legal play agreed on 1,440 endings at one to three tricks,
+  including partial tricks. We checked all legal first cards.
+- On 6,640 constructed positions across all ten contract families at two
+  through six tricks, all three settings gave identical seat payouts.
+  Across two passes, recursive calls fell from 3,837,826 without the
+  table to 1,435,088 with it (62.6% fewer). Extra three-trick symmetry
+  gave 1,429,946 calls, another 0.36%. Keep the two-trick table.
+- These counts measure work in the solver. They do not predict the
+  strength of decisions made from incomplete information.
+
+### One-second decision screen
+
+Use the held-out selective games above. Work backwards by deal number,
+taking one eligible move per deal, up to three in each contract and
+depth. Natural positions must offer at least two distinct card groups.
+Keep six constructed Solo and Solo Slim examples separate. Some natural
+deals have appeared in earlier analyses. This is an exploratory screen.
+
+Rotate the order of the deployed player, the informed private player
+and the hybrid. Give each a second per decision. The hybrid includes a
+50 ms private fallback and samples without replacement. Both informed
+players use the same fitted evidence. They differ in sample allocation
+as well as continuation. Lock choices before scoring. Compare on 32 new
+paired layouts per disagreement using simpler auction and rank weights
+and eight-sweep private continuations. Count agreements as zero. Check
+uniform weighting and the original synthetic deal separately.
+
+To reproduce, use the release test binary with feature `rl`. Run
+`table::selective::solver::verify::tables` and then the ignored tests
+`table::selective::compare::hybrid::choose` and
+`table::selective::compare::hybrid::settle` in order. Set
+`SELECTIVE_DEALS` to the archive above. Use one test thread, one Rayon
+thread for choosing and a fresh working directory for the choices file.
+
+There were nine naturally reached positions per family in eight families,
+one per synthetic deal. All three players completed all 72 decisions
+without fallback. The six constructed examples exercised the two Solo
+families and do not enter any estimate. Differences are expected points
+for the acting seat, including ties. Intervals are approximate paired
+95% intervals by deal. The contract mix is balanced deliberately.
+
+| Tricks left | Median draws private / hybrid | Hybrid minus informed private | Better / tied / worse |
+|---|---:|---:|---:|
+| 8 | 129 / 239 | −0.113 [−0.411, +0.185] | 6 / 13 / 5 |
+| 6 | 392 / 3,888 | −0.050 [−0.297, +0.197] | 6 / 13 / 5 |
+| 4 | 1,808 / 2,388 | −0.317 [−0.619, −0.015] | 0 / 18 / 6 |
+| All | | −0.160 [−0.324, +0.003] | 12 / 44 / 16 |
+
+At four tricks the hybrid can exhaust all legal layouts, while private
+sampling can repeat them. Background load exceeded the quiet threshold
+on 11 of 42 readings, so these counts do not establish throughput.
+Against deployment the hybrid scored −0.130 [−0.289, +0.029]. Informed
+private play scored +0.030 [−0.082, +0.142] against deployment.
+
+The hybrid and informed private player disagreed on 29 cards. With
+uniform judging their difference was −0.139. On the original synthetic
+deals it was +0.222 [−0.667, +1.112]. The largest expected loss was
+Misérie 1941 (♥9 versus ♦6, −3.30). The largest gain was Piccolo 2019
+(♦9 versus ♣K, +1.65). Dropping any one deal leaves the primary mean
+between −0.186 and −0.116. The depth breakdowns are exploratory.
+
+### Four-trick follow-up
+
+Rechecked the six disagreements after seeing the results, using a
+separate instrumented copy. All six had enumerated their complete
+support. Scoring every card group both with and without the two-trick
+table gave identical results on all 75,790 comparisons across 24,785
+layouts. Then take 512 fresh uniform draws per position, weight them
+with the hybrid's own evidence and play out both choices with the same
+eight-sweep private players. This changes both the sample and the
+weighting relative to the primary screen. Keep the results separate.
+
+| Deal | Family | Exact layouts | Hybrid advantage under perfect play | Under private play |
+|---|---|---:|---:|---:|
+| 2020 | Troel | 1,875 | +0.003 | −0.024 |
+| 2012 | Piccolo | 4,675 | +0.016 | −0.525 |
+| 2009 | Piccolo | 14,700 | +0.142 | −0.101 |
+| 1971 | Misérie | 1,260 | +0.178 | +0.246 |
+| 1962 | Joined Vraag | 2,100 | +0.045 | +0.031 |
+| 1941 | Misérie | 175 | 0.000 | −3.711 |
+
+Two of the six initial losses reversed. In 1941 the defender's ♥9 and
+♦6 tied on every layout with perfect information. The hybrid took the
+first tied card in its enumeration. Under private play the moves left
+very different chances for the other players to make mistakes. Changing
+the weights cannot resolve a tie that holds on every layout.
+
+In a second diagnostic, nine of 24 four-trick decisions had another
+card that tied the hybrid choice on every layout. Across all 24 we
+enumerated 212,855 layouts. On those nine decisions we ran 32 fresh
+50 ms private backups each. Accept the backup only inside the exact
+tie. In 1941 the tied cards were ♥9, ♣9 and ♦6. The backup picked ♦6
+32 times. These repeats measure consistency on one deal, not strength
+on 32 deals. Reusing the backup for exact ties merits a fresh test.
+Neither diagnostic changed the choices in the one-second comparison.

@@ -74,6 +74,19 @@ fn exact(
     key: u64,
     ms: u64,
 ) -> Result<Pick, String> {
+    solve(g, model, context, key, ms, None)
+}
+
+// None keeps the original full DD experiment. A table depth selects
+// hybrid play, with a separate six-trick cutoff for private replies.
+fn solve(
+    g: &Game,
+    model: &Model,
+    context: &signals::Context,
+    key: u64,
+    ms: u64,
+    table: Option<u8>,
+) -> Result<Pick, String> {
     let start = Instant::now();
     let backup = private(
         g,
@@ -81,18 +94,25 @@ fn exact(
         key ^ 0x841d_27cc_e344_0000,
         50.min(ms / 20),
     )?;
-    let clock = Plan::timed(start, ms, key).budget();
+    let mut clock = Plan::timed(start, ms, key).budget();
     let p = g.position();
     let b = context.prior(g, model);
     let bank = sampler(g)?;
     let cards: Vec<_> = baseline::card_choices(g, false).kept.cards().collect();
-    let mut solver = solver::Search::new(p);
+    let mut solver = match table {
+        Some(depth) => solver::Search::configured(p, depth),
+        None => solver::Search::new(p),
+    };
+    let early = table.is_some() && p.left > 24;
+    let mut ev = baseline::evidence(g);
+    ev.belief = Some(&b);
     let mut left = bank.layouts();
     let mut swaps = HashMap::new();
     let mut rng = StdRng::seed_from_u64(key);
     let mut values = [0.; 13];
     let (mut draws, mut sw, mut sq) = (0, 0., 0.);
     while left > 0 && clock.available() {
+        let tick = Instant::now();
         let Some((w, v)) = clock.run(|| {
             let i = crate::seeded::ticket128(&mut rng, left);
             let idx = swaps.remove(&i).unwrap_or(i);
@@ -103,13 +123,28 @@ fn exact(
             }
             let h = bank.indexed(idx, &mut rng)?;
             let w = b.proposal_weight(&h, p.next, true, &g.played, g.exchange)?;
-            let scores = solver.values(p, h, &cards)?;
+            let scores = if early {
+                let (_, stream) = budget::sweep_seeds(key, draws as u64);
+                let mut points = [0; 13];
+                for (j, &c) in cards.iter().enumerate() {
+                    let (q, x) =
+                        ev.play_to::<24>(p, h, Some(c), &mut StdRng::seed_from_u64(stream), true)?;
+                    debug_assert!(q.left == 24 || q.settled());
+                    points[j] = solver.continuation(q, x)?[p.next as usize];
+                }
+                points
+            } else {
+                solver.values(p, h, &cards)?
+            };
             budget::check_time()?;
             Ok((w, scores))
         })?
         else {
             break;
         };
+        if early {
+            clock.observe(tick.elapsed());
+        }
         for j in 0..cards.len() {
             values[j] += w * f64::from(v[j] - v[0]);
         }
@@ -299,3 +334,5 @@ fn same_view_same_posterior_and_exact_winner() {
         "0 0 0 0 0 0"
     );
 }
+
+mod hybrid;
