@@ -167,38 +167,30 @@ fn clocks() -> Result<(), Box<dyn std::error::Error>> {
     for (n, k, g) in cases {
         let d = 13 - g.records.len() / 4;
         let key = 0xed7a_0000_0000_0000 + 16 * n as u64 + d as u64;
-        for ms in if k < 12 && k % 2 == 1 {
-            [10000, 1000]
-        } else {
-            [1000, 10000]
-        } {
-            if ms > 1000 && k >= 12 {
-                continue;
-            }
-            let mut out = [Pick::default(); 3];
-            for j in ORDERS[(k + d + 3 * usize::from(ms > 1000)) % 6] {
-                out[j] = match j {
-                    0 => private(&g, None, key, ms)?,
-                    1 => private(&g, Some(&model), key, ms)?,
-                    _ => exact(&g, &model, key, ms)?,
-                };
-            }
-            write!(file, "{n} {d} {ms} {}", positions::fingerprint(&g))?;
-            for x in out {
-                assert!(g.legal().contains(&x.id));
-                write!(
-                    file,
-                    " {} {} {} {} {}",
-                    x.id,
-                    x.draws,
-                    x.effective,
-                    u8::from(x.fallback),
-                    x.us
-                )?;
-            }
-            writeln!(file)?;
-            file.flush()?;
+        let ms = 1000;
+        let mut out = [Pick::default(); 3];
+        for j in ORDERS[(k + d) % 6] {
+            out[j] = match j {
+                0 => private(&g, None, key, ms)?,
+                1 => private(&g, Some(&model), key, ms)?,
+                _ => exact(&g, &model, key, ms)?,
+            };
         }
+        write!(file, "{n} {d} {ms} {}", positions::fingerprint(&g))?;
+        for x in out {
+            assert!(g.legal().contains(&x.id));
+            write!(
+                file,
+                " {} {} {} {} {}",
+                x.id,
+                x.draws,
+                x.effective,
+                u8::from(x.fallback),
+                x.us
+            )?;
+        }
+        writeln!(file)?;
+        file.flush()?;
     }
     Ok(())
 }
@@ -218,19 +210,16 @@ fn judge() -> Result<(), Box<dyn std::error::Error>> {
         let d = row[1].parse::<usize>()?;
         let ms = row[2].parse::<u64>()?;
         assert!(seen.insert((n, d, ms)));
-        let (_, k, g) = panel
+        let (_, _, g) = panel
             .iter()
             .find(|(i, _, g)| *i == n && 13 - g.records.len() / 4 == d)
             .unwrap();
-        assert!(ms == 1000 || (ms == 10000 && *k < 12));
+        assert_eq!(ms, 1000);
         assert_eq!(positions::fingerprint(g), row[3]);
         let ids = [4, 9, 14].map(|i| row[i].parse::<usize>().unwrap());
         tasks.push((n, d, ms, g, ids));
     }
-    assert_eq!(
-        tasks.len(),
-        panel.len() + panel.iter().filter(|(_, k, _)| *k < 12).count()
-    );
+    assert_eq!(tasks.len(), panel.len());
     for chunk in tasks.chunks(16) {
         let rows = chunk
             .par_iter()

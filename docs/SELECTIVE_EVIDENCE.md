@@ -38,8 +38,7 @@ alone cannot establish strength. Test decisions by paired replay separately.
 Use the same held-out natural joined games for all arms. Take the first
 48 distinct deals (or all when fewer are eligible) with two or more retained moves at 13, 11, 9, 7, 5,
 4 and 3 tricks left. Include the opening lead, then rotate the offset
-within each trick. Run one second on every case and ten on the first
-12 at each depth. Balance the six orders of the three players. The
+within each trick. Run one second per method on every case. Balance the six orders of the three players. The
 deployed player is the control. Both candidates get exactly the same fit
 from the same selective table. They calculate their weights from the
 public prefix and the actor's view. The private search keeps future seats
@@ -59,7 +58,7 @@ for bridge techniques. No bridge engine or foreign rules are used.
 
 Run table::selective::compare::clocks on one quiet worker. Pass
 SELECTIVE_DEALS and a new SELECTIVE_CHOICES file. After checking all
-up to 420 rows against the replayed panel, run table::selective::compare::judge with the same inputs.
+up to 336 rows against the replayed panel, run table::selective::compare::judge with the same inputs.
 The judge uses the shared paired private evaluation on a new sample and
 reports the new fit's weighted and unweighted points. The uniform result
 is particularly important because the weighted judge shares the candidates'
