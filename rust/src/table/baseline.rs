@@ -203,6 +203,29 @@ fn auction(
     Ok(action)
 }
 
+pub(super) fn observe_play(
+    g: &Game,
+    spec: crate::ContractSpec,
+    b: &mut Belief,
+) -> Result<(), String> {
+    let declaration = g.declaration.map(|(kind, p, _)| (kind, p, None));
+    let mut prefix = AuctionState::new(
+        PlayerId(g.auction.dealer),
+        g.auction.turned,
+        &[],
+        declaration,
+    )?;
+    for &(seat, bid) in &g.bids {
+        b.bid(prefix, seat, bid);
+        prefix.advance(seat, bid);
+    }
+    if spec.kind == crate::ContractKind::VraagAlone {
+        b.accepted(spec.declarer.0, prefix);
+    }
+    b.plays(spec, &g.records);
+    Ok(())
+}
+
 pub(super) fn play(
     g: &Game,
     actor: u8,
@@ -215,21 +238,7 @@ pub(super) fn play(
     ev.contract_ranks = work.contract_ranks;
     let mut belief = work.inference.map(|m| m.prior(plan.seed));
     if let Some(b) = &mut belief {
-        let declaration = g.declaration.map(|(kind, p, _)| (kind, p, None));
-        let mut prefix = AuctionState::new(
-            PlayerId(g.auction.dealer),
-            g.auction.turned,
-            &[],
-            declaration,
-        )?;
-        for &(seat, bid) in &g.bids {
-            b.bid(prefix, seat, bid);
-            prefix.advance(seat, bid);
-        }
-        if pos.spec.kind == crate::ContractKind::VraagAlone {
-            b.accepted(pos.spec.declarer.0, prefix);
-        }
-        b.plays(pos.spec, &g.records);
+        observe_play(g, pos.spec, b)?;
     }
     ev.belief = belief.as_ref();
     let mut known = g.public;

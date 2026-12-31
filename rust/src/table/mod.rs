@@ -14,6 +14,8 @@ mod neural;
 mod ordered_fixtures;
 #[cfg(test)]
 pub(crate) mod ordered_probe;
+#[cfg(test)]
+mod paired_cards;
 mod player;
 mod positions;
 mod practice;
