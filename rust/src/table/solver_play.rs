@@ -577,3 +577,22 @@ fn prefix(seed: u64, i: usize, mixed: bool) -> Result<(Game, u8, &'static str), 
     };
     Ok((g, mask, status))
 }
+
+// Both arms start their own full deadline at this private decision.
+#[cfg(test)]
+pub(in crate::table) fn partner_card(
+    g: &Game,
+    key: u64,
+    shortcut: bool,
+) -> Result<(usize, u128, bool), String> {
+    let row = if shortcut {
+        estimate(g, key, 100, Mode::Shortcut)?
+    } else {
+        private(g, key, 100)?
+    };
+    Ok((
+        row.pick.ok_or("no complete late comparison")?,
+        row.micros,
+        shortcut && row.common == 1,
+    ))
+}

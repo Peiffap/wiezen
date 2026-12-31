@@ -2178,3 +2178,34 @@ equally over the four frozen partner types, resample whole deals by
 position and show each partner separately. Report both players' actual
 points. Fitted responders are exploratory. Use independent matched clocks
 before promoting a new combination.
+
+### Confirmatory result and independent clocks
+
+On the separate 8,192 deals, the 32,768 and 4,096 fits selected the
+same asker. They doubled the coefficient on the gap to the alternative
+from 0.25 to 0.5 and dropped the explicit pass-count penalty. Earlier
+passes still change which hands are probable. Across the four frozen
+partner types, this gained 0.0223 asker points per opportunity over
+the deployed fit (simultaneous 95% interval +0.0099 to +0.0348).
+Adding the solver gained 0.0061 more (+0.0005 to +0.0118). Each style
+gained on average. The next seat before the solver scored 0.0085 less
+(ordinary interval −0.0211 to +0.0041). The solver hurt on 553 boards,
+including −5.67 on 86131. Joint versus separate fitting remained
+unresolved (−0.0022, ordinary interval −0.0071 to +0.0028). No grounds
+to assume still more training on this same grid will help.
+
+For the next check use the ignored Rust test `joint::clock_match::frozen_clocks`.
+Use 1,024 unseen indices starting at 98,304, balanced by number of
+earlier passes. Both askers use one identical 250 ms full-menu evaluation.
+Keep the previous four fixed next-player styles and compare actual terminal
+points on the same deals. In standing partnerships the asker alone gets
+100 ms per eligible late play. Alternate which method plays first within
+each position. Spend up to a quarter of that budget checking two disjoint
+groups of 16 distinct layouts sampled without replacement. Use the private
+fallback within the original deadline. Other players keep fixed work.
+Track late calls and total time separately. Stop on missing decisions.
+The primary comparison is longer training with the solver against the
+deployed bidder with private play. Also isolate each component, show
+next-seat deltas and adverse hands, and use the same paired intervals as
+above. Do not select by whether a join, branch change or score change
+happened. This comparison concerns one seat changing in synthetic play.

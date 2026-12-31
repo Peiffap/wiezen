@@ -554,3 +554,6 @@ fn extended_joint() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[path = "joint_clock.rs"]
+mod clock_match;
