@@ -1,6 +1,8 @@
 //! Practice, tournaments and benchmark positions share one four-seat table.
 //! The existing `rl` build feature enables these Python bindings together.
 #[cfg(test)]
+mod auction_cards;
+#[cfg(test)]
 pub(crate) mod aware;
 mod baseline;
 mod benchmark;
