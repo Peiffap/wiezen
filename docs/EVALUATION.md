@@ -1,5 +1,46 @@
 # Comparing Wiezen players
 
+## Default score for card decisions
+
+**How many more points would this choice earn the acting seat, given what
+the player could see?** Freeze the players' choices first. For each
+disagreement, play the alternatives on the same plausible hidden deals.
+Average candidate minus reference seat points within the decision, then
+give each eligible decision one vote, including exact zeros for agreements.
+A missing choice blocks a complete comparison. Report 95% paired intervals
+by resampling whole original deals, keeping all their positions and clocks
+together. Show differences by contract, role, clock and tricks remaining.
+
+Use the Rust `table::paired_cards::rescore` release test with feature `rl`,
+`--exact --ignored --nocapture` and `WIEZEN_PAIRED_CARDS` pointing to frozen
+rows in this format (decimal seeds and action IDs, hexadecimal view hash).
+
+```text
+deal_seed fresh_stream fingerprint prefix... | reference candidate [other...]
+```
+
+- Replay the public prefix and verify the actor view. Supply selected card
+  group IDs before physical substitution. Draw with replacement under the
+  usual hand, public card, void, exchange and declaration constraints.
+  Weight layouts using the existing pairwise evidence from other seats'
+  bids and plays. This is a proxy fitted on 8,192 simulated deals.
+- Use common random numbers per turn, normal group execution and eight
+  private rollout sweeps at each subsequent nonforced choice. Keep the
+  sampled deal fixed. Settle with the usual four-seat scoring rules.
+- Discard a 16-draw pilot. Use 256 fresh draws if its effective sample size
+  is below eight or any differing choice's weighted gap numerator lies
+  within two standard errors of zero. Otherwise use 64. Each distinct
+  choice is played once per draw. Charge all work including the pilot.
+- Each `paired` row echoes the first three fields, then final draw count,
+  distinct layouts, effective weight count, total search visits and a
+  weighted and uniform gap per candidate. Require exact row coverage and a
+  final `complete N`. Report uniform sensitivity, signs, influential deals
+  and leave-one-deal-out range alongside the primary estimate.
+- Check actual duplicate games separately. Large disagreements with the
+  uniform result or with real play warrant investigation. The evidence
+  model and the continuation policy can both be wrong. Keep earlier
+  registered endpoints intact and label later rescoring exploratory.
+
 ## Choosing the reference
 
 Start with the decision the player needs to make. State what information or

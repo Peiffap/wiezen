@@ -139,8 +139,10 @@ Retain regression coverage, recorded identifiers and pinned historical builds.
   `rust/src/budget.rs` at all budgets. Use the current full-rollout
   reference for advice and review. Keep unpromoted policies explicitly opt-in.
 - Run offline tools as `python -m experiments.<module>` from the root. Keep
-  duplicate rotations together when comparing performance. Share the
-  live scoreboard during a run. After each benchmark give a short review
+  duplicate rotations together when comparing performance. Use paired
+  evidence-weighted seat points for new card-decision benchmarks as
+  specified in [evaluation](docs/EVALUATION.md#default-score-for-card-decisions).
+  Share the live scoreboard during a run. After each benchmark give a short review
   of how players differed, the uncertainty and any surprising decisions
   worth checking against the recorded hands. See
   [evaluation](docs/EVALUATION.md) and [experiments](docs/EXPERIMENTS.md).

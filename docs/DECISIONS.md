@@ -1,5 +1,12 @@
 # Decisions
 
+## Compare card choices from the acting player's view
+
+Use [paired expected seat points](EVALUATION.md#default-score-for-card-decisions)
+for new card-decision benchmarks. A move can be reasonable even if the
+particular hidden deal punishes it. Keep actual game results and the
+unweighted comparison visible. This changes offline evaluation only.
+
 ## Reference bidder for invitations
 
 Use the jointly trained asker with the existing responder in Private
