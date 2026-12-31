@@ -34,6 +34,13 @@ invitations at one second per response, the change in points was
 −0.016 (95% interval −0.352 to +0.320). The change prioritises the
 larger screen and partnership behaviour. Human transfer remains untested.
 
+Assist derives the auction search seed from its random deal identifier,
+phase and bid count. Using one constant seed across deals had effectively
+turned both fitted probabilities into fixed thresholds. Refreshing the
+same decision preserves the draw while additional search may change
+the estimates. Show how often the bidder would choose Vraag or Meegaan
+separately from the chance of gaining points.
+
 ### Previous asker decision
 
 The longer-trained asker (`selective_vraag_v2`) retained the previous

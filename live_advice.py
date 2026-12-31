@@ -1,5 +1,6 @@
 """Rust-backed advice panels for the current decision at the table."""
 
+import hashlib
 import secrets
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from copy import deepcopy
@@ -215,6 +216,12 @@ def _advise(state, label, automatic, search, *args, **kwargs):
         state.advice_job = job
 
 
+def _auction_seed(state):
+    """Use the random deal ID and public turn so refreshing never rerolls the policy."""
+    turn = f"{state.manual_key}:{state.phase}:{len(state.bids)}"
+    return int.from_bytes(hashlib.sha256(turn.encode()).digest()[:8], "big")
+
+
 def auction_adviser(state):
     label = (
         "Analyse Vraag alone vs redeal"
@@ -233,6 +240,7 @@ def auction_adviser(state):
         phase=state.phase,
         bid_order=state.bid_order,
         time_budget=state.bid_seconds,
+        seed=_auction_seed(state),
         troel_overcall=bool(state.base_contract),
         base_contract=state.base_contract,
         base_declarer=state.troel_leader,
@@ -313,16 +321,21 @@ def suggested_bid(rows):
     )
     if choice is None:
         return rows[0]
-    if choice.get("meegaan_probability") is not None:
-        st.caption(
-            f"Meegaan · {choice['meegaan_probability']:.0%} selection probability. "
-            "The joiner weighs your hand strength and the points gap to the best alternative."
+    joining = choice.get("meegaan_probability") is not None
+    bid, probability = (
+        ("Meegaan", choice["meegaan_probability"])
+        if joining
+        else ("Vraag", choice["vraag_probability"])
+    )
+    st.caption(
+        f"The trained bidder chooses {bid} {probability:.0%} of the time at these estimates. "
+        "It weighs your hand strength and the points gap to the best alternative."
+        + (
+            " The suggestion differs from the top search result."
+            if choice is not rows[0]
+            else ""
         )
-    elif choice is not rows[0]:
-        st.caption(
-            "The trained bidder weighs invitation strength, earlier passes and the "
-            "points gap. Its choice here differs from the highest raw estimate."
-        )
+    )
     return choice
 
 
