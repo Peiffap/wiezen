@@ -144,8 +144,11 @@ def record_exchange():
     st.write(
         f"{players[dealer]} may keep {card_name(state.turned_card)} or exchange it for a requested card."
     )
+    st.caption(
+        "Record the exchange even when both players are opponents. Only another Miserie declarer can refuse. After a refusal the dealer may ask for a different card, keep or withdraw."
+    )
     for card, owner in state.refused:
-        st.caption(f"{players[owner]} declined the request for {card_name(card)}.")
+        st.caption(f"{players[owner]} refused and keeps {card_name(card)}.")
     if st.button("Keep the turned-up card"):
         state.phase = "play"
         st.rerun()
@@ -164,6 +167,10 @@ def record_exchange():
     raw = st.text_input(
         "Requested card", key="draft_requested", max_chars=3, placeholder="C2"
     )
+    if not refuse:
+        st.caption(
+            f"On acceptance, {players[owner]} receives {card_name(state.turned_card)} and {players[dealer]} receives the requested card."
+        )
     if st.button("Record request", type="primary"):
         try:
             requested = parse_cards(raw)
@@ -457,7 +464,9 @@ def assist():
             state.phase = "resolve"
             st.rerun()
         idx = len(state.bids)
-        clicked = practice.manual_table(state, seat, bids=auction["choices"])
+        clicked = practice.manual_table(
+            state, seat, bids=auction["choices"], standing=auction["standing"]
+        )
         with st.expander("Enter bid with dropdowns"):
             options = rules.bid_options(auction["choices"])
             action = st.selectbox(

@@ -227,6 +227,9 @@ def card_data(path):
                    'contract', game->'contract', 'trump', game->'trump',
                    'target', game->'target', 'side', game->'side', 'partner', game->'partner',
                    'score', game->'$.scores[0]', 'bids', game->'bids',
+                   'exchange_log', CASE WHEN game->>'contract'='Miserie' THEN
+                     json_object('dealer', game->'dealer', 'turned', game->'turned',
+                                 'refused', game->'refused', 'exchange', game->'exchange') END,
                    'known', json_type(game,'$.remaining') IN ('object','array')),
                    (SELECT json_group_array(CASE WHEN type='array' THEN value->>0 END)
                     FROM json_each(game,'$.records'))

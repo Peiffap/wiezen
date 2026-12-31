@@ -507,6 +507,15 @@ Declarations, the unjoined decision, exchanges and settlement stay
 separate. Clicking the row label selects its first event. A bid or card
 selects that exact event.
 
+Rust API 17 adds `review_exchange`. A single call compares all legal options
+on matched original allocations, with fresh private play from each resulting
+position. Preserve public refusals and reverse an accepted swap only when
+restoring pre-swap hands. The actual layout is available only in the separate
+hindsight view. Append exchange choices to per-seat storage after existing
+card slots, then display them in chronological order before the first trick.
+Only voluntary decisions receive an estimate. Use the same exchange model
+under either card-review setting.
+
 For each actor, rotate the seat to zero and restore the pre-exchange hand
 for bidding. Replay uses that same restored hand for bid retries. A missing
 original stays unavailable. During play, `search::Cursor` holds one hand,
@@ -603,7 +612,7 @@ raises its loader error. `strategy` retains that error for
 `require_native()`. Only saved records and downloads remain accessible
 without an engine. A missing historical score cannot be reconstructed
 and scoring guides require Rust. Play, Assist, scoring and simulations
-require API 16 and callable entry points. Practice additionally checks for `PracticeTable`.
+require API 17 and callable entry points. Practice additionally checks for `PracticeTable`.
 
 Practice retains completed bot estimates in Rust until settlement.
 Only a finished table with estimates exposes `bot_decisions`. Each

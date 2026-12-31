@@ -15,7 +15,7 @@ _BUILD_INSTRUCTIONS = (
     "Run `uv sync --locked --reinstall-package wiezen-assistant` "
     "in the project root and restart the app."
 )
-_NATIVE_API_VERSION = 16
+_NATIVE_API_VERSION = 17
 REVIEW_CARD_SECONDS = 10
 
 _native_error = None
@@ -527,6 +527,24 @@ def review_positions(records, remaining):
     return require_native().cards.timeline(
         codec.records([tuple(row) for row in records]),
         codec.hands({int(p): list(h) for p, h in (remaining or {}).items()}),
+    )
+
+
+def exchange_advice(
+    hand, dealer, turned, players, refused, pending, *, seed, seconds, fixed_hands=None
+):
+    """One native comparison of the complete menu before any cards are played."""
+    native = require_native()
+    return native.review_exchange(
+        codec.mask(hand),
+        dealer,
+        codec.card_id(turned),
+        players,
+        codec.records([(p, c) for c, p in refused]),
+        codec.card_id(pending) if pending else None,
+        seed,
+        round(seconds * 1000),
+        fixed_hands,
     )
 
 

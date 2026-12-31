@@ -119,13 +119,27 @@ function otherHand(name, cards) {
 }
 
 // Seat numbers remain fixed even when a different player leads the trick.
-function felt(data, { actor, trick, calls, won, scores, current, label, action, caption }) {
+function bidText(name, superseded) {
+  return superseded ? `<s title="Superseded bid" aria-label="${esc(name)} · superseded">${move(name)}</s>` : move(name);
+}
+
+function exchangeHistory(data) {
+  const who = (p) => esc(data.names[p]);
+  const facts = (data.refused || []).map(([c, p]) => `${who(p)} refused and kept ${move(c)}.`);
+  if (data.exchange) {
+    const [card, owner] = data.exchange;
+    facts.push(`${who(data.dealer)} received ${move(card)}. ${who(owner)} received ${move(data.turned)}.`);
+  }
+  return facts.length ? `<p class="note">${facts.join(" ")}</p>` : "";
+}
+
+function felt(data, { actor, trick, calls, superseded, won, scores, current, label, action, caption }) {
   const seat = (name, p) => {
     const show = scores
       ? pts(scores[p], 0) + " pts"
       : won
         ? won[p] == null ? "—" : won[p] + (won[p] === 1 ? " trick" : " tricks")
-        : move(calls.get(p) ?? "—");
+        : bidText(calls.get(p) ?? "—", superseded?.has(p));
     return `<span class="seat p${p} ${p === actor ? "active" : ""}" data-team="${won || scores ? team(data, p) : ""}"><b title="${esc(name)}">${esc(name)}${data.dealer === p ? '<sup title="Dealer">D</sup>' : ""}</b><span>${show}</span></span>`;
   };
   const center = trick.length

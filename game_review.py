@@ -267,8 +267,14 @@ def automatic_report(events, run=None):
 
 def personal_report(game, run, raw, index):
     """Export saved personal search rows for either table without rerunning the engine."""
-    auction, plays = [], []
-    moves = ((phase, i) for phase, i, (seat, _) in index.slots() if seat == 0)
+    auction, plays, exchanges = [], [], []
+    moves = [(phase, i) for phase, i, (seat, _) in index.slots() if seat == 0]
+    # Before API 17 no exchange rows were stored. Their appended slots
+    # must never shift an older bid or play in a download.
+    if len(raw) < len(moves) and all(
+        phase == "exchange" for phase, _ in moves[len(raw) :]
+    ):
+        moves = moves[: len(raw)]
     for (phase, i), saved in zip(moves, raw, strict=True):
         fixed = saved.get("fixed") or []
         if phase == "play":
@@ -276,6 +282,11 @@ def personal_report(game, run, raw, index):
                 i, game["records"][i][1], saved["rows"], fixed
             )
             plays.append(row)
+        elif phase == "exchange":
+            row = dict(exchange_index=i, advice=saved["rows"])
+            if fixed:
+                row["hindsight_ranking"] = fixed
+            exchanges.append(row)
         else:
             row = dict(bid_index=i, phase=phase, advice=saved["rows"])
             if fixed:
@@ -288,6 +299,7 @@ def personal_report(game, run, raw, index):
         posthoc_analysis=plays,
         posthoc_perspective="actor",
         posthoc_auction=auction,
+        **({"posthoc_exchanges": exchanges} if exchanges else {}),
         review_settings=run,
     )
 

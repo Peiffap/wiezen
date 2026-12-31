@@ -48,7 +48,7 @@ def test_invalid_labels_are_never_combined(bad):
 
 def test_numeric_extension_rejects_text_and_invalid_inputs():
     core = strategy.require_native()
-    assert core.API_VERSION == 16
+    assert core.API_VERSION == 17
     with pytest.raises((TypeError, ValueError)):
         core.declaration(["HA"])
     for invalid in [True, False, -1, 1 << 52, 1 << 63]:

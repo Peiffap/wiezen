@@ -45,6 +45,8 @@ VERDICTS = {
 def describe(turn, best, names=SEATS):
     """Explain a recorded Revisit recommendation without grading it again."""
     chosen = turn.chosen
+    if turn.label == "Exchange":
+        return "Compare your expected points after the exchange, including the other declarers’ outcomes."
     if not turn.card:
         if turn.label == "Unjoined Vraag":
             return "A redeal earns exactly zero. Compare that with the expected score for playing alone after three passes."
@@ -113,7 +115,6 @@ def _events(game, *, index=None, read_only=False):
             label=f"Bid {i}",
             round=f"Bidding {number}" if number else "Bidding",
         )
-    dealer = game["dealer"]
     if index.response is not None:
         yield dict(
             kind="bid",
@@ -122,38 +123,13 @@ def _events(game, *, index=None, read_only=False):
             action=index.response_action,
             label="Unjoined Vraag",
         )
-    for card, seat in game.get("refused", []):
-        yield dict(
-            kind="exchange",
-            seat=dealer,
-            action=f"Request {card_name(card)}",
-            label="Exchange",
+    for i, (seat, action, _, _, forced) in enumerate(review.exchange_events(game)):
+        event = dict(
+            kind="exchange", seat=seat, action=action, label="Exchange", forced=forced
         )
-        yield dict(
-            kind="exchange",
-            seat=seat,
-            action=f"Refuse {card_name(card)}",
-            label="Exchange",
-        )
-    if game.get("exchange"):
-        card, seat = game["exchange"]
-        yield dict(
-            kind="exchange",
-            seat=dealer,
-            action=f"Request {card_name(card)}",
-            label="Exchange",
-        )
-        yield dict(
-            kind="exchange",
-            seat=seat,
-            action=f"Swap {card_name(card)} for {card_name(game['turned'])}",
-            label="Exchange",
-        )
-    elif game["contract"] == "Miserie" and any(
-        b["seat"] == dealer and b["action"] == "Miserie" for b in bids
-    ):
-        action = "Keep turned card" if dealer in game.get("side", []) else "Withdraw"
-        yield dict(kind="exchange", seat=dealer, action=action, label="Exchange")
+        if i in index.exchanges:
+            event["turn"] = index.exchanges[i][1]
+        yield event
 
     won = [None if read_only else 0] * 4
     records = game["records"]
@@ -197,6 +173,7 @@ def replay(game, results, *, index=None, read_only=None):
     for seat in range(4 if available else 1):
         estimates = game.get("others", {}).get(seat, []) if seat else results
         moves = [e for e in events if e["seat"] == seat and "turn" in e]
+        moves.sort(key=lambda event: event["turn"])
         required = seat in review.automatic_seats(game)
         if required and len(estimates) != len(moves):
             complete = False
@@ -254,6 +231,7 @@ def replay(game, results, *, index=None, read_only=None):
         turned=game["turned"],
         dealer=game["dealer"],
         exchange=game.get("exchange"),
+        refused=game.get("refused", []),
         bidding_hands=bidding_hands,
         exposed=game["side"] if game["contract"] == "Miserie op tafel" else [],
         hands=hands
@@ -688,7 +666,7 @@ def _viewer(key, snapshot, payload):
         p = event["position"]
         pair = event["seat"], p["turn"]
         job = snapshot["positions"].get(pair, {})
-        clock = "bid_seconds" if event["kind"] == "bid" else "move_seconds"
+        clock = "move_seconds" if event["kind"] == "card" else "bid_seconds"
         status = job.get("state", "")
         active = status in ("queued", "running")
         pending |= active
@@ -765,7 +743,7 @@ def _viewer(key, snapshot, payload):
             if offer or (field is None and position.get("requestable")):
                 options = dict(bid_seconds=bid, move_seconds=play, model=model)
                 if offer:
-                    clock = "bid_seconds" if event["kind"] == "bid" else "move_seconds"
+                    clock = "move_seconds" if event["kind"] == "card" else "bid_seconds"
                     options.update(view=field, model=offer["model"])
                     options[clock] = offer["seconds"]
                 state.pop("position_ticket")

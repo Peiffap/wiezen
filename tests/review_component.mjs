@@ -878,3 +878,20 @@ test("deeper analysis targets the current view once and reports each running sta
   assert.match(root.innerHTML, /Independent recheck · 11s \/ 60s/);
   assert.doesNotMatch(root.innerHTML, /Deeper analysis/);
 });
+
+test("cross out an old round only when its replacement is visible", () => {
+  const bid = {kind:"bid", label:"Bid 1", seat:0, context:"Opening"};
+  const { root, click } = fixture({events:[
+    {...bid,action:"Vraag",round:"Bidding 1"},
+    {...bid,action:"Meegaan",seat:1,round:"Bidding 1"},
+    {...bid,action:"Piccolo",seat:2,round:"Bidding 2"},
+    {kind:"end",seat:null,action:"Piccolo",label:"Result",won:[0,0,0,0]},
+  ]});
+  click({to:1});
+  assert.doesNotMatch(root.innerHTML,/Superseded bid/);
+  click({to:2});
+  for(const name of ["Vraag","Meegaan"]) assert.ok(root.innerHTML.includes(name+" · superseded"));
+  assert.doesNotMatch(root.innerHTML,/Piccolo · superseded/);
+  click({to:0});
+  assert.doesNotMatch(root.innerHTML,/Superseded bid/);
+});

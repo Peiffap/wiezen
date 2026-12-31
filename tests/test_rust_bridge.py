@@ -20,7 +20,7 @@ def test_simulation_never_falls_back_to_python(monkeypatch, core):
 
 def test_old_bid_payload_requires_a_rebuild(monkeypatch):
     monkeypatch.setattr(strategy, "_rust_core", SimpleNamespace(API_VERSION=15))
-    with pytest.raises(RuntimeError, match=r"API 15.*API 16.*uv sync"):
+    with pytest.raises(RuntimeError, match=r"API 15.*API 17.*uv sync"):
         strategy.require_native()
 
 

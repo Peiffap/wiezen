@@ -260,6 +260,8 @@ impl PracticeTable {
         out.set_item("version", self.version)?;
         out.set_item("phase", format!("{:?}", g.phase))?;
         out.set_item("actor", self.actor())?;
+        let standing: Vec<_> = (0..4).filter(|&p| g.auction.standing[p]).collect();
+        out.set_item("standing", standing)?;
         out.set_item("dealer", g.auction.dealer)?;
         out.set_item("turned", g.auction.turned.text())?;
         out.set_item("declaration", g.declaration.map(|(kind, p, _)| (kind, p)))?;

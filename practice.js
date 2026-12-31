@@ -41,6 +41,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
       const [kind, p] = g.declaration;
       if (!calls.has(p)) calls.set(p, kind);
     }
+    const superseded = new Set();
+    if (g.standing && (bidding || g.phase === "Alone")) {
+      for (const [seat, name] of calls) {
+        if (name !== "Pass" && !g.standing.includes(seat) && (last || name !== g.declaration?.[0])) superseded.add(seat);
+      }
+    }
     let label = "Opening bid",
       action = g.names[g.actor],
       caption;
@@ -62,7 +68,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     let html = felt(g, {
       actor: g.actor,
-      calls,
+      calls, superseded,
       trick,
       current: trick.at(-1)?.[0],
       won: playing ? g.won : null,
@@ -152,6 +158,12 @@ export default function ({ parentElement, data, setTriggerValue }) {
       html = `<div class="summary" aria-live="polite"><span class="badge">${yourTurn ? "Your turn" : player}</span> ${stage}</div><h2>${prompt}</h2>`;
       if (g.pending)
         html += `<p>${names[g.dealer]} offers ${move(g.turned)} for your ${move(g.pending)}.</p>`;
+      else if (g.phase === "Exchange" && yourTurn)
+        html += `<p>Closed Miserie · keep ${move(g.turned)} or offer it for any card outside your hand. Only a co-declarer can refuse.</p>`;
+      if (g.phase === "Exchange" && g.pending)
+        html += "<p>You can refuse because you also declared Miserie. Your card then becomes public.</p>";
+      if (g.phase === "Exchange" && yourTurn && !g.pending && g.refused?.length)
+        html += "<p>Choose another card, keep the turned card or withdraw. The other declarers continue.</p>";
       if (playing && yourTurn && legal.size === 1) html += "<p>Only one legal card.</p>";
       if (playing && g.manual) {
         const label = yourTurn ? "legal" : "possible";
@@ -160,6 +172,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       }
       html += controls();
     }
+    html += exchangeHistory(g);
     html += `<table><thead><tr><th>Seat</th><th>Tricks</th>${done ? "<th>Deal</th>" : ""}<th>Total</th></tr></thead><tbody>`;
     html += names
       .map((name, p) => {

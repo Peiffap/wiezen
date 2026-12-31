@@ -314,6 +314,37 @@ def unjoined_asker(game, project=_recorded_response, human=()):
     return seat, outcome
 
 
+def exchange_events(game):
+    """Project the public record. The holder is revealed only on the reply."""
+    if game.get("contract") != "Miserie":
+        return
+    dealer = game["dealer"]
+    players = [p for p, action, _ in game.get("bids", ()) if action == "Miserie"]
+    refused = game.get("refused") or []
+    swap = game.get("exchange")
+    if dealer not in players and not (refused or swap):
+        return
+    turned = rules.card_name(game["turned"])
+    for i, (card, owner) in enumerate(refused):
+        name = rules.card_name(card)
+        yield dealer, f"Request {name}", i, None, False
+        yield owner, f"Refuse {name}", i, card, False
+    if swap:
+        card, owner = swap
+        name = rules.card_name(card)
+        yield dealer, f"Request {name}", len(refused), None, False
+        yield (
+            owner,
+            f"Swap {name} for {turned}",
+            len(refused),
+            card,
+            owner not in players,
+        )
+    elif dealer in players:
+        action = "Keep turned card" if dealer in game.get("side", []) else "Withdraw"
+        yield dealer, action, len(refused), None, False
+
+
 @dataclass(init=False)
 class DecisionIndex:
     """Join recorded phase offsets to immutable per-seat review slots."""
@@ -322,6 +353,7 @@ class DecisionIndex:
     response: tuple[int, int] | None
     response_action: str | None
     cards: list[tuple[int, int]]
+    exchanges: dict[int, tuple[int, int]]
     plays: set[tuple[int, int]]
     total: int
     personal: int
@@ -343,9 +375,23 @@ class DecisionIndex:
             self.bids, self.response, self.cards = cursor.coordinates(
                 bids, alone, plays
             )
+        # Extend per-seat storage after the legacy slots. Existing cards keep
+        # their original numbers, even on a deal with multiple refusals.
+        self.exchanges = {}
+        if game.get("contract") == "Miserie":
+            offset = [bids.count(p) + plays.count(p) for p in range(4)]
+            for j, (p, _, _, _, forced) in enumerate(exchange_events(game)):
+                if not forced:
+                    self.exchanges[j] = (p, offset[p])
+                    offset[p] += 1
         self.plays = set(self.cards)
-        self.total = len(bids) + len(plays) + (alone is not None)
-        self.personal = bids.count(0) + plays.count(0) + (alone == 0)
+        self.total = len(bids) + len(plays) + (alone is not None) + len(self.exchanges)
+        self.personal = (
+            bids.count(0)
+            + plays.count(0)
+            + (alone == 0)
+            + sum(p == 0 for p, _ in self.exchanges.values())
+        )
 
     def clock(self, seat, turn):
         return "move_seconds" if (seat, turn) in self.plays else "bid_seconds"
@@ -358,6 +404,8 @@ class DecisionIndex:
             yield "ask_alone", len(self.bids), self.response
         for i, pair in enumerate(self.cards):
             yield "play", i, pair
+        for i, pair in self.exchanges.items():
+            yield "exchange", i, pair
 
 
 def matching_positions(snapshot, bid_seconds, move_seconds, *, model="rust_a"):
@@ -735,6 +783,27 @@ def decisions(game, seat=0, *, display_only=False):
             public=tuple(frame["public"]),
         )
 
+    if phase == "Done" and contract == "Miserie":
+        players = [p for p, name, _ in events if name == "Miserie"]
+        for p, action, before, request, forced in exchange_events(game):
+            if p or forced:
+                continue
+            yield Turn(
+                "Exchange",
+                action,
+                "Miserie · reply to the dealer"
+                if request
+                else "Miserie · dealer's choice",
+                dict(
+                    hand=sorted(original),
+                    dealer=dealer,
+                    turned=turned,
+                    players=players,
+                    refused=game["refused"][:before],
+                    pending=request,
+                ),
+            )
+
 
 def live_turn(view):
     """Build the pending human turn using the same public prefix as a replay."""
@@ -744,6 +813,8 @@ def live_turn(view):
 
 
 def _evaluate(turn, seed, seconds):
+    if turn.label == "Exchange":
+        return strategy.exchange_advice(**turn.inputs, seed=seed, seconds=seconds)
     if turn.card:
         return strategy.recommend(
             **turn.inputs,
@@ -957,7 +1028,10 @@ def review_deal(path, key):
                             else clock
                         ],
                     )
-                    if settings.get("model") == "ordered_outer_v2":
+                    if (
+                        settings.get("model") == "ordered_outer_v2"
+                        and turn.label != "Exchange"
+                    ):
                         turn = replace(
                             turn, inputs=dict(turn.inputs, ordered_auction=True)
                         )
@@ -1019,6 +1093,7 @@ def cards(path):
     response = cache(_recorded_response)
     for key, game in review_store.card_data(path).items():
         actors = game.pop("actors")
+        log = game.pop("exchange_log", None)
         bids = game["bids"] if game["bids"] is not None else []
         if (
             not isinstance(game["contract"], str)
@@ -1067,6 +1142,12 @@ def cards(path):
             game["scope"] or game["source"] == "manual"
         ):
             actors.extend(p for p, *_ in bids)
+            if log and log.get("turned") and log.get("dealer") in range(4):
+                actors.extend(
+                    p
+                    for p, _, _, _, forced in exchange_events({**game, **log})
+                    if not forced
+                )
             asker, _ = unjoined_asker(game, response)
             if asker is not None:
                 actors.append(asker)
@@ -1121,6 +1202,8 @@ def _at_play(game, coordinates):
     events = {}
     human_cards = {}
     for phase, i, pair in coordinates.slots():
+        if phase == "exchange":
+            continue
         if phase == "play":
             chosen = game["records"][i][1]
             if pair[0] == 0:

@@ -968,3 +968,55 @@ fn ordered_card_prefix_keeps_only_replayable_observations() {
     assert_eq!(events[4].observed, ordered::Action::Accept);
     assert_eq!(events[4].actor, 0);
 }
+
+/// One native call for the whole exchange menu. No hand from a later event
+/// is accepted except through the distinct hindsight argument.
+#[pyfunction]
+#[pyo3(signature=(hand, dealer, turned, players, refused, pending, seed, millis, fixed_hands=None))]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn review_exchange(
+    py: Python<'_>,
+    hand: Hand,
+    dealer: PlayerId,
+    turned: Card,
+    players: Vec<u8>,
+    refused: Vec<(PlayerId, Card)>,
+    pending: Option<Card>,
+    seed: u64,
+    millis: u64,
+    fixed_hands: Option<Hands>,
+) -> PyResult<Rows> {
+    let offer = exchange_review::Offer {
+        hand,
+        dealer,
+        turned,
+        players,
+        refused,
+        pending,
+    };
+    let start = std::time::Instant::now();
+    let results = py
+        .detach(|| exchange_review::evaluate(offer, fixed_hands, seed, millis))
+        .map_err(PyValueError::new_err)?;
+    let elapsed = start.elapsed().as_millis();
+    results
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let s = r.stats;
+            let row = estimate(
+                py,
+                s.mean(),
+                s.wins_w / s.sum_w,
+                s.n as usize,
+                s.effective_n(),
+                Some(s.standard_error()),
+            )?;
+            row.set_item("action", r.label)?;
+            row.set_item("elapsed_ms", elapsed)?;
+            row.set_item("tree_visits", budget::last_tree_visits())?;
+            review_comparison(&row, r.gap, i == 0, false)?;
+            Ok(row.unbind())
+        })
+        .collect()
+}
