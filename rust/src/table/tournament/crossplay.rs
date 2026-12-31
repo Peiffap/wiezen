@@ -47,7 +47,7 @@ fn play(
         [&reference; 4],
         Some(&mut trace),
         |player, g, legal, key, work| {
-            work.auction.joint_ask = false;
+            work.auction.fitted_replies = false;
             work.auction.convention = profile(g, legal, anticipate, listen);
             let target = if g.phase == Phase::Auction && g.bids.is_empty() && legal.contains(&ASK) {
                 Some(ASK)
@@ -162,7 +162,7 @@ fn opening_table() -> Result<(), Box<dyn std::error::Error>> {
 // Preserve the signal-only reference used to calibrate this frozen panel.
 fn signal_only() -> crate::table::baseline::Work {
     let mut work = Policy::RustA.work();
-    work.auction.joint_ask = false;
+    work.auction.fitted_replies = false;
     work
 }
 

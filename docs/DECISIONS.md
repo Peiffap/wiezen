@@ -1,5 +1,20 @@
 # Decisions
 
+## Test partner behaviour inside the auction
+
+In the candidate engine, the acting player chooses the highest estimated
+seat payout among the finalists. The trained invitation and response
+probabilities describe other players inside each simulation. When replaying
+an observed invitation or join, use that actor's hypothetical private hand
+and public history to update the deal weights once. An actor's own choices
+never provide evidence about other hands.
+
+Keep the deployed trained player as the comparison. Before promotion, test
+predicted points against playing out competing choices on the same deals,
+including passes, overcalls and redeals. Check natural offers separately
+from assigned ones. A consistent choice and displayed value alone cannot
+establish calibration or better play.
+
 ## Review the auction after a redeal
 
 When everyone passes or an unjoined asker declines, Assist can record

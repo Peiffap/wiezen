@@ -396,7 +396,7 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
                 assert row["confirm_n"] == trial["confirmations"]
     assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
-    assert native.AUCTION_POLICY == "selective_vraag_v2_meegaan_v1"
+    assert native.AUCTION_POLICY == "partnership_reply_ev_v1"
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)
@@ -456,7 +456,14 @@ def test_final_leader_uses_each_common_prefix_and_focus_cannot_win_by_recheck():
     cut = next(i for i, t in enumerate(ordinary["bid_trace"]) if t["reason"] == "gap")
     gap = ordinary["comparisons"][cut]
     oracle = native.position_search(
-        0, [], view[-1], "review", 1, 20261228, gap["paired_samples"], comparisons=True
+        0,
+        [],
+        view[-1],
+        "signal_only_review",
+        1,
+        20261228,
+        gap["paired_samples"],
+        comparisons=True,
     )
     assert oracle["allocation"] == "exhaustive"
     winner = view[2].index(ordinary["choice"])

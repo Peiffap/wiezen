@@ -58,7 +58,7 @@ pub(super) fn position_search<'py>(
         return Err(PyValueError::new_err("unsupported clock or fixed work"));
     }
     let mut counters = policy.work();
-    counters.auction.joint_ask &= !matches!(engine, "signal_only" | "signal_only_review");
+    counters.auction.fitted_replies &= !matches!(engine, "signal_only" | "signal_only_review");
     counters.auction.bounded = engine == "bounded_replies";
     if trace_bids {
         counters.auction.trace = Some(Vec::new());
@@ -179,7 +179,8 @@ pub(super) fn position_search<'py>(
         if comparisons || focus.is_some() {
             out.set_item(
                 "allocation",
-                if review || (counters.auction.joint_ask && g.bidding() && legal.contains(&53)) {
+                if review || (counters.auction.fitted_replies && g.bidding() && legal.contains(&53))
+                {
                     "exhaustive"
                 } else if counters.auction.adaptive {
                     "paired"

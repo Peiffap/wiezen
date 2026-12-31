@@ -118,6 +118,7 @@ pub(crate) struct Bidder {
     heard: Option<Box<Belief>>,
     scores: Vec<(Standing, Price)>,
     reusable: bool,
+    model_invites: bool,
     bounded: bool,
 }
 
@@ -221,6 +222,7 @@ impl Bidder {
             heard: None,
             scores: Vec::new(),
             reusable: false,
+            model_invites: false,
             bounded: false,
         }
     }
@@ -386,7 +388,17 @@ impl Bidder {
                     if let Some(b) = &path {
                         aware::condition(&mut invited, b, false)?;
                     }
-                    let join = invited.joins(next, width, bounded)?;
+                    let join = if self.model_invites {
+                        convention::nested_join(
+                            &mut invited,
+                            next,
+                            width,
+                            world.hands[p as usize],
+                            world.seeds[p as usize],
+                        )?
+                    } else {
+                        invited.joins(next, width, bounded)?
+                    };
                     #[cfg(all(test, feature = "rl"))]
                     ordered::meter::charge_nested(false, start);
                     let action = Bid {
@@ -466,17 +478,30 @@ impl Bidder {
         }
     }
 
+    fn width(&self) -> usize {
+        (self.worlds.len() as f64).sqrt().ceil() as usize
+    }
+
     fn rank(&mut self, state: AuctionState, observed: Option<Bid>) -> Result<(Bid, f64), String> {
+        let (best, _, regret) = self.rank_menu(state, state.legal_bids(), observed)?;
+        Ok((best, regret.unwrap_or_default()))
+    }
+
+    fn rank_menu(
+        &mut self,
+        state: AuctionState,
+        mut menu: Vec<Bid>,
+        observed: Option<Bid>,
+    ) -> Result<(Bid, f64, Option<f64>), String> {
         let mut observed_value = f64::NEG_INFINITY;
         // Bound the extra invitation and opt-out layers to roughly quadratic
         // cost in private effort, instead of cubic search at every question.
-        let width = (self.worlds.len() as f64).sqrt().ceil() as usize;
+        let width = self.width();
         let mut best = Bid {
             action: BidAction::Pass,
             trump: None,
         };
         let mut value = f64::NEG_INFINITY;
-        let mut menu = state.legal_bids();
         if self.bounded {
             // Pass wins ties. Price it first, keeping the relative order
             // of every other alternative. Always price evidence exactly.
@@ -506,7 +531,7 @@ impl Bidder {
                 value = candidate;
             }
         }
-        Ok((best, value - observed_value))
+        Ok((best, value, observed.map(|_| value - observed_value)))
     }
 }
 
@@ -526,6 +551,7 @@ pub(super) fn evidence_weight(
     declaration: Declaration<'_>,
     seed: u64,
     bounded: bool,
+    fitted: bool,
 ) -> Result<f64, String> {
     if history.is_empty() {
         return Ok(1.);
@@ -537,8 +563,16 @@ pub(super) fn evidence_weight(
     for &(prefix, p, bid) in history {
         let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, rng.random(), 4)?;
         actor.bounded = bounded;
-        let (_, regret) = actor.rank(prefix, Some(bid))?;
-        log_weight -= (regret / 2.).min(4.);
+        if fitted && matches!(prefix.bid.action, BidAction::Pass | BidAction::Vraag) {
+            let hand = deal[p as usize];
+            let prediction = convention::predict(&mut actor, hand, prefix, Some(bid))?;
+            // One likelihood per observation. Retain the existing log-loss
+            // cap and tempering instead of multiplying by a second Vraag tilt.
+            log_weight += prediction.likelihood(bid, prefix, p, hand).ln().max(-4.);
+        } else {
+            let (_, regret) = actor.rank(prefix, Some(bid))?;
+            log_weight -= (regret / 2.).min(4.);
+        }
     }
     #[cfg(all(test, feature = "rl"))]
     ordered::charge(start, true, history.len() as u64);
@@ -548,7 +582,7 @@ pub(super) fn evidence_weight(
 /// Counters cover accepted sweeps only.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
-    pub joint_ask: bool,
+    pub fitted_replies: bool,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
     pub adaptive: bool,
@@ -655,6 +689,7 @@ fn finalists(roots: &[Bid], stats: &[OnlineStats], survivors: &[usize]) -> Vec<u
 /// cards and the decisions made by other bidders never select its seed.
 struct Replies<'a> {
     expect_signal: bool,
+    fitted: bool,
     belief: Option<Belief>,
     declaration: Declaration<'a>,
     seeds: [u64; 4],
@@ -674,12 +709,17 @@ impl<'a> Replies<'a> {
             belief: None,
             bidders: std::array::from_fn(|_| None),
             expect_signal: false,
+            fitted: false,
             bounded: false,
         }
     }
 
     fn respond(&mut self, seat: u8, hand: Hand, state: AuctionState) -> Result<Bid, String> {
-        if self.expect_signal && state.bid.action == BidAction::Vraag && state.primary == Some(0) {
+        if (self.fitted && matches!(state.bid.action, BidAction::Pass | BidAction::Vraag))
+            || (self.expect_signal
+                && state.bid.action == BidAction::Vraag
+                && state.primary == Some(0))
+        {
             return convention::response(self, seat, hand, state);
         }
         self.bidder(seat, hand, state)?.choose(state)
@@ -792,8 +832,6 @@ pub(super) struct Redeal {
 }
 
 pub(super) struct BidResult {
-    pub vraag_probability: Option<f64>,
-    pub meegaan_probability: Option<f64>,
     pub bid: Bid,
     pub stats: OnlineStats,
     pub played: OnlineStats,
@@ -823,7 +861,8 @@ pub(super) fn evaluate(
     let roots = state.roots(alone)?;
     // Passes do not close Vraag. Weight the open offer on top of all prior
     // opponent bids, including passes. Hindsight omits that history entirely.
-    let listen = work.convention.listen
+    let listen = !work.fitted_replies
+        && work.convention.listen
         && !history.is_empty()
         && roots.iter().any(|b| b.action == BidAction::Meegaan);
     let sampler = DealSampler::new(known, &[], [0; 4], declaration, None, true)?;
@@ -834,9 +873,9 @@ pub(super) fn evaluate(
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
     let mut active: Vec<usize> = (0..roots.len()).collect();
-    // The fitted policy compares Vraag with the best of the full menu on
-    // common draws. A shortlist would sometimes omit one side of that gap.
-    let opening = work.joint_ask && !alone && roots.iter().any(|b| b.action == BidAction::Vraag);
+    // Preserve common deals across all opening alternatives.
+    let opening =
+        work.fitted_replies && !alone && roots.iter().any(|b| b.action == BidAction::Vraag);
     let adaptive = work.adaptive && !alone && !plan.review && !opening;
     #[cfg(feature = "rl")]
     let tracing = work.trace.is_some() && !alone;
@@ -895,15 +934,16 @@ pub(super) fn evaluate(
                 // Identical terminal contracts share the full trajectory,
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
-                let weight = if opening {
-                    opening::weight(history, deal)?
-                } else {
-                    match belief {
-                        Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
-                        None => {
-                            evidence_weight(history, deal, declaration, sweep_seed, work.bounded)?
-                        }
-                    }
+                let weight = match belief {
+                    Some(b) => b.proposal_weight(deal, 0, true, &[Hand(0); 4], None)?,
+                    None => evidence_weight(
+                        history,
+                        deal,
+                        declaration,
+                        sweep_seed,
+                        work.bounded,
+                        work.fitted_replies,
+                    )?,
                 };
                 let weight = if listen {
                     weight * convention::signal(0, state, deal)?
@@ -921,7 +961,8 @@ pub(super) fn evaluate(
                     // the full game after the auction has resolved.
                     let mut rng = StdRng::seed_from_u64(play_seed);
                     let (spec, stands) = if let Some(reply) = &mut replies {
-                        reply.expect_signal = !opening
+                        reply.fitted = work.fitted_replies;
+                        reply.expect_signal = !reply.fitted
                             && work.convention.anticipate
                             && roots[i].action == BidAction::Vraag;
                         reply.bounded = work.bounded;
@@ -1103,8 +1144,6 @@ pub(super) fn evaluate(
             continue;
         }
         output.push(BidResult {
-            vraag_probability: None,
-            meegaan_probability: None,
             bid: *root,
             index: i,
             gap: decision::Gap::default(),
@@ -1365,12 +1404,15 @@ mod tests {
                 trump: None,
             },
         )];
-        assert_eq!(evidence_weight(&[], &deal, None, 17, false).unwrap(), 1.);
-        let weight = evidence_weight(&history, &deal, None, 17, false).unwrap();
+        assert_eq!(
+            evidence_weight(&[], &deal, None, 17, false, false).unwrap(),
+            1.
+        );
+        let weight = evidence_weight(&history, &deal, None, 17, false, false).unwrap();
         assert!(weight > 0. && weight < 1.);
         deal.swap(2, 3);
         assert_eq!(
-            evidence_weight(&history, &deal, None, 17, false).unwrap(),
+            evidence_weight(&history, &deal, None, 17, false, false).unwrap(),
             weight
         );
     }
@@ -1466,6 +1508,7 @@ mod tests {
             heard: None,
             scores: vec![],
             reusable: false,
+            model_invites: false,
             bounded: false,
         };
         assert_eq!(responder.standing_value(state).unwrap(), 12.0);

@@ -62,7 +62,7 @@ impl Policy {
             },
             uniform: matches!(self, Self::Uniform),
             auction: crate::auction::AuctionWork {
-                joint_ask: matches!(self, Self::RustA),
+                fitted_replies: matches!(self, Self::RustA),
                 convention: match self {
                     Self::RustA | Self::FixedShortlist | Self::ContractRanks => {
                         crate::auction::convention::Profile::REFERENCE
@@ -230,33 +230,11 @@ fn trained_bids_depend_only_on_the_acting_hand_and_public_prefix() {
             let Capture::Bids(_, rows) = work.capture else {
                 panic!()
             };
-            let picked = rows.iter().find(|r| bid_id(r.bid) == id).unwrap();
-            assert_eq!(work.estimate, Some(picked.stats.mean()));
-            let eligible = g.legal().contains(&53);
-            assert_eq!(picked.vraag_probability.is_some(), eligible);
-            let joining = g.legal().contains(&54);
-            assert_eq!(picked.meegaan_probability.is_some(), joining);
-            assert_eq!(
-                rows.iter()
-                    .filter(|r| r.meegaan_probability.is_some())
-                    .count(),
-                usize::from(joining)
-            );
-            if let Some(q) = picked.meegaan_probability {
-                assert!(q > 0. && q < 1.);
-                let alternative = rows.iter().find(|r| bid_id(r.bid) != 54).unwrap();
-                assert!(id == 54 || id == bid_id(alternative.bid));
-            }
-            assert_eq!(
-                rows.iter()
-                    .filter(|r| r.vraag_probability.is_some())
-                    .count(),
-                usize::from(eligible)
-            );
+            assert_eq!(id, bid_id(rows[0].bid));
+            assert_eq!(work.estimate, Some(rows[0].stats.mean()));
+            assert!(rows.iter().all(|r| r.stats.mean() <= rows[0].stats.mean()));
             (
                 id,
-                picked.vraag_probability,
-                picked.meegaan_probability,
                 rows.iter()
                     .map(|r| (bid_id(r.bid), r.stats.mean()))
                     .collect::<Vec<_>>(),
@@ -264,41 +242,35 @@ fn trained_bids_depend_only_on_the_acting_hand_and_public_prefix() {
         };
         let row = run(&game, 137);
         assert_eq!(row, run(&other, 137));
-        if let Some(q) = row.1 {
-            assert!(q > 0. && q < 1.);
-            assert_eq!(row.3.len(), game.legal().len());
-        }
+        assert_eq!(row.1.len(), game.legal().len());
     }
 }
 
 #[test]
-fn joint_ask_matches_four_frozen_opening_positions() {
-    use super::{baseline::Capture, positions};
+fn trained_models_change_expected_payouts_before_selection() {
+    use super::{baseline::Capture, game::bid_id, positions};
     use crate::budget::Plan;
-    use rand::RngExt;
-    // The first complete four-pass-position fixture from the held-out
-    // reference table at 8537e1c. Each prefix is replayed independently.
-    let seed = 0xebf2_0000_0000_0001;
-    let mut keys = super::table_rng(seed);
-    for (passes, expected) in [
-        0.0008455707572701773,
-        0.8360262883423719,
-        0.05753121484862466,
-        0.009337812029267055,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let g = positions::replay(seed, &vec![52; passes]).unwrap();
-        let mut work = Policy::RustA.work();
-        work.capture = Capture::Requested;
-        let mut plan = Plan::timed(Instant::now(), 1, keys.random());
-        plan.fixed = 32;
-        baseline::select(&g, plan, &mut work, None).unwrap();
-        let Capture::Bids(_, rows) = work.capture else {
-            panic!()
+    // The last responder has no later invitation to model. Any change in
+    // Meegaan's valuation here must come from the observed public bids.
+    for (prefix, target) in [(vec![], 53), (vec![53, 52, 52], 54)] {
+        let game = positions::replay(0, &prefix).unwrap();
+        let value = |fitted| {
+            let mut work = Policy::RustA.work();
+            work.auction.fitted_replies = fitted;
+            work.capture = Capture::Requested;
+            let mut plan = Plan::timed(Instant::now(), 1, 137);
+            plan.fixed = 16;
+            plan.review = true;
+            let choice = baseline::select(&game, plan, &mut work, None).unwrap();
+            let Capture::Bids(_, rows) = work.capture else {
+                panic!()
+            };
+            assert_eq!(choice, bid_id(rows[0].bid));
+            let row = rows.iter().find(|r| bid_id(r.bid) == target).unwrap();
+            (row.stats.mean(), row.stats.effective_n())
         };
-        let q = rows.iter().find_map(|r| r.vraag_probability).unwrap();
-        assert!((q - expected).abs() < 1e-12, "{passes}: {q} vs {expected}");
+        let trained = value(true);
+        assert_eq!(trained, value(true));
+        assert_ne!(trained, value(false));
     }
 }

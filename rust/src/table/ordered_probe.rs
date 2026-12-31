@@ -179,6 +179,7 @@ fn bank(
                 declaration,
                 settings.seed ^ offset,
                 false,
+                false,
             )?
             .ln()
         } else {

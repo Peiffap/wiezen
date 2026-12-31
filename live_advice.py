@@ -217,7 +217,7 @@ def _advise(state, label, automatic, search, *args, **kwargs):
 
 
 def _auction_seed(state):
-    """Use the random deal ID and public turn so refreshing never rerolls the policy."""
+    """Use the random deal ID and public turn to reproduce the same search streams on refresh."""
     turn = f"{state.manual_key}:{state.phase}:{len(state.bids)}"
     return int.from_bytes(hashlib.sha256(turn.encode()).digest()[:8], "big")
 
@@ -308,42 +308,15 @@ def estimate_help(area=st, *, bids=False):
         )
 
 
-def suggested_bid(rows):
-    """The native recommendation may differ from the highest raw estimate."""
-    choice = next(
-        (
-            row
-            for row in rows
-            if row.get("vraag_probability") is not None
-            or row.get("meegaan_probability") is not None
-        ),
-        None,
-    )
-    if choice is None:
-        return rows[0]
-    joining = choice.get("meegaan_probability") is not None
-    bid, probability = (
-        ("Meegaan", choice["meegaan_probability"])
-        if joining
-        else ("Vraag", choice["vraag_probability"])
-    )
-    st.caption(
-        f"The trained bidder chooses {bid} {probability:.0%} of the time at these estimates. "
-        "It weighs your hand strength and the points gap to the best alternative."
-        + (
-            " The suggestion differs from the top search result."
-            if choice is not rows[0]
-            else ""
-        )
-    )
-    return choice
-
-
 def _show_bids(rows):
-    top = suggested_bid(rows)
+    top = rows[0]
     st.success(
         f"Suggested bid · **{bid_name(top)}** · {_points(top['expected_score'])} expected points for you"
     )
+    if any(row["action"] in ("Vraag", "Meegaan") for row in rows):
+        st.caption(
+            "Estimated points include how other players might ask, join, pass or overcall."
+        )
     if top["contract_probability"] is not None:
         st.write(
             f"If this bid stands, you make the contract in **{_percent(top['contract_probability'])}** "

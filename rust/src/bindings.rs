@@ -533,10 +533,10 @@ fn bids(
                 .ok_or_else(|| PyValueError::new_err("illegal focus bid"))?
         });
     }
-    let joint_ask = !fixed && !alone && !contract_ranks && adaptive_auction && belief.is_none();
+    let fitted_replies = !fixed && !contract_ranks && adaptive_auction && belief.is_none();
     let results = py
         .detach(|| {
-            let mut rows = auction::evaluate(
+            auction::evaluate(
                 state,
                 known,
                 declaration,
@@ -544,7 +544,7 @@ fn bids(
                 alone,
                 plan,
                 &mut auction::AuctionWork {
-                    joint_ask,
+                    fitted_replies,
                     convention: if belief.is_none() {
                         auction::convention::Profile::REFERENCE
                     } else {
@@ -554,12 +554,7 @@ fn bids(
                     belief,
                     ..Default::default()
                 },
-            )?;
-            // Player-view reviews keep the sampled recommendation separate from EV.
-            if joint_ask {
-                auction::convention::select(state, hand, plan.seed, &mut rows)?;
-            }
-            Ok::<_, String>(rows)
+            )
         })
         .map_err(PyValueError::new_err)?;
 
@@ -612,12 +607,6 @@ pub(super) fn bid_rows(
                 (played.n > 0).then_some(played.mean()),
             )?;
             row.set_item("contract_samples", played.n)?;
-            if let Some(keep) = r.vraag_probability {
-                row.set_item("vraag_probability", keep)?;
-            }
-            if let Some(join) = r.meegaan_probability {
-                row.set_item("meegaan_probability", join)?;
-            }
             row.set_item("initial_score", r.initial)?;
             row.set_item("initial_samples", r.initial_count)?;
             row.set_item("confirmed", r.finalist)?;

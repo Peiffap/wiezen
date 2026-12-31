@@ -17,57 +17,24 @@ impl Profile {
     };
 }
 
-// Apply the fitted rules once at the decision root after pricing. The
-// order and paired comparisons still describe the raw search estimates.
+// These probabilities describe the *next* bidder on a hypothetical deal.
+// Our own action is an intervention: its value is the average seat payout.
 fn ask_probability(tricks: f64, margin: f64) -> f64 {
     let log_odds = (tricks - 5.5) / 0.6 + 0.5 * margin;
     1. / (1. + (-log_odds).exp())
 }
 
-// Held-out responder fit. Compare joining against the first ranked
-// non-join, which can be a higher bid. This does not change how a
-// hypothetical bidder prices the other players' subsequent turns.
 fn join_probability(tricks: f64, margin: f64) -> f64 {
     1. / (1. + ((2.5 - tricks) / 0.6 - 0.125 * margin).exp())
 }
 
-pub(crate) fn select(
-    state: AuctionState,
-    hand: Hand,
-    seed: u64,
-    rows: &mut [BidResult],
-) -> Result<usize, String> {
-    let Some(target) = rows.iter().position(|r| {
-        r.redeal.is_none() && matches!(r.bid.action, BidAction::Vraag | BidAction::Meegaan)
-    }) else {
-        return Ok(0);
-    };
-    if rows.len() == 1 {
-        return Ok(0);
-    }
-    let joining = rows[target].bid.action == BidAction::Meegaan;
-    let other = usize::from(target == 0);
-    let tricks = potential(state, 0, hand)?;
-    let margin = rows[target].stats.mean() - rows[other].stats.mean();
-    let (probability, salt) = if joining {
-        (join_probability(tricks, margin), 0x7d45_d794_e92a_03c1)
+fn draw(joining: bool, probability: f64, seed: u64) -> bool {
+    let salt = if joining {
+        0x7d45_d794_e92a_03c1
     } else {
-        (ask_probability(tricks, margin), 0xb61c_5fd2_429e_a307)
+        0xb61c_5fd2_429e_a307
     };
-    // Mark one recommendation without moving the raw estimates or changing
-    // the paired comparisons. A replay can display both independently.
-    let mut coin = StdRng::seed_from_u64(seed ^ salt);
-    let index = if coin.random::<f64>() < probability {
-        target
-    } else {
-        other
-    };
-    if joining {
-        rows[index].meegaan_probability = Some(probability);
-    } else {
-        rows[index].vraag_probability = Some(probability);
-    }
-    Ok(index)
+    StdRng::seed_from_u64(seed ^ salt).random::<f64>() < probability
 }
 
 #[test]
@@ -136,27 +103,138 @@ pub(super) fn signal(
     Ok((t - average).exp2())
 }
 
+fn listen(bidder: &mut Bidder, state: AuctionState) -> Result<(), String> {
+    let mut sum = 0.;
+    for w in &mut bidder.worlds {
+        w.weight = signal(bidder.seat, state, &w.hands)?;
+        sum += w.weight;
+    }
+    bidder.normalize(sum);
+    Ok(())
+}
+
+// The actual auction still advances only one legal action at a time.
+// The fitted player sees only its own hand, never the outer partner.
 pub(super) fn response(
     replies: &Replies<'_>,
     seat: u8,
     hand: Hand,
     state: AuctionState,
 ) -> Result<Bid, String> {
-    // Redraw exactly as the ordinary reply, then discard these prices.
-    // The shared cache must remain clean for overcalls and other roots.
-    let mut bidder = Bidder::new(
+    let seed = replies.seeds[seat as usize];
+    let mut bidder = Bidder::sample(
         seat,
         hand,
         state,
         replies.declaration,
-        replies.seeds[seat as usize],
+        seed,
+        search::effort(),
     )?;
     bidder.bounded = replies.bounded;
-    let mut sum = 0.;
-    for w in &mut bidder.worlds {
-        w.weight = signal(seat, state, &w.hands)?;
-        sum += w.weight;
+    if !replies.fitted {
+        listen(&mut bidder, state)?;
+        return bidder.choose(state);
     }
-    bidder.normalize(sum);
-    bidder.choose(state)
+    let prediction = predict(&mut bidder, hand, state, None)?;
+    Ok(prediction.sample(seed))
+}
+
+pub(super) struct Prediction {
+    pub offer: Bid,
+    pub probability: f64,
+    pub other: Bid,
+    pub other_regret: Option<f64>,
+}
+
+impl Prediction {
+    fn sample(&self, seed: u64) -> Bid {
+        if draw(
+            self.offer.action == BidAction::Meegaan,
+            self.probability,
+            seed,
+        ) {
+            self.offer
+        } else {
+            self.other
+        }
+    }
+
+    pub fn likelihood(&self, observed: Bid, state: AuctionState, seat: u8, hand: Hand) -> f64 {
+        if observed == self.offer {
+            return self.probability;
+        }
+        let conditional =
+            if self.offer.action == BidAction::Vraag && observed.action == BidAction::Pass {
+                opening::conditional_pass(state, seat, hand)
+            } else {
+                // As for other overcalls, allow noisy alternatives to the best reply.
+                (-0.5 * self.other_regret.expect("priced alternative")).exp()
+            };
+        (1. - self.probability) * conditional
+    }
+}
+
+// Use the same hand and menu model to interpret a past action and to
+// forecast a future one. The observer never supplies a partner's real cards.
+pub(super) fn predict(
+    bidder: &mut Bidder,
+    hand: Hand,
+    state: AuctionState,
+    observed: Option<Bid>,
+) -> Result<Prediction, String> {
+    let mut menu = state.legal_bids();
+    let i = menu
+        .iter()
+        .position(|b| matches!(b.action, BidAction::Vraag | BidAction::Meegaan))
+        .ok_or("no invitation decision")?;
+    let offer = menu.remove(i);
+    let joining = offer.action == BidAction::Meegaan;
+    if joining {
+        listen(bidder, state)?;
+    }
+    // Compare against the whole remaining menu, including raises. A cutoff
+    // against the offer itself would bias the fitted points gap.
+    bidder.model_invites = true;
+    let price = bidder.price(state, offer, bidder.width())?;
+    let (other, value, other_regret) =
+        bidder.rank_menu(state, menu, observed.filter(|&o| o != offer))?;
+    let tricks = potential(state, bidder.seat, hand)?;
+    let probability = if joining {
+        join_probability(tricks, price - value)
+    } else {
+        ask_probability(tricks, price - value)
+    };
+    Ok(Prediction {
+        offer,
+        probability,
+        other,
+        other_regret,
+    })
+}
+
+// One level deeper, pricing a private Vraag or a Pass can itself involve
+// later invitations. Keep this layer binary to bound recursion.
+pub(super) fn nested_join(
+    invited: &mut Bidder,
+    state: AuctionState,
+    width: usize,
+    hand: Hand,
+    seed: u64,
+) -> Result<bool, String> {
+    listen(invited, state)?;
+    let mut joined = state;
+    joined.advance(
+        invited.seat,
+        Bid {
+            action: BidAction::Meegaan,
+            trump: None,
+        },
+    );
+    let join = invited.standing_value(joined)?;
+    let pass = invited.vraag_value(state, width, Invitations::Stop, false)?;
+    Ok(draw(
+        true,
+        join_probability(potential(state, invited.seat, hand)?, join - pass),
+        seed,
+    ))
 }

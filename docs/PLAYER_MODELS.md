@@ -38,6 +38,15 @@ with all the actual hands supplied is a separate hindsight view.
 These names describe what changes in the comparison. They are not additional
 settings in the live app.
 
+**Simulated partnership bids** (research branch, `partnership_reply_ev_v1`).
+Simulate the other players' decisions to ask or join from their likely
+contribution and the value of their alternatives. Use the same fitted
+probabilities to interpret previous asks and joins. Other bids retain
+approximate likelihoods. One level deeper, an invitee compares joining
+with passing to limit the cost. The recommendation follows expected seat
+points, with no second draw to override it. The card policy stays fixed.
+The deployed player described above remains the control.
+
 | Card player | What happens after sampling a legal deal |
 |---|---|
 | **Sampled double dummy** | Both sides see that hypothetical layout and play optimally. Average each card's payout across layouts before choosing one card. The player never receives the actual hidden hands. |

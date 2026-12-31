@@ -442,28 +442,30 @@ def test_exhaustive_auction_bypasses_adaptive_and_reference_shortlists():
 
 
 @native
-def test_trained_joiner_in_live_and_player_review_only():
+def test_partnership_advice_uses_priced_rows_for_live_and_review():
     import practice_review
 
     hands = {i: [s + r for r in strategy.RANKS] for i, s in enumerate("HCDS")}
-    args = dict(
-        hand=hands[0],
-        dealer=2,
-        turned_card="D2",
-        bids=[dict(seat=3, action="Vraag")],
-        time_budget=0.25,
-        seed=3,
-    )
-    for focus in [None, "Pass"]:
-        rows = strategy.auction_tree_advice(**args, focus=focus)
-        options = practice_review._options(rows)
-        (choice,) = [o for o in options if o["meegaan_probability"] is not None]
-        assert 0 < choice["meegaan_probability"] < 1
-        assert choice["name"] in (
-            "Meegaan",
-            next(o["name"] for o in options if o["name"] != "Meegaan"),
-        )
-        assert all(o["vraag_probability"] is None for o in options)
-    for extra in [dict(fixed_hands=strategy._hands(hands)), dict(ordered_auction=True)]:
-        rows = strategy.auction_tree_advice(**args, focus="Pass", **extra)
-        assert not any("meegaan_probability" in row for row in rows)
+    for bids, dealer in [([], 3), ([dict(seat=3, action="Vraag")], 2)]:
+        for focus in [None, "Pass"]:
+            rows = strategy.auction_tree_advice(
+                hands[0],
+                dealer=dealer,
+                turned_card=hands[dealer][0],
+                bids=bids,
+                time_budget=0.25,
+                seed=3,
+                focus=focus,
+            )
+            assert all(
+                "meegaan_probability" not in r and "vraag_probability" not in r
+                for r in rows
+            )
+            options = practice_review._options(rows)
+            assert all(
+                o["meegaan_probability"] is None and o["vraag_probability"] is None
+                for o in options
+            )
+            assert rows[0]["expected_score"] == max(
+                r["expected_score"] for r in rows if r["confirmed"] is not False
+            )

@@ -1167,24 +1167,6 @@ def test_assist_bid_draw_changes_by_deal_and_turn_but_survives_refresh(monkeypat
     assert all(0 <= seed < 2**64 for seed in seeds)
 
 
-def test_recommendation_is_separate_from_points_order(monkeypatch):
-    messages = []
-    monkeypatch.setattr(live_advice.st, "caption", messages.append)
-    best = {"expected_score": 2}
-    second = {"expected_score": 1}
-    rows = [best, second]
-    assert live_advice.suggested_bid(rows) is best
-    assert not messages
-    second["vraag_probability"] = 0.0
-    assert live_advice.suggested_bid(rows) is second
-    assert len(messages) == 1 and "Vraag 0%" in messages[0]
-    del second["vraag_probability"]
-    second["meegaan_probability"] = 0.6
-    assert live_advice.suggested_bid(rows) is second
-    assert "Meegaan" in messages[-1] and "60%" in messages[-1]
-    assert rows == [best, second]
-
-
 def test_other_players_exchange_and_refusal(monkeypatch):
     monkeypatch.setattr(strategy, "recommend", lambda *a, **kw: [])
     app = ordinary_auction()
