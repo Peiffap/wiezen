@@ -17,14 +17,15 @@ fn channels(run: Hand, shown: Card, holding: Hand) -> [f64; 3] {
 
 // The receiver knows their own hand, the earlier public history and the
 // physical play. They do not know that the sender had equivalent options.
-fn read(
+fn proposals(
     g: &Game,
     observer: u8,
     prior: &[Frame],
     model: &Model,
     w: &Weights,
     key: u64,
-) -> Result<[f64; 3], String> {
+    mut visit: impl FnMut(&[Hand; 4], Hand, Hand, f64),
+) -> Result<(), String> {
     let s = g.spec.unwrap();
     let q = observer as usize;
     let mut known = g.public;
@@ -41,18 +42,33 @@ fn read(
     let f = prior.last().unwrap();
     let sender = f.g.actor().unwrap() as usize;
     let shown = f.shown;
-    let mask = 8191u64 << (13 * shown.suit as u8);
     let b = model.posterior(g, false);
     let mut rng = StdRng::seed_from_u64(key);
-    let mut totals = [0.; 3];
-    let mut long = [0.; 3];
     for _ in 0..128 {
         let hands = sampler.draw(&mut rng)?;
         let base = b.weight(&hands, observer) * likelihood(prior, &hands, observer, w);
         let mut h = hands[sender];
         h.insert(shown)?;
         let menu = f.menu(h);
-        let odds = channels(menu.run, shown, h);
+        visit(&hands, h, menu.run, base);
+    }
+    Ok(())
+}
+
+fn read(
+    g: &Game,
+    observer: u8,
+    prior: &[Frame],
+    model: &Model,
+    w: &Weights,
+    key: u64,
+) -> Result<[f64; 3], String> {
+    let shown = prior.last().unwrap().shown;
+    let mask = 8191u64 << (13 * shown.suit as u8);
+    let mut totals = [0.; 3];
+    let mut long = [0.; 3];
+    proposals(g, observer, prior, model, w, key, |_, h, run, base| {
+        let odds = channels(run, shown, h);
         let event = (h.0 & mask).count_ones() >= 3;
         for i in 0..3 {
             // The intervention concerns the last physical choice only.
@@ -60,7 +76,7 @@ fn read(
             totals[i] += weight;
             long[i] += weight * f64::from(event);
         }
-    }
+    })?;
     Ok(std::array::from_fn(|i| long[i] / totals[i]))
 }
 
@@ -207,3 +223,5 @@ fn receiver_never_uses_the_actual_sender_hand() {
     };
     assert_eq!(score(&g), score(&other));
 }
+
+mod cover;

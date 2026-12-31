@@ -144,3 +144,55 @@ inexpensive rank approximation during its own hypothetical replies.
 The solver plays the sampled layout with all hands visible internally.
 Actual unseen hands are unavailable to both players. No ten-second cases
 are scheduled, and no experimental mode is added to the app.
+
+### A king played while the ace is still unseen
+
+Run `table::selective::signals::messages::cover::winners` on the same
+selective paths. For joined Vraag, consider a lead or an overtaking
+follow with exactly one higher card of that suit still out. Separate
+positions with an opponent yet to play. Count ranks in the current trick
+as seen. Include players with no choice. A higher card in the same hand
+protects against a higher follow, but the trick can still be trumped.
+
+For the actual paths, record who had the higher card when the lower
+one took the lead and whether it held up. Only attach later replies
+to the card actually played. Never feed them back into the forecast.
+
+For the immediate inference test, hold the selected group fixed and
+vary the physical rank just this once. Compare random choice with
+an 80% preference for the lowest or highest member, random otherwise.
+For example, from exactly A and K in the same group, K has probability
+0.50, 0.90 or 0.10 respectively. From K alone it has probability one
+conditional on that group. The reader also accounts for the probability
+of choosing the group. It reconstructs the group in each proposed hand
+and applies the same half-strength likelihood as for earlier actions.
+
+Weight each possible showing by its probability under the sender.
+Estimate separately whether the sender holds the missing rank and
+whether either player on that side holds it. Exclude observers who
+hold it themselves from the reported error. Use paired differences
+in squared error with approximate 95% margins clustered by deal.
+This measures what observers learn before seeing the next play.
+It cannot establish how a human would interpret the card or whether
+choosing a particular rank increases the partnership's score.
+
+In 141 simulated deals there were 184 actual kings taking the lead
+with an opponent still to play and the ace unseen. Among 147 where the
+partner lacked the ace, the player showing the king had it 48 times
+(32.7% ± 8.4 percentage points). After the king won and the ace stayed
+out, that was 47 of 95 (49.5% ± 10.9). These are different conditional
+samples. In the 57 cases where the partner was next and an opponent
+last, the immediate rate was 22 of 57. The last player held it 19 times
+and the opening leader 16 times. No restriction on ability to
+trump was applied.
+
+Among 128 opponent observations originally behind the king without
+the ace, after it won with the ace unseen the king player's side had
+the ace 93 times, split 55 with the player and 38 with their partner.
+Counts are per observer, so both opponents can contribute. In the
+hypothetical low-rank experiment, the matching reader changed immediate
+ace-location loss by +0.0014 ± 0.0051 for the partner and −0.0062 ±
+0.0058 per opponent yet to act, against the uniform-rank reader on
+the same king plays. These exploratory results do not support adopting
+a compulsory low-card signal. Learning when a player chooses to risk
+a winner rather than duck is a separate question.
