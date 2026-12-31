@@ -9,6 +9,7 @@ use crate::{
 use std::io::Write;
 
 mod partners;
+mod transfer;
 
 const ASK: usize = 53;
 const JOIN: usize = 54;
