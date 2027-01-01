@@ -60,6 +60,9 @@ informative and uninformative auctions at comparable total cost. Historical tria
 
 ## Recommended next work
 
+The [research workflow](RESEARCH_WORKFLOW.md) lists the active order, evaluation
+and release decisions, and which work the agent can run independently.
+
 1. **Plan across tricks and check Review grades.** A lead or ruff can look
    poor if the same player mishandles the next lead in simulation. On fresh
    Abondance deals compare ordinary continuations with a fresh private
