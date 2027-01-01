@@ -133,7 +133,7 @@ def method(engine, build):
                 " The longer fit gives the points gap twice its earlier weight."
                 " Passes inform the sampled hands without a separate penalty."
             )
-    if policy == "partnership_reply_ev_v1" and engine in (
+    if policy == "joint_partnership_ev_v2" and engine in (
         "rust_a",
         "review",
         "confirm",

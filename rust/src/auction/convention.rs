@@ -19,13 +19,34 @@ impl Profile {
 
 // These probabilities describe the *next* bidder on a hypothetical deal.
 // Our own action is an intervention: its value is the average seat payout.
-fn ask_probability(tricks: f64, margin: f64) -> f64 {
-    let log_odds = (tricks - 5.5) / 0.6 + 0.5 * margin;
-    1. / (1. + (-log_odds).exp())
-}
+// Weight 1 of experiments/partnership_fit.rs. Both rows are one checkpoint.
+const JOINT: partnership::Model = [
+    [
+        -3.4916721163270306,
+        5.165931975791697,
+        -0.08881623053850868,
+        0.0,
+        1.5732218675367167,
+    ],
+    [
+        -0.2746601238670632,
+        5.030469921161494,
+        1.0980993924321691,
+        0.47671578793955866,
+        2.003807109602964,
+    ],
+];
 
-fn join_probability(tricks: f64, margin: f64) -> f64 {
-    1. / (1. + ((2.5 - tricks) / 0.6 - 0.125 * margin).exp())
+fn probability(t: f64, state: AuctionState, seat: u8, joining: bool, raise: bool) -> f64 {
+    let opener = if joining {
+        state.primary.expect("standing invitation")
+    } else {
+        seat
+    };
+    let before = ((opener + 3 - state.dealer) % 4) as usize;
+    let reply = ((seat + 4 - opener) % 4) as usize;
+    debug_assert_eq!(joining, reply != 0);
+    partnership::probability(&JOINT, t, before, reply, raise)
 }
 
 fn draw(joining: bool, probability: f64, seed: u64) -> bool {
@@ -38,24 +59,19 @@ fn draw(joining: bool, probability: f64, seed: u64) -> bool {
 }
 
 #[test]
-fn joining_uses_the_frozen_responder_fit() {
-    assert_eq!(join_probability(2.5, 0.), 0.5);
-    assert!((join_probability(3.1, 0.) - 0.7310585786300049).abs() < 1e-14);
-    assert!((join_probability(1.9, 8.) - 0.5).abs() < 1e-14);
-    assert!(join_probability(3., -8.) < 0.5);
+fn stronger_private_hands_raise_both_rates_at_the_same_menu() {
+    for before in 0..4 {
+        for reply in 0..4 {
+            for raise in [false, true] {
+                let p = |t| partnership::probability(&JOINT, t, before, reply, raise);
+                assert!(
+                    0. < p(0.) && p(0.) < p(3.) && p(3.) < p(5.) && p(5.) < p(13.) && p(13.) < 1.
+                );
+            }
+        }
+    }
 }
 
-#[test]
-fn invitation_tracks_both_strength_and_the_points_gap() {
-    assert_eq!(ask_probability(5.5, 0.), 0.5);
-    assert!((ask_probability(5.5, 2.) - 0.7310585786300049).abs() < 1e-14);
-    assert!((ask_probability(4.9, 2.) - 0.5).abs() < 1e-14);
-    assert!(ask_probability(5., 0.) > 0.);
-    assert!(ask_probability(6., 0.) < 1.);
-}
-
-// An inexpensive private hand feature, not a forecast of the actual partner.
-// Common random numbers make it the same function of a hand for both policies.
 pub(crate) fn potential(state: AuctionState, seat: u8, hand: Hand) -> Result<f64, String> {
     let local = state.relative_to(seat);
     let sample = Bidder::sample(0, hand, local, None, 0x5161_736b_7472_6963, 12)?;
@@ -192,18 +208,19 @@ pub(super) fn predict(
     if joining {
         listen(bidder, state)?;
     }
-    // Compare against the whole remaining menu, including raises. A cutoff
-    // against the offer itself would bias the fitted points gap.
+    // The full outside menu determines whether the alternative is a
+    // raise. The trained model needs no second valuation of the offer.
     bidder.model_invites = true;
-    let price = bidder.price(state, offer, bidder.width())?;
-    let (other, value, other_regret) =
+    let (other, _, other_regret) =
         bidder.rank_menu(state, menu, observed.filter(|&o| o != offer))?;
     let tricks = potential(state, bidder.seat, hand)?;
-    let probability = if joining {
-        join_probability(tricks, price - value)
-    } else {
-        ask_probability(tricks, price - value)
-    };
+    let probability = probability(
+        tricks,
+        state,
+        bidder.seat,
+        joining,
+        other.action != BidAction::Pass,
+    );
     Ok(Prediction {
         offer,
         probability,
@@ -215,26 +232,14 @@ pub(super) fn predict(
 // One level deeper, pricing a private Vraag or a Pass can itself involve
 // later invitations. Keep this layer binary to bound recursion.
 pub(super) fn nested_join(
-    invited: &mut Bidder,
+    seat: u8,
     state: AuctionState,
-    width: usize,
     hand: Hand,
     seed: u64,
 ) -> Result<bool, String> {
-    listen(invited, state)?;
-    let mut joined = state;
-    joined.advance(
-        invited.seat,
-        Bid {
-            action: BidAction::Meegaan,
-            trump: None,
-        },
-    );
-    let join = invited.standing_value(joined)?;
-    let pass = invited.vraag_value(state, width, Invitations::Stop, false)?;
     Ok(draw(
         true,
-        join_probability(potential(state, invited.seat, hand)?, join - pass),
+        probability(potential(state, seat, hand)?, state, seat, true, false),
         seed,
     ))
 }

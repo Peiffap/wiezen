@@ -7,6 +7,7 @@ pub(crate) mod convention;
 #[cfg(all(test, feature = "rl"))]
 mod nested_pass;
 mod opening;
+mod partnership;
 
 type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
@@ -383,20 +384,19 @@ impl Bidder {
                     search::check_time()?;
                     #[cfg(all(test, feature = "rl"))]
                     let start = ordered::meter::tick();
-                    let mut invited = world.vraag_actor(p, next, width)?;
-                    #[cfg(all(test, feature = "rl"))]
-                    if let Some(b) = &path {
-                        aware::condition(&mut invited, b, false)?;
-                    }
                     let join = if self.model_invites {
                         convention::nested_join(
-                            &mut invited,
+                            p,
                             next,
-                            width,
                             world.hands[p as usize],
                             world.seeds[p as usize],
                         )?
                     } else {
+                        let mut invited = world.vraag_actor(p, next, width)?;
+                        #[cfg(all(test, feature = "rl"))]
+                        if let Some(b) = &path {
+                            aware::condition(&mut invited, b, false)?;
+                        }
                         invited.joins(next, width, bounded)?
                     };
                     #[cfg(all(test, feature = "rl"))]
@@ -541,6 +541,27 @@ pub(super) fn evidence_seed(sweep_seed: u64) -> u64 {
     sweep_seed ^ 0x3f122b82
 }
 
+// The final division by the number of bids still tempers the other
+// evidence. An invitation is one signal even after three opening passes.
+fn observed_log_weight(action: BidAction, probability: f64, n: usize) -> f64 {
+    let log = probability.ln().max(-4.);
+    if action == BidAction::Vraag {
+        log * n as f64
+    } else {
+        log
+    }
+}
+
+#[test]
+fn an_invitation_keeps_its_weight_after_passes() {
+    for n in 1..=4 {
+        let term = |a, p| observed_log_weight(a, p, n) / n as f64;
+        assert!((term(BidAction::Vraag, 0.2).exp() - 0.2).abs() < 1e-14);
+        assert_eq!(term(BidAction::Vraag, 0.), -4.);
+        assert_eq!(term(BidAction::Pass, 0.), -4. / n as f64);
+    }
+}
+
 /// Re-evaluate the observed bids from each actor's own hand and prefix.
 /// A two-point regret scale discounts implausible choices. Temper the
 /// product because these small searches are noisy and rebids correlated.
@@ -566,9 +587,8 @@ pub(super) fn evidence_weight(
         if fitted && matches!(prefix.bid.action, BidAction::Pass | BidAction::Vraag) {
             let hand = deal[p as usize];
             let prediction = convention::predict(&mut actor, hand, prefix, Some(bid))?;
-            // One likelihood per observation. Retain the existing log-loss
-            // cap and tempering instead of multiplying by a second Vraag tilt.
-            log_weight += prediction.likelihood(bid, prefix, p, hand).ln().max(-4.);
+            let likelihood = prediction.likelihood(bid, prefix, p, hand);
+            log_weight += observed_log_weight(bid.action, likelihood, history.len());
         } else {
             let (_, regret) = actor.rank(prefix, Some(bid))?;
             log_weight -= (regret / 2.).min(4.);

@@ -9,11 +9,31 @@ an observed invitation or join, use that actor's hypothetical private hand
 and public history to update the deal weights once. An actor's own choices
 never provide evidence about other hands.
 
+Fit the two roles simultaneously against paired seat payouts and plausible
+styles. Use the same learned probabilities when sampling a reply and when
+interpreting the corresponding past bid. Preserve an observed Vraag’s
+likelihood even after passes, with a floor for unexpected invitations.
+Keep the earlier pass evidence separate. See the [fit](PARTNERSHIP_FIT.md).
+
 Keep the deployed trained player as the comparison. Before promotion, test
 predicted points against playing out competing choices on the same deals,
 including passes, overcalls and redeals. Check natural offers separately
 from assigned ones. A consistent choice and displayed value alone cannot
 establish calibration or better play.
+
+## Undo and redo within a live deal
+
+Assist steps through confirmed inputs, including declarations, auction
+rounds, the decision to play alone, exchanges, open hands and cards.
+Undoing the final bid reopens the auction even after it started play.
+Use Undo and Redo on the table or the left and right arrow keys.
+A different move discards the old future. Invalid inputs leave it intact.
+
+In Play, undo returns to the last human turn. Redo restores the same bot
+responses and advice without running another search. Rust retains the
+hidden cards and random stream. The player can remember information seen
+before undoing, so this is a practice tool. Settlement ends this history.
+Neither table rewrites an archived deal or reverses a session reset.
 
 ## Review the auction after a redeal
 
