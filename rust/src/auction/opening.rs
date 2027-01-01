@@ -129,7 +129,7 @@ fn features(hand: Hand, suit: Suit) -> [f64; 7] {
     std::array::from_fn(|i| x[i] - center[i])
 }
 
-fn conditional_pass(prefix: AuctionState, seat: u8, hand: Hand) -> f64 {
+pub(super) fn conditional_pass(prefix: AuctionState, seat: u8, hand: Hand) -> f64 {
     use BidAction::*;
     let position = usize::from((seat + 3 - prefix.dealer) % 4);
     let inputs =
@@ -163,17 +163,4 @@ fn conditional_pass(prefix: AuctionState, seat: u8, hand: Hand) -> f64 {
         }
     }
     pass / total
-}
-
-pub(super) fn weight(history: &[Observation], deal: &[Hand; 4]) -> Result<f64, String> {
-    let mut weight = 1.;
-    for &(prefix, seat, bid) in history {
-        debug_assert_eq!(bid.action, BidAction::Pass);
-        let hand = deal[seat as usize];
-        let t = convention::potential(prefix, seat, hand)?;
-        // Frozen population model. A passer could also have asked.
-        let ask = 1. / (1. + (-(t - 5.) / 0.6).exp());
-        weight *= (1. - ask) * conditional_pass(prefix, seat, hand);
-    }
-    Ok(weight)
 }

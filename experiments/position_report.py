@@ -133,6 +133,16 @@ def method(engine, build):
                 " The longer fit gives the points gap twice its earlier weight."
                 " Passes inform the sampled hands without a separate penalty."
             )
+    if policy == "joint_partnership_ev_v2" and engine in (
+        "rust_a",
+        "review",
+        "confirm",
+    ):
+        description = (
+            "The player estimates seat points using the trained asking and joining "
+            "models to weigh earlier bids and simulate replies. It selects the "
+            "leading search result. Cards use private rollouts."
+        )
     if build.get("rank_grouping") in (
         "completed_tricks_v1",
         "winning_signals_v2",

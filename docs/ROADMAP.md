@@ -75,7 +75,8 @@ informative and uninformative auctions at comparable total cost. Historical tria
    then add the rest of the auction and the opening lead separately.
    Check held-out human decisions, including declined offers and all-pass
    deals. Report opportunity counts, predicted and observed frequencies
-   and outcomes by role. See the [forecast audit](FORECAST_AUDIT.md).
+   and outcomes by role. See the [forecast audit](FORECAST_AUDIT.md) and
+   [joint payout fit](PARTNERSHIP_FIT.md).
 3. **Validate both changes.** Pair by original deal under equal clocks,
    including unchanged decisions. Preserve each actor's information and
    the same outer deal throughout a trajectory. Keep exploratory lines

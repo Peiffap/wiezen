@@ -354,7 +354,7 @@ def hints(view):
         if card:
             live_advice.show_cards(rows, practice=True)
             return
-        top = live_advice.suggested_bid(rows)
+        top = rows[0]
         st.success(
             f"Suggested move · **{practice_coach.display(top['name'])}** · {top['ev']:+.2f} expected points · {top['positive']:.1%} chance of gaining points"
         )

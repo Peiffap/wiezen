@@ -1,5 +1,26 @@
 # Decisions
 
+## Test partner behaviour inside the auction
+
+In the candidate engine, the acting player chooses the highest estimated
+seat payout among the finalists. The trained invitation and response
+probabilities describe other players inside each simulation. When replaying
+an observed invitation or join, use that actor's hypothetical private hand
+and public history to update the deal weights once. An actor's own choices
+never provide evidence about other hands.
+
+Fit the two roles simultaneously against paired seat payouts and plausible
+styles. Use the same learned probabilities when sampling a reply and when
+interpreting the corresponding past bid. Preserve an observed Vraag’s
+likelihood even after passes, with a floor for unexpected invitations.
+Keep the earlier pass evidence separate. See the [fit](PARTNERSHIP_FIT.md).
+
+Keep the deployed trained player as the comparison. Before promotion, test
+predicted points against playing out competing choices on the same deals,
+including passes, overcalls and redeals. Check natural offers separately
+from assigned ones. A consistent choice and displayed value alone cannot
+establish calibration or better play.
+
 ## Undo and redo within a live deal
 
 Assist steps through confirmed inputs, including declarations, auction
