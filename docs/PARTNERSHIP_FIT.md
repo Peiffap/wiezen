@@ -106,3 +106,50 @@ candidate is rejected or trained in the shared auction model. Preserve this
 revision and panel hashes for replay. Coefficients and reach weights for
 the nine training tables are computed once per deal before gradient updates.
 The tool has no runtime or application dependency.
+
+## First check on new deals
+
+The jointly trained pair gained **0.088 points per assigned opportunity**
+on 1,024 new deals. Most of the gain went to the asker. This result is for
+changing the probability of taking the partnership bid over a fixed
+alternative. It does not justify switching the live full-menu player.
+
+| Comparison with the December reference | Mean change in points | 97.5% interval |
+| --- | ---: | ---: |
+| Switch the asker alone against the style panel | +0.070 | −0.009 to +0.149 |
+| Switch one responder alone against the style panel | +0.009 | −0.014 to +0.032 |
+| Switch both assigned seats, sum their points | +0.088 | +0.030 to +0.147 |
+| Asker's share of that change | +0.111 | +0.030 to +0.191 |
+| Assigned responder's share | −0.022 | −0.059 to +0.014 |
+
+Removing the most favourable deal left the combined gain at +0.078.
+An earlier fit that updated each seat's own return estimates against the
+other’s changing policy gave −0.026 combined [−0.128, +0.077]. The
+combined objective was added after the initial design, before reading
+the new scores. Its interval is exploratory.
+
+When **all** seats used the fitted probabilities, the frequency of asking
+rose from 13.5% to 20.4% on the balanced opportunities. The chance of
+finding a partner conditional on asking fell from 69.8% to 61.2%. Among
+standing pairs, 80.3% made the contract, up from 77.6%. Estimated
+contribution averaged 5.21 tricks when asking and 3.61 when joining.
+These are conditional averages over different hands, not requirements.
+
+The fresh response file has SHA-256
+`888abbf5817d47f9e93858dc1df7c02469436b51e3a14d342f0022d32f8b6630`.
+Each of the four opening positions contributed 256 opportunities. There
+were 16 sweeps for bidding and four for card play. The comparison uses
+synthetic partners, with no evidence of transfer to human play yet.
+
+## Why the simulator needs a separate check
+
+In a diagnostic on 65 previously studied synthetic offers, the fitted
+responses inside a full-menu simulation put joining above passing twice
+in 96 sweeps per decision. Using the full likelihood of the observed ask
+while retaining the other terms raised that to 17. The predicted mean
+join advantage moved from −3.51 to −1.23 points. Playing through both
+choices gave +1.12 [−0.62, +2.88]. The paired forecast error still
+averaged −2.36 [−4.13, −0.62] with full weight. Intervals here are 95%
+paired bootstrap intervals. These repeated diagnostics motivate testing
+the contribution of clipping and averaging separately on fresh auctions.
+Keep raises in the eventual decision test.
