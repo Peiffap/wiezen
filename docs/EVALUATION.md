@@ -639,3 +639,30 @@ Vraag has a known zero alternative. A checkpoint occurs roughly every 5%
 of the budget and at stage boundaries. Repeated looks, noisy variance and
 rare payouts can produce false signals. Later work can reverse a ranking.
 See the [initial measurements](EXPERIMENTS.md#time-spent-on-trailing-options).
+
+## Comparing two archived engines
+
+Use the test-only bridge in `experiments/auction_tournament.rs` to run a
+tournament with both policies exactly as built. Export each source
+revision into a separate directory. Copy the bridge into
+`rust/src/table/tournament/auction_tournament.rs` in each export and
+include it with `#[cfg(test)] mod auction_tournament;` in that export's
+`rust/src/table/tournament.rs`. Build both with the locked release
+test configuration and feature `rl`, using separate Cargo targets.
+
+Run `python -m experiments.auction_tournament` with the two test binary
+paths, a fresh output directory and a new seed. Run a small smoke on
+different deals first. The runner sends the same physical move to both
+Rust engines and compares their public positions and legal menus after
+every move. Only the assigned engine searches that turn. It sees its
+own hand and what the table has revealed. Use the same clocks, rotate
+policies through all seats and keep all four games together when
+resampling. The runner writes full games to `boards.jsonl` and refreshes
+`index.html`. Pass the current hands lock to `--guard` when sharing the
+machine with the live table.
+
+Ask and join estimates cover each policy's own selected bids. Show
+counts, mean predicted and actual points, and the loss for forecasts of
+a positive settlement. Consider those alongside overall points and the
+joined-contract success counts by asker and joiner policy. Selection,
+auction changes and the partner's play can affect these comparisons.
