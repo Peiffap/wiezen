@@ -16,6 +16,8 @@ mod ordered_fixtures;
 pub(crate) mod ordered_probe;
 #[cfg(test)]
 mod paired_cards;
+#[cfg(test)]
+pub(crate) mod planning;
 mod player;
 mod positions;
 mod practice;

@@ -17,7 +17,7 @@ const EXTRA: usize = 256;
 
 // Same root alias draw and a common key per subsequent physical turn, even
 // if a forced reply on one path would otherwise shift the stream.
-fn finish(mut g: Game, action: usize, seed: u64) -> Result<(i32, u64), String> {
+fn finish(mut g: Game, action: usize, seed: u64) -> Result<(i32, u64, bool), String> {
     let actor = g.position().next as usize;
     let mut rng = StdRng::seed_from_u64(seed);
     let mut work = Policy::RustA.work();
@@ -37,7 +37,11 @@ fn finish(mut g: Game, action: usize, seed: u64) -> Result<(i32, u64), String> {
         };
         g.step(Policy::RustA.execute(&g, &menu, pick, key))?;
     }
-    Ok((g.scores()?[actor] as i32, visits))
+    let spec = g.spec.ok_or("missing settled contract")?;
+    let own = g.won[spec.declarer.0 as usize];
+    let side = own + spec.partner.map_or(0, |p| g.won[p.0 as usize]);
+    let made = crate::contract_utility_value(spec.kind, spec.target, side, own)? > 0;
+    Ok((g.scores()?[actor] as i32, visits, made))
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -71,6 +75,7 @@ struct Sample {
     mass: f64,
     mass2: f64,
     gaps: Vec<Gap>,
+    made: Vec<Gap>,
 }
 impl Sample {
     fn effective(&self) -> f64 {
@@ -100,6 +105,7 @@ fn evaluate(g: &Game, actions: &[usize], seed: u64) -> Result<Sample, String> {
     }
     let empty = || Sample {
         gaps: (1..actions.len()).map(|_| Gap::default()).collect(),
+        made: (1..actions.len()).map(|_| Gap::default()).collect(),
         ..Default::default()
     };
     if actions.iter().all(|&id| id == actions[0]) {
@@ -127,13 +133,21 @@ fn evaluate(g: &Game, actions: &[usize], seed: u64) -> Result<Sample, String> {
             let mut scores = HashMap::with_capacity(actions.len());
             for &id in actions {
                 if let std::collections::hash_map::Entry::Vacant(slot) = scores.entry(id) {
-                    let (score, visits) = finish(Game { hands, ..g.clone() }, id, play)?;
+                    let (score, visits, made) = finish(Game { hands, ..g.clone() }, id, play)?;
                     sample.visits += visits;
-                    slot.insert(score);
+                    slot.insert((score, made));
                 }
             }
-            for (gap, id) in sample.gaps.iter_mut().zip(&actions[1..]) {
-                gap.add(scores[id] - scores[&actions[0]], w);
+            let (base_score, base_made) = scores[&actions[0]];
+            for ((gap, made), id) in sample
+                .gaps
+                .iter_mut()
+                .zip(&mut sample.made)
+                .zip(&actions[1..])
+            {
+                let (score, settled) = scores[id];
+                gap.add(score - base_score, w);
+                made.add(i32::from(settled) - i32::from(base_made), w);
             }
         }
         sample.draws = n;
@@ -154,7 +168,7 @@ fn evaluate(g: &Game, actions: &[usize], seed: u64) -> Result<Sample, String> {
 
 // One input line per decision, in panel order. Do not silently drop bad
 // records or let a truncated run look complete.
-fn row(line: &str) -> Result<String, String> {
+fn row(line: &str, include_made: bool) -> Result<String, String> {
     let (keys, ids) = line.split_once('|').ok_or("missing choices")?;
     let mut fields = keys.split_whitespace();
     let mut key = || {
@@ -186,12 +200,32 @@ fn row(line: &str) -> Result<String, String> {
     for (weighted, uniform) in sample.estimates() {
         result += &format!(" {weighted} {uniform}");
     }
+    if include_made {
+        for gap in &sample.made {
+            let weighted = if sample.draws == 0 {
+                0.
+            } else {
+                gap.weighted / sample.mass
+            };
+            result += &format!(" {weighted}");
+        }
+    }
     Ok(result)
+}
+
+#[test]
+#[ignore = "frozen planning choices and declarer success"]
+fn rescore_planning() -> Result<(), Box<dyn std::error::Error>> {
+    rescore_rows(true)
 }
 
 #[test]
 #[ignore = "frozen benchmark choices only"]
 fn rescore() -> Result<(), Box<dyn std::error::Error>> {
+    rescore_rows(false)
+}
+
+fn rescore_rows(include_made: bool) -> Result<(), Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(std::env::var("WIEZEN_PAIRED_CARDS")?)?;
     let lines: Vec<_> = text.lines().collect();
     assert!(!lines.is_empty());
@@ -207,7 +241,7 @@ fn rescore() -> Result<(), Box<dyn std::error::Error>> {
     for chunk in lines.chunks(24) {
         let rows = chunk
             .par_iter()
-            .map(|s| row(s))
+            .map(|s| row(s, include_made))
             .collect::<Result<Vec<_>, _>>()?;
         for result in rows {
             println!("paired {result}");
@@ -262,8 +296,8 @@ fn paired_scores_depend_only_on_the_view() {
             "{seed} 89 {} {prefix} | {a} {a}",
             positions::fingerprint(&g)
         );
-        assert!(row(&line).unwrap().ends_with(" 0 0 0 0 0 0"));
-        assert!(row(&line.replace(&positions::fingerprint(&g), "wrong")).is_err());
+        assert!(row(&line, false).unwrap().ends_with(" 0 0 0 0 0 0"));
+        assert!(row(&line.replace(&positions::fingerprint(&g), "wrong"), false).is_err());
         return;
     }
     panic!("no ambiguous late fixture");

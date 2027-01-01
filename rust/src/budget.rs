@@ -61,6 +61,19 @@ pub(super) fn last_tree_visits() -> u64 {
 pub(super) fn effort() -> usize {
     LIMIT.with_borrow(|v| v.effort)
 }
+#[cfg(all(test, feature = "rl"))]
+pub(super) fn trial_effort<T>(effort: usize, work: impl FnOnce() -> T) -> T {
+    struct Restore(usize);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LIMIT.with_borrow_mut(|limit| limit.effort = self.0);
+        }
+    }
+    let previous = LIMIT.with_borrow_mut(|limit| std::mem::replace(&mut limit.effort, effort));
+    let _restore = Restore(previous);
+    work()
+}
+
 pub(super) fn check_time() -> Result<(), String> {
     #[cfg(all(test, feature = "rl"))]
     crate::table::aware::check()?;

@@ -349,6 +349,9 @@ impl Evidence<'_> {
         let mut online = self.belief.filter(|b| b.follows.is_some()).cloned();
         let mut forced = first;
         let mut first_reply = true;
+        #[cfg(all(test, feature = "rl"))]
+        let mut deeper_actor =
+            (first.is_some() && crate::table::planning::enabled()).then_some(pos.next);
         while pos.left > 0 {
             check_time()?;
             if forced.is_none() && pos.settled_on_turn(first_reply) {
@@ -371,9 +374,27 @@ impl Evidence<'_> {
                         belief: online.as_ref().or(self.belief),
                         ..self
                     };
-                    let chosen = view.choose(pos, *hand, &mut tree, &mut spare, || {
-                        StdRng::seed_from_u64(seed)
-                    })?;
+                    #[cfg(all(test, feature = "rl"))]
+                    let deepen = deeper_actor == Some(pos.next)
+                        && pos.lead.is_none()
+                        && tree.ranks.choices(pos.legal(*hand), pos.spent).len() > 1;
+                    let mut choose = || {
+                        view.choose(pos, *hand, &mut tree, &mut spare, || {
+                            StdRng::seed_from_u64(seed)
+                        })
+                    };
+                    #[cfg(all(test, feature = "rl"))]
+                    let chosen = if deepen {
+                        deeper_actor = None;
+                        if effort() < budget::MAX_EFFORT {
+                            crate::table::planning::record_lead();
+                        }
+                        budget::trial_effort(budget::MAX_EFFORT, choose)?
+                    } else {
+                        choose()?
+                    };
+                    #[cfg(not(all(test, feature = "rl")))]
+                    let chosen = choose()?;
                     decision::CardChoices::new(pos.legal(*hand), tree.ranks, pos.spent)
                         .execute(chosen, seed)
                 }
