@@ -665,6 +665,16 @@ fn cards(
     } = config;
     let mut known = [Hand::default(); 4];
     known[seat.0 as usize] = hand;
+    if belief.is_none()
+        && adaptive
+        && !contract_ranks
+        && fixed_hands.is_none()
+        && !bids.is_empty()
+        && dealer.is_some()
+        && turned_card.is_some()
+    {
+        belief = Some(Belief::from_auction());
+    }
     let dealer = dealer
         .map(PlayerId::try_from)
         .transpose()

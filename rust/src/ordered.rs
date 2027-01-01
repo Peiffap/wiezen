@@ -109,6 +109,19 @@ impl Proposal<'_> {
 }
 
 impl History {
+    pub(super) fn declaration(
+        &self,
+        actor: u8,
+    ) -> Result<crate::auction::Declaration<'static>, String> {
+        let first = self.0[0].prefix.relative_to(actor);
+        Ok(match first.bid.action {
+            kind @ (BidAction::Troel | BidAction::Troela) => {
+                Some((kind.label(), first.primary.ok_or("missing caller")?, None))
+            }
+            _ => None,
+        })
+    }
+
     /// A single actor sees its hypothetical auction hand and the prefix
     /// immediately before its move. A later lead cannot identify a partner.
     pub(crate) fn prices(
@@ -126,13 +139,7 @@ impl History {
         // the historical bidder seat zero so an equivalent cyclic labeling
         // draws the same hypothetical hands on the same event stream.
         let prefix = prefix.relative_to(actor);
-        let first = self.0[0].prefix.relative_to(actor);
-        let declaration = match first.bid.action {
-            kind @ (BidAction::Troel | BidAction::Troela) => {
-                Some((kind.label(), first.primary.ok_or("missing caller")?, None))
-            }
-            _ => None,
-        };
+        let declaration = self.declaration(actor)?;
         let seed = settings.event_seed(index);
         let mut bidder = Bidder::sample(0, hand, prefix, declaration, seed, settings.worlds)?;
         let mut menu = Vec::new();

@@ -281,6 +281,30 @@ pub(super) fn cards(
             attempts as u64,
             width,
             |deal, stream| {
+                let weight = match evidence.belief {
+                    Some(Belief {
+                        joint: Some(history),
+                        ..
+                    }) => auction::play_weight(
+                        history,
+                        ordered::Proposal {
+                            hands: deal,
+                            played: &evidence.played,
+                            swap: evidence.swap,
+                            observer: position.next,
+                            fixed_outer: false,
+                        },
+                        stream,
+                    )?,
+                    Some(b) => b.proposal_weight(
+                        deal,
+                        position.next,
+                        true,
+                        &evidence.played,
+                        evidence.swap,
+                    )?,
+                    None => 1.,
+                };
                 let mut rows = Vec::with_capacity(candidates.len());
                 for (i, candidate) in candidates.iter().enumerate() {
                     if pruned[i] || known[i].is_some() {
@@ -302,16 +326,6 @@ pub(super) fn cards(
                     )?;
                     rows.push((i, totals));
                 }
-                let weight = match evidence.belief {
-                    Some(b) => b.proposal_weight(
-                        deal,
-                        position.next,
-                        true,
-                        &evidence.played,
-                        evidence.swap,
-                    )?,
-                    None => 1.,
-                };
                 Ok((rows, weight))
             },
         )?;

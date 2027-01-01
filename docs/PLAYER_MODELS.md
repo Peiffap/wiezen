@@ -38,12 +38,30 @@ with all the actual hands supplied is a separate hindsight view.
 These names describe what changes in the comparison. They are not additional
 settings in the live app.
 
-**Simulated partnership bids** (research branch, `joint_partnership_ev_v2`).
-Simulate the other players' decisions to ask or join from their likely
-contribution with a partner, seat order and whether their best alternative is a raise. Use the same fitted
-probabilities to interpret previous asks and joins. The observed ask keeps its own weight after earlier passes. Other bids retain
-approximate likelihoods. One level deeper, an invitee uses the same response model with Pass as the sole alternative. The recommendation follows expected seat
-points, with no second draw to override it. The card policy stays fixed.
+**Auction-aware private play** (research branch, `joint_auction_play_v3`).
+For each possible deal, replay the other players' bids in order. At each
+turn, give that bidder only their hypothetical hand and the information
+available then. Hands where the bid was close to the best legal choice get
+more weight. A later overcall does not erase the earlier evidence. Passes
+provide weaker evidence and a player's own actions provide none.
+
+For example, after Abondance 10 in clubs, the engine compares that call
+with the bidder's alternatives, including other suits. When every trial
+loses the same points, a hand that could nearly take ten tricks still
+explains the bid better than a hand far short. This changes how likely
+the hand looks. The table still pays the same fixed loss.
+
+For Vraag and Meegaan, one jointly fitted pair of probabilities describes
+both observed and simulated invitations and responses. Inputs include
+expected personal tricks with a partner, bidding order and whether the
+best alternative is a raise. The deeper invitation simulation compares
+joining with passing. Neither player has a minimum trick requirement.
+
+Each actual bid or card search uses the resulting weights to estimate seat
+points before choosing. Card search restores the original hands of each
+sample from public play and any exchange. Each continuation keeps the
+sampled deal fixed and lets future players search privately. It does
+not repeat the entire auction calculation inside every simulated turn.
 The deployed player described above remains the control.
 
 | Card player | What happens after sampling a legal deal |

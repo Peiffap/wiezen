@@ -133,7 +133,7 @@ def method(engine, build):
                 " The longer fit gives the points gap twice its earlier weight."
                 " Passes inform the sampled hands without a separate penalty."
             )
-    if policy == "joint_partnership_ev_v2" and engine in (
+    if policy in ("joint_partnership_ev_v2", "joint_auction_play_v3") and engine in (
         "rust_a",
         "review",
         "confirm",
@@ -143,6 +143,10 @@ def method(engine, build):
             "models to weigh earlier bids and simulate replies. It selects the "
             "leading search result. Cards use private rollouts."
         )
+        if policy == "joint_auction_play_v3":
+            description += (
+                " Card search also weighs each legal deal using the earlier auction."
+            )
     if build.get("rank_grouping") in (
         "completed_tricks_v1",
         "winning_signals_v2",

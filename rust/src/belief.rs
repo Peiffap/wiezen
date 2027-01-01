@@ -22,6 +22,7 @@ pub(super) struct Belief {
     scores: [[i16; 52]; 4],
     pub follows: Option<FollowCounts>,
     pub ordered: Option<ordered::Model>,
+    pub joint: Option<ordered::History>,
 }
 
 /// For each player and suit, bit k marks a follow with k subsequent
@@ -67,6 +68,7 @@ impl Default for Belief {
             scores: [[0; 52]; 4],
             follows: None,
             ordered: None,
+            joint: None,
         }
     }
 }
@@ -76,6 +78,19 @@ fn feature(card: Card, trump: Option<Suit>) -> usize {
 }
 
 impl Belief {
+    pub fn from_auction() -> Self {
+        Self {
+            joint: Some(Default::default()),
+            ..Default::default()
+        }
+    }
+
+    fn history_mut(&mut self) -> Option<&mut ordered::History> {
+        self.joint
+            .as_mut()
+            .or_else(|| self.ordered.as_mut().map(|m| &mut m.history))
+    }
+
     pub fn ordered(config: ordered::Config) -> Self {
         Self {
             ordered: Some(ordered::Model {
@@ -87,6 +102,9 @@ impl Belief {
     }
 
     pub fn continuation(&self) -> Option<&Self> {
+        if self.joint.is_some() {
+            return None;
+        }
         if self
             .ordered
             .as_ref()
@@ -127,8 +145,8 @@ impl Belief {
     }
 
     pub fn bid(&mut self, prefix: AuctionState, seat: u8, bid: Bid) {
-        if let Some(m) = &mut self.ordered {
-            m.history.0.push(ordered::Event {
+        if let Some(history) = self.history_mut() {
+            history.0.push(ordered::Event {
                 prefix,
                 actor: seat,
                 observed: ordered::Action::Bid(bid),
@@ -158,8 +176,8 @@ impl Belief {
     }
 
     pub fn accepted(&mut self, seat: u8, prefix: AuctionState) {
-        if let Some(m) = &mut self.ordered {
-            m.history.0.push(ordered::Event {
+        if let Some(history) = self.history_mut() {
+            history.0.push(ordered::Event {
                 prefix,
                 actor: seat,
                 observed: ordered::Action::Accept,
@@ -171,7 +189,7 @@ impl Belief {
 
     #[cfg(feature = "rl")]
     pub fn plays(&mut self, spec: ContractSpec, records: &[(u8, Card)]) {
-        if self.ordered.is_some() {
+        if self.ordered.is_some() || self.joint.is_some() {
             return;
         }
         if let Some(counts) = &mut self.follows {

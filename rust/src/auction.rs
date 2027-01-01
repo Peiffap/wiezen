@@ -9,7 +9,7 @@ mod nested_pass;
 mod opening;
 mod partnership;
 
-type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
+pub(super) type Declaration<'a> = Option<(&'a str, u8, Option<u8>)>;
 type Standing = (Bid, Option<u8>, [bool; 4]);
 /// Keep separate play histories for distinct resolved contracts. In particular,
 /// two samples of the same anonymous Troel bid may expose different partners.
@@ -18,6 +18,16 @@ struct Trials(
     Vec<(ContractSpec, [Hand; 4], search::Tree)>,
     #[cfg(all(test, feature = "rl"))] usize,
 );
+fn exposed_hands(spec: ContractSpec, hands: [Hand; 4]) -> [Hand; 4] {
+    std::array::from_fn(|p| {
+        if spec.kind == ContractKind::MiserieOnTable && spec.independent[p] {
+            hands[p]
+        } else {
+            Hand::default()
+        }
+    })
+}
+
 impl Trials {
     fn points(&mut self, seat: u8, state: AuctionState, hands: [Hand; 4]) -> Result<f64, String> {
         // Offline price convergence can use more worlds than a single
@@ -33,13 +43,7 @@ impl Trials {
         let spec = state
             .standing_contract(&hands)?
             .ok_or("missing standing contract")?;
-        let exposed = std::array::from_fn(|p| {
-            if spec.kind == ContractKind::MiserieOnTable && spec.independent[p] {
-                hands[p]
-            } else {
-                Hand::default()
-            }
-        });
+        let exposed = exposed_hands(spec, hands);
         let index = self
             .0
             .iter()
@@ -541,31 +545,25 @@ pub(super) fn evidence_seed(sweep_seed: u64) -> u64 {
     sweep_seed ^ 0x3f122b82
 }
 
-// The final division by the number of bids still tempers the other
-// evidence. An invitation is one signal even after three opening passes.
-fn observed_log_weight(action: BidAction, probability: f64, n: usize) -> f64 {
-    let log = probability.ln().max(-4.);
-    if action == BidAction::Vraag {
-        log * n as f64
+// A committed bid is one observation even if the remaining seats pass.
+// Passes are less specific and correlated. Other terms retain their own scale.
+fn observed_log_weight(pass: bool, log: f64, n: usize) -> f64 {
+    if pass {
+        log.max(-4.) / n as f64
     } else {
         log
     }
 }
 
 #[test]
-fn an_invitation_keeps_its_weight_after_passes() {
+fn commitments_keep_their_weight_after_passes() {
     for n in 1..=4 {
-        let term = |a, p| observed_log_weight(a, p, n) / n as f64;
-        assert!((term(BidAction::Vraag, 0.2).exp() - 0.2).abs() < 1e-14);
-        assert_eq!(term(BidAction::Vraag, 0.), -4.);
-        assert_eq!(term(BidAction::Pass, 0.), -4. / n as f64);
+        assert!((observed_log_weight(false, 0.2_f64.ln(), n).exp() - 0.2).abs() < 1e-14);
+        assert_eq!(observed_log_weight(false, -8., n), -8.);
+        assert_eq!(observed_log_weight(true, -5., n), -4. / n as f64);
     }
 }
 
-/// Re-evaluate the observed bids from each actor's own hand and prefix.
-/// A two-point regret scale discounts implausible choices. Temper the
-/// product because these small searches are noisy and rebids correlated.
-/// Every physically possible world retains some support.
 pub(super) fn evidence_weight(
     history: &[Observation],
     deal: &[Hand; 4],
@@ -574,29 +572,155 @@ pub(super) fn evidence_weight(
     bounded: bool,
     fitted: bool,
 ) -> Result<f64, String> {
-    if history.is_empty() {
+    let events = history.iter().map(|&(prefix, actor, bid)| ordered::Event {
+        prefix,
+        actor,
+        observed: ordered::Action::Bid(bid),
+    });
+    weight_events(events, deal, declaration, seed, bounded, fitted)
+}
+
+// Replay the auction as originally seen by the current observer. Recover
+// the pre-exchange hands and never give a bidder later cards or disclosures.
+pub(super) fn play_weight(
+    history: &ordered::History,
+    proposal: ordered::Proposal<'_>,
+    seed: u64,
+) -> Result<f64, String> {
+    if proposal.fixed_outer || history.0.is_empty() {
+        return Ok(1.);
+    }
+    let observer = proposal.observer;
+    let mut hands = proposal.original()?;
+    hands.rotate_left(observer as usize);
+    let events = history
+        .0
+        .iter()
+        .filter(|e| e.actor != observer)
+        .map(|e| ordered::Event {
+            prefix: e.prefix.relative_to(observer),
+            actor: (e.actor + 4 - observer) % 4,
+            observed: e.observed,
+        });
+    weight_events(
+        events,
+        &hands,
+        history.declaration(observer)?,
+        seed,
+        false,
+        true,
+    )
+}
+
+// A fixed loss can make every sample equally unlikely. When pricing
+// cannot separate them, allow a noisy estimate of how many tricks the
+// bidder could take. Only the surprise component uses this estimate.
+// It never changes a settlement, a prospective bid or a card's payoff.
+fn surprise_log_weight(
+    actor: &Bidder,
+    mut state: AuctionState,
+    bid: Bid,
+    log: f64,
+) -> Result<f64, String> {
+    use BidAction::*;
+    let target = match bid.action {
+        Abondance(_) | Solo | SoloSlim | Piccolo | Miserie | MiserieOpTafel => {
+            bid.action.contract().unwrap().1
+        }
+        _ => return Ok(log.max(-4.)),
+    };
+    // Small private searches can put too much weight on a few deals.
+    // Apply the same tempering before and after the auction.
+    if log >= -4. {
+        return Ok(0.5 * log);
+    }
+    state.advance(actor.seat, bid);
+    // One trick is the provisional error scale. A legal action always
+    // retains positive support, even if all four private trials fail.
+    let mut support = 0.;
+    let mut total = 0.;
+    for world in &actor.worlds {
+        let hands = world.hands;
+        let spec = state.standing_contract(&hands)?.ok_or("missing contract")?;
+        let exposed = exposed_hands(spec, hands);
+        let mut tree = search::Tree::new(state.ranks.exposed(&exposed, None));
+        let pos = search::Position::new(spec, [0; 4], &Trick::default());
+        let won = tree.trial(pos, hands, None, false)?[actor.seat as usize];
+        let miss = if bid.action == Piccolo || target == 0 {
+            won.abs_diff(target)
+        } else {
+            target.saturating_sub(won)
+        };
+        support += world.weight * (-f64::from(miss)).exp();
+        total += world.weight;
+    }
+    Ok(0.5 * log.max(-4. + (support / total).ln()))
+}
+
+fn weight_events(
+    events: impl Iterator<Item = ordered::Event> + Clone,
+    deal: &[Hand; 4],
+    declaration: Declaration<'_>,
+    seed: u64,
+    bounded: bool,
+    fitted: bool,
+) -> Result<f64, String> {
+    let n = events.clone().count();
+    if n == 0 {
         return Ok(1.);
     }
     #[cfg(all(test, feature = "rl"))]
     let start = ordered::snapshot();
     let mut rng = StdRng::seed_from_u64(evidence_seed(seed));
     let mut log_weight = 0.;
-    for &(prefix, p, bid) in history {
-        let mut actor = Bidder::sample(p, deal[p as usize], prefix, declaration, rng.random(), 4)?;
+    for ordered::Event {
+        prefix,
+        actor: p,
+        observed,
+    } in events
+    {
+        budget::check_time()?;
+        let hand = deal[p as usize];
+        let mut actor = Bidder::sample(p, hand, prefix, declaration, rng.random(), 4)?;
         actor.bounded = bounded;
-        if fitted && matches!(prefix.bid.action, BidAction::Pass | BidAction::Vraag) {
-            let hand = deal[p as usize];
-            let prediction = convention::predict(&mut actor, hand, prefix, Some(bid))?;
-            let likelihood = prediction.likelihood(bid, prefix, p, hand);
-            log_weight += observed_log_weight(bid.action, likelihood, history.len());
+        use ordered::Action::*;
+        let (pass, log) = match observed {
+            Bid(bid) => {
+                let score =
+                    if fitted && matches!(prefix.bid.action, BidAction::Pass | BidAction::Vraag) {
+                        let prediction = convention::predict(&mut actor, hand, prefix, Some(bid))?;
+                        prediction.likelihood(bid, prefix, p, hand).ln()
+                    } else {
+                        let (_, regret) = actor.rank(prefix, Some(bid))?;
+                        -regret / 2.
+                    };
+                let score = if fitted {
+                    surprise_log_weight(&actor, prefix, bid, score)?
+                } else {
+                    score
+                };
+                (bid.action == BidAction::Pass, score)
+            }
+            Accept | Decline => {
+                let value = actor.standing_value(prefix)?;
+                let margin = if observed == Accept { value } else { -value };
+                (false, (margin.min(0.) / 2.).max(-4.))
+            }
+        };
+        log_weight += if fitted {
+            observed_log_weight(pass, log, n)
         } else {
-            let (_, regret) = actor.rank(prefix, Some(bid))?;
-            log_weight -= (regret / 2.).min(4.);
-        }
+            log.max(-4.)
+        };
     }
     #[cfg(all(test, feature = "rl"))]
-    ordered::charge(start, true, history.len() as u64);
-    Ok((log_weight / history.len() as f64).exp())
+    ordered::charge(start, true, n as u64);
+    Ok(if fitted {
+        log_weight
+    } else {
+        log_weight / n as f64
+    }
+    .exp())
 }
 
 /// Counters cover accepted sweeps only.
@@ -1224,6 +1348,107 @@ mod tests {
             hand.insert(Card::new(suit, Rank::from_index(r))).unwrap();
         }
         hand
+    }
+
+    #[test]
+    fn abondance_evidence_survives_play_without_seeing_the_real_deal() {
+        let prefix = AuctionState::new(PlayerId(0), Card::parse("HA").unwrap(), &[], None).unwrap();
+        let mut after = prefix;
+        let bid = after.replay(1, "Abondance 10", None, Some("C")).unwrap();
+        let mut model = Belief::from_auction();
+        model.bid(prefix, 1, bid);
+        let history = model.joint.as_ref().unwrap();
+        let mut hands = [
+            suit(Suit::Hearts),
+            suit(Suit::Clubs),
+            suit(Suit::Diamonds),
+            suit(Suit::Spades),
+        ];
+        for label in ["2", "3", "4"] {
+            let c = Card::parse(&format!("C{label}")).unwrap();
+            let d = Card::parse(&format!("D{label}")).unwrap();
+            for index in [1, 2] {
+                hands[index].0 ^= (1 << c.index()) | (1 << d.index());
+            }
+        }
+        let mut weak = hands;
+        weak.swap(1, 2);
+        let mut sum = [0.; 2];
+        for (i, deal) in [hands, weak].into_iter().enumerate() {
+            let mut left = deal;
+            let mut played = [Hand::default(); 4];
+            for (p, h) in left.iter_mut().enumerate() {
+                let card = h.cards().next().unwrap();
+                h.0 ^= 1 << card.index();
+                played[p].insert(card).unwrap();
+            }
+            let proposal = ordered::Proposal {
+                hands: &left,
+                played: &played,
+                swap: None,
+                observer: 0,
+                fixed_outer: false,
+            };
+            for seed in 0..4 {
+                let auction =
+                    evidence_weight(&[(prefix, 1, bid)], &deal, None, seed, false, true).unwrap();
+                assert_eq!(play_weight(history, proposal, seed).unwrap(), auction);
+                assert!(auction > 0. && auction <= 1.);
+                sum[i] += auction;
+            }
+            assert_eq!(
+                play_weight(
+                    history,
+                    ordered::Proposal {
+                        observer: 1,
+                        ..proposal
+                    },
+                    1
+                )
+                .unwrap(),
+                1.
+            );
+            assert_eq!(
+                play_weight(
+                    history,
+                    ordered::Proposal {
+                        fixed_outer: true,
+                        ..proposal
+                    },
+                    1
+                )
+                .unwrap(),
+                1.
+            );
+        }
+        assert!(sum[0] > sum[1], "{sum:?}");
+    }
+
+    #[test]
+    fn unlikely_bids_still_distinguish_hands_with_equal_point_losses() {
+        let prefix = AuctionState::new(PlayerId(0), Card::parse("HA").unwrap(), &[], None).unwrap();
+        let mut start = prefix;
+        let bid = start.replay(1, "Abondance 10", None, Some("C")).unwrap();
+        let mut support = [0.; 2];
+        for (i, cards) in [
+            "CA CK CQ CJ C10 C9 C8 D2 D3 D4 S2 H2 H3",
+            "C2 C3 C4 D2 D3 D4 D5 S2 S3 S4 H2 H3 H4",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut hand = Hand::default();
+            for label in cards.split_whitespace() {
+                hand.insert(Card::parse(label).unwrap()).unwrap();
+            }
+            let bidder = Bidder::sample(1, hand, prefix, None, 3, 4).unwrap();
+            assert_eq!(
+                surprise_log_weight(&bidder, prefix, bid, -1.).unwrap(),
+                -0.5
+            );
+            support[i] = surprise_log_weight(&bidder, prefix, bid, -20.).unwrap();
+        }
+        assert!(support[0] > support[1] && support[1] > -20., "{support:?}");
     }
 
     #[test]
