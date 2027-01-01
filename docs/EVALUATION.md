@@ -639,3 +639,36 @@ Vraag has a known zero alternative. A checkpoint occurs roughly every 5%
 of the budget and at stage boundaries. Repeated looks, noisy variance and
 rare payouts can produce false signals. Later work can reverse a ranking.
 See the [initial measurements](EXPERIMENTS.md#time-spent-on-trailing-options).
+
+## Bridge-style terminal labels
+
+The terminal auction experiment freezes full private auctions before it
+scores the resulting contracts. It compares Vraag and Meegaan with Pass
+and with the highest-rated non-offer when it differs from Pass. The keys
+for paired plays depend on the original deal and turn. The independent
+private targets use different keys from the cheap private label.
+
+- In an isolated export of `79c21489`, copy
+  `experiments/terminal_auctions.rs` and `experiments/terminal_wire.rs`
+  into `rust/src/table/`. Add the test-only module `terminal_auctions` to
+  `table/mod.rs` and compile release tests with `rl`.
+- In an isolated export of solver revision `ce6e648`, copy
+  `experiments/terminal_exact.rs` and `experiments/terminal_wire.rs` to the
+  same location. Include `terminal_exact.rs` as a test-only child of
+  `positions::double_dummy` with that explicit path. Compile with
+  `ending-clock`.
+- Run the ignored `table::terminal_auctions::freeze` with new
+  `WIEZEN_TERMINAL_SEED` and `WIEZEN_TERMINAL_CASES=24`. Use a separate
+  smoke seed with one case per role. Validate the receipts with
+  `python -m experiments.terminal_report RUN 48 freeze`.
+- Point `WIEZEN_TERMINAL_INPUT` at the resulting `branches.in`. Run the
+  ignored `table::terminal_auctions::private_returns` and
+  `table::positions::double_dummy::terminal_exact::exact_returns`. Save
+  complete standard output to `private.log` and `solver.log`.
+  Run `python -m experiments.terminal_report RUN 48 report`.
+- Require identical restored public views. Price only contracts already
+  settled by the private auction. Count unresolved solver labels and use
+  the paired cheap private value for them. Report exact coverage and
+  error in the offer-versus-alternative gap against the deeper private
+  reference. This tests a training label. Confirm downstream bidding on
+  matched private play and human-compatible partners.
