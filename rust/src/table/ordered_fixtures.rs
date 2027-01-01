@@ -529,6 +529,8 @@ fn contracted_search_replays_the_physical_card_from_the_matched_teacher() {
     );
     let policy = Policy::RustA;
     let mut work = policy.work();
+    // This historical teacher used no auction evidence in card play.
+    work.auction.fitted_replies = false;
     let mut plan = budget::Plan::timed(std::time::Instant::now(), 1, 2003);
     plan.fixed = 1;
     budget::reset_visits();

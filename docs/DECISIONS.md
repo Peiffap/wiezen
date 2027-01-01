@@ -1,5 +1,27 @@
 # Decisions
 
+## Test the same auction evidence during bidding and play
+
+In the [candidate player](PLAYER_MODELS.md#experimental-choices), keep
+each voluntary commitment as evidence even when superseded. Interpret
+passes more cautiously. Never infer hidden cards from the observer's own
+action. Respect hard facts such as voids, known placements and declarations
+before weighting the remaining deals. Keep actual-deal review separate.
+
+The same capped loss can flatten every likelihood for a rare bid. Test a
+softer lower bound for individual trick targets. Only where the point-based
+likelihood falls below exp(−4), use the larger of that likelihood and
+exp(−4) times the private mean of exp(−tricks missed). Count distance
+in either direction for exact targets and shortfall for minimum targets.
+The one-trick error scale is provisional. Halve the resulting log weights
+for individual contracts to limit concentration. Retain the joint
+partnership model for invitations and joins. Leave all settlements unchanged.
+
+Check hidden-card forecasts on independent choices, effective sample sizes,
+then equal-clock points against plausible partners. Monitor each contract,
+including rare ones. A larger shift in the forecast alone cannot establish
+that it is better. Keep the candidate off the live table during validation.
+
 ## Test partner behaviour inside the auction
 
 In the candidate engine, the acting player chooses the highest estimated

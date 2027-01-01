@@ -232,6 +232,13 @@ pub(super) fn play(
     let mut ev = evidence(g);
     ev.contract_ranks = work.contract_ranks;
     let mut belief = work.inference.map(|m| m.prior(plan.seed));
+    if work.auction.fitted_replies && belief.is_none() && !work.uniform && !g.bids.is_empty() {
+        belief = Some(Belief::from_auction());
+    }
+    #[cfg(test)]
+    if work.fixed_outer && belief.as_ref().is_some_and(|b| b.joint.is_some()) {
+        belief = None;
+    }
     if let Some(b) = &mut belief {
         observe_play(g, pos.spec, b)?;
     }

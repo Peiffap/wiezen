@@ -86,7 +86,7 @@ def require_native():
     ):
         raise RuntimeError(_BUILD_INSTRUCTIONS)
     if (
-        getattr(_rust_core, "AUCTION_POLICY", None) != "joint_partnership_ev_v2"
+        getattr(_rust_core, "AUCTION_POLICY", None) != "joint_auction_play_v3"
         or getattr(_rust_core, "RANK_GROUPING", None) != "winning_signals_v2"
         or getattr(_rust_core, "PAIRED_REVIEW", None) != 1
     ):
@@ -392,7 +392,7 @@ def recommend(
     contract fulfillment. In simultaneous Piccolo or Miserie these refer to the actor's
     personal score and chance of a positive settlement. The expected_score and
     positive_probability fields always describe the actor's personal settlement.
-    ordered_auction opts into the experimental Rust auction likelihood.
+    ordered_auction selects the separate ordered likelihood experiment.
     Pass focus as the played card in review, including forced moves.
     Set exhaust_candidates only for all-action validation. Normally
     the lowest equivalent private card represents each same-suit run after
@@ -716,7 +716,7 @@ def auction_tree_advice(
 ):
     """Compare legal bids for seat zero with the native Monte Carlo engine.
 
-    ordered_auction opts into the experimental Rust auction likelihood.
+    ordered_auction selects the separate ordered likelihood experiment.
     focus is the played label including trump, e.g. "Solo NT".
     exhaust_candidates is reserved for exhaustive validation. Use the same
     native default for either view. adaptive_auction=False selects the old shortlist.

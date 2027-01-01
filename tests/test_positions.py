@@ -202,7 +202,9 @@ def test_opponent_inference_receives_the_recorded_private_position(engine, scena
 
 
 @compiled
-@pytest.mark.parametrize("engine", ["inference", "follow_count", "ordered"])
+@pytest.mark.parametrize(
+    "engine", ["inference", "follow_count", "ordered", "rust_a", "review"]
+)
 def test_overcalled_piccolo_changes_miserie_estimates_with_identical_cards(engine):
     # The first bidder leads the same two of hearts in both histories.
     # The second bidder won the auction and now decides what to discard.
@@ -396,7 +398,7 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
                 assert row["confirm_n"] == trial["confirmations"]
     assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
-    assert native.AUCTION_POLICY == "joint_partnership_ev_v2"
+    assert native.AUCTION_POLICY == "joint_auction_play_v3"
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)
@@ -415,7 +417,8 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
 def test_only_pass_gets_deeper_confirmation_and_profile_omits_partner():
     prefix = [74, 52, 52]
     view = native.position_view(0, prefix)
-    args = 0, prefix, view[-1], "rust_a", 1, 7134, 96
+    # Keep the original confirmation fixture on the original proposal weights.
+    args = 0, prefix, view[-1], "signal_only", 1, 7134, 96
     row = native.position_search(*args, profile=native.SearchProfile(), trace_bids=True)
     assert row["declaration"] is None
     assert row["choice"] == 52 and row["confirmations"] == 48
