@@ -1,7 +1,7 @@
 //! Equal-time auction choices followed by independent, deeper private replays.
 use super::{
     solver::{self, auction_price, auction_price::Opening},
-    Game, Phase, Policy, BASE,
+    terminal_fast, Game, Phase, Policy, BASE,
 };
 use crate::{
     budget::Plan,
@@ -10,7 +10,7 @@ use crate::{
     Bid,
 };
 use rayon::prelude::*;
-use std::{io::Write, time::Instant};
+use std::{collections::HashSet, io::Write, time::Instant};
 
 const ASK: usize = 53;
 const JOIN: usize = 54;
@@ -26,7 +26,13 @@ struct Case {
     game: Game,
 }
 
-fn panel(path: &str, registration: &mut impl Write, fresh: bool) -> Result<Vec<Case>, String> {
+enum Panel<'a> {
+    Original,
+    OpeningProofs,
+    Expanded(&'a HashSet<u64>),
+}
+
+fn panel(path: &str, registration: &mut impl Write, panel: Panel<'_>) -> Result<Vec<Case>, String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let rows: Vec<_> = data.lines().collect();
     if rows.len() != 4096 {
@@ -37,10 +43,10 @@ fn panel(path: &str, registration: &mut impl Write, fresh: bool) -> Result<Vec<C
     let mut cases = Vec::new();
     // The first comparison took its last case at 3471. This one starts
     // beyond its panel, then can use the unused start of the holdout.
-    let (start, remaining) = if fresh {
-        (3500, 2048..3072)
-    } else {
-        (3072, 0..0)
+    let (start, remaining, asks, joins) = match panel {
+        Panel::Original => (3072, 0..0, 6, 8),
+        Panel::OpeningProofs => (3500, 2048..3072, 6, 8),
+        Panel::Expanded(_) => (2048, 0..0, 12, 16),
     };
     for index in (start..rows.len()).chain(remaining) {
         let row = rows[index];
@@ -49,6 +55,9 @@ fn panel(path: &str, registration: &mut impl Write, fresh: bool) -> Result<Vec<C
             return Err("out of order or missing synthetic deal".into());
         }
         let seed = BASE + index as u64;
+        if matches!(panel, Panel::Expanded(prior) if prior.contains(&seed)) {
+            continue;
+        }
         let mut game = Game::deal(seed);
         let target = if index % 2 == 0 { ASK } else { JOIN };
         let mut prefix = Vec::new();
@@ -61,11 +70,11 @@ fn panel(path: &str, registration: &mut impl Write, fresh: bool) -> Result<Vec<C
                 let seat = game.actor().unwrap();
                 let count = if target == ASK {
                     let slot = (seat + 3 - game.auction.dealer) % 4;
-                    (&mut ask[slot as usize], slot as usize, 6)
+                    (&mut ask[slot as usize], slot as usize, asks)
                 } else {
                     let asker = game.auction.primary.ok_or("missing standing asker")?;
                     let slot = (seat + 3 - asker) % 4;
-                    (&mut join[slot as usize], slot as usize, 8)
+                    (&mut join[slot as usize], slot as usize, joins)
                 };
                 let (n, slot, cap) = count;
                 if *n < cap {
@@ -94,7 +103,7 @@ fn panel(path: &str, registration: &mut impl Write, fresh: bool) -> Result<Vec<C
             game.step(id)?;
             prefix.push(id);
         }
-        if ask == [6; 4] && join == [8; 3] {
+        if ask == [asks; 4] && join == [joins; 3] {
             return Ok(cases);
         }
     }
@@ -108,6 +117,8 @@ struct Choice {
     ess: f64,
     us: u128,
     solver: auction_price::Counts,
+    terminal: terminal_fast::Counts,
+    visits: u64,
 }
 
 impl Choice {
@@ -117,13 +128,28 @@ impl Choice {
 }
 
 fn choose(case: &Case, opening: Option<Opening>, salt: u64) -> Result<Choice, String> {
+    run_choice(case, opening, salt, false, 0)
+}
+
+fn run_choice(
+    case: &Case,
+    opening: Option<Opening>,
+    salt: u64,
+    optimized: bool,
+    fixed: usize,
+) -> Result<Choice, String> {
     let mut work = Policy::RustA.work();
     work.capture = baseline::Capture::Requested;
     work.auction.solver_prices = opening;
+    work.auction.bounded = optimized;
+    work.auction.terminal_bounds = optimized;
     auction_price::take();
+    terminal_fast::take();
     let start = Instant::now();
     let key = case.seed ^ salt;
-    let action = baseline::select(&case.game, Plan::timed(start, MILLIS, key), &mut work, None)?;
+    let mut plan = Plan::timed(start, MILLIS, key);
+    plan.fixed = fixed;
+    let action = baseline::select(&case.game, plan, &mut work, None)?;
     let us = start.elapsed().as_micros();
     let baseline::Capture::Bids(_, rows) = work.capture else {
         return Err("expected priced bids".into());
@@ -139,6 +165,8 @@ fn choose(case: &Case, opening: Option<Opening>, salt: u64) -> Result<Choice, St
         draws: work.auction.draws + work.auction.confirmations,
         us,
         solver: auction_price::take(),
+        terminal: terminal_fast::take(),
+        visits: crate::budget::last_tree_visits(),
     })
 }
 
@@ -175,7 +203,11 @@ fn compare() -> Result<(), Box<dyn std::error::Error>> {
         return Err("auction clocks require one worker".into());
     }
     let mut input = std::fs::File::create_new(std::env::var("WIEZEN_BID_PREFIXES")?)?;
-    let cases = panel(&std::env::var("SELECTIVE_DEALS")?, &mut input, false)?;
+    let cases = panel(
+        &std::env::var("SELECTIVE_DEALS")?,
+        &mut input,
+        Panel::Original,
+    )?;
     input.sync_all()?;
     solver::prepare();
     let mut choices = Vec::with_capacity(cases.len());
@@ -234,7 +266,16 @@ fn compare() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 #[ignore = "matched one-second opening-proof ablation on fresh auction positions"]
 fn order_opening_proofs() -> Result<(), Box<dyn std::error::Error>> {
-    const ARMS: [Option<Opening>; 3] = [None, Some(Opening::Always), Some(Opening::NearTarget)];
+    compare_three(false)
+}
+
+#[test]
+#[ignore = "matched one-second fast continuation benchmark on larger held-out auctions"]
+fn optimize_private_work() -> Result<(), Box<dyn std::error::Error>> {
+    compare_three(true)
+}
+
+fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
     const ORDERS: [[usize; 3]; 6] = [
         [0, 1, 2],
         [2, 1, 0],
@@ -249,15 +290,84 @@ fn order_opening_proofs() -> Result<(), Box<dyn std::error::Error>> {
         return Err("auction clocks require one worker".into());
     }
     let mut input = std::fs::File::create_new(std::env::var("WIEZEN_BID_PREFIXES")?)?;
-    let cases = panel(&std::env::var("SELECTIVE_DEALS")?, &mut input, true)?;
+    let mut prior = HashSet::new();
+    if expanded {
+        let paths = std::env::var("WIEZEN_PRIOR_PREFIXES")?;
+        for path in std::env::split_paths(&paths) {
+            for line in std::fs::read_to_string(path)?.lines() {
+                let id = line
+                    .split_whitespace()
+                    .next()
+                    .ok_or("missing prior deal ID")?;
+                prior.insert(id.parse()?);
+            }
+        }
+        assert_eq!(prior.len(), 96);
+    }
+    let scope = if expanded {
+        Panel::Expanded(&prior)
+    } else {
+        Panel::OpeningProofs
+    };
+    let cases = panel(&std::env::var("SELECTIVE_DEALS")?, &mut input, scope)?;
     input.sync_all()?;
     solver::prepare();
+    if expanded {
+        for case in &cases {
+            let a = run_choice(
+                case,
+                Some(Opening::NearTarget),
+                SEARCH ^ 0x3000_0000,
+                false,
+                8,
+            )?;
+            let b = run_choice(
+                case,
+                Some(Opening::NearTarget),
+                SEARCH ^ 0x3000_0000,
+                true,
+                8,
+            )?;
+            assert_eq!(a.bid, b.bid, "fixed decision {}", case.seed);
+            assert_eq!(a.forecasts, b.forecasts, "fixed prices {}", case.seed);
+            assert_eq!(a.ess.to_bits(), b.ess.to_bits());
+            assert_eq!(a.draws, b.draws);
+            println!(
+                "parity {} {} {} {} {} {}",
+                case.seed,
+                a.visits,
+                b.visits,
+                b.terminal.paths,
+                b.terminal.stopped,
+                b.terminal.unplayed
+            );
+        }
+        println!("parity_complete {}", cases.len());
+        std::io::stdout().flush()?;
+    }
+    let second = if expanded {
+        Opening::NearTarget
+    } else {
+        Opening::Always
+    };
+    let arms = [None, Some(second), Some(Opening::NearTarget)];
+    let search = if expanded {
+        0xede3_6ce9_acc1_746d
+    } else {
+        SEARCH
+    };
     let mut choices = Vec::with_capacity(cases.len());
     for (index, case) in cases.iter().enumerate() {
         let order = ORDERS[index % ORDERS.len()];
         let mut results = [None, None, None];
         for arm in order {
-            results[arm] = Some(choose(case, ARMS[arm], SEARCH)?);
+            results[arm] = Some(run_choice(
+                case,
+                arms[arm],
+                search,
+                expanded && arm == 2,
+                0,
+            )?);
         }
         let results = results.map(Option::unwrap);
         let bids = results.each_ref().map(|r| r.bid);
@@ -283,13 +393,25 @@ fn order_opening_proofs() -> Result<(), Box<dyn std::error::Error>> {
                 w.tail_capped,
                 w.nodes
             );
+            if expanded {
+                let f = result.terminal;
+                println!(
+                    "work {} {arm} {} {} {} {}",
+                    case.seed, result.visits, f.paths, f.stopped, f.unplayed
+                );
+            }
         }
         choices.push(bids);
     }
     println!("prices_complete {}", choices.len());
     std::io::stdout().flush()?;
     let workers = rayon::ThreadPoolBuilder::new().num_threads(4).build()?;
-    for (i, salt) in JUDGE.into_iter().enumerate() {
+    let judge = if expanded {
+        [0xede4_b228_7f09_ad65, 0xede5_41f0_052a_9d0a]
+    } else {
+        JUDGE
+    };
+    for (i, salt) in judge.into_iter().enumerate() {
         let results = workers.install(|| {
             cases
                 .par_iter()

@@ -371,12 +371,24 @@ impl Evidence<'_> {
     /// Keep a trajectory's outer layout fixed. A nonzero limit hands the
     /// remaining position to an offline continuation at a trick boundary.
     pub(super) fn play_to<const LIMIT: u8>(
+        self,
+        pos: Position,
+        hands: [Hand; 4],
+        first: Option<Card>,
+        rng: &mut StdRng,
+        scores_only: bool,
+    ) -> Result<(Position, [Hand; 4]), String> {
+        self.play_to_until::<LIMIT>(pos, hands, first, rng, scores_only, |_, _| false)
+    }
+
+    fn play_to_until<const LIMIT: u8>(
         mut self,
         mut pos: Position,
         mut hands: [Hand; 4],
         first: Option<Card>,
         rng: &mut StdRng,
         scores_only: bool,
+        mut stop: impl FnMut(Position, &[Hand; 4]) -> bool,
     ) -> Result<(Position, [Hand; 4]), String> {
         let mut tree = Tree::new(self.ranks());
         let mut spare = SplitBuffer::default();
@@ -392,6 +404,9 @@ impl Evidence<'_> {
                     tree.reset();
                     pos.won = tree.trial(pos, hands, None, false)?;
                 }
+                break;
+            }
+            if forced.is_none() && pos.left.is_multiple_of(4) && stop(pos, &hands) {
                 break;
             }
             let hand = &mut hands[pos.next as usize];
@@ -478,7 +493,7 @@ pub(crate) fn request(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn play_contract(
-    mut hands: [Hand; 4],
+    hands: [Hand; 4],
     spec: ContractSpec,
     dealer: u8,
     turned: Card,
@@ -487,6 +502,32 @@ pub(super) fn play_contract(
     contract_ranks: bool,
     belief: Option<&Belief>,
 ) -> Result<[u8; 4], String> {
+    Ok(play_contract_until(
+        hands,
+        spec,
+        dealer,
+        turned,
+        declaration,
+        rng,
+        contract_ranks,
+        belief,
+        |_, _| false,
+    )?
+    .won)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn play_contract_until(
+    mut hands: [Hand; 4],
+    spec: ContractSpec,
+    dealer: u8,
+    turned: Card,
+    declaration: Declaration<'_>,
+    rng: &mut StdRng,
+    contract_ranks: bool,
+    belief: Option<&Belief>,
+    stop: impl FnMut(Position, &[Hand; 4]) -> bool,
+) -> Result<Position, String> {
     let d = dealer as usize;
     let mut public = transitions::initial(dealer, turned);
     let declaration = transitions::reveal(spec, &hands, &mut public).or(declaration);
@@ -522,13 +563,16 @@ pub(super) fn play_contract(
         complete: true,
         swap,
     };
-    evidence.play(
-        Position::new(spec, [0; 4], &Trick::default()),
-        hands,
-        None,
-        rng,
-        true,
-    )
+    Ok(evidence
+        .play_to_until::<0>(
+            Position::new(spec, [0; 4], &Trick::default()),
+            hands,
+            None,
+            rng,
+            true,
+            stop,
+        )?
+        .0)
 }
 
 #[cfg(test)]

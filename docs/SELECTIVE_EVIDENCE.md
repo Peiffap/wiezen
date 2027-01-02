@@ -551,3 +551,60 @@ decision accounts for 76% of the net gain. The two independent private
 banks gave overall gains of 0.157 and 0.256 against the reference.
 This result and the earlier one-second panel leave reference promotion
 open. Retain the cheaper solver variant for further offline testing.
+
+### Removing work outside the exact solver
+
+Six sampled near-target clock windows put 3,050 of 4,667 active stack
+samples in private card continuations, 1,465 in auction replies, 72 in
+history weighting and 51 in exact proofs. The windows included four
+Vraag and two Meegaan decisions.
+
+Compare the live reference, the previous hybrid and an otherwise
+identical hybrid with two shortcuts. Private auction replies can stop
+pricing an option that cannot catch the incumbent. In sampled
+Abondance, Solo and Solo Slim play, consecutive highest trumps in one
+hand must win separate tricks. If those guaranteed tricks settle the
+contract, return its exact payout without simulating further cards.
+
+Use 96 held-out positions disjoint from both previous bid comparisons,
+with 48 Vraag and 48 Meegaan opportunities. At eight fixed sweeps per
+position both hybrids returned identical bids, forecasts and sample
+counts. Private tree visits went from 79.88M to 69.72M, a 12.7% reduction.
+The payout certificate skipped 523,256 subsequent cards across
+12,140 sampled contracts.
+
+At one second per bid, the reference, previous hybrid and optimized
+hybrid completed 8,120, 8,796 and 8,295 layouts respectively. Median
+effective sample counts were 31.0, 37.5 and 38.1. The optimized hybrid
+used approximately 263,000 private tree visits per completed layout,
+against 240,500 for the previous hybrid. These are aggregate costs
+including unfinished sweeps. Diagnose the budget allocation separately.
+
+Two independent private banks of 32 deals per position evaluated the
+chosen bids. The optimized hybrid gained 0.134 points per position
+against the reference [−0.043, +0.355] and 0.057 against the previous
+hybrid [−0.073, +0.228]. Mean absolute payout errors on the common set
+of chosen bids were 1.089, 1.092 and 0.990 points, respectively.
+
+Run `table::selective::bid_clock::optimize_private_work` using the
+previous release settings and give `WIEZEN_PRIOR_PREFIXES` the two
+earlier prefix files as a colon-separated path list.
+
+### One weighted deal per solve
+
+The full solver player should sample compatible complete deals using
+the acting hand and evidence from the auction and cards already played.
+On each sampled deal, evaluate all legal plays on the same layout
+with no private redraws on subsequent card turns. Apply the same rule
+to card play after a simulated auction. Simulated bids still need a
+model of how each participant acts on their own hand and public history.
+Use completed, paired layout values for the choice and count incomplete
+solves and any approximate fallback separately.
+
+In the earlier one-second direct solver screen on joined Vraag, the
+median number of completed exact layouts was zero at the lead, 12
+with 11 tricks left, 284 with nine and 2,882 with seven. Informed
+private play completed 87, 114, 208 and 339 respectively. At the
+opening the solver needed its private fallback on 36 of 48 positions.
+This identifies where solver speed still constrains the one-layout
+approach. Evaluate bid and card quality independently of throughput.

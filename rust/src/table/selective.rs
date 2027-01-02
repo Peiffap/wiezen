@@ -400,5 +400,6 @@ fn forecasting_weights_cannot_see_other_hands() {
 mod bid_clock;
 mod compare;
 pub(crate) mod solver;
+pub(crate) mod terminal_fast;
 
 pub(crate) mod signals;

@@ -552,6 +552,8 @@ pub(crate) struct AuctionWork {
     pub solver_prices: Option<crate::table::selective::solver::auction_price::Opening>,
     #[cfg(all(test, feature = "rl"))]
     pub grade_bids: Vec<Bid>,
+    #[cfg(all(test, feature = "rl"))]
+    pub terminal_bounds: bool,
     pub joint_ask: bool,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
@@ -905,7 +907,7 @@ pub(super) fn evaluate(
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
                 #[cfg(all(test, feature = "rl"))]
-                let mut solver_outcomes = Vec::new();
+                let mut priced_outcomes = Vec::new();
                 let weight = if opening {
                     opening::weight(history, deal)?
                 } else {
@@ -959,25 +961,42 @@ pub(super) fn evaluate(
                     }
                     if let Some(spec) = spec {
                         #[cfg(all(test, feature = "rl"))]
-                        if let Some(opening) = work.solver_prices.filter(|_| {
-                            matches!(
-                                spec.kind,
-                                ContractKind::VraagWithPartner | ContractKind::VraagAlone
-                            )
-                        }) {
-                            let value = if let Some(&(_, value)) =
-                                solver_outcomes.iter().find(|&&(s, _)| s == spec)
-                            {
-                                value
-                            } else {
-                                let value = crate::table::selective::solver::auction_price::price(
-                                    spec, *deal, opening,
-                                )?;
-                                solver_outcomes.push((spec, value));
-                                value
-                            };
-                            rows.push((i, value, stands));
-                            continue;
+                        {
+                            use crate::table::selective::{solver::auction_price, terminal_fast};
+                            let opening = work.solver_prices.filter(|_| {
+                                matches!(
+                                    spec.kind,
+                                    ContractKind::VraagWithPartner | ContractKind::VraagAlone
+                                )
+                            });
+                            let fast = work.terminal_bounds
+                                && continuation.is_none()
+                                && terminal_fast::supports(spec);
+                            if opening.is_some() || fast {
+                                let value = if let Some(&(_, value)) =
+                                    priced_outcomes.iter().find(|&&(s, _)| s == spec)
+                                {
+                                    value
+                                } else {
+                                    let value = if let Some(opening) = opening {
+                                        auction_price::price(spec, *deal, opening)?
+                                    } else {
+                                        terminal_fast::price(
+                                            *deal,
+                                            spec,
+                                            state.dealer,
+                                            state.turned,
+                                            declaration,
+                                            &mut rng,
+                                            contract_ranks,
+                                        )?
+                                    };
+                                    priced_outcomes.push((spec, value));
+                                    value
+                                };
+                                rows.push((i, value, stands));
+                                continue;
+                            }
                         }
                         let won = if let Some((_, won)) = outcomes
                             .iter()
