@@ -60,10 +60,43 @@ fn private(mut g: Game, actor: usize, seed: u64) -> Result<(i32, u128), String> 
     Ok((g.scores()?[actor] as i32, start.elapsed().as_micros()))
 }
 
-fn number<T: std::str::FromStr>(field: &str) -> Result<T, String> {
+pub(super) fn number<T: std::str::FromStr>(field: &str) -> Result<T, String> {
     field
         .parse()
         .map_err(|_| format!("invalid frozen field: {field}"))
+}
+
+pub(super) fn opening(row: &str) -> Result<(&str, u64, usize, Game), String> {
+    let fields: Vec<_> = row.split_whitespace().collect();
+    if fields.len() < 7 {
+        return Err("incomplete terminal branch".into());
+    }
+    let seed = number(fields[1])?;
+    let seat = number(fields[2])?;
+    let mut game = Game::deal(seed);
+    for action in &fields[6..] {
+        if matches!(game.phase, Phase::Play | Phase::Done) {
+            return Err("record extends past the auction".into());
+        }
+        game.step(number(action)?)?;
+    }
+    let matches_state = match game.phase {
+        Phase::Done => game.spec.is_none() && fields[5] == "redeal",
+        Phase::Play => positions::fingerprint(&game) == fields[5],
+        _ => false,
+    };
+    if seat >= 4 || !matches_state {
+        return Err(format!("different terminal deal: {}", fields[0]));
+    }
+    Ok((fields[0], seed, seat, game))
+}
+
+#[test]
+fn terminal_replay_validates_redeal_marker() {
+    let row = "redeal 15769143809907048452 2 52 2 redeal 52 52 52 52";
+    let (_, _, _, game) = opening(row).unwrap();
+    assert_eq!(game.scores().unwrap(), [0.; 4]);
+    assert!(opening(&row.replace(" redeal ", " 0000000000000000 ")).is_err());
 }
 
 #[test]
@@ -80,23 +113,7 @@ fn matched_openings() -> Result<(), Box<dyn std::error::Error>> {
     let requests = std::fs::read_to_string(std::env::var("WIEZEN_TERMINAL_INPUT")?)?;
     let mut count = 0;
     for row in requests.lines() {
-        let fields: Vec<_> = row.split_whitespace().collect();
-        if fields.len() < 7 {
-            return Err("incomplete terminal branch".into());
-        }
-        let (id, seed, seat, observation) = (
-            fields[0],
-            number::<u64>(fields[1])?,
-            number::<usize>(fields[2])?,
-            fields[5],
-        );
-        let mut game = Game::deal(seed);
-        for action in &fields[6..] {
-            if matches!(game.phase, Phase::Play | Phase::Done) {
-                return Err("record extends past the auction".into());
-            }
-            game.step(number(action)?)?;
-        }
+        let (id, seed, seat, game) = opening(row)?;
         if game.spec.is_none_or(|s| {
             !matches!(
                 s.kind,
@@ -105,8 +122,8 @@ fn matched_openings() -> Result<(), Box<dyn std::error::Error>> {
         }) {
             continue;
         }
-        if game.phase != Phase::Play || positions::fingerprint(&game) != observation || seat >= 4 {
-            return Err("different terminal deal".into());
+        if game.phase != Phase::Play {
+            return Err("Vraag auction did not reach play".into());
         }
         let reverse = count % 2 == 1;
         let first = measure(&game, seat, reverse.then_some(variant), 1000)?;

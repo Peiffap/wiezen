@@ -530,3 +530,6 @@ mod verify;
 
 #[cfg(test)]
 mod terminal_speed;
+
+#[cfg(test)]
+mod terminal_ranking;

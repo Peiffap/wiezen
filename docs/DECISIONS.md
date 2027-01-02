@@ -1,5 +1,16 @@
 # Decisions
 
+## Prioritize move quality over payout precision
+
+Measure search changes by the quality of the chosen move at equal time.
+Keep expected seat points as the objective and report payout accuracy
+separately. When an exact solver proves a payout range for each option,
+retain those ranges at the deadline. The search can stop refining payouts
+once their ranges establish the decision. For hidden hands, compare
+weighted payout ranges across the same sampled deals and measure sampling
+uncertainty separately. Check the resulting choices with independent
+private continuations before changing the reference.
+
 ## Keep private continuations for live cards
 
 The [six-trick hybrid](SELECTIVE_EVIDENCE.md#private-play-to-six-tricks-lookup-at-two)

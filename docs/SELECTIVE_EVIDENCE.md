@@ -413,3 +413,45 @@ solver and both alternatives produced the same scored sample. Keep the
 existing engine for the opening decision. This reused speed panel has
 frozen bidder behaviour. Human partnership calibration and paired payoffs
 remain the checks for a change to Vraag or Meegaan.
+
+### Ranking bids before pricing both exactly
+
+Replay the two frozen auction paths for each Vraag or Meegaan
+opportunity. Give both paths a shared one-second clock. For a monotone
+contract, convert each proved trick range to a seat payout range using
+the normal settlement table. Compare the ranges after each proof.
+Record when they establish a preferred bid or exact tie, then continue
+the same search toward exact prices. If a proof times out, retain the
+last completed bounds. Redeals have a fixed value of zero. The test
+skips branches with multiple independent declarers.
+
+| Decision | Supported pairs | Strict preference | Exact tie | Both payouts exact |
+| --- | ---: | ---: | ---: | ---: |
+| Vraag | 21 of 24 | 17 | 1 | 9 |
+| Meegaan | 23 of 24 | 12 | 5 | 12 |
+| All | 44 of 48 | 29 | 6 | 21 |
+
+Stopping at the first certificate would have used 14.89 seconds and
+253.0 million nodes on the same search traces. Continuing toward two
+exact prices used 29.67 seconds and 492.4 million nodes. Fourteen resolved
+rankings still lacked exact prices at the deadline. The median payout-gap
+interval at the first strict preference was 14 points wide. The bounds
+contained all 39 comparable archived scores.
+
+This tests one layout per opportunity under perfect information and
+fixed auction responses. A hidden-hand bidder needs a fresh paired bank
+with shared auction-aware weights, sampled responses and confidence
+intervals across deals. Judge the bid choices at equal time with an
+independent private continuation. Keep payout estimate error as its own
+metric.
+
+Reproduce on the frozen terminal-label bank with
+`table::selective::solver::terminal_ranking::matched_rankings` in the
+release Rust test executable with the `rl` feature, `--ignored`
+and one Rayon worker. Set `WIEZEN_TERMINAL_INPUT` to `branches.in`,
+`WIEZEN_RANK_MILLIS` to 1000 and `WIEZEN_RANK_PAIRS` to the two
+branch IDs per row derived from the opportunity log.
+
+```sh
+awk '$1 == "op" {print $2 "-" $3 "-" 53+$2, $2 "-" $3 "-" $6}' freeze.log > pairs.in
+```
