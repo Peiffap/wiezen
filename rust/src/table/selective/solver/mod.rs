@@ -5,6 +5,7 @@ use crate::{
     search::{Position, Ranks},
     Card, ContractKind, Hand,
 };
+pub(crate) mod auction_price;
 mod endings;
 mod independent;
 mod packed;
@@ -42,6 +43,7 @@ pub(super) struct Search {
     trumps: u64,
     team: u8,
     nodes: u64,
+    node_cap: u64,
     hits: u64,
     lookups: u64,
     sorted_to: u8,
@@ -75,6 +77,7 @@ impl Search {
             trumps: pos.spec.trump.map_or(0, |t| mask(t as usize)),
             team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
             nodes: 0,
+            node_cap: u64::MAX,
             hits: 0,
             endings: None,
         }
@@ -184,6 +187,9 @@ impl Search {
     // Only ranks needed by a proof must keep their relative order.
     // The returned mask includes every rank above each critical winner.
     fn prove(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<(bool, u64), String> {
+        if self.nodes == self.node_cap {
+            return Err(auction_price::NODE_CAP.into());
+        }
         self.nodes += 1;
         if self.nodes.is_multiple_of(512) {
             budget::check_time()?;

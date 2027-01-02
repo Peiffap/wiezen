@@ -548,6 +548,10 @@ pub(super) fn evidence_weight(
 /// Counters cover accepted sweeps only.
 #[derive(Default)]
 pub(crate) struct AuctionWork {
+    #[cfg(all(test, feature = "rl"))]
+    pub solver_prices: bool,
+    #[cfg(all(test, feature = "rl"))]
+    pub grade_bids: Option<[Bid; 2]>,
     pub joint_ask: bool,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
@@ -834,6 +838,11 @@ pub(super) fn evaluate(
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
     let mut active: Vec<usize> = (0..roots.len()).collect();
+    #[cfg(all(test, feature = "rl"))]
+    if let Some(pair) = work.grade_bids {
+        assert!(plan.review && !alone && pair.iter().all(|bid| roots.contains(bid)));
+        active.retain(|&i| pair.contains(&roots[i]));
+    }
     // The fitted policy compares Vraag with the best of the full menu on
     // common draws. A shortlist would sometimes omit one side of that gap.
     let opening = work.joint_ask && !alone && roots.iter().any(|b| b.action == BidAction::Vraag);
@@ -895,6 +904,8 @@ pub(super) fn evaluate(
                 // Identical terminal contracts share the full trajectory,
                 // never the private information used to reach the bid.
                 let mut outcomes = Vec::new();
+                #[cfg(all(test, feature = "rl"))]
+                let mut solver_outcomes = Vec::new();
                 let weight = if opening {
                     opening::weight(history, deal)?
                 } else {
@@ -947,6 +958,27 @@ pub(super) fn evaluate(
                         });
                     }
                     if let Some(spec) = spec {
+                        #[cfg(all(test, feature = "rl"))]
+                        if work.solver_prices
+                            && matches!(
+                                spec.kind,
+                                ContractKind::VraagWithPartner | ContractKind::VraagAlone
+                            )
+                        {
+                            let value = if let Some(&(_, value)) =
+                                solver_outcomes.iter().find(|&&(s, _)| s == spec)
+                            {
+                                value
+                            } else {
+                                let value = crate::table::selective::solver::auction_price::price(
+                                    spec, *deal,
+                                )?;
+                                solver_outcomes.push((spec, value));
+                                value
+                            };
+                            rows.push((i, value, stands));
+                            continue;
+                        }
                         let won = if let Some((_, won)) = outcomes
                             .iter()
                             .find(|(contract, _)| *contract == spec && continuation.is_none())

@@ -455,3 +455,56 @@ branch IDs per row derived from the opportunity log.
 ```sh
 awk '$1 == "op" {print $2 "-" $3 "-" 53+$2, $2 "-" $3 "-" $6}' freeze.log > pairs.in
 ```
+
+### Equal-time bidding with bounded solver prices
+
+Take 48 distinct natural auction prefixes from the final quarter of the
+synthetic bank. Keep six Vraag opportunities per opening position and
+eight Meegaan opportunities per responder offset. Both contenders use
+the deployed asker and joiner, auction likelihoods, sample seeds,
+private auction replies, screening and confirmation. Each gets one
+second per decision on a single worker. Run both against the same
+public auction and acting hand.
+
+The candidate changes the payout estimate on sampled auctions ending
+in partnered or lone Vraag. It spends up to 4,096 proof nodes on the
+opening, asking for the contract target first. If it has an interval,
+the one-trick perfect-information player advances to six remaining
+tricks. The solver then uses the two-trick lookup with up to 16,384
+proof nodes. On an unfinished tail the one-trick player finishes the
+sample. The final estimate respects the proved opening interval.
+No compatible deal is rejected for being hard to solve.
+
+Lock the bids before assessing them. On the two chosen actions, run
+independent banks of 32 auction-weighted proposals at eight inner
+sweeps each, using private auctions and private card play. Use mean
+seat points as the primary endpoint and paired intervals by role and
+position. Retain agreements. For payout accuracy, compare both
+contenders' forecasts on the same chosen actions to the private
+bank means. Report available samples and effective samples separately.
+
+Run `table::selective::bid_clock::compare` with release Rust tests,
+`rl`, `--ignored`, `--nocapture` and `RAYON_NUM_THREADS=1`.
+Set `SELECTIVE_DEALS` to the sealed synthetic games and
+`WIEZEN_BID_PREFIXES` to a new file.
+
+The reference completed 3,901 weighted layouts and the candidate 4,391
+at 983.1 and 983.8 ms per decision on average. Median effective sample
+counts rose from 12.5 to 18.7 on Meegaan and from 70.8 to 72.5 on Vraag.
+Of 3,609 completed solver prices, 186 opening ranges tightened and none
+became exact. The opening probes used 76% of the recorded solver nodes.
+The six-trick solve completed 3,599 times.
+
+The candidate agreed on all 24 Vraag decisions and 23 of 24 Meegaan
+decisions. Its only change was passing over a standing Vraag that the
+reference joined. Both arms still priced joining above passing. The
+candidate's smaller estimated gap changed the fitted joiner's choice
+on the shared seed. The two private banks both favored joining. Averaged
+over the full panel, the candidate gained −0.061 expected seat points
+per decision with a paired interval of [−0.183, 0]. The one changed
+decision accounts for the entire difference.
+
+Separately, mean absolute payout error on the common set of chosen
+bids was 0.819 points for reference and 1.047 for the candidate.
+Keep the reference auction continuation. This screen found more
+completed layouts with weaker point forecasts and only one bid change.

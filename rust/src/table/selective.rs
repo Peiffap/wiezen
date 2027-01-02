@@ -397,7 +397,8 @@ fn forecasting_weights_cannot_see_other_hands() {
     assert_ne!(w(&g, true), w(&g, false));
 }
 
+mod bid_clock;
 mod compare;
-mod solver;
+pub(crate) mod solver;
 
 pub(crate) mod signals;
