@@ -70,12 +70,37 @@ pub(super) fn select(tree: u64, order: &Order, seat: usize) -> usize {
 
 impl Search {
     pub(super) fn independent(&mut self, p: Position, h: [Hand; 4]) -> Result<Scores, String> {
+        if self.nodes == self.node_cap {
+            return Err(NODE_CAP.into());
+        }
         self.nodes += 1;
         if self.nodes.is_multiple_of(512) {
             budget::check_time()?;
         }
         if p.settled() {
             return p.spec.scores(p.won);
+        }
+        let last = if !self.opening_bounds {
+            None
+        } else if self.single {
+            Some(p.spec.declarer.0)
+        } else {
+            last_contract(p)
+        };
+        if let Some(j) = last {
+            if let Some(winner) = p.current_winner() {
+                if winner.player.0 == j && p.won[j as usize] == p.spec.target {
+                    let higher =
+                        mask(winner.card.suit as usize) & (u64::MAX << (1 + winner.card.index()));
+                    let can_overtake = (0..p.left % 4)
+                        .any(|offset| h[((p.next + offset) & 3) as usize].0 & higher != 0);
+                    if !can_overtake {
+                        let mut won = p.won;
+                        won[j as usize] += 1;
+                        return p.spec.scores(won);
+                    }
+                }
+            }
         }
         let mut key = [0; 2];
         let mut slot = 0;
@@ -105,14 +130,24 @@ impl Search {
                 return Ok(self.exact[slot].points);
             }
         }
-        let legal = p.legal(h[p.next as usize]);
+        let legal = Ranks::default().choices(p.legal(h[p.next as usize]), p.spent);
+        let upper = match last.filter(|_| !self.single) {
+            Some(j) => Some(last_contract_ceiling(p, j)?),
+            None => None,
+        };
+        let preferred = last.map_or(0, |j| useful_replies(p, legal, j));
         let mut best = None;
-        for c in Ranks::default().choices(legal, p.spent).cards() {
+        for c in Hand(preferred)
+            .cards()
+            .chain(Hand(legal.0 & !preferred).cards())
+        {
             let (q, x) = after(p, h, c);
             let scores = self.independent(q, x)?;
             if best.is_none_or(|b| prefer(scores, p.next) > prefer(b, p.next)) {
                 best = Some(scores);
-                if self.single && scores[p.next as usize] > 0 {
+                if (self.single && scores[p.next as usize] > 0)
+                    || upper == Some(scores[p.next as usize])
+                {
                     break;
                 }
             }
@@ -122,5 +157,43 @@ impl Search {
             self.exact[slot] = Outcome { key, points };
         }
         Ok(points)
+    }
+}
+
+fn last_contract(p: Position) -> Option<u8> {
+    let mut live = (0..4).filter(|&j| p.spec.independent[j] && p.won[j] <= p.spec.target);
+    let j = live.next()?;
+    live.next().is_none().then_some(j as u8)
+}
+
+fn last_contract_ceiling(p: Position, j: u8) -> Result<i32, String> {
+    // Other contracts are already lost. Two possible outcome vectors
+    // remain and the actor's settlement distinguishes them exactly.
+    let seat = p.next as usize;
+    let mut won = p.won;
+    won[j as usize] = p.spec.target + u8::from(j != p.next);
+    Ok(p.spec.scores(won)?[seat])
+}
+
+// Try replies that move the current trick toward the acting side's
+// preferred result. Ordering never removes a legal move.
+fn useful_replies(p: Position, legal: Hand, j: u8) -> u64 {
+    let Some(winner) = p.current_winner() else {
+        return 0;
+    };
+    let higher =
+        legal.0 & mask(winner.card.suit as usize) & (u64::MAX << (1 + winner.card.index()));
+    let declarer_winning = if p.next == j {
+        higher
+    } else if winner.player.0 == j {
+        legal.0 & !higher
+    } else {
+        0
+    };
+    let wants_trick = (p.next == j) == (p.won[j as usize] < p.spec.target);
+    if wants_trick {
+        declarer_winning
+    } else {
+        legal.0 & !declarer_winning
     }
 }

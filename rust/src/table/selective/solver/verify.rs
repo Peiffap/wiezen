@@ -83,6 +83,7 @@ fn every_contract_matches_full_legal_play() {
             for i in 0..48 {
                 let (p, h) = case(n, d, i, &mut rng);
                 let mut s = Search::configured(p, 3);
+                s.opening_bounds = true;
                 s.packed = packed::Owners::new(h);
                 s.cash_across_suits = true;
                 let expected = brute(p, h);

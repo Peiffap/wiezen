@@ -1,9 +1,8 @@
 //! Bounded partnership prices for the offline auction clock comparison.
-use super::{after, side, Position, Ranks, Search};
+use super::{after, side, Position, Ranks, Search, NODE_CAP};
 use crate::{budget, contract_utility_value, ContractSpec, Hand, Trick};
 use std::cell::Cell;
 
-pub(super) const NODE_CAP: &str = "auction solver node ceiling";
 const OPEN_NODES: u64 = 4_096;
 const TAIL_NODES: u64 = 16_384;
 
@@ -67,7 +66,7 @@ fn prove(
 
 // One trick of the earlier sampled-deal bidder. This uses all four hands
 // inside the candidate price only. The auction and the judge stay private.
-fn trick(
+pub(super) fn trick(
     pos: Position,
     hands: [Hand; 4],
     mut alpha: i32,

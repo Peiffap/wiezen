@@ -651,3 +651,58 @@ private play completed 87, 114, 208 and 339 respectively. At the
 opening the solver needed its private fallback on 36 of 48 positions.
 This identifies where solver speed still constrains the one-layout
 approach. Evaluate bid and card quality independently of throughput.
+
+### Double dummy from the first trick across all contracts
+
+Compare the private reference with two fixed-layout solvers on the
+same set of legal card groups, at one second per decision. Sample
+compatible hands without replacement and weight each layout using
+the public auction and previously observed card choices. For each
+layout, use the same hands for every candidate move and continuation.
+
+Each solver first tries an exact full-position comparison with a
+12,288-node cap per layout. If it cannot price the whole menu exactly,
+apply the same one-trick perfect-information policy to every move
+until six tricks remain. Then use an exact solver with a 4,096-node
+cap per tail. Finish a capped tail with the one-trick policy. Keep
+these layouts in the weighted comparison and count them separately
+from full exact solves. Neither solver redraws during play.
+
+Test consecutive highest trumps as a lower bound for their owner's
+side. In independent games, order replies toward the outcome of the
+last live contract, and stop proving that branch once its payout is
+known. Validate identical completed payouts on exhaustive short
+positions and matched 250,000-node checks.
+
+Use four first-trick positions, two from tricks two and three, and
+two with eight tricks remaining per contract family. The Solo and
+Solo Slim cases are constructed legality and throughput checks.
+Grade differing choices on 32 fresh layouts with the private player.
+Report weighted and uniform seat-point gaps for the natural deals.
+
+On the 32 natural first-trick positions, the median layout counts were
+86.5 for private play, 785.5 for the previous solver and 844 for the
+optimized solver. The median exact counts for the two solvers were
+7 and 11. The optimized solver completed zero exact layouts on 13
+positions. The fixed-node check solved the same 7 of 32 first-trick
+layouts in both versions. Completed payouts agreed.
+
+The largest exact gain was an Abondance with eight tricks remaining.
+The same fixed-layout comparison took 82,994 nodes before the change
+and 72 after it. In the timed comparison this position accounted
+for 53,958 of the 54,534 added exact layouts on natural deals. The
+chosen card remained the same in all three arms on that position.
+
+Against private play, the optimized solver scored −0.147 expected
+seat points [−0.531, +0.238] per natural position and −0.311 on the
+first-trick subset. Against the previous solver it scored +0.018
+[−0.027, +0.069] across natural positions. Keep the private reference.
+The constructed Solo positions establish solver coverage, with shared
+actor views and controlled strong hands. They remain outside the
+natural strength estimate.
+
+Run `table::selective::compare::opening::compare` with release Rust
+tests, `rl`, `--ignored`, `--nocapture` and one Rayon worker. Use
+`SELECTIVE_DEALS` for the sealed synthetic game bank and
+`WIEZEN_OPENING_PRIOR` for the whitespace-separated indices of
+earlier held-out card decisions.

@@ -8,7 +8,9 @@ use crate::{
 pub(crate) mod auction_price;
 mod endings;
 mod independent;
+pub(in super::super) mod opening_values;
 mod packed;
+pub(super) const NODE_CAP: &str = "solver node ceiling";
 fn table_slot(key: [u64; 2], n: usize) -> usize {
     let mix = key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
     (mix >> (64 - n.trailing_zeros())) as usize
@@ -40,6 +42,7 @@ pub(super) struct Search {
     relative: Vec<u32>,
     packed: Option<packed::Owners>,
     cash_across_suits: bool,
+    opening_bounds: bool,
     trumps: u64,
     team: u8,
     nodes: u64,
@@ -74,6 +77,7 @@ impl Search {
             relative: vec![0; if compact { 4 * 64 * 2 } else { 4 * 8192 }],
             packed: None,
             cash_across_suits: false,
+            opening_bounds: false,
             trumps: pos.spec.trump.map_or(0, |t| mask(t as usize)),
             team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
             nodes: 0,
@@ -188,7 +192,7 @@ impl Search {
     // The returned mask includes every rank above each critical winner.
     fn prove(&mut self, pos: Position, h: [Hand; 4], need: u8) -> Result<(bool, u64), String> {
         if self.nodes == self.node_cap {
-            return Err(auction_price::NODE_CAP.into());
+            return Err(NODE_CAP.into());
         }
         self.nodes += 1;
         if self.nodes.is_multiple_of(512) {
@@ -259,9 +263,25 @@ impl Search {
             }
             // Whichever hand has the highest trump can always win one.
             let trump = live & self.trumps;
-            if trump != 0 && (need == 1 || need == left) {
+            if trump != 0 && (self.opening_bounds || need == 1 || need == left) {
                 let top = 1u64 << (63 - trump.leading_zeros());
                 let winner = (0..4).find(|&p| h[p].0 & top != 0).unwrap();
+                if self.opening_bounds {
+                    // These top trumps have to be played on separate
+                    // tricks by their owner and cannot ever be beaten.
+                    let outside = trump & !h[winner].0;
+                    let sequence = if outside == 0 {
+                        trump
+                    } else {
+                        trump & (u64::MAX << (64 - outside.leading_zeros()))
+                    };
+                    let guaranteed = sequence.count_ones() as u8;
+                    let own = self.ours(winner as u8);
+                    if (own && guaranteed >= need) || (!own && guaranteed > left - need) {
+                        let deps = self.trumps & (u64::MAX << sequence.trailing_zeros());
+                        return Ok((own, deps));
+                    }
+                }
                 if self.ours(winner as u8) && need == 1 {
                     return Ok((true, self.trumps & (u64::MAX << top.trailing_zeros())));
                 }
@@ -415,6 +435,20 @@ impl Search {
             out[i] = self.solve(q, hands)?[p.next as usize];
         }
         Ok(out)
+    }
+
+    pub(super) fn at_opening(p: Position, optimized: bool) -> Self {
+        let mut s = Self::configured(p, 2);
+        s.opening_bounds = optimized;
+        s
+    }
+
+    pub(super) fn tried_nodes(&self) -> u64 {
+        self.nodes
+    }
+
+    pub(super) fn limit_next(&mut self, nodes: u64) {
+        self.node_cap = self.nodes.saturating_add(nodes);
     }
 
     pub(super) fn continuation(&mut self, p: Position, h: [Hand; 4]) -> Result<[i32; 4], String> {
