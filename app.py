@@ -28,7 +28,7 @@ def seat_order(start):
     return [(start + i) % 4 for i in range(4)]
 
 
-def start_new_deal(*, rotate=False, scored=False):
+def start_new_deal(*, rotate=False, scored=False, remaining=None):
     live_advice.discard(state)
     if rotate:
         if not archive_review(
@@ -44,6 +44,7 @@ def start_new_deal(*, rotate=False, scored=False):
                 if state.base_contract
                 else None,
                 contract="Redeal",
+                remaining=remaining,
                 side=[],
                 scores=[0] * 4,
                 trump=None,
@@ -55,7 +56,8 @@ def start_new_deal(*, rotate=False, scored=False):
             )
         ):
             return
-    state.pop("previous_turned", None)
+    for key in ("previous_turned", "resolved", "bid_order", "payout_fixed"):
+        state.pop(key, None)
     if rotate or scored:
         state.dealer = next_seat(state.dealer)
     if scored:
@@ -68,6 +70,9 @@ def start_new_deal(*, rotate=False, scored=False):
         played_records=[],
         opening_trump=None,
         redo_cards=[],
+        redo_advice=[],
+        past_steps=[],
+        future_steps=[],
         play_revision=0,
         entry_revision=0,
         trick=[],
@@ -150,6 +155,7 @@ def record_exchange():
     for card, owner in state.refused:
         st.caption(f"{players[owner]} refused and keeps {card_name(card)}.")
     if st.button("Keep the turned-up card"):
+        manual_entry.remember("Keep turned card")
         state.phase = "play"
         st.rerun()
     owner = st.selectbox(
@@ -199,6 +205,9 @@ def record_exchange():
         except ValueError as exc:
             st.error(str(exc))
         else:
+            manual_entry.remember(
+                ("Refuse " if refuse else "Exchange ") + card_name(card)
+            )
             if refuse:
                 state.refused.append((card, owner))
                 state.pop("draft_requested", None)
@@ -213,6 +222,7 @@ def record_exchange():
         if result is None:
             start_new_deal(rotate=True)
         else:
+            manual_entry.remember("Withdraw from Miserie")
             state.dealer_withdrew = True
             start_contract(result)
         st.rerun()
@@ -276,7 +286,13 @@ def assist():
             state.dealer = state.get("draft_dealer", state.dealer)
             state.phase = "players"
             st.rerun()
-        if state.phase not in ("players", "hand", "resolve", "ask_alone") and st.button(
+        if state.phase not in (
+            "players",
+            "hand",
+            "resolve",
+            "ask_alone",
+            "redeal_hands",
+        ) and st.button(
             "Abandon game & redeal",
             help="No score is applied. The same dealer deals again.",
         ):
@@ -293,6 +309,31 @@ def assist():
             )
         if error := state.pop("archive_error", None):
             st.warning(f"Could not archive this review. {error}")
+
+    redo = False
+    if state.phase != "players" and (
+        state.played or state.redo_cards or state.past_steps or state.future_steps
+    ):
+        left, right = st.columns(2)
+        if state.played:
+            seat, last = state.played_records[-1]
+            left.button(
+                f"Undo {pname(seat)} · {card_name(last)}",
+                key="undo_card",
+                on_click=practice.undo_play,
+                shortcut="ArrowLeft",
+            )
+        else:
+            manual_entry.step_button(left, True)
+        if state.redo_cards:
+            seat, card = state.redo_cards[-1]
+            redo = right.button(
+                f"Redo {pname(seat)} · {card_name(card)}",
+                key="redo_card",
+                shortcut="ArrowRight",
+            )
+        else:
+            manual_entry.step_button(right, False)
 
     # Deal and own hand
     if state.phase == "hand":
@@ -326,6 +367,7 @@ def assist():
                         f"Enter exactly 13 cards (currently {len(cards)})."
                     )
                 state.dealer = dealer_idx
+                manual_entry.remember("Save hand")
                 state.your_hand = cards
                 previous = state.pop("previous_turned", None)
                 if previous in rules.DECK and (previous in cards) == (dealer_idx == 0):
@@ -386,6 +428,9 @@ def assist():
                 except ValueError as exc:
                     st.error(str(exc))
                     return None
+                manual_entry.remember(
+                    "No Troel" if finish else f"{pname(seat)} · {declaration}"
+                )
                 state.declarations = declarations
                 if len(declarations) == 4:
                     if announced:
@@ -427,6 +472,7 @@ def assist():
             except ValueError as exc:
                 st.error(str(exc))
                 return None
+            manual_entry.remember(f"Partner · {pname(partner)}")
             state.troel_partner = partner
             state.phase = "resolve"
             st.rerun()
@@ -449,6 +495,7 @@ def assist():
                 if len(cards) != 1:
                     raise ValueError("Enter exactly one card.")
                 rules.validate_turned(state.your_hand, state.dealer, cards[0])
+                manual_entry.remember(f"Turn up {card_name(cards[0])}")
                 state.turned_card = cards[0]
                 state.phase = "troel"
                 st.rerun()
@@ -493,6 +540,7 @@ def assist():
                 )
             if action.startswith("Abondance") or action == "Solo":
                 detail["trump"] = suit
+            manual_entry.remember(f"{pname(seat)} · {action}")
             if seat == 0:
                 live_advice.log_bid(state)
             state.bids.append({"seat": seat, "action": action, **detail})
@@ -508,9 +556,16 @@ def assist():
             accept = st.button(f"Confirm {pname(asker)} plays Vraag alone")
             decline = st.button("Decline Vraag and redeal with the next dealer")
         if accept or clicked == "Play alone":
+            manual_entry.remember("Play alone")
             live_advice.log_bid(state)
             state.confirmed_alone = True
             state.phase = "resolve"
+            st.rerun()
+        if st.button("Decline and enter hands for review"):
+            manual_entry.remember("Decline Vraag")
+            live_advice.log_bid(state)
+            live_advice.discard(state)
+            state.phase = "redeal_hands"
             st.rerun()
         if decline or clicked == "Pass & redeal":
             live_advice.log_bid(state)
@@ -535,6 +590,11 @@ def assist():
             if st.button("Redeal with the next dealer", type="primary"):
                 start_new_deal(rotate=True)
                 st.rerun()
+            if st.button("Enter hands for bidding review"):
+                manual_entry.remember("Enter hands")
+                live_advice.discard(state)
+                state.phase = "redeal_hands"
+                st.rerun()
         elif result["contract"] in ("Troel", "Troela") and state.troel_partner is None:
             state.phase = "troel_partner"
             st.rerun()
@@ -544,6 +604,37 @@ def assist():
         else:
             state.resolved = result
             start_contract(result)
+            st.rerun()
+
+    if state.phase == "redeal_hands":
+        st.subheader("Redeal · Bidding review")
+        st.write(
+            f"No points scored. {pname(next_seat(state.dealer))} deals next. "
+            "Enter any two other hands to fill in the last one. "
+            "After saving, choose Review last deal to see all four players’ bids."
+        )
+        st.write("**Your hand**  " + " ".join(map(card_name, state.your_hand)))
+        entries = manual_entry.hand_fields([1, 2, 3], pname)
+        remaining = None
+        try:
+            remaining = manual_entry.redeal_hands(entries)
+        except ValueError as exc:
+            st.error(str(exc))
+        if remaining:
+            for seat in entries:
+                st.write(
+                    f"**{pname(seat)}**  " + " ".join(map(card_name, remaining[seat]))
+                )
+        if (
+            st.button(
+                "Save hands and redeal", type="primary", disabled=remaining is None
+            )
+            and remaining
+        ):
+            start_new_deal(rotate=True, remaining=remaining)
+            st.rerun()
+        if st.button("Skip hand entry and redeal"):
+            start_new_deal(rotate=True)
             st.rerun()
 
     if state.phase == "exchange":
@@ -561,31 +652,7 @@ def assist():
                 + " ".join(map(card_name, state.your_hand))
             )
         seats = [seat for seat in declarers if seat]
-        if state.dealer in seats:
-            state.setdefault(f"expose_{state.dealer}", state.turned_card)
-        seat = (
-            st.radio(
-                "Assign cards to",
-                seats,
-                format_func=pname,
-                horizontal=True,
-                key="draft_expose_seat",
-            )
-            if len(seats) > 1
-            else seats[0]
-        )
-        manual_entry.picker(
-            f"expose_{seat}", seat, f"Exposed hand · {pname(seat)}", seats=seats
-        )
-        entries = {
-            seat: st.text_input(
-                f"{pname(seat)}'s 13 exposed cards",
-                key=f"expose_{seat}",
-                placeholder="H9 HJ HA C2 C10 CQ DK D8 S3 S9 SJ SQ SA",
-            )
-            for seat in declarers
-            if seat != 0
-        }
+        entries = manual_entry.hand_fields(seats, pname)
         if st.button("Record exposed hands", type="primary"):
             try:
                 exposed = {
@@ -602,29 +669,10 @@ def assist():
             except ValueError as exc:
                 st.error(str(exc))
             else:
+                manual_entry.remember("Reveal hands")
                 state.open_hands = exposed
                 state.phase = "play"
                 st.rerun()
-
-    # Corrections stop at the start of play or a confirmed settlement.
-    redo = False
-    if state.phase in ("play", "score") and (state.played or state.redo_cards):
-        undo_col, redo_col = st.columns(2)
-        if state.played:
-            seat, last = state.played_records[-1]
-            undo_col.button(
-                f"Undo {pname(seat)} · {card_name(last)}",
-                key="undo_card",
-                on_click=practice.undo_play,
-                shortcut="ArrowLeft",
-            )
-        if state.redo_cards:
-            seat, card = state.redo_cards[-1]
-            redo = redo_col.button(
-                f"Redo {pname(seat)} · {card_name(card)}",
-                key="redo_card",
-                shortcut="ArrowRight",
-            )
 
     # Play phase
     if state.phase == "play":
@@ -668,8 +716,13 @@ def assist():
                 answer = live_advice.finish(state)
                 if state.redo_cards and state.redo_cards[-1] == (expected, card):
                     state.redo_cards.pop()
+                    previous = state.redo_advice.pop()
+                    if previous and not answer:
+                        state.decision_log.append(previous)
                 else:
                     state.redo_cards.clear()
+                    state.redo_advice.clear()
+                state.future_steps.clear()
                 if expected == 0 and answer:
                     recommendations, metadata = answer
                     state.decision_log.append(

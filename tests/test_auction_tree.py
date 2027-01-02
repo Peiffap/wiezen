@@ -439,3 +439,31 @@ def test_exhaustive_auction_bypasses_adaptive_and_reference_shortlists():
             and r["evaluated_samples"] == r["samples"] == r["initial_samples"] > 0
             for r in rows
         )
+
+
+@native
+def test_trained_joiner_in_live_and_player_review_only():
+    import practice_review
+
+    hands = {i: [s + r for r in strategy.RANKS] for i, s in enumerate("HCDS")}
+    args = dict(
+        hand=hands[0],
+        dealer=2,
+        turned_card="D2",
+        bids=[dict(seat=3, action="Vraag")],
+        time_budget=0.25,
+        seed=3,
+    )
+    for focus in [None, "Pass"]:
+        rows = strategy.auction_tree_advice(**args, focus=focus)
+        options = practice_review._options(rows)
+        (choice,) = [o for o in options if o["meegaan_probability"] is not None]
+        assert 0 < choice["meegaan_probability"] < 1
+        assert choice["name"] in (
+            "Meegaan",
+            next(o["name"] for o in options if o["name"] != "Meegaan"),
+        )
+        assert all(o["vraag_probability"] is None for o in options)
+    for extra in [dict(fixed_hands=strategy._hands(hands)), dict(ordered_auction=True)]:
+        rows = strategy.auction_tree_advice(**args, focus="Pass", **extra)
+        assert not any("meegaan_probability" in row for row in rows)

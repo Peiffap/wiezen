@@ -17,12 +17,18 @@ impl Profile {
     };
 }
 
-// Apply only to the actual bidder's first opportunity, after pricing.
-// The frozen joint policy chooses between Vraag and the best alternative. The
+// Apply the fitted rules once at the decision root after pricing. The
 // order and paired comparisons still describe the raw search estimates.
 fn ask_probability(tricks: f64, margin: f64) -> f64 {
     let log_odds = (tricks - 5.5) / 0.6 + 0.5 * margin;
     1. / (1. + (-log_odds).exp())
+}
+
+// Held-out responder fit. Compare joining against the first ranked
+// non-join, which can be a higher bid. This does not change how a
+// hypothetical bidder prices the other players' subsequent turns.
+fn join_probability(tricks: f64, margin: f64) -> f64 {
+    1. / (1. + ((2.5 - tricks) / 0.6 - 0.125 * margin).exp())
 }
 
 pub(crate) fn select(
@@ -31,24 +37,45 @@ pub(crate) fn select(
     seed: u64,
     rows: &mut [BidResult],
 ) -> Result<usize, String> {
-    let Some(ask) = rows
-        .iter()
-        .position(|r| r.bid.action == BidAction::Vraag && r.redeal.is_none())
-    else {
+    let Some(target) = rows.iter().position(|r| {
+        r.redeal.is_none() && matches!(r.bid.action, BidAction::Vraag | BidAction::Meegaan)
+    }) else {
         return Ok(0);
     };
-    let other = usize::from(ask == 0);
+    if rows.len() == 1 {
+        return Ok(0);
+    }
+    let joining = rows[target].bid.action == BidAction::Meegaan;
+    let other = usize::from(target == 0);
     let tricks = potential(state, 0, hand)?;
-    let probability = ask_probability(tricks, rows[ask].stats.mean() - rows[other].stats.mean());
-    // Separate stream for the bidder's choice, independent of hidden deals.
-    let mut coin = StdRng::seed_from_u64(seed ^ 0xb61c_5fd2_429e_a307);
+    let margin = rows[target].stats.mean() - rows[other].stats.mean();
+    let (probability, salt) = if joining {
+        (join_probability(tricks, margin), 0x7d45_d794_e92a_03c1)
+    } else {
+        (ask_probability(tricks, margin), 0xb61c_5fd2_429e_a307)
+    };
+    // Mark one recommendation without moving the raw estimates or changing
+    // the paired comparisons. A replay can display both independently.
+    let mut coin = StdRng::seed_from_u64(seed ^ salt);
     let index = if coin.random::<f64>() < probability {
-        ask
+        target
     } else {
         other
     };
-    rows[index].vraag_probability = Some(probability);
+    if joining {
+        rows[index].meegaan_probability = Some(probability);
+    } else {
+        rows[index].vraag_probability = Some(probability);
+    }
     Ok(index)
+}
+
+#[test]
+fn joining_uses_the_frozen_responder_fit() {
+    assert_eq!(join_probability(2.5, 0.), 0.5);
+    assert!((join_probability(3.1, 0.) - 0.7310585786300049).abs() < 1e-14);
+    assert!((join_probability(1.9, 8.) - 0.5).abs() < 1e-14);
+    assert!(join_probability(3., -8.) < 0.5);
 }
 
 #[test]

@@ -325,7 +325,7 @@ of unseen cards a distinct index. It spreads samples across this index
 space and keeps the auction evidence weights unchanged. Private searches
 inside each sampled deal and the live assistant use the ordinary sampler.
 
-Private rollouts records `AUCTION_POLICY="selective_vraag_v2"`. When
+Private rollouts records `AUCTION_POLICY="selective_vraag_v2_meegaan_v1"`. When
 Vraag is legal, use the full menu on shared draws. Weight each earlier
 pass by the probability of declining to ask times the conditional
 probability of passing over all higher bids. The latter is a frozen
@@ -348,7 +348,18 @@ with `WIEZEN_PRINT_PASS_FIT=1` and the original synthetic auction input
 (SHA-256 `497d1f82d1ad90699396d6dd68bcd41b921e074db4d46c186a9e64e3ff733910`).
 The position benchmark's `signal_only` control keeps the former bidder.
 
-After another player asks, retain `vraag_signal_v1` response pricing.
+When Meegaan is available, use the same twelve-trial personal trick
+feature T for the responding hand. After ordinary screening and
+confirmation, D is the estimated points for Meegaan less the first
+ranked nonjoin, including higher bids. Choose Meegaan with probability
+`sigmoid((T − 2.5) / 0.6 + 0.125 × D)`. Otherwise choose that alternative.
+The chosen row carries `meegaan_probability`, even when passing or
+overcalling. This is the fitted responder from the joint optimisation.
+Use one independent seeded choice per actual reference bid or player-view
+review. Keep the point order and paired grading independent of this draw.
+Historical reviews keep their recorded choices.
+
+Inside simulations, retain `vraag_signal_v1` response pricing.
 Each extra estimated trick doubles the relative likelihood of a proposed
 asker hand, alongside other bid evidence. Actual-deal review omits
 likelihood weighting. The ordered and uniform controls retain their own

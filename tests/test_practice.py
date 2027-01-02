@@ -444,3 +444,62 @@ def test_play_reload_independent_settings_and_new_session(archive):
     assert card["session_id"] == old.session_id
     archive(app, card["key"])
     assert len(app.get("download_button")) == 2
+
+
+@requires_table
+def test_practice_undo_restores_the_bot_reply_and_rejects_stale_events():
+    t = native.PracticeTable(0, 3, [("rust_a", 40, 100, None)] * 3)
+    start = t.view()
+    assert not t.can_undo() and not t.can_redo()
+    t.act(0, 53)
+    t.advance(1)
+    reply = t.view()
+    t.undo(2)
+    assert t.view() == dict(start, version=3)
+    assert t.can_redo() and not t.can_undo()
+    with pytest.raises(ValueError):
+        t.act(0, 52)
+    with pytest.raises(ValueError):
+        t.redo(2)
+    with pytest.raises(ValueError):
+        t.completed_hands()
+    t.redo(3)
+    assert t.view() == dict(reply, version=4)
+    t.undo(4)
+    t.act(5, 79)
+    assert not t.can_redo()
+    play = t.view()
+    t.act(6, play["menu"][0][0])
+    t.undo(7)
+    assert t.view() == dict(play, version=8)
+    t.undo(8)
+    assert t.view() == dict(start, version=9)
+    t.redo(9)
+    assert t.view() == dict(play, version=10)
+
+
+@requires_table
+def test_play_controls_restore_a_bid_without_replaying_the_component(monkeypatch):
+    from types import SimpleNamespace
+
+    event = {}
+    monkeypatch.setattr(practice, "board", lambda **kw: SimpleNamespace(move=event))
+    app = AppTest.from_file(str(APP), default_timeout=30).run()
+    app.segmented_control(key="practice_page").select("Play").run()
+    table = native.PracticeTable(0, 3, [("rust_a", 40, 100, None)] * 3)
+    app.session_state["practice_match"] = dict(
+        table=table,
+        picks=[(practice.RUST_PLAYER, 250, 2000)] * 3,
+        seed=0,
+        totals=[0] * 4,
+        number=1,
+        key="undo",
+    )
+    event.update(token="undo-0", action=79)
+    app.run()
+    assert table.view()["phase"] == "Play"
+    app.button(key="undo_undo-1").click().run()
+    assert table.view()["phase"] == "Auction"
+    app.button(key="redo_undo-2").click().run()
+    assert table.view()["phase"] == "Play" and not app.exception
+    assert not practice_review.cards(practice_review.HISTORY)

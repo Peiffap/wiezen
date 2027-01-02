@@ -12,20 +12,25 @@ if those are their hands? We can change either answer independently.
 | **Auction-weighted rollouts** (formerly Ordered bids v2, `ordered_outer_v2`) | Rates each possible deal by replaying the other players' earlier auction choices from their own seats. Uses those weights in both bidding and card play. An experimental Review option on supported builds. |
 | **Network-guided search** | A trained network suggests moves and estimates points during a search. Play shows this option when a compatible checkpoint is available. |
 
-### How the trained asker chooses
+### How the trained asker and joiner choose
 
 While Vraag is available, **Private rollouts** compares it with the best
 alternative on the same sampled deals. The bidder estimates how many tricks
 its own hand could contribute with a partner. A stronger hand or a larger
 points advantage makes an invitation more likely. Each earlier pass changes
-the odds of the hidden hands and slightly raises the bar for asking. The
+the odds of the hidden hands used to estimate the points gap. The
 bidder can invite even when another option has a small lead in raw points.
 There is no required 5/3 split.
 
-After a Vraag, the existing responder still gives more weight to stronger
-possible hands for the asker. It can pass, join or overcall. The choice of
-card is unchanged. Review sorts the options by estimated points. The
-player's private recommendation can differ from the top row. A review
+After a Vraag, the responder gives more weight to stronger possible
+hands for the asker. The trained joiner weighs its own estimated
+contribution and the points advantage of joining over the best other
+bid. At equal points, 2.5 estimated tricks gives a 50% chance of joining.
+If it declines, it chooses the best alternative, which may be an overcall.
+
+Card play is unchanged. Review shows the trained choice and its policy's
+selection probability for Vraag or Meegaan separately from the point
+ranking. A new review can sample a different choice from the live one. A review
 with all the actual hands supplied is a separate hindsight view.
 
 ## Experimental choices

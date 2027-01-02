@@ -39,9 +39,9 @@ for changes to a running table.
 
 ## Current reference
 
-Rust A now treats [Vraag](DECISIONS.md#reference-for-vraag)
-as evidence of strength and anticipates that interpretation when asking.
-Evaluate both roles on unseen deals and check human choices separately.
+[Private rollouts](PLAYER_MODELS.md) uses the longer-trained Vraag bidder
+and the jointly trained Meegaan responder. Their current choices can
+differ from the highest estimated payout. See the [decision record](DECISIONS.md#reference-for-invitations-and-replies).
 
 The Rust full-rollout reference runs live advice, postgame analysis and
 the default practice seats. Its [search optimizations](SEARCH_PERFORMANCE.md)
@@ -60,29 +60,42 @@ informative and uninformative auctions at comparable total cost. Historical tria
 
 ## Recommended next work
 
-1. **Confirm forecast gaps at longer clocks.** The [forecast audit](FORECAST_AUDIT.md)
-   separates sampling noise from uncertainty about a bidder's holding.
-   Play new rotations with longer clocks for all seats before tuning.
-   Measure the same actions even if either version would pass. Test bid
-   inference during play separately from changes to private search effort.
-   Preserve unjoined Vraag and overcall diagnostics.
-2. **Broaden independent checks.** Enumerate small endgames to verify sampling
+1. **Plan across tricks and check Review grades.** A lead or ruff can look
+   poor if the same player mishandles the next lead in simulation. On fresh
+   Abondance deals compare ordinary continuations with a fresh private
+   search on later turns. Test trump removal, side-suit development and
+   keeping an entry. For Troel compare cashing more known winners with
+   switching suits. Report expected seat points, contract success and
+   the chance of a sweep separately. Include other contracts and defenders.
+   Flag grades that reverse under equally plausible continuations for study.
+2. **Price bids using partner behaviour.** Model likely asks, joins, passes,
+   overcalls, solo decisions and redeals inside each simulated auction.
+   Check the recommendation against the estimated seat points. At the
+   transition to play, compare estimates on identical information first,
+   then add the rest of the auction and the opening lead separately.
+   Check held-out human decisions, including declined offers and all-pass
+   deals. Report opportunity counts, predicted and observed frequencies
+   and outcomes by role. See the [forecast audit](FORECAST_AUDIT.md).
+3. **Validate both changes.** Pair by original deal under equal clocks,
+   including unchanged decisions. Preserve each actor's information and
+   the same outer deal throughout a trajectory. Keep exploratory lines
+   separate from held-out tests and report uncertainty and adverse cases.
+   Use [paired seat points](EVALUATION.md#default-score-for-card-decisions)
+   and the [reference criteria](EVALUATION.md#choosing-the-reference)
+   before promotion.
+4. **Broaden independent checks.** Enumerate small endgames to verify sampling
    weights and candidate values exactly. Add shared deal fixtures for all
    contracts, seat rotations and the public PyO3 interface. Retain the
    current score vectors as an independent oracle.
-3. **Reduce drift.** Native bidding rules, settlement and evidence checks now
+5. **Reduce drift.** Native bidding rules, settlement and evidence checks now
    live outside the PyO3 exports. Investigate deriving resolved contracts
    directly from typed bids and validating manual records once on import.
    Keep native replay parity checks for exposed hands, refusals, swaps and
    multi-declarer contracts. Keep ratings anchored to a fixed opponent pool.
-4. **Review Piccolo's reward.** Compare opportunities, bid frequencies and
+6. **Review Piccolo's reward.** Compare opportunities, bid frequencies and
    points per deal with Abondance 9 and 10. Revisit the five-point stake
    only if sustained results suggest it rewards or penalizes Piccolo too much.
-5. **Evaluate advice before tuning it.** Measure bidder behavior and calibration
-   on independent deals. The simulated asker can decline an
-   unjoined Vraag. Compare private search budgets
-   and report uncertainty by shuffle before making strategy claims.
-6. **Consider storage changes only if needed.** The app is for one local
+7. **Consider storage changes only if needed.** The app is for one local
    server. Concurrent processes, persistent in-progress deals or name changes
    would need explicit identity and storage decisions.
 

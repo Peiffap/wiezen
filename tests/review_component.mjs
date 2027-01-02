@@ -912,3 +912,20 @@ test("replay invalidates a pass only when a new bidding round is revealed", () =
   click({to: 1});
   assert.doesNotMatch(root.innerHTML, /Pass · superseded/);
 });
+
+test("the trained joiner is separate from point ordering and actual-deal review", () => {
+  const { root, data, paint, click } = fixture();
+  const turn = data.events[0];
+  turn.analysis.options = [
+    { name: "Meegaan", ev: 1, meegaan_probability: 0.73 },
+    { name: "Pass", ev: 2 },
+    { name: "Miserie", ev: -3 },
+  ];
+  turn.fixed.options = turn.analysis.options;
+  paint();
+  assert.match(root.innerHTML, /Trained bidder · Meegaan/);
+  assert.match(root.innerHTML, /Meegaan selection probability 73/);
+  assert.match(root.innerHTML, /<tbody>.*Pass.*Meegaan.*Miserie.*<\/tbody>/s);
+  click({ mode: "fixed" });
+  assert.doesNotMatch(root.innerHTML, /Trained bidder/);
+});

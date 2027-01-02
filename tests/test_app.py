@@ -261,6 +261,49 @@ def test_unjoined_vraag_and_all_pass(decision):
     assert not app.session_state["bids"]
 
 
+@pytest.mark.parametrize("declined", [False, True])
+def test_assist_redeal_bidding_review(declined):
+    app = ordinary_auction()
+    key = app.session_state["manual_key"]
+    for action in ("Vraag" if declined else "Pass", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    click(
+        app,
+        "Decline and enter hands for review"
+        if declined
+        else "Enter hands for bidding review",
+    )
+    assert app.session_state["phase"] == "redeal_hands"
+    assert not practice_review.status(practice_review.HISTORY)
+    hands = [HEARTS.replace("H", suit) for suit in "HCDS"]
+    app.text_input(key="expose_1").input(hands[1]).run()
+    app.text_input(key="expose_2").input(hands[1]).run()
+    assert (
+        app.error
+        and next(b for b in app.button if b.label == "Save hands and redeal").disabled
+    )
+    app.text_input(key="expose_2").input(hands[2]).run()
+    assert not app.error
+    click(app, "Save hands and redeal")
+    assert app.session_state["dealer"] == 1
+    assert app.session_state["game_no"] == 1
+    assert practice_review.status(practice_review.HISTORY) == {key: "queued"}
+    game = practice_review.selected(practice_review.HISTORY, key)["game"]
+    assert game["scores"] == [0] * 4 and not game["records"] and not game.get("open")
+    assert list(practice_review.automatic_seats(game)) == list(range(4))
+    for seat in range(4):
+        turns = list(practice_review.decisions(game, seat))
+        assert len(turns) == 1 + (declined and seat == 1)
+        for turn in turns:
+            assert set(turn.inputs["hand"]) == set(hands[seat].split())
+            assert "fixed_hands" not in turn.inputs
+            assert (
+                len(practice_review._fixed_turn(game, turn).inputs["fixed_hands"]) == 4
+            )
+    click(app, "Review last deal")
+    assert not app.error
+
+
 # The two full deals rerun app.py for every card. All output is explicit, so
 # skip Streamlit's rewrite of bare expressions during these long sequences.
 @patch_config_options({"runner.magicEnabled": False})
@@ -1092,6 +1135,38 @@ def test_assist_projects_bidder_and_ordered_menu_once(monkeypatch, auction_proje
     assert auction_projections == [1]
 
 
+def test_assist_bid_draw_changes_by_deal_and_turn_but_survives_refresh(monkeypatch):
+    seeds = []
+    monkeypatch.setattr(
+        live_advice, "_advise", lambda *a, **kw: seeds.append(kw["seed"])
+    )
+    state = SimpleNamespace(
+        manual_key="manual-1",
+        phase="auction",
+        bids=[],
+        bid_seconds=30,
+        auto_bids=False,
+        your_hand=rules.HEARTS,
+        dealer=3,
+        turned_card="C2",
+        bid_order=[0, 1, 2, 3],
+        base_contract=None,
+        troel_leader=None,
+    )
+    live_advice.auction_adviser(state)
+    state.bid_seconds = 60
+    live_advice.auction_adviser(state)
+    state.manual_key = "manual-2"
+    live_advice.auction_adviser(state)
+    state.bids = [dict(seat=0, action="Vraag")] + [
+        dict(seat=p, action="Pass") for p in (1, 2, 3)
+    ]
+    state.phase = "ask_alone"
+    live_advice.auction_adviser(state)
+    assert seeds[0] == seeds[1] and len(set(seeds)) == 3
+    assert all(0 <= seed < 2**64 for seed in seeds)
+
+
 def test_recommendation_is_separate_from_points_order(monkeypatch):
     messages = []
     monkeypatch.setattr(live_advice.st, "caption", messages.append)
@@ -1102,7 +1177,11 @@ def test_recommendation_is_separate_from_points_order(monkeypatch):
     assert not messages
     second["vraag_probability"] = 0.0
     assert live_advice.suggested_bid(rows) is second
-    assert len(messages) == 1
+    assert len(messages) == 1 and "Vraag 0%" in messages[0]
+    del second["vraag_probability"]
+    second["meegaan_probability"] = 0.6
+    assert live_advice.suggested_bid(rows) is second
+    assert "Meegaan" in messages[-1] and "60%" in messages[-1]
     assert rows == [best, second]
 
 
@@ -1125,7 +1204,61 @@ def test_other_players_exchange_and_refusal(monkeypatch):
     state = app.session_state
     assert state["refused"] == [("C4", 1)]
     assert state["exchange"] == ("S2", "D5", 2)
+    app.button(key="undo_step").click().run()
+    assert state["phase"] == "exchange" and state["exchange"] is None
+    assert state["refused"] == [("C4", 1)]
+    app.button(key="undo_step").click().run()
+    assert not state["refused"]
+    for _ in range(2):
+        app.button(key="redo_step").click().run()
+    assert state["phase"] == "play" and state["exchange"] == ("S2", "D5", 2)
     assert set(state["your_hand"]) == set(rules.HEARTS)
     for card, owner in [("C4", 1), ("S2", 2), ("D5", 3)]:
         for actor in (1, 2, 3):
             assert (card in practice.possible_cards(state, actor)) == (owner == actor)
+
+
+def test_assist_history_crosses_auction_and_restores_the_card_branch():
+    app = ordinary_auction()
+    state = app.session_state
+    for action in ("Vraag", "Meegaan", "Pass", "Pass"):
+        bid(app, action)
+    play(app, "C2")
+    app.button(key="undo_card").click().run()
+    auction = list(state["bids"])
+    for _ in range(3):
+        app.button(key="undo_step").click().run()
+    assert state["phase"] == "auction" and state["bids"] == auction[:1]
+    assert not state["contract"] and not state["partner"]
+    assert "Meegaan" in app.selectbox[0].options
+    for _ in range(3):
+        app.button(key="redo_step").click().run()
+    assert state["phase"] == "play" and state["bids"] == auction
+    app.button(key="redo_card").click().run()
+    assert state["played"] == ["C2"]
+    app.button(key="undo_card").click().run()
+    for _ in range(3):
+        app.button(key="undo_step").click().run()
+    bid(app, "Pass")
+    assert not state["future_steps"] and not state["redo_cards"]
+    assert not app.exception
+
+
+def test_assist_history_declarations_and_unjoined_auction():
+    app = deal()
+    click(app, "Everyone says No Troel")
+    app.button(key="undo_step").click().run()
+    assert app.session_state["phase"] == "troel"
+    assert not app.session_state["declarations"]
+    app.button(key="redo_step").click().run()
+    for action in ("Vraag", "Pass", "Pass", "Pass"):
+        bid(app, action)
+    assert app.session_state["phase"] == "ask_alone"
+    click(app, "Decline and enter hands for review")
+    for phase in ("ask_alone", "auction"):
+        app.button(key="undo_step").click().run()
+        assert app.session_state["phase"] == phase
+    for phase in ("ask_alone", "redeal_hands"):
+        app.button(key="redo_step").click().run()
+        assert app.session_state["phase"] == phase
+    assert not app.exception

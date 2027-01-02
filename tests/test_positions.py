@@ -396,7 +396,7 @@ def test_adaptive_auction_charges_only_survivors_and_leaves_review_complete():
                 assert row["confirm_n"] == trial["confirmations"]
     assert sum(bool(r["confirm_n"]) for r in trace) == 4
 
-    assert native.AUCTION_POLICY == "selective_vraag_v2"
+    assert native.AUCTION_POLICY == "selective_vraag_v2_meegaan_v1"
     control = run("fixed_shortlist")
     control_rows = control.pop("bid_trace")
     assert control == run("fixed_shortlist", trace=False)

@@ -20,6 +20,30 @@ seat points than deployment on 72 synthetic decisions, with a paired
 95% interval from −0.289 to +0.029. Keep the table in the experimental
 solver and retain private play for advice, bots and review.
 
+
+## Undo and redo within a live deal
+
+Assist steps through confirmed inputs, including declarations, auction
+rounds, the decision to play alone, exchanges, open hands and cards.
+Undoing the final bid reopens the auction even after it started play.
+Use Undo and Redo on the table or the left and right arrow keys.
+A different move discards the old future. Invalid inputs leave it intact.
+
+In Play, undo returns to the last human turn. Redo restores the same bot
+responses and advice without running another search. Rust retains the
+hidden cards and random stream. The player can remember information seen
+before undoing, so this is a practice tool. Settlement ends this history.
+Neither table rewrites an archived deal or reverses a session reset.
+
+## Review the auction after a redeal
+
+When everyone passes or an unjoined asker declines, Assist can record
+the other hands before rotating the dealer. Two more complete hands
+identify the fourth. Review can then analyse every bidder from their
+own perspective and separately show the actual deal. The revealed
+cards stay out of public bidding history. Skipping entry keeps the
+usual redeal. Neither path changes scores or the game number.
+
 ## Compare card choices from the acting player's view
 
 Use [paired expected seat points](EVALUATION.md#default-score-for-card-decisions)
@@ -27,9 +51,34 @@ for new card-decision benchmarks. A move can be reasonable even if the
 particular hidden deal punishes it. Keep actual game results and the
 unweighted comparison visible. This changes offline evaluation only.
 
-## Reference bidder for invitations
+## Reference for invitations and replies
 
-Use the longer-trained asker (`selective_vraag_v2`) with the existing
+Keep the longer-trained Vraag policy and private card play. Use the
+Meegaan rule from the 4,096-opportunity joint fit for the actual
+responder. Preserve the previous reference at `d2d096f`. The fitted
+asker was not promoted. Preserve expected-point grading, with the
+trained choice shown separately in new player-view reviews.
+
+On 4,096 held-out openings, changing one responder gained 0.02279 points
+per potential responder across 16 simulated styles (paired 97.5% interval
++0.00553 to +0.04004). Most of the gain came after three passes. With
+all responders switched, 74.6% of invitations found partners versus
+50.2%, and 76.6% of partnerships that stood made the contract versus
+73.5%. These are different sets of partnerships. On 96 fresh late
+invitations at one second per response, the change in points was
+−0.016 (95% interval −0.352 to +0.320). The change prioritises the
+larger screen and partnership behaviour. Human transfer remains untested.
+
+Assist derives the auction search seed from its random deal identifier,
+phase and bid count. Using one constant seed across deals had effectively
+turned both fitted probabilities into fixed thresholds. Refreshing the
+same decision preserves the draw while additional search may change
+the estimates. Show how often the bidder would choose Vraag or Meegaan
+separately from the chance of gaining points.
+
+### Previous asker decision
+
+The longer-trained asker (`selective_vraag_v2`) retained the previous
 responder and private card play. On 16,384 fresh deals against the previous
 reference, changing one seat gained 0.01197 points per randomly assigned
 seat per deal (paired 95% interval +0.00949 to +0.01444). This includes

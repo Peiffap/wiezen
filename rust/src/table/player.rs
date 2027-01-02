@@ -202,13 +202,22 @@ fn rust_a_uses_the_same_auction_policy_by_name_and_duel_mode() {
 }
 
 #[test]
-fn joint_ask_depends_only_on_the_acting_hand_and_public_prefix() {
+fn trained_bids_depend_only_on_the_acting_hand_and_public_prefix() {
     use super::{baseline::Capture, game::bid_id, positions};
     use crate::budget::Plan;
     use rand::{rngs::StdRng, SeedableRng};
     let mut rng = StdRng::seed_from_u64(824);
 
-    for prefix in [vec![], vec![52], vec![52, 52], vec![52, 52, 52], vec![53]] {
+    for prefix in [
+        vec![],
+        vec![52],
+        vec![52, 52],
+        vec![52, 52, 52],
+        vec![53],
+        vec![53, 52],
+        vec![53, 52, 52],
+        vec![53, 54],
+    ] {
         let game = positions::replay(0, &prefix).unwrap();
         let other = game.sample(&mut rng).unwrap();
         assert_ne!(game.hands, other.hands);
@@ -225,6 +234,19 @@ fn joint_ask_depends_only_on_the_acting_hand_and_public_prefix() {
             assert_eq!(work.estimate, Some(picked.stats.mean()));
             let eligible = g.legal().contains(&53);
             assert_eq!(picked.vraag_probability.is_some(), eligible);
+            let joining = g.legal().contains(&54);
+            assert_eq!(picked.meegaan_probability.is_some(), joining);
+            assert_eq!(
+                rows.iter()
+                    .filter(|r| r.meegaan_probability.is_some())
+                    .count(),
+                usize::from(joining)
+            );
+            if let Some(q) = picked.meegaan_probability {
+                assert!(q > 0. && q < 1.);
+                let alternative = rows.iter().find(|r| bid_id(r.bid) != 54).unwrap();
+                assert!(id == 54 || id == bid_id(alternative.bid));
+            }
             assert_eq!(
                 rows.iter()
                     .filter(|r| r.vraag_probability.is_some())
@@ -234,6 +256,7 @@ fn joint_ask_depends_only_on_the_acting_hand_and_public_prefix() {
             (
                 id,
                 picked.vraag_probability,
+                picked.meegaan_probability,
                 rows.iter()
                     .map(|r| (bid_id(r.bid), r.stats.mean()))
                     .collect::<Vec<_>>(),
@@ -243,7 +266,7 @@ fn joint_ask_depends_only_on_the_acting_hand_and_public_prefix() {
         assert_eq!(row, run(&other, 137));
         if let Some(q) = row.1 {
             assert!(q > 0. && q < 1.);
-            assert_eq!(row.2.len(), game.legal().len());
+            assert_eq!(row.3.len(), game.legal().len());
         }
     }
 }
