@@ -38,6 +38,7 @@ pub(super) struct Search {
     // Either one word per subset or 64 tagged slots per suit, local to this layout.
     relative: Vec<u32>,
     packed: Option<packed::Owners>,
+    cash_across_suits: bool,
     trumps: u64,
     team: u8,
     nodes: u64,
@@ -70,6 +71,7 @@ impl Search {
             sorted_to: 0,
             relative: vec![0; if compact { 4 * 64 * 2 } else { 4 * 8192 }],
             packed: None,
+            cash_across_suits: false,
             trumps: pos.spec.trump.map_or(0, |t| mask(t as usize)),
             team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
             nodes: 0,
@@ -137,14 +139,21 @@ impl Search {
     }
 
     // A leader can cash consecutive top cards of a single suit. Stop
-    // before ANY other hand could ruff, even the leader's partner.
+    // before any other hand could ruff, even the leader's partner.
+    // When the leader holds all live trumps, winners can also be
+    // cashed across suits without giving the lead away.
     fn cash(&self, h: [Hand; 4], live: u64, p: u8, goal: u8) -> Option<u64> {
+        let hand = h[p as usize].0;
+        let combine = self.cash_across_suits && live & self.trumps & !hand == 0;
+        let mut combined = 0;
         for s in 0..4 {
             let suit = mask(s);
-            let lead = h[p as usize].0 & suit;
+            let lead = hand & suit;
             let other = (live & suit) & !lead;
             let top = lead & !((1u64 << (64 - other.leading_zeros())) - 1);
-            if top.count_ones() < u32::from(goal) {
+            let winners = top.count_ones();
+            combined += winners;
+            if winners < u32::from(goal) {
                 continue;
             }
             if suit == self.trumps
@@ -154,7 +163,7 @@ impl Search {
                 return Some(suit & (u64::MAX << top.trailing_zeros()));
             }
         }
-        None
+        (combine && combined >= u32::from(goal)).then_some(u64::MAX)
     }
 
     fn winners(&self, pos: Position, ours: bool) -> u64 {

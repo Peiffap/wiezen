@@ -11,15 +11,28 @@ use crate::{
 };
 use std::time::Instant;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Variant {
+    Packed,
+    Cash,
+}
+
 type Measurement = (Option<i32>, u64, u128);
 
-fn measure(g: &Game, seat: usize, packed: bool, milliseconds: u64) -> Result<Measurement, String> {
+fn measure(
+    g: &Game,
+    seat: usize,
+    variant: Option<Variant>,
+    milliseconds: u64,
+) -> Result<Measurement, String> {
     let start = Instant::now();
     let clock = Plan::timed(start, milliseconds, 0).budget();
     let position = g.position();
     let mut search = Search::new(position);
-    if packed {
-        search.packed = packed::Owners::new(g.hands);
+    match variant {
+        Some(Variant::Packed) => search.packed = packed::Owners::new(g.hands),
+        Some(Variant::Cash) => search.cash_across_suits = true,
+        None => (),
     }
     let outcome = clock.run(|| search.continuation(position, g.hands))?;
     Ok((
@@ -56,8 +69,13 @@ fn number<T: std::str::FromStr>(field: &str) -> Result<T, String> {
 #[test]
 #[ignore = "matched terminal clock test on a sealed synthetic auction bank"]
 fn matched_openings() -> Result<(), Box<dyn std::error::Error>> {
-    if !packed::Owners::available() || rayon::current_num_threads() != 1 {
-        return Err("benchmark requires BMI2 and one worker".into());
+    let variant = match std::env::var("WIEZEN_DD_VARIANT").as_deref() {
+        Ok("cash") => Variant::Cash,
+        _ if packed::Owners::available() => Variant::Packed,
+        _ => return Err("packed key benchmark requires BMI2".into()),
+    };
+    if rayon::current_num_threads() != 1 {
+        return Err("benchmark requires one worker".into());
     }
     let requests = std::fs::read_to_string(std::env::var("WIEZEN_TERMINAL_INPUT")?)?;
     let mut count = 0;
@@ -91,8 +109,8 @@ fn matched_openings() -> Result<(), Box<dyn std::error::Error>> {
             return Err("different terminal deal".into());
         }
         let reverse = count % 2 == 1;
-        let first = measure(&game, seat, reverse, 1000)?;
-        let second = measure(&game, seat, !reverse, 1000)?;
+        let first = measure(&game, seat, reverse.then_some(variant), 1000)?;
+        let second = measure(&game, seat, (!reverse).then_some(variant), 1000)?;
         let (control, candidate) = if reverse {
             (second, first)
         } else {
@@ -100,7 +118,9 @@ fn matched_openings() -> Result<(), Box<dyn std::error::Error>> {
         };
         if let (Some(a), Some(b)) = (control.0, candidate.0) {
             assert_eq!(a, b, "{id}");
-            assert_eq!(control.1, candidate.1, "{id}");
+            if variant == Variant::Packed {
+                assert_eq!(control.1, candidate.1, "{id}");
+            }
         }
         let (cheap, private_us) = private(game, seat, seed)?;
         let optional = |v: Option<i32>| v.map_or_else(|| "-".into(), |x| x.to_string());

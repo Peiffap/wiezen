@@ -389,3 +389,27 @@ tie. In 1941 the tied cards were ♥9, ♣9 and ♦6. The backup picked ♦6
 32 times. These repeats measure consistency on one deal, not strength
 on 32 deals. Reusing the backup for exact ties merits a fresh test.
 Neither diagnostic changed the choices in the one-second comparison.
+
+### Opening throughput under frozen partnership bidding
+
+Compare the existing solver with two isolated alternatives, compressed rank
+keys using BMI2 and a proof that a leader can cash winners across suits when
+no other hand has a trump. Reuse 58 synthetic Vraag settlements from the
+terminal-label panel, with both bids and contracts fixed. Rotate solver order
+and use one second per layout. Time an eight-sweep private continuation on
+each same layout. Use the existing portable keys for the cross-suit arm.
+
+All exact arms solved 30 of 58 positions. They returned identical payouts on
+common completions. Compressed keys left the search tree unchanged and gave
+a matched speed ratio of 0.998 [0.957, 1.032]. Cross-suit proofs gave
+1.011 [0.979, 1.043] on common completions, with no added solved positions.
+Exact throughput was about 0.83 completions per second. The cheap private
+continuation finished all layouts at about 3.9 per second.
+
+The exact score with the same private fallback lowered mean absolute
+offer-versus-alternative error from 4.594 to 4.469 against two deeper private
+replays. The paired change was −0.125 [−0.646, +0.292] points. The existing
+solver and both alternatives produced the same scored sample. Keep the
+existing engine for the opening decision. This reused speed panel has
+frozen bidder behaviour. Human partnership calibration and paired payoffs
+remain the checks for a change to Vraag or Meegaan.
