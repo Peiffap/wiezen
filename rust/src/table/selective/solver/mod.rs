@@ -7,6 +7,7 @@ use crate::{
 };
 mod endings;
 mod independent;
+mod packed;
 fn table_slot(key: [u64; 2], n: usize) -> usize {
     let mix = key[0].wrapping_mul(0x9e3779b97f4a7c15) ^ key[1].wrapping_mul(0xd6e8feb86659fd93);
     (mix >> (64 - n.trailing_zeros())) as usize
@@ -36,6 +37,7 @@ pub(super) struct Search {
     table: Vec<Entry>,
     // Either one word per subset or 64 tagged slots per suit, local to this layout.
     relative: Vec<u32>,
+    packed: Option<packed::Owners>,
     trumps: u64,
     team: u8,
     nodes: u64,
@@ -67,6 +69,7 @@ impl Search {
             lookups: 0,
             sorted_to: 0,
             relative: vec![0; if compact { 4 * 64 * 2 } else { 4 * 8192 }],
+            packed: None,
             trumps: pos.spec.trump.map_or(0, |t| mask(t as usize)),
             team: (1 << pos.spec.declarer.0) | pos.spec.partner.map_or(0, |p| 1 << p.0),
             nodes: 0,
@@ -98,20 +101,24 @@ impl Search {
                 (i + 1, if hit { self.relative[i + 1] } else { 0 })
             };
             if rel == 0 {
-                rel = 1;
-                while cards != 0 {
-                    let bit = cards.isolate_lowest_one();
-                    cards ^= bit;
-                    let owner = if h[0].0 & bit != 0 {
-                        0
-                    } else if h[1].0 & bit != 0 {
-                        1
-                    } else if h[2].0 & bit != 0 {
-                        2
-                    } else {
-                        3
-                    };
-                    rel = (rel << 2) | owner;
+                if let Some(owners) = &self.packed {
+                    rel = owners.relative(s, bits);
+                } else {
+                    rel = 1;
+                    while cards != 0 {
+                        let bit = cards.isolate_lowest_one();
+                        cards ^= bit;
+                        let owner = if h[0].0 & bit != 0 {
+                            0
+                        } else if h[1].0 & bit != 0 {
+                            1
+                        } else if h[2].0 & bit != 0 {
+                            2
+                        } else {
+                            3
+                        };
+                        rel = (rel << 2) | owner;
+                    }
                 }
                 self.relative[slot] = rel;
             }
@@ -373,13 +380,20 @@ impl Search {
     // A cached result is a bound on remaining tricks keyed by complete
     // relative owners and leader. Trump/team never change within a decision.
     // The rank encoding scratchpad, unlike the table, depends on the draw.
+    fn reset_layout(&mut self, hands: [Hand; 4]) {
+        self.relative.fill(0);
+        if self.packed.is_some() {
+            self.packed = packed::Owners::new(hands);
+        }
+    }
+
     pub(super) fn values(
         &mut self,
         p: Position,
         h: [Hand; 4],
         cards: &[Card],
     ) -> Result<[i32; 13], String> {
-        self.relative.fill(0);
+        self.reset_layout(h);
         let mut out = [0; 13];
         for (i, &c) in cards.iter().enumerate() {
             let (q, hands) = after(p, h, c);
@@ -389,7 +403,7 @@ impl Search {
     }
 
     pub(super) fn continuation(&mut self, p: Position, h: [Hand; 4]) -> Result<[i32; 4], String> {
-        self.relative.fill(0);
+        self.reset_layout(h);
         self.solve(p, h)
     }
     fn solve(&mut self, q: Position, hands: [Hand; 4]) -> Result<[i32; 4], String> {
@@ -467,6 +481,7 @@ mod tests {
             for i in 0..12 {
                 let p = g.position();
                 let mut s = Search::new(p);
+                s.packed = packed::Owners::new(g.hands);
                 let mut choices = vec![];
                 let bank = g.private_draws().unwrap();
                 for _ in 0..8 {
@@ -503,3 +518,6 @@ mod tests {
 }
 
 mod verify;
+
+#[cfg(test)]
+mod terminal_speed;

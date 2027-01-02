@@ -83,6 +83,7 @@ fn every_contract_matches_full_legal_play() {
             for i in 0..48 {
                 let (p, h) = case(n, d, i, &mut rng);
                 let mut s = Search::configured(p, 3);
+                s.packed = packed::Owners::new(h);
                 let expected = brute(p, h);
                 assert_eq!(s.continuation(p, h).unwrap(), expected, "{n} {d} {i}");
                 let cards = p.legal(h[p.next as usize]).cards().collect::<Vec<_>>();
