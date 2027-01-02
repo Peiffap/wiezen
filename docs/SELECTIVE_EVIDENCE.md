@@ -602,6 +602,37 @@ sample counts rose from 95.2 to 111.1. This timing check reused positions
 and measured throughput. Run `table::selective::bid_clock::reply_effort`
 with the same release settings and earlier prefix exclusions.
 
+On 96 further held-out auction prefixes, compare the live reference
+with the optimized hybrid under adaptive and fixed inner effort.
+All arms get one second. The two hybrids share the same auction
+conventions and settlement machinery, with four inner sweeps in
+screening and eight in confirmation for the fixed arm. Use two new
+banks of 64 layouts at eight private inner sweeps. Grade the chosen
+bids in expected seat points and report payout error separately.
+
+Run `table::selective::bid_clock::prioritize_layouts` with
+`WIEZEN_PRIOR_PREFIXES` listing all three earlier prefix files.
+
+| Arm | Completed layouts | Median effective count | Mean absolute payout error |
+| --- | ---: | ---: | ---: |
+| Reference | 6,843 | 33.7 | 1.604 |
+| Adaptive hybrid | 8,589 | 34.6 | 1.417 |
+| Fixed-effort hybrid | 21,452 | 91.9 | 1.132 |
+
+Fixed effort completed 2.50 times as many layouts as the adaptive
+hybrid. In the first 66 positions that ratio was 2.53 and in the last
+30 it was 2.45. The host's speed limit read 95% before the job, 68%
+midway and 58% at exit. Use the paired clock comparison for relative
+throughput under these conditions.
+
+Against the reference, the fixed-effort hybrid gained 0.280 expected
+seat points [−0.104, +0.731] per decision and changed 15 of 96 bids.
+It gained 0.042 [−0.132, +0.231] against the adaptive hybrid. Against
+the reference, the estimate was −0.131 for Vraag and +0.691 for
+Meegaan. Keep the existing reference based on the paired choice
+results. The fixed budget earns more weighted layouts and gives
+closer payout forecasts against the private judge.
+
 ### One weighted deal per solve
 
 The full solver player should sample compatible complete deals using

@@ -178,12 +178,13 @@ fn grade<const N: usize>(
     case: &Case,
     bids: [Bid; N],
     salt: u64,
+    draws: usize,
 ) -> Result<[(f64, f64); N], String> {
     let mut work = Policy::RustA.work();
     work.capture = baseline::Capture::Requested;
     work.auction.grade_bids = bids.to_vec();
     let mut plan = Plan::timed(Instant::now(), 1, case.seed ^ salt);
-    plan.fixed = JUDGE_DRAWS;
+    plan.fixed = draws;
     plan.review = true;
     // New outer layouts and private RNG. Twice the initial live inner
     // effort, with no solver prices and no need to evaluate other roots.
@@ -192,10 +193,10 @@ fn grade<const N: usize>(
     let baseline::Capture::Bids(_, rows) = work.capture else {
         return Err("private judge did not price bids".into());
     };
-    assert_eq!(work.auction.draws, JUDGE_DRAWS as u64);
+    assert_eq!(work.auction.draws, draws as u64);
     Ok(bids.map(|bid| {
         let stats = rows.iter().find(|r| r.bid == bid).unwrap().stats;
-        assert_eq!(stats.n, JUDGE_DRAWS as u64);
+        assert_eq!(stats.n, draws as u64);
         (stats.mean(), stats.effective_n())
     }))
 }
@@ -252,7 +253,7 @@ fn compare() -> Result<(), Box<dyn std::error::Error>> {
                 .par_iter()
                 .zip(&choices)
                 .map(|(case, bids)| {
-                    let [a, b] = grade(case, *bids, salt)?;
+                    let [a, b] = grade(case, *bids, salt, JUDGE_DRAWS)?;
                     println!(
                         "judge {} {} {:.9} {:.9} {:.9} {:.9}",
                         i, case.seed, a.0, b.0, a.1, b.1
@@ -270,16 +271,22 @@ fn compare() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 #[ignore = "matched one-second opening-proof ablation on fresh auction positions"]
 fn order_opening_proofs() -> Result<(), Box<dyn std::error::Error>> {
-    compare_three(false)
+    compare_three(Comparison::OpeningProofs)
 }
 
 #[test]
 #[ignore = "matched one-second fast continuation benchmark on larger held-out auctions"]
 fn optimize_private_work() -> Result<(), Box<dyn std::error::Error>> {
-    compare_three(true)
+    compare_three(Comparison::PrivateWork)
 }
 
-fn earlier_prefixes() -> Result<HashSet<u64>, Box<dyn std::error::Error>> {
+#[test]
+#[ignore = "matched one-second budget allocation benchmark with independent private judging"]
+fn prioritize_layouts() -> Result<(), Box<dyn std::error::Error>> {
+    compare_three(Comparison::LayoutBudget)
+}
+
+fn earlier_prefixes(expected: usize) -> Result<HashSet<u64>, Box<dyn std::error::Error>> {
     let mut prior = HashSet::new();
     let paths = std::env::var("WIEZEN_PRIOR_PREFIXES")?;
     for path in std::env::split_paths(&paths) {
@@ -291,11 +298,18 @@ fn earlier_prefixes() -> Result<HashSet<u64>, Box<dyn std::error::Error>> {
             prior.insert(id.parse()?);
         }
     }
-    assert_eq!(prior.len(), 96);
+    assert_eq!(prior.len(), expected);
     Ok(prior)
 }
 
-fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Comparison {
+    OpeningProofs,
+    PrivateWork,
+    LayoutBudget,
+}
+
+fn compare_three(comparison: Comparison) -> Result<(), Box<dyn std::error::Error>> {
     const ORDERS: [[usize; 3]; 6] = [
         [0, 1, 2],
         [2, 1, 0],
@@ -310,20 +324,20 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
         return Err("auction clocks require one worker".into());
     }
     let mut input = std::fs::File::create_new(std::env::var("WIEZEN_BID_PREFIXES")?)?;
-    let prior = if expanded {
-        earlier_prefixes()?
-    } else {
-        HashSet::new()
+    let prior = match comparison {
+        Comparison::OpeningProofs => HashSet::new(),
+        Comparison::PrivateWork => earlier_prefixes(96)?,
+        Comparison::LayoutBudget => earlier_prefixes(192)?,
     };
-    let scope = if expanded {
-        Panel::Expanded(&prior)
-    } else {
+    let scope = if prior.is_empty() {
         Panel::OpeningProofs
+    } else {
+        Panel::Expanded(&prior)
     };
     let cases = panel(&std::env::var("SELECTIVE_DEALS")?, &mut input, scope)?;
     input.sync_all()?;
     solver::prepare();
-    if expanded {
+    if comparison == Comparison::PrivateWork {
         for case in &cases {
             let a = run_choice(
                 case,
@@ -358,28 +372,33 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
         println!("parity_complete {}", cases.len());
         std::io::stdout().flush()?;
     }
-    let second = if expanded {
-        Opening::NearTarget
-    } else {
+    let second = if comparison == Comparison::OpeningProofs {
         Opening::Always
+    } else {
+        Opening::NearTarget
     };
     let arms = [None, Some(second), Some(Opening::NearTarget)];
-    let search = if expanded {
-        0xede3_6ce9_acc1_746d
-    } else {
-        SEARCH
+    let search = match comparison {
+        Comparison::OpeningProofs => SEARCH,
+        Comparison::PrivateWork => 0xede3_6ce9_acc1_746d,
+        Comparison::LayoutBudget => 0xedf2_7cc9_148c_507d,
     };
     let mut choices = Vec::with_capacity(cases.len());
     for (index, case) in cases.iter().enumerate() {
         let order = ORDERS[index % ORDERS.len()];
         let mut results = [None, None, None];
         for arm in order {
+            let optimized = match comparison {
+                Comparison::OpeningProofs => false,
+                Comparison::PrivateWork => arm == 2,
+                Comparison::LayoutBudget => arm != 0,
+            };
             results[arm] = Some(run_choice(
                 case,
                 arms[arm],
                 search,
-                expanded && arm == 2,
-                false,
+                optimized,
+                comparison == Comparison::LayoutBudget && arm == 2,
                 0,
             )?);
         }
@@ -407,12 +426,15 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
                 w.tail_capped,
                 w.nodes
             );
-            if expanded {
+            if comparison != Comparison::OpeningProofs {
                 let f = result.terminal;
                 println!(
                     "work {} {arm} {} {} {} {}",
                     case.seed, result.visits, f.paths, f.stopped, f.unplayed
                 );
+            }
+            if comparison == Comparison::LayoutBudget {
+                println!("allocation {} {arm} {}", case.seed, result.inner_effort);
             }
         }
         choices.push(bids);
@@ -420,10 +442,13 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
     println!("prices_complete {}", choices.len());
     std::io::stdout().flush()?;
     let workers = rayon::ThreadPoolBuilder::new().num_threads(4).build()?;
-    let judge = if expanded {
-        [0xede4_b228_7f09_ad65, 0xede5_41f0_052a_9d0a]
-    } else {
-        JUDGE
+    let (judge, draws) = match comparison {
+        Comparison::OpeningProofs => (JUDGE, JUDGE_DRAWS),
+        Comparison::PrivateWork => ([0xede4_b228_7f09_ad65, 0xede5_41f0_052a_9d0a], JUDGE_DRAWS),
+        Comparison::LayoutBudget => (
+            [0xedf3_f695_9103_e639, 0xedf4_031e_f5bc_2a99],
+            2 * JUDGE_DRAWS,
+        ),
     };
     for (i, salt) in judge.into_iter().enumerate() {
         let results = workers.install(|| {
@@ -431,7 +456,7 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
                 .par_iter()
                 .zip(&choices)
                 .map(|(case, bids)| {
-                    let [a, b, c] = grade(case, *bids, salt)?;
+                    let [a, b, c] = grade(case, *bids, salt, draws)?;
                     println!(
                         "audit {i} {} {:.9} {:.9} {:.9} {:.9}",
                         case.seed, a.0, b.0, c.0, a.1
@@ -450,7 +475,7 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
 #[ignore = "diagnose allocation of the time saved by exact auction bounds"]
 fn reply_effort() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(rayon::current_num_threads(), 1);
-    let prior = earlier_prefixes()?;
+    let prior = earlier_prefixes(96)?;
     let data = std::env::var("SELECTIVE_DEALS")?;
     let cases = panel(&data, &mut std::io::sink(), Panel::Expanded(&prior))?;
     let mut counts = [[0usize; 4]; 2];
