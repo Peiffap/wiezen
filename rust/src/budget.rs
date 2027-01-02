@@ -148,6 +148,8 @@ pub(super) struct Budget {
     target: Duration,
     cost: Duration,
     effort: usize,
+    #[cfg(all(test, feature = "rl"))]
+    lock_effort: bool,
 }
 
 /// The same ordinal is used for all actions, including across deepening.
@@ -175,6 +177,8 @@ impl Budget {
             target: active / rounds,
             cost: Duration::ZERO,
             effort: MIN_EFFORT,
+            #[cfg(all(test, feature = "rl"))]
+            lock_effort: false,
         }
     }
     /// Once the field narrows, spend more on each simulated seat.
@@ -206,6 +210,10 @@ impl Budget {
         } else {
             (self.cost * 3 + elapsed) / 4
         };
+        #[cfg(all(test, feature = "rl"))]
+        if self.lock_effort {
+            return;
+        }
         if self.cost * 2 < self.target && self.effort < MAX_EFFORT {
             self.effort *= 2;
             self.cost *= 2;
@@ -213,6 +221,16 @@ impl Budget {
             self.effort /= 2;
             self.cost /= 2;
         }
+    }
+
+    #[cfg(all(test, feature = "rl"))]
+    pub(super) fn lock_effort(&mut self) {
+        self.lock_effort = true;
+    }
+
+    #[cfg(all(test, feature = "rl"))]
+    pub(super) fn inner_effort(&self) -> usize {
+        self.effort
     }
 
     pub(super) fn run<T>(

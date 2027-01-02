@@ -554,6 +554,10 @@ pub(crate) struct AuctionWork {
     pub grade_bids: Vec<Bid>,
     #[cfg(all(test, feature = "rl"))]
     pub terminal_bounds: bool,
+    #[cfg(all(test, feature = "rl"))]
+    pub lock_inner_effort: bool,
+    #[cfg(all(test, feature = "rl"))]
+    pub inner_effort_sum: u64,
     pub joint_ask: bool,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
@@ -837,6 +841,10 @@ pub(super) fn evaluate(
     let continuation = belief.and_then(Belief::continuation);
     let mut scale = belief::LikelihoodScale::default();
     let mut budget = plan.budget();
+    #[cfg(all(test, feature = "rl"))]
+    if work.lock_inner_effort {
+        budget.lock_effort();
+    }
     let mut stats = vec![OnlineStats::default(); roots.len()];
     let mut standing = vec![OnlineStats::default(); roots.len()];
     let mut active: Vec<usize> = (0..roots.len()).collect();
@@ -896,6 +904,8 @@ pub(super) fn evaluate(
             // estimate of its settlement, including defensive outcomes.
             budget.deepen(sample_index);
         }
+        #[cfg(all(test, feature = "rl"))]
+        let inner_effort = budget.inner_effort();
         let batch_results = budget.batch(
             &sampler,
             seed,
@@ -1032,6 +1042,10 @@ pub(super) fn evaluate(
                 Ok((rows, weight))
             },
         )?;
+        #[cfg(all(test, feature = "rl"))]
+        {
+            work.inner_effort_sum += (inner_effort * batch_results.len()) as u64;
+        }
         for (result, weight) in batch_results {
             // Rust A's regret weights retain their original arithmetic.
             let weight = if belief.is_some() {

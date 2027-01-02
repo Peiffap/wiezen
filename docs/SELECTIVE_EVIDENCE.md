@@ -590,6 +590,18 @@ Run `table::selective::bid_clock::optimize_private_work` using the
 previous release settings and give `WIEZEN_PRIOR_PREFIXES` the two
 earlier prefix files as a colon-separated path list.
 
+On 24 stratified positions from that panel, repeat the two hybrids with
+fresh search seeds. Compare adaptive effort with four private sweeps for
+screening and eight for confirmation where confirmation is reached.
+Give every arm one second. The optimized hybrid's adaptive effort rose
+from 14.41 to 18.00 per completed layout, and completed layouts fell
+from 2,256 to 2,136. With inner effort held steady, the same optimization
+raised completed layouts from 5,480 to 6,367, or 16.2%
+[14.8%, 17.5%] on paired role-stratified resamples. Median effective
+sample counts rose from 95.2 to 111.1. This timing check reused positions
+and measured throughput. Run `table::selective::bid_clock::reply_effort`
+with the same release settings and earlier prefix exclusions.
+
 ### One weighted deal per solve
 
 The full solver player should sample compatible complete deals using

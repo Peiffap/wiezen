@@ -119,6 +119,7 @@ struct Choice {
     solver: auction_price::Counts,
     terminal: terminal_fast::Counts,
     visits: u64,
+    inner_effort: u64,
 }
 
 impl Choice {
@@ -128,7 +129,7 @@ impl Choice {
 }
 
 fn choose(case: &Case, opening: Option<Opening>, salt: u64) -> Result<Choice, String> {
-    run_choice(case, opening, salt, false, 0)
+    run_choice(case, opening, salt, false, false, 0)
 }
 
 fn run_choice(
@@ -136,6 +137,7 @@ fn run_choice(
     opening: Option<Opening>,
     salt: u64,
     optimized: bool,
+    lock_effort: bool,
     fixed: usize,
 ) -> Result<Choice, String> {
     let mut work = Policy::RustA.work();
@@ -143,6 +145,7 @@ fn run_choice(
     work.auction.solver_prices = opening;
     work.auction.bounded = optimized;
     work.auction.terminal_bounds = optimized;
+    work.auction.lock_inner_effort = lock_effort;
     auction_price::take();
     terminal_fast::take();
     let start = Instant::now();
@@ -167,6 +170,7 @@ fn run_choice(
         solver: auction_price::take(),
         terminal: terminal_fast::take(),
         visits: crate::budget::last_tree_visits(),
+        inner_effort: work.auction.inner_effort_sum,
     })
 }
 
@@ -275,6 +279,22 @@ fn optimize_private_work() -> Result<(), Box<dyn std::error::Error>> {
     compare_three(true)
 }
 
+fn earlier_prefixes() -> Result<HashSet<u64>, Box<dyn std::error::Error>> {
+    let mut prior = HashSet::new();
+    let paths = std::env::var("WIEZEN_PRIOR_PREFIXES")?;
+    for path in std::env::split_paths(&paths) {
+        for line in std::fs::read_to_string(path)?.lines() {
+            let id = line
+                .split_whitespace()
+                .next()
+                .ok_or("missing prior deal ID")?;
+            prior.insert(id.parse()?);
+        }
+    }
+    assert_eq!(prior.len(), 96);
+    Ok(prior)
+}
+
 fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
     const ORDERS: [[usize; 3]; 6] = [
         [0, 1, 2],
@@ -290,20 +310,11 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
         return Err("auction clocks require one worker".into());
     }
     let mut input = std::fs::File::create_new(std::env::var("WIEZEN_BID_PREFIXES")?)?;
-    let mut prior = HashSet::new();
-    if expanded {
-        let paths = std::env::var("WIEZEN_PRIOR_PREFIXES")?;
-        for path in std::env::split_paths(&paths) {
-            for line in std::fs::read_to_string(path)?.lines() {
-                let id = line
-                    .split_whitespace()
-                    .next()
-                    .ok_or("missing prior deal ID")?;
-                prior.insert(id.parse()?);
-            }
-        }
-        assert_eq!(prior.len(), 96);
-    }
+    let prior = if expanded {
+        earlier_prefixes()?
+    } else {
+        HashSet::new()
+    };
     let scope = if expanded {
         Panel::Expanded(&prior)
     } else {
@@ -319,6 +330,7 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
                 Some(Opening::NearTarget),
                 SEARCH ^ 0x3000_0000,
                 false,
+                false,
                 8,
             )?;
             let b = run_choice(
@@ -326,6 +338,7 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
                 Some(Opening::NearTarget),
                 SEARCH ^ 0x3000_0000,
                 true,
+                false,
                 8,
             )?;
             assert_eq!(a.bid, b.bid, "fixed decision {}", case.seed);
@@ -366,6 +379,7 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
                 arms[arm],
                 search,
                 expanded && arm == 2,
+                false,
                 0,
             )?);
         }
@@ -429,5 +443,46 @@ fn compare_three(expanded: bool) -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(results.len(), cases.len());
     }
     println!("ablation_complete {}", cases.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "diagnose allocation of the time saved by exact auction bounds"]
+fn reply_effort() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(rayon::current_num_threads(), 1);
+    let prior = earlier_prefixes()?;
+    let data = std::env::var("SELECTIVE_DEALS")?;
+    let cases = panel(&data, &mut std::io::sink(), Panel::Expanded(&prior))?;
+    let mut counts = [[0usize; 4]; 2];
+    let mut tested = 0;
+    solver::prepare();
+    for case in &cases {
+        let role = usize::from(case.target == JOIN);
+        let count = &mut counts[role][case.slot];
+        let take = count.is_multiple_of(4);
+        *count += 1;
+        if !take {
+            continue;
+        }
+        for arm in [0, 1, 3, 2].map(|a| a ^ (tested % 4)) {
+            let optimized = arm & 1 != 0;
+            let lock_effort = arm & 2 != 0;
+            let c = run_choice(
+                case,
+                Some(Opening::NearTarget),
+                0xede6_62a4_89b0_c9ed,
+                optimized,
+                lock_effort,
+                0,
+            )?;
+            println!(
+                "effort {} {} {arm} {} {:.9} {} {} {}",
+                case.seed, case.target, c.draws, c.ess, c.inner_effort, c.visits, c.us
+            );
+        }
+        tested += 1;
+    }
+    assert_eq!(tested, 24);
+    println!("effort_complete {tested}");
     Ok(())
 }
