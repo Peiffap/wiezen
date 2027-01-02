@@ -1,6 +1,6 @@
 //! Equal-time auction choices followed by independent, deeper private replays.
 use super::{
-    solver::{self, auction_price},
+    solver::{self, auction_price, auction_price::Opening},
     Game, Phase, Policy, BASE,
 };
 use crate::{
@@ -26,14 +26,24 @@ struct Case {
     game: Game,
 }
 
-fn panel(path: &str, registration: &mut impl Write) -> Result<Vec<Case>, String> {
+fn panel(path: &str, registration: &mut impl Write, fresh: bool) -> Result<Vec<Case>, String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let rows: Vec<_> = data.lines().collect();
+    if rows.len() != 4096 {
+        return Err("wrong synthetic deal bank size".into());
+    }
     let mut ask = [0; 4];
     let mut join = [0; 3];
     let mut cases = Vec::new();
-    // The later quarter of the natural synthetic bank was outside fitting.
-    // Never choose a deal using either contender's bid, forecast or result.
-    for (index, row) in data.lines().enumerate().skip(3072).take(1024) {
+    // The first comparison took its last case at 3471. This one starts
+    // beyond its panel, then can use the unused start of the holdout.
+    let (start, remaining) = if fresh {
+        (3500, 2048..3072)
+    } else {
+        (3072, 0..0)
+    };
+    for index in (start..rows.len()).chain(remaining) {
+        let row = rows[index];
         let mut words = row.split_whitespace();
         if words.next().and_then(|i| i.parse().ok()) != Some(index) {
             return Err("out of order or missing synthetic deal".into());
@@ -106,13 +116,13 @@ impl Choice {
     }
 }
 
-fn choose(case: &Case, solver: bool) -> Result<Choice, String> {
+fn choose(case: &Case, opening: Option<Opening>, salt: u64) -> Result<Choice, String> {
     let mut work = Policy::RustA.work();
     work.capture = baseline::Capture::Requested;
-    work.auction.solver_prices = solver;
+    work.auction.solver_prices = opening;
     auction_price::take();
     let start = Instant::now();
-    let key = case.seed ^ SEARCH_SALT;
+    let key = case.seed ^ salt;
     let action = baseline::select(&case.game, Plan::timed(start, MILLIS, key), &mut work, None)?;
     let us = start.elapsed().as_micros();
     let baseline::Capture::Bids(_, rows) = work.capture else {
@@ -132,10 +142,14 @@ fn choose(case: &Case, solver: bool) -> Result<Choice, String> {
     })
 }
 
-fn grade(case: &Case, bids: [Bid; 2], salt: u64) -> Result<[(f64, f64); 2], String> {
+fn grade<const N: usize>(
+    case: &Case,
+    bids: [Bid; N],
+    salt: u64,
+) -> Result<[(f64, f64); N], String> {
     let mut work = Policy::RustA.work();
     work.capture = baseline::Capture::Requested;
-    work.auction.grade_bids = Some(bids);
+    work.auction.grade_bids = bids.to_vec();
     let mut plan = Plan::timed(Instant::now(), 1, case.seed ^ salt);
     plan.fixed = JUDGE_DRAWS;
     plan.review = true;
@@ -161,14 +175,22 @@ fn compare() -> Result<(), Box<dyn std::error::Error>> {
         return Err("auction clocks require one worker".into());
     }
     let mut input = std::fs::File::create_new(std::env::var("WIEZEN_BID_PREFIXES")?)?;
-    let cases = panel(&std::env::var("SELECTIVE_DEALS")?, &mut input)?;
+    let cases = panel(&std::env::var("SELECTIVE_DEALS")?, &mut input, false)?;
     input.sync_all()?;
     solver::prepare();
     let mut choices = Vec::with_capacity(cases.len());
     for (i, case) in cases.iter().enumerate() {
         let candidate_first = (case.slot + usize::from(case.target == JOIN) + i / 2) % 2 == 0;
-        let left = choose(case, candidate_first)?;
-        let right = choose(case, !candidate_first)?;
+        let left = choose(
+            case,
+            candidate_first.then_some(Opening::Always),
+            SEARCH_SALT,
+        )?;
+        let right = choose(
+            case,
+            (!candidate_first).then_some(Opening::Always),
+            SEARCH_SALT,
+        )?;
         let [a, b] = if candidate_first {
             [right, left]
         } else {
@@ -206,5 +228,84 @@ fn compare() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(results.len(), cases.len());
     }
     println!("compare_complete {}", cases.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "matched one-second opening-proof ablation on fresh auction positions"]
+fn order_opening_proofs() -> Result<(), Box<dyn std::error::Error>> {
+    const ARMS: [Option<Opening>; 3] = [None, Some(Opening::Always), Some(Opening::NearTarget)];
+    const ORDERS: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [2, 1, 0],
+        [1, 0, 2],
+        [2, 0, 1],
+        [1, 2, 0],
+        [0, 2, 1],
+    ];
+    const SEARCH: u64 = 0xed90_1419_47e4_ebc2;
+    const JUDGE: [u64; 2] = [0xed91_582d_d276_0f15, 0xed92_b67f_a9b3_6010];
+    if rayon::current_num_threads() != 1 {
+        return Err("auction clocks require one worker".into());
+    }
+    let mut input = std::fs::File::create_new(std::env::var("WIEZEN_BID_PREFIXES")?)?;
+    let cases = panel(&std::env::var("SELECTIVE_DEALS")?, &mut input, true)?;
+    input.sync_all()?;
+    solver::prepare();
+    let mut choices = Vec::with_capacity(cases.len());
+    for (index, case) in cases.iter().enumerate() {
+        let order = ORDERS[index % ORDERS.len()];
+        let mut results = [None, None, None];
+        for arm in order {
+            results[arm] = Some(choose(case, ARMS[arm], SEARCH)?);
+        }
+        let results = results.map(Option::unwrap);
+        let bids = results.each_ref().map(|r| r.bid);
+        for (arm, result) in results.iter().enumerate() {
+            let [reference, always, gated] = bids.map(|b| result.forecast(b));
+            let w = result.solver;
+            println!(
+                "price {} {arm} {} {} {:.9} {} {:.9} {:.9} {:.9} {} {} {} {} {} {} {} {}",
+                case.seed,
+                bid_id(result.bid),
+                result.draws,
+                result.ess,
+                result.us,
+                reference,
+                always,
+                gated,
+                w.calls,
+                w.open_probed,
+                w.open_tightened,
+                w.open_changed,
+                w.open_exact,
+                w.tail_exact,
+                w.tail_capped,
+                w.nodes
+            );
+        }
+        choices.push(bids);
+    }
+    println!("prices_complete {}", choices.len());
+    std::io::stdout().flush()?;
+    let workers = rayon::ThreadPoolBuilder::new().num_threads(4).build()?;
+    for (i, salt) in JUDGE.into_iter().enumerate() {
+        let results = workers.install(|| {
+            cases
+                .par_iter()
+                .zip(&choices)
+                .map(|(case, bids)| {
+                    let [a, b, c] = grade(case, *bids, salt)?;
+                    println!(
+                        "audit {i} {} {:.9} {:.9} {:.9} {:.9}",
+                        case.seed, a.0, b.0, c.0, a.1
+                    );
+                    Ok::<_, String>(())
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        assert_eq!(results.len(), cases.len());
+    }
+    println!("ablation_complete {}", cases.len());
     Ok(())
 }

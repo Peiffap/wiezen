@@ -549,9 +549,9 @@ pub(super) fn evidence_weight(
 #[derive(Default)]
 pub(crate) struct AuctionWork {
     #[cfg(all(test, feature = "rl"))]
-    pub solver_prices: bool,
+    pub solver_prices: Option<crate::table::selective::solver::auction_price::Opening>,
     #[cfg(all(test, feature = "rl"))]
-    pub grade_bids: Option<[Bid; 2]>,
+    pub grade_bids: Vec<Bid>,
     pub joint_ask: bool,
     pub convention: convention::Profile,
     pub belief: Option<Belief>,
@@ -839,9 +839,9 @@ pub(super) fn evaluate(
     let mut standing = vec![OnlineStats::default(); roots.len()];
     let mut active: Vec<usize> = (0..roots.len()).collect();
     #[cfg(all(test, feature = "rl"))]
-    if let Some(pair) = work.grade_bids {
-        assert!(plan.review && !alone && pair.iter().all(|bid| roots.contains(bid)));
-        active.retain(|&i| pair.contains(&roots[i]));
+    if !work.grade_bids.is_empty() {
+        assert!(plan.review && !alone && work.grade_bids.iter().all(|bid| roots.contains(bid)));
+        active.retain(|&i| work.grade_bids.contains(&roots[i]));
     }
     // The fitted policy compares Vraag with the best of the full menu on
     // common draws. A shortlist would sometimes omit one side of that gap.
@@ -959,19 +959,19 @@ pub(super) fn evaluate(
                     }
                     if let Some(spec) = spec {
                         #[cfg(all(test, feature = "rl"))]
-                        if work.solver_prices
-                            && matches!(
+                        if let Some(opening) = work.solver_prices.filter(|_| {
+                            matches!(
                                 spec.kind,
                                 ContractKind::VraagWithPartner | ContractKind::VraagAlone
                             )
-                        {
+                        }) {
                             let value = if let Some(&(_, value)) =
                                 solver_outcomes.iter().find(|&&(s, _)| s == spec)
                             {
                                 value
                             } else {
                                 let value = crate::table::selective::solver::auction_price::price(
-                                    spec, *deal,
+                                    spec, *deal, opening,
                                 )?;
                                 solver_outcomes.push((spec, value));
                                 value

@@ -7,10 +7,18 @@ pub(super) const NODE_CAP: &str = "auction solver node ceiling";
 const OPEN_NODES: u64 = 4_096;
 const TAIL_NODES: u64 = 16_384;
 
+#[derive(Clone, Copy)]
+pub(crate) enum Opening {
+    Always,
+    NearTarget,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(in super::super) struct Counts {
     pub calls: u64,
+    pub open_probed: u64,
     pub open_tightened: u64,
+    pub open_changed: u64,
     pub open_exact: u64,
     pub tail_exact: u64,
     pub tail_capped: u64,
@@ -19,7 +27,8 @@ pub(in super::super) struct Counts {
 
 thread_local! {
     static COUNTS: Cell<Counts> = const { Cell::new(Counts {
-        calls: 0, open_tightened: 0, open_exact: 0, tail_exact: 0, tail_capped: 0, nodes: 0,
+        calls: 0, open_probed: 0, open_tightened: 0, open_changed: 0,
+        open_exact: 0, tail_exact: 0, tail_capped: 0, nodes: 0,
     }) };
 }
 
@@ -31,7 +40,12 @@ fn taken(pos: Position) -> u8 {
     pos.won[pos.spec.declarer.0 as usize] + pos.spec.partner.map_or(0, |p| pos.won[p.0 as usize])
 }
 
-fn prove(pos: Position, hands: [Hand; 4], mut search: Search) -> Result<(u8, u8, u64), String> {
+fn prove(
+    pos: Position,
+    hands: [Hand; 4],
+    mut search: Search,
+    target_only: bool,
+) -> Result<(u8, u8, u64), String> {
     let won = taken(pos);
     let mut low = 0;
     let mut high = pos.left.div_ceil(4);
@@ -42,6 +56,9 @@ fn prove(pos: Position, hands: [Hand; 4], mut search: Search) -> Result<(u8, u8,
             Ok(false) => high = threshold - 1,
             Err(error) if error == NODE_CAP => break,
             Err(error) => return Err(error),
+        }
+        if target_only {
+            break;
         }
         threshold = (low + high).div_ceil(2);
     }
@@ -95,42 +112,75 @@ fn trick(
     best
 }
 
-pub(crate) fn price(spec: ContractSpec, mut hands: [Hand; 4]) -> Result<f64, String> {
-    let mut pos = Position::new(spec, [0; 4], &Trick::default());
+fn opening_bounds(
+    pos: Position,
+    hands: [Hand; 4],
+    counts: &mut Counts,
+    target_only: bool,
+) -> Result<(u8, u8), String> {
     let mut search = Search::allocate(pos, 12, true);
     search.cash_across_suits = true;
     search.node_cap = OPEN_NODES;
-    let (low, high, nodes) = prove(pos, hands, search)?;
+    let (low, high, nodes) = prove(pos, hands, search, target_only)?;
+    counts.open_probed += 1;
+    counts.open_tightened += u64::from(low != 0 || high != 13);
+    counts.open_exact += u64::from(low == high);
+    counts.nodes += nodes;
+    Ok((low, high))
+}
+
+fn tail_price(mut pos: Position, mut hands: [Hand; 4], counts: &mut Counts) -> Result<u8, String> {
+    while pos.left > 24 {
+        budget::check_time()?;
+        (_, pos, hands) = trick(pos, hands, i32::MIN, i32::MAX, 0);
+    }
+    let mut tail = Search::configured(pos, 2);
+    tail.node_cap = TAIL_NODES;
+    let (low, high, nodes) = prove(pos, hands, tail, false)?;
+    counts.nodes += nodes;
+    if low == high {
+        counts.tail_exact += 1;
+        return Ok(low);
+    }
+    counts.tail_capped += 1;
+    while pos.left > 0 {
+        budget::check_time()?;
+        (_, pos, hands) = trick(pos, hands, i32::MIN, i32::MAX, 0);
+    }
+    Ok(taken(pos).clamp(low, high))
+}
+
+fn near_target(tricks: u8, target: u8) -> bool {
+    tricks == target || tricks + 1 == target
+}
+
+pub(crate) fn price(spec: ContractSpec, hands: [Hand; 4], opening: Opening) -> Result<f64, String> {
+    let pos = Position::new(spec, [0; 4], &Trick::default());
     let mut counts = COUNTS.get();
     counts.calls += 1;
-    counts.open_tightened += u64::from(low != 0 || high != 13);
-    counts.nodes += nodes;
-    let tricks = if low == high {
-        counts.open_exact += 1;
-        low
-    } else {
-        while pos.left > 24 {
-            budget::check_time()?;
-            (_, pos, hands) = trick(pos, hands, i32::MIN, i32::MAX, 0);
+    let tricks = match opening {
+        Opening::Always => {
+            let (low, high) = opening_bounds(pos, hands, &mut counts, false)?;
+            if low == high {
+                low
+            } else {
+                let estimate = tail_price(pos, hands, &mut counts)?;
+                let bounded = estimate.clamp(low, high);
+                counts.open_changed += u64::from(bounded != estimate);
+                bounded
+            }
         }
-        let mut tail = Search::configured(pos, 2);
-        tail.node_cap = TAIL_NODES;
-        let (tail_low, tail_high, nodes) = prove(pos, hands, tail)?;
-        counts.nodes += nodes;
-        counts.tail_exact += u64::from(tail_low == tail_high);
-        counts.tail_capped += u64::from(tail_low != tail_high);
-        // A cheap continuation supplies the incomplete tail's point guess.
-        // The capped proofs still bound each of their own positions.
-        while tail_low != tail_high && pos.left > 0 {
-            budget::check_time()?;
-            (_, pos, hands) = trick(pos, hands, i32::MIN, i32::MAX, 0);
+        Opening::NearTarget => {
+            let estimate = tail_price(pos, hands, &mut counts)?;
+            if near_target(estimate, spec.target) {
+                let (low, high) = opening_bounds(pos, hands, &mut counts, true)?;
+                let bounded = estimate.clamp(low, high);
+                counts.open_changed += u64::from(bounded != estimate);
+                bounded
+            } else {
+                estimate
+            }
         }
-        let estimate = if tail_low == tail_high {
-            tail_low
-        } else {
-            taken(pos)
-        };
-        estimate.clamp(tail_low, tail_high).clamp(low, high)
     };
     COUNTS.set(counts);
     let unit = contract_utility_value(spec.kind, spec.target, tricks, tricks)?;
@@ -142,4 +192,16 @@ pub(crate) fn price(spec: ContractSpec, mut hands: [Hand; 4]) -> Result<f64, Str
         unit
     };
     Ok(f64::from(points))
+}
+
+#[test]
+fn opening_probe_covers_both_sides_of_the_contract_line() {
+    for (target, adjacent) in [(5, [4, 5]), (8, [7, 8])] {
+        assert_eq!(
+            (0..=13)
+                .filter(|&n| near_target(n, target))
+                .collect::<Vec<_>>(),
+            adjacent
+        );
+    }
 }

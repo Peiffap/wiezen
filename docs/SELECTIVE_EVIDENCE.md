@@ -508,3 +508,46 @@ Separately, mean absolute payout error on the common set of chosen
 bids was 0.819 points for reference and 1.047 for the candidate.
 Keep the reference auction continuation. This screen found more
 completed layouts with weaker point forecasts and only one bid change.
+
+### Reserve opening proofs for near-target prices
+
+On a disjoint panel of 48 held-out auction prefixes, compare the live
+reference, the always-probe solver and a solver that prices the six-trick
+tail first. Give all three one second per decision, with each order of
+the three methods used eight times. The new solver attempts the
+4,096-node opening proof only when the tail estimate is at the contract
+target or one trick below it. On those layouts, ask only whether the
+target is attainable. Carry the completed make/set bound into the
+price. Both solver arms use the same earlier trick policy, exact tail
+search and lookup table.
+
+Use the same two independent private banks of 32 deals per position
+for all three chosen bids. Report the paired seat-point difference
+first and forecast error on the common set of bids separately. Count
+how often an opening proof actually changes the estimate as well as
+how often it produces a bound.
+
+Run `table::selective::bid_clock::order_opening_proofs` with the same
+release test settings and the same sealed synthetic games as the
+previous comparison. Provide a fresh `WIEZEN_BID_PREFIXES`.
+
+| Arm | Completed layouts | Median effective count | Solver nodes | Absolute payout error |
+| --- | ---: | ---: | ---: | ---: |
+| Reference | 3,875 | 38.2 | | 1.238 |
+| Always probe | 4,405 | 39.5 | 19.04M | 1.157 |
+| Near-target probe | 4,426 | 43.3 | 8.79M | 1.183 |
+
+Mean search time was 983.6 to 983.9 ms across arms. Near-target saved
+54% of solver nodes and attempted 989 opening proofs across 3,467
+prices, compared with 3,485 proofs across 3,485 prices. Each arm
+changed three tail estimates with its completed opening bounds.
+Always probe solved one opening outright.
+
+The near-target solver gained 0.206 expected seat points
+[−0.047, +0.549] per decision against the reference and lost 0.030
+[−0.086, 0.000] against always probe. The gain against the reference
+came from Meegaan opportunities. One 7.52-point pass-versus-join
+decision accounts for 76% of the net gain. The two independent private
+banks gave overall gains of 0.157 and 0.256 against the reference.
+This result and the earlier one-second panel leave reference promotion
+open. Retain the cheaper solver variant for further offline testing.
